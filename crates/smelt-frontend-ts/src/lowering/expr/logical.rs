@@ -1191,7 +1191,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
-        let optional = self.record_entry_with_default(optional, body);
+        let mut optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {
             if self
@@ -1206,12 +1206,15 @@ impl ModuleBuilder<'_> {
             }
             return Ok(optional);
         };
+        // As in `conditional_expression`: `cursor ?? { x: 1.5 }`.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(ty, *hint));
         let right_hint = match &logical.right {
             Expression::LogicalExpression(right_logical)
                 if right_logical.operator == LogicalOperator::Coalesce =>
             {
                 type_hint
             }
+            _ if number_view.is_some() => number_view,
             right => self.operand_hint(right, ty),
         };
         let mut fallback =
@@ -1223,7 +1226,22 @@ impl ModuleBuilder<'_> {
                 }
             };
         let fallback_ty = Self::expr_ty(body, fallback);
-        let ty = if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
+        let joined = number_view
+            .and_then(|view| {
+                let present = self.non_nullish_type(view).unwrap_or(view);
+                self.view_holding(present, fallback_ty)
+            })
+            .or_else(|| self.absent_fallback_join(ty, fallback_ty));
+        let ty = if let Some(joined) = joined {
+            // Both sides are seen at the joined type first: the generated code
+            // gives a fallback the left side's type, which may be an int32 record
+            // or have no room for an absence the left side does not have.
+            let left_span = self.span(logical.left.span().start, logical.left.span().end);
+            let right_span = self.span(logical.right.span().start, logical.right.span().end);
+            optional = self.left_seen_beside(optional, joined, left_span, body);
+            fallback = self.optional_seen_as(fallback, joined, right_span, body);
+            joined
+        } else if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
             ty
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown) {
             // This is a genuine dynamic boundary: the successful left operand
@@ -1384,6 +1402,53 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(logical.span.start, logical.span.end),
         }))
+    }
+
+    /// The left side of `optional ?? fallback` seen as what the result `joined`
+    /// holds when present, with room for every absence of the fallback. It keeps
+    /// its own absences, which the fallback replaces either way.
+    fn left_seen_beside(
+        &mut self,
+        optional: smelt_hir::ExprId,
+        joined: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, optional));
+        let (present, both_undefined, both_null) =
+            smelt_hir::type_normalize::peel_optional(types, joined);
+        let types = &mut self.ctx.krate.types;
+        if both_undefined && both_null && undefined != null {
+            // As `undefined` first, the outer absence: a `null` would become a
+            // present `null`, which not every kind of value tells from a value.
+            let absent = smelt_hir::type_normalize::optional_of(types, present);
+            let seen = self.optional_seen_as(optional, absent, span, body);
+            return self.optional_seen_as(seen, joined, span, body);
+        }
+        let own = smelt_hir::type_normalize::rebuild_optional(types, present, undefined, null);
+        self.optional_seen_as(optional, own, span, body)
+    }
+
+    /// `value` seen as `wanted`, where it has an absence of its own to carry over.
+    /// A read that may miss (`list[i]`) stays as it is: `??` tests the read.
+    fn optional_seen_as(
+        &self,
+        value: smelt_hir::ExprId,
+        wanted: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        if ty == wanted || !matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
+            return value;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: wanted,
+            span,
+        })
     }
 
     /// Whether a value of type `ty` can be `null`/`undefined` at run time: an

@@ -61,3 +61,34 @@ fn loops_in_every_position() -> TestResult {
         format!("`tokens` has three loops in the source, {loops} here:\n{tokens}"),
     )
 }
+
+/// Behaviour, against Node: a branch whose test has one answer goes, and the
+/// live one that looks like it stays: a number read past the end of a list, a
+/// NaN, a missing row, `null` behind an assertion or an `any`, one test for
+/// both absences, a getter and a call in a test, and the exit test of an
+/// infinite loop.
+///
+/// Layout, on the same source: the settled guards leave no trace, and one that
+/// only threw no longer makes its function fallible.
+#[test]
+fn decided_branches() -> TestResult {
+    let program = verified_program("decided_branches", &[])?;
+    for gone in [
+        "callback refused",
+        "no length",
+        "undefined length",
+        "skipped body",
+    ] {
+        ensure(
+            !program.contains(gone),
+            format!("the branch with `{gone}` never runs:\n{program}"),
+        )?;
+    }
+    for kept in ["falsy head", "\"hole\"", "\"no row\"", "\"nullish\""] {
+        ensure(
+            program.contains(kept),
+            format!("the branch with `{kept}` can run:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

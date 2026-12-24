@@ -69,6 +69,29 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
+        // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
+        // leaves it.
+        if let Rvalue::Binary {
+            op: smelt_hir::BinOp::Add,
+            lhs: Operand::Copy(read),
+            rhs: piece,
+        } = value
+            && read == place
+            && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
+        {
+            let target = self.assignment_place_target(place)?;
+            let receiver = match (place, target.guarded_cell()) {
+                (Place::Local(_), Some(cell)) => cell.guard_expr(),
+                // A field access takes a method call as it stands.
+                (Place::Field { .. }, _) => RustExpr::chain(target.text().as_str()),
+                _ => target.text().clone(),
+            };
+            let statement = self.text_append_statement(piece, |text| {
+                format!("{}.push_str({text})", receiver.tight())
+            })?;
+            out.push_str(&format!("    {statement}\n"));
+            return Ok(());
+        }
         let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
             if let Place::Local(local) = place {
                 self.local_value_expr(*local, value, dest_ty)
@@ -333,6 +356,26 @@ impl FunctionEmitter<'_> {
                 "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
                 self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited()
             ));
+            return Ok(true);
+        }
+        // A receiver of a type parameter this scope spells as a Rust generic
+        // is opaque: the write crosses the same way. An object converts back to
+        // itself, so the write lands on it.
+        if self.is_lifted_type_param(base_ty) {
+            let unknown_ty = self.type_id(Type::Unknown)?;
+            let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
+            let field_name = self.symbol_source_name(field)?;
+            let erased = self.erase(&Operand::Copy(Place::Local(base)))?;
+            let written = self.rendered_at_type(
+                &RustExpr::path("smelt_erased"),
+                unknown_ty,
+                base_ty,
+                &self.render_scope(),
+            )?;
+            out.push_str(&self.carrier_format(self.carrier()?, format_args!(
+                "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {written}; }}\n",
+                self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited(), written = written.delimited()
+            )));
             return Ok(true);
         }
         if matches!(

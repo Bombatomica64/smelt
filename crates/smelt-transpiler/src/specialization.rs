@@ -139,7 +139,7 @@ fn refuse_cross_language_candidates(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let by_path = sources
         .iter()
-        .map(|source| (normalized_path(&source.path), *source))
+        .map(|source| (path_text(&source.canonical), *source))
         .collect::<BTreeMap<_, _>>();
     for (path, language) in candidates {
         let mut pending = by_path
@@ -147,7 +147,7 @@ fn refuse_cross_language_candidates(
             .map_or_default(|source| source.dependencies.clone());
         let mut seen = BTreeSet::new();
         while let Some(dependency) = pending.pop() {
-            let key = normalized_path(&dependency);
+            let key = path_text(&dependency);
             if !seen.insert(key.clone()) {
                 continue;
             }
@@ -178,13 +178,13 @@ fn detection_inputs(sources: &[&ManifestSource]) -> Vec<ModuleInput> {
         .filter_map(|source| {
             let language = source_language(source.lang)?;
             Some(ModuleInput {
-                path: normalized_path(&source.path),
+                path: path_text(&source.canonical),
                 language,
                 source: source.source.clone(),
                 dependencies: source
                     .dependencies
                     .iter()
-                    .map(|path| normalized_path(path))
+                    .map(|path| path_text(path))
                     .collect(),
             })
         })
@@ -201,7 +201,7 @@ fn candidates_for<'source>(
         .iter()
         .copied()
         .filter(|source| {
-            candidate_paths.contains(&(normalized_path(&source.path), language))
+            candidate_paths.contains(&(path_text(&source.canonical), language))
                 && source_language(source.lang) == Some(language)
         })
         .collect()
@@ -266,7 +266,7 @@ fn prepare_python(
         .map(|source| {
             Ok(PythonModule {
                 name: python_module_name(project_root, &source.path)?,
-                path: source.path.canonicalize()?,
+                path: source.canonical.clone(),
             })
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
@@ -328,18 +328,14 @@ fn prepare_typescript(
     let modules = candidates
         .iter()
         .map(|source| {
-            let relative = source
-                .path
-                .canonicalize()?
-                .strip_prefix(project_root)?
-                .to_path_buf();
+            let relative = source.canonical.strip_prefix(project_root)?.to_path_buf();
             let emitted_path = emitted_root.join(&relative).with_extension("js");
             Ok(NodeModule {
                 name: relative
                     .with_extension("")
                     .to_string_lossy()
                     .replace('\\', "/"),
-                source_path: source.path.canonicalize()?,
+                source_path: source.canonical.clone(),
                 source_map_path: Some(emitted_path.with_extension("js.map")),
                 emitted_path,
             })
@@ -637,12 +633,9 @@ const fn source_language(language: SourceLang) -> Option<HostLanguage> {
     }
 }
 
-/// Produces a stable detector key for an existing source path.
-fn normalized_path(path: &Path) -> String {
-    path.canonicalize()
-        .unwrap_or_else(|_| path.to_path_buf())
-        .to_string_lossy()
-        .into_owned()
+/// The detector's key of the source at the canonical `path`.
+fn path_text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

@@ -124,7 +124,10 @@ impl ModuleBuilder<'_> {
         // The checker reduces `Point ?? Named` to one of the two by their
         // members, which does not make them one Rust type.
         let two_records = self.declared_class_type(present) && self.declared_class_type(base);
-        if !two_records && self.checker_admits_absence(logical.left.span()) {
+        // An erased value may be any number where `present` says int32, which
+        // the checker calls a number too.
+        let any_number = self.type_contains_unknown(base) && self.reaches_int32(present);
+        if !two_records && !any_number && self.checker_admits_absence(logical.left.span()) {
             if self.checker_type_of(logical.span, present).is_some() {
                 return None;
             }
@@ -134,6 +137,40 @@ impl ModuleBuilder<'_> {
         }
         self.only_strings_join(present, fallback)
             .or_else(|| Some(self.either_type(present, fallback)))
+    }
+
+    /// The type of `value ?? fallback` where `value`, once present, is a
+    /// `present` and the fallback is one too but may itself be absent: `present`
+    /// with the absences of the fallback, as TypeScript types it (`a ?? b` over
+    /// `T` and `T | null | undefined` is `T | null | undefined`).
+    ///
+    /// `None` where the fallback is never absent, where a `present` does not
+    /// hold it, or where `present` has no concrete type of its own.
+    pub(in crate::lowering) fn absent_fallback_join(
+        &mut self,
+        present: TypeId,
+        fallback: TypeId,
+    ) -> Option<TypeId> {
+        let (base, undefined, null) = peel_optional(&self.ctx.krate.types, fallback);
+        if !(undefined || null)
+            || !self.has_type_of_its_own(present)
+            || !self.has_type_of_its_own(base)
+        {
+            return None;
+        }
+        let held = base == present
+            || self.numeric_type_compatible(present, base)
+            || self.are_records(present, base) && self.holds_record(present, base);
+        held.then(|| rebuild_optional(&mut self.ctx.krate.types, present, undefined, null))
+    }
+
+    /// Whether every value of `ty` is of a type the program declares or a
+    /// primitive or container one, rather than an erased one.
+    fn has_type_of_its_own(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_type_of_its_own(*arm)),
+            _ => self.declared_class_type(ty) || !self.erased_or_union_surface(ty),
+        }
     }
 
     /// Whether the checker gives the expression at `span` a type that names

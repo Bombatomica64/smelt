@@ -709,6 +709,7 @@ impl ModuleBuilder<'_> {
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::ListCallback {
                         op: ListCallbackOp::FlatMap,
+                        walk: smelt_hir::ListWalk::Method,
                         list,
                         callback: callback.expr,
                     },
@@ -808,6 +809,7 @@ impl ModuleBuilder<'_> {
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::ListCallback {
                         op,
+                        walk: smelt_hir::ListWalk::Method,
                         list,
                         callback: callback.expr,
                     },

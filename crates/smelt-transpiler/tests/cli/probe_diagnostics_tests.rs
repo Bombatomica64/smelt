@@ -27,9 +27,6 @@ entries = ["src/a.ts", "src/b.ts"]
 target = "./dist"
 crate-name = "diag_recovery"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     // First file references an unknown user symbol; second references a known
@@ -101,9 +98,6 @@ exclude = ["src/client/**"]
 target = "./dist"
 crate-name = "exclude_closure"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     // The excluded module. `makeClient` is a value; `ClientOptions` a type.
@@ -171,9 +165,6 @@ exclude = ["src/client/**"]
 target = "./dist"
 crate-name = "exclude_type_only"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(

@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use smelt_hir::{ExprId, LocalId as HirLocalId, Stmt as HirStmt};
+use smelt_hir::{ExprId, ExprKind, LocalId as HirLocalId, Span, Stmt as HirStmt, TypeId};
 
 use crate::{
     BlockId, Constant, ExceptionHandler, GeneratorCleanup, HirOrigin, LocalDecl, LocalId,
@@ -20,6 +20,100 @@ use crate::{
 use super::context::LoweringCtx;
 use super::scope::{ControlScope, FinallyClause, LabelScope, LoopExit, LoopTargets, Protected};
 use super::{LowerError, LoweredFunction, lower_literal_as};
+
+/// A count a loop keeps.
+struct LoopCounter {
+    /// The local holding it.
+    counter: LocalId,
+    /// One, in the count's type.
+    step: Constant,
+}
+
+/// Where a `for` loop reads its items.
+enum LoopSource {
+    /// The elements of a list, by position.
+    List {
+        /// The local holding the list.
+        local: LocalId,
+        /// The list's type where the loop reads it. A narrowed value keeps the
+        /// wider type in its local.
+        ty: TypeId,
+    },
+    /// The count of turns taken, as `enumerate` hands it out.
+    Counter(LocalId),
+    /// `xs.keys()`: the positions of a list.
+    Positions {
+        /// The count of turns taken.
+        counter: LocalId,
+        /// One, in the count's type.
+        step: Constant,
+        /// The list whose positions they are.
+        inner: Box<Self>,
+    },
+    /// `enumerate(inner)`: the count and the item.
+    Enumerated {
+        /// The count, in the type the pair holds it.
+        counter: LocalId,
+        /// One, in the count's type.
+        step: Constant,
+        /// The type of a pair.
+        item_ty: TypeId,
+        /// What is enumerated.
+        inner: Box<Self>,
+    },
+    /// `zip(left, right)`: an item of each.
+    Zipped {
+        /// The type of a pair.
+        item_ty: TypeId,
+        /// The first of each pair.
+        left: Box<Self>,
+        /// The second of each pair.
+        right: Box<Self>,
+    },
+}
+
+impl LoopSource {
+    /// The lists the loop reads, which all must have an item left.
+    fn lists(&self) -> Vec<LocalId> {
+        match self {
+            Self::List { local: list, .. } => vec![*list],
+            Self::Counter(_) => Vec::new(),
+            Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.lists(),
+            Self::Zipped { left, right, .. } => {
+                let mut lists = left.lists();
+                lists.extend(right.lists());
+                lists
+            }
+        }
+    }
+
+    /// The counts to advance on every turn, with the step of each.
+    fn counters(&self) -> Vec<(LocalId, Constant)> {
+        match self {
+            Self::List { .. } | Self::Counter(_) => Vec::new(),
+            Self::Positions {
+                counter,
+                step,
+                inner,
+            }
+            | Self::Enumerated {
+                counter,
+                step,
+                inner,
+                ..
+            } => {
+                let mut counters = vec![(*counter, step.clone())];
+                counters.extend(inner.counters());
+                counters
+            }
+            Self::Zipped { left, right, .. } => {
+                let mut counters = left.counters();
+                counters.extend(right.counters());
+                counters
+            }
+        }
+    }
+}
 
 impl LoweringCtx<'_> {
     /// Lowers the entire function body to MIR.
@@ -306,7 +400,12 @@ impl LoweringCtx<'_> {
             HirStmt::WhileUpdateBlock { cond, body, update } => {
                 self.lower_while_update_block(*cond, *body, *update)
             }
-            HirStmt::For { pat, iter, body } => self.lower_for(*pat, *iter, *body),
+            HirStmt::For {
+                pat,
+                iter,
+                body,
+                walk,
+            } => self.lower_for(*pat, *iter, *body, *walk),
             HirStmt::Throw(expr) => {
                 let lowered_operand = self.lower_expr(*expr)?;
                 self.lower_throw(lowered_operand)
@@ -346,8 +445,7 @@ impl LoweringCtx<'_> {
         // read's does (`lower_expr`'s `Field` arm): a place write
         // gave the `try` no throwing call, so its handler was dropped.
         if self.current_exception_handler().is_some()
-            && let smelt_hir::ExprKind::Field { receiver, field } =
-                self.hir_expr(target)?.kind.clone()
+            && let ExprKind::Field { receiver, field } = self.hir_expr(target)?.kind.clone()
             && let Some((setter, returned)) = self.setter_function_of_field(receiver, field)
         {
             let receiver_operand = self.lower_expr(receiver)?;
@@ -535,12 +633,12 @@ impl LoweringCtx<'_> {
         let info = self.hir_expr(expr)?.clone();
         let span = info.span;
         match info.kind {
-            smelt_hir::ExprKind::Block(block) => {
+            ExprKind::Block(block) => {
                 let tail = self.hir_block(block)?.tail;
                 self.lower_block_stmts(block)?;
                 tail.map_or(Ok(()), |value| self.lower_discarded(value))
             }
-            smelt_hir::ExprKind::Conditional {
+            ExprKind::Conditional {
                 cond,
                 then_expr,
                 else_expr,
@@ -555,10 +653,7 @@ impl LoweringCtx<'_> {
                 })?;
                 self.switch_to(then_block);
                 self.lower_discarded(then_expr)?;
-                if matches!(
-                    self.hir_expr(else_expr)?.kind,
-                    smelt_hir::ExprKind::Literal(_)
-                ) {
+                if matches!(self.hir_expr(else_expr)?.kind, ExprKind::Literal(_)) {
                     self.terminate_if_open(Terminator::Goto(else_block))?;
                     self.switch_to(else_block);
                     return Ok(());
@@ -784,6 +879,7 @@ impl LoweringCtx<'_> {
         pat: smelt_hir::PatternId,
         iter: ExprId,
         body_hir: smelt_hir::BlockId,
+        walk: smelt_hir::ListWalk,
     ) -> Result<(), LowerError> {
         let iter_expr = self.hir_expr(iter)?;
         let iter_span = iter_expr.span;
@@ -791,55 +887,42 @@ impl LoweringCtx<'_> {
         // A destructuring target (`for k, v in pairs`) binds each item to a
         // temporary and splits it into the pattern's locals at the top of the
         // body; see `bind_tuple_pattern`.
-        let (item_local, item_pattern) = match self.hir_pattern(pat)? {
-            smelt_hir::Pattern::Binding(hir_local) => {
-                let local =
-                    self.locals.get(hir_local).copied().ok_or_else(|| {
+        // The parts of a pair bind straight from the lists they are read in.
+        let item = if self.pairs_lists(iter)? {
+            None
+        } else {
+            Some(match self.hir_pattern(pat)? {
+                smelt_hir::Pattern::Binding(hir_local) => {
+                    let local = self.locals.get(hir_local).copied().ok_or_else(|| {
                         self.error("for pattern references an unknown local", None)
                     })?;
-                (local, None)
-            }
-            smelt_hir::Pattern::Tuple(_) => {
-                let item_ty = match self.krate.types.get(iter_ty) {
-                    Some(smelt_hir::Type::List(item) | smelt_hir::Type::Set(item)) => *item,
-                    // A tuple whose elements all have one type (`[[k, v], [k, v]]`
-                    // as a fixed tuple) destructures each element as that type.
-                    Some(smelt_hir::Type::Tuple(items))
-                        if items
-                            .first()
-                            .is_some_and(|first| items.iter().all(|item| item == first)) =>
-                    {
-                        items.first().copied().unwrap_or(iter_ty)
-                    }
-                    _ => {
-                        return Err(self.error(
-                            "a destructuring for target needs a list or set iterable",
-                            Some(iter_span),
-                        ));
-                    }
-                };
-                (self.push_temp(item_ty, iter_span), Some(item_ty))
-            }
+                    (local, None)
+                }
+                smelt_hir::Pattern::Tuple(_) => {
+                    let item_ty = match self.krate.types.get(iter_ty) {
+                        Some(smelt_hir::Type::List(item) | smelt_hir::Type::Set(item)) => *item,
+                        // A tuple whose elements all have one type (`[[k, v], [k, v]]`
+                        // as a fixed tuple) destructures each element as that type.
+                        Some(smelt_hir::Type::Tuple(items))
+                            if items
+                                .first()
+                                .is_some_and(|first| items.iter().all(|item| item == first)) =>
+                        {
+                            items.first().copied().unwrap_or(iter_ty)
+                        }
+                        _ => {
+                            return Err(self.error(
+                                "a destructuring for target needs a list or set iterable",
+                                Some(iter_span),
+                            ));
+                        }
+                    };
+                    (self.push_temp(item_ty, iter_span), Some(item_ty))
+                }
+            })
         };
-        let evaluated = self.lower_expr(iter)?;
-        // The loop indexes its iterable by place, so the iterable needs a base
-        // it can index. A source `for (const x of a.b)` — or of a call result,
-        // or of `m[k]` — hands back a projection or a value, not a local, and
-        // demanding a local here rejected the program outright
-        // (`for (const child of node.#patterns)` in Hono's trie router). A
-        // hand-written Rust loop over `a.b` binds it first, and so does this:
-        // JavaScript evaluates the iterable expression exactly once and then
-        // iterates that value, so one temporary is both what the semantics ask
-        // for and what the emitter needs. An operand that is a local already
-        // serves as it is, unless the loop writes that local.
-        let iter_operand = match evaluated.local() {
-            Some(local) if self.loop_writes(pat, body_hir, local) => {
-                let held_ty = self.mir_local(local)?.ty;
-                self.assign_temp(held_ty, iter_span, Rvalue::Use(evaluated))?
-            }
-            _ => evaluated,
-        };
-        let iter_local = self.materialize_operand_local(iter_operand, iter_ty, iter_span)?;
+        // `enumerate(xs)` and `zip(xs, ys)` read their lists as the loop goes on.
+        let source = self.loop_source(iter, pat, body_hir)?;
         // The counter is synthesized here and read only as the iterable's
         // index and against its length, so its type is unobservable to the
         // program. A Python body counts in `usize` (0, +1, `.len()`): a
@@ -866,22 +949,42 @@ impl LoweringCtx<'_> {
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
-        let len = self.push_temp(counter_ty, self.block()?.span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: len,
-            value: Rvalue::Len {
-                operand: Operand::Copy(Place::Local(iter_local)),
-            },
-        });
-        let cond = self.push_temp(bool_ty, self.block()?.span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: cond,
-            value: Rvalue::Binary {
-                op: smelt_hir::BinOp::Lt,
-                lhs: Operand::Copy(Place::Local(idx)),
-                rhs: Operand::Copy(Place::Local(len)),
-            },
-        });
+        self.block_mut()?.method_walk = walk == smelt_hir::ListWalk::Method;
+        let mut within = None;
+        for list in source.lists() {
+            let len = self.push_temp(counter_ty, self.block()?.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: len,
+                value: Rvalue::Len {
+                    operand: Operand::Copy(Place::Local(list)),
+                },
+            });
+            let below = self.push_temp(bool_ty, self.block()?.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: below,
+                value: Rvalue::Binary {
+                    op: smelt_hir::BinOp::Lt,
+                    lhs: Operand::Copy(Place::Local(idx)),
+                    rhs: Operand::Copy(Place::Local(len)),
+                },
+            });
+            within = Some(match within {
+                None => below,
+                Some(others) => {
+                    let all = self.push_temp(bool_ty, self.block()?.span);
+                    self.block_mut()?.statements.push(Statement::Assign {
+                        dest: all,
+                        value: Rvalue::Binary {
+                            op: smelt_hir::BinOp::And,
+                            lhs: Operand::Copy(Place::Local(others)),
+                            rhs: Operand::Copy(Place::Local(below)),
+                        },
+                    });
+                    all
+                }
+            });
+        }
+        let cond = within.ok_or_else(|| self.error("internal: a loop walks no list", None))?;
         let body_mir = self.function.push_block(self.hir_block(body_hir)?.span);
         let update_block = self.function.push_block(self.block()?.span);
         let after = self.function.push_block(self.block()?.span);
@@ -892,6 +995,16 @@ impl LoweringCtx<'_> {
         })?;
 
         self.switch_to(body_mir);
+        let (
+            &LoopSource::List {
+                local: iter_local, ..
+            },
+            Some((item_local, item_pattern)),
+        ) = (&source, item)
+        else {
+            self.bind_loop_source(pat, &source, idx, iter_span)?;
+            return self.finish_for(body_hir, &source, idx, step, header, update_block, after);
+        };
         // A non-empty tuple whose elements share one type is read by index
         // like an array of those elements (codegen's homogeneous-tuple read,
         // `emitter::place::homogeneous_tuple_item`); a heterogeneous or empty
@@ -899,7 +1012,7 @@ impl LoweringCtx<'_> {
         if matches!(
             self.krate.types.get(iter_ty),
             Some(smelt_hir::Type::Tuple(items))
-                if !items.first().is_some_and(|first| items.iter().all(|item| item == first))
+                if !items.first().is_some_and(|first| items.iter().all(|other| other == first))
         ) {
             self.bind_tuple_element_at(iter_local, idx, item_local, iter_span)?;
         } else {
@@ -918,6 +1031,25 @@ impl LoweringCtx<'_> {
         if let Some(item_ty) = item_pattern {
             self.bind_tuple_pattern(pat, item_local, item_ty)?;
         }
+        self.finish_for(body_hir, &source, idx, step, header, update_block, after)
+    }
+
+    /// The rest of a `for` loop once its item is bound: the body, then the
+    /// latch that advances the counters.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the loop's blocks, its counter and what it walks"
+    )]
+    fn finish_for(
+        &mut self,
+        body_hir: smelt_hir::BlockId,
+        source: &LoopSource,
+        idx: LocalId,
+        step: Constant,
+        header: BlockId,
+        update_block: BlockId,
+        after: BlockId,
+    ) -> Result<(), LowerError> {
         self.lower_loop_body(
             body_hir,
             LoopTargets {
@@ -937,9 +1069,259 @@ impl LoweringCtx<'_> {
                 rhs: one,
             },
         });
+        for (counter, counter_step) in source.counters() {
+            self.block_mut()?.statements.push(Statement::AssignPlace {
+                place: Place::Local(counter),
+                value: Rvalue::Binary {
+                    op: smelt_hir::BinOp::Add,
+                    lhs: Operand::Copy(Place::Local(counter)),
+                    rhs: Operand::Const(counter_step),
+                },
+            });
+        }
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(after);
         Ok(())
+    }
+
+    /// Whether the items of `iter` are made from lists as the loop goes on:
+    /// `enumerate(xs)`, `zip(xs, ys)`, `xs.entries()`, `xs.keys()`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "three expressions pair lists; every other iterable is one list or value"
+    )]
+    fn pairs_lists(&self, iter: ExprId) -> Result<bool, LowerError> {
+        Ok(match self.hir_expr(iter)?.kind {
+            ExprKind::ListEnumerate { .. } | ExprKind::ListZip { .. } => true,
+            ExprKind::ListProjection { op, list } => {
+                op != smelt_hir::ListProjectionOp::Values && self.is_list_expr(list)?
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether `expr` is typed as a list.
+    fn is_list_expr(&self, expr: ExprId) -> Result<bool, LowerError> {
+        Ok(matches!(
+            self.krate.types.get(self.hir_expr(expr)?.ty),
+            Some(smelt_hir::Type::List(_))
+        ))
+    }
+
+    /// A count that starts at zero, in the type `ty`.
+    fn loop_counter(&mut self, ty: TypeId, span: Span) -> Result<LoopCounter, LowerError> {
+        let (zero, step) = match self.krate.types.get(ty) {
+            Some(smelt_hir::Type::PyInt) => {
+                (Constant::PyInt("0".into()), Constant::PyInt("1".into()))
+            }
+            Some(smelt_hir::Type::Float) => (Constant::Float(0.0), Constant::Float(1.0)),
+            _ => (Constant::Int(0), Constant::Int(1)),
+        };
+        let counter = self.push_temp(ty, span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: counter,
+            value: Rvalue::Use(Operand::Const(zero)),
+        });
+        Ok(LoopCounter { counter, step })
+    }
+
+    /// What a `for` loop over `iter` reads its items from. The lists of
+    /// `enumerate` and `zip` are read as the loop goes on, as Python's lazy
+    /// iterators and JavaScript's `entries()` read them, not paired up front.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the pairing expressions are listed; every other iterable is evaluated"
+    )]
+    fn loop_source(
+        &mut self,
+        iter: ExprId,
+        pat: smelt_hir::PatternId,
+        body_hir: smelt_hir::BlockId,
+    ) -> Result<LoopSource, LowerError> {
+        let iter_expr = self.hir_expr(iter)?;
+        let iter_span = iter_expr.span;
+        let iter_ty = iter_expr.ty;
+        match iter_expr.kind {
+            ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Values,
+                list,
+            } if self.is_list_expr(list)? => self.loop_source(list, pat, body_hir),
+            ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Keys,
+                list,
+            } if self.is_list_expr(list)? => {
+                let inner = self.loop_source(list, pat, body_hir)?;
+                let index_ty = match self.krate.types.get(iter_ty) {
+                    Some(smelt_hir::Type::List(item)) => *item,
+                    _ => return Err(self.error("keys yields a list", Some(iter_span))),
+                };
+                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
+                Ok(LoopSource::Positions {
+                    counter,
+                    step,
+                    inner: Box::new(inner),
+                })
+            }
+            ExprKind::ListEnumerate { list }
+            | ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Entries,
+                list,
+            } if self.is_list_expr(list)? => {
+                let inner = self.loop_source(list, pat, body_hir)?;
+                let item_ty = match self.krate.types.get(iter_ty) {
+                    Some(smelt_hir::Type::List(item)) => *item,
+                    _ => return Err(self.error("enumerate yields a list", Some(iter_span))),
+                };
+                let index_ty = match self.krate.types.get(item_ty) {
+                    Some(smelt_hir::Type::Tuple(parts))
+                        if let &[position, _] = parts.as_slice() =>
+                    {
+                        position
+                    }
+                    _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
+                };
+                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
+                Ok(LoopSource::Enumerated {
+                    counter,
+                    step,
+                    item_ty,
+                    inner: Box::new(inner),
+                })
+            }
+            ExprKind::ListZip { left, right } => {
+                let item_ty = match self.krate.types.get(iter_ty) {
+                    Some(smelt_hir::Type::List(item)) => *item,
+                    _ => return Err(self.error("zip yields a list", Some(iter_span))),
+                };
+                Ok(LoopSource::Zipped {
+                    item_ty,
+                    left: Box::new(self.loop_source(left, pat, body_hir)?),
+                    right: Box::new(self.loop_source(right, pat, body_hir)?),
+                })
+            }
+            _ => {
+                let evaluated = self.lower_expr(iter)?;
+                // The loop indexes its iterable by place, so the iterable needs a base
+                // it can index. A source `for (const x of a.b)` — or of a call result,
+                // or of `m[k]` — hands back a projection or a value, not a local, and
+                // demanding a local here rejected the program outright
+                // (`for (const child of node.#patterns)` in Hono's trie router). A
+                // hand-written Rust loop over `a.b` binds it first, and so does this:
+                // JavaScript evaluates the iterable expression exactly once and then
+                // iterates that value, so one temporary is both what the semantics ask
+                // for and what the emitter needs. An operand that is a local already
+                // serves as it is, unless the loop writes that local.
+                let iter_operand = match evaluated.local() {
+                    Some(local) if self.loop_writes(pat, body_hir, local) => {
+                        let held_ty = self.mir_local(local)?.ty;
+                        self.assign_temp(held_ty, iter_span, Rvalue::Use(evaluated))?
+                    }
+                    _ => evaluated,
+                };
+                let iter_local =
+                    self.materialize_operand_local(iter_operand, iter_ty, iter_span)?;
+                Ok(LoopSource::List {
+                    local: iter_local,
+                    ty: iter_ty,
+                })
+            }
+        }
+    }
+
+    /// Bind `pat` to the item of `source` at the loop's position: each part of
+    /// a pair straight from where it is read, or the pair itself to one name.
+    fn bind_loop_source(
+        &mut self,
+        pat: smelt_hir::PatternId,
+        source: &LoopSource,
+        idx: LocalId,
+        span: Span,
+    ) -> Result<(), LowerError> {
+        if let smelt_hir::Pattern::Tuple(parts) = self.hir_pattern(pat)?.clone()
+            && let [first, second] = parts.as_slice()
+        {
+            match source {
+                LoopSource::Enumerated { counter, inner, .. } => {
+                    self.bind_loop_source(*first, &LoopSource::Counter(*counter), idx, span)?;
+                    return self.bind_loop_source(*second, inner, idx, span);
+                }
+                LoopSource::Zipped { left, right, .. } => {
+                    self.bind_loop_source(*first, left, idx, span)?;
+                    return self.bind_loop_source(*second, right, idx, span);
+                }
+                LoopSource::List { .. } | LoopSource::Counter(_) | LoopSource::Positions { .. } => {
+                }
+            }
+        }
+        let value = self.loop_source_item(source, idx, span)?;
+        match self.hir_pattern(pat)?.clone() {
+            smelt_hir::Pattern::Binding(hir_local) => {
+                let dest = self.locals.get(&hir_local).copied().ok_or_else(|| {
+                    self.error("for pattern references an unknown local", Some(span))
+                })?;
+                self.block_mut()?
+                    .statements
+                    .push(Statement::Assign { dest, value });
+                Ok(())
+            }
+            smelt_hir::Pattern::Tuple(_) => {
+                let item_ty = self.loop_source_ty(source, span)?;
+                let item = self.push_temp(item_ty, span);
+                self.block_mut()?
+                    .statements
+                    .push(Statement::Assign { dest: item, value });
+                self.bind_tuple_pattern(pat, item, item_ty)
+            }
+        }
+    }
+
+    /// The type of the items of `source`.
+    fn loop_source_ty(&self, source: &LoopSource, span: Span) -> Result<TypeId, LowerError> {
+        match source {
+            LoopSource::Enumerated { item_ty, .. } | LoopSource::Zipped { item_ty, .. } => {
+                Ok(*item_ty)
+            }
+            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
+                Ok(self.mir_local(*counter)?.ty)
+            }
+            LoopSource::List { ty, .. } => match self.krate.types.get(*ty) {
+                Some(smelt_hir::Type::List(item)) => Ok(*item),
+                _ => Err(self.error("a paired iterable must be a list", Some(span))),
+            },
+        }
+    }
+
+    /// The item of `source` at the loop's position.
+    fn loop_source_item(
+        &mut self,
+        source: &LoopSource,
+        idx: LocalId,
+        span: Span,
+    ) -> Result<Rvalue, LowerError> {
+        let pair = match source {
+            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
+                return Ok(Rvalue::Use(Operand::Copy(Place::Local(*counter))));
+            }
+            LoopSource::List { local: list, .. } => {
+                return Ok(Rvalue::Use(Operand::Copy(Place::Index {
+                    base: *list,
+                    index: Box::new(Operand::Copy(Place::Local(idx))),
+                    negative: NegativeIndex::OutOfRange,
+                    bounds: crate::IndexBounds::Total,
+                })));
+            }
+            LoopSource::Enumerated { counter, inner, .. } => {
+                [&LoopSource::Counter(*counter), &**inner]
+            }
+            LoopSource::Zipped { left, right, .. } => [&**left, &**right],
+        };
+        let mut parts = Vec::with_capacity(2);
+        for part in pair {
+            let part_ty = self.loop_source_ty(part, span)?;
+            let value = self.loop_source_item(part, idx, span)?;
+            parts.push(self.assign_temp(part_ty, span, value)?);
+        }
+        Ok(Rvalue::Tuple(parts))
     }
 
     /// Binds `dest` to element `index` of the tuple in `tuple`, for a `for..of`
@@ -964,7 +1346,7 @@ impl LoweringCtx<'_> {
         tuple: LocalId,
         index: LocalId,
         dest: LocalId,
-        span: smelt_hir::Span,
+        span: Span,
     ) -> Result<(), LowerError> {
         let bool_ty = self.loop_bool_ty;
         let local_ty = |local: LocalId| {
@@ -1059,7 +1441,7 @@ impl LoweringCtx<'_> {
         &mut self,
         pat: smelt_hir::PatternId,
         source: LocalId,
-        source_ty: smelt_hir::TypeId,
+        source_ty: TypeId,
     ) -> Result<(), LowerError> {
         let smelt_hir::Pattern::Tuple(items) = self.hir_pattern(pat)?.clone() else {
             return Err(self.error("internal: a tuple binding needs a tuple pattern", None));
@@ -1225,11 +1607,11 @@ struct FinallyPlan {
     /// The local holding the thrown value while the clause runs.
     thrown: LocalId,
     /// Its type: the erased `thrown_ty`, or a Python body's exception type.
-    thrown_ty: smelt_hir::TypeId,
+    thrown_ty: TypeId,
     /// Whether the clause was entered by a throw (and must rethrow).
     pending: LocalId,
     /// The `try` body's span, for the synthesized rethrow block.
-    span: smelt_hir::Span,
+    span: Span,
 }
 
 impl FinallyPlan {
@@ -1246,7 +1628,7 @@ impl FinallyPlan {
         hir: smelt_hir::BlockId,
         block: BlockId,
         after: BlockId,
-        span: smelt_hir::Span,
+        span: Span,
     ) -> Result<Self, LowerError> {
         let Some((unknown_ty, name)) = ctx.thrown_ty else {
             return Err(ctx.error(

@@ -341,6 +341,8 @@ pub enum Stmt {
         iter: ExprId,
         /// The loop body.
         body: BlockId,
+        /// Where the loop stops when its body changes the iterable.
+        walk: crate::ListWalk,
     },
     /// Match statement with scrutinee, arms, and optional default.
     Match {
