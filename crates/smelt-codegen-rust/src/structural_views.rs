@@ -140,6 +140,9 @@
 //! parameter writes the `Pt`. A class with subclasses is converted through
 //! its polymorphic cell trait's `smelt_as_<Target>` method, which every
 //! concrete cell of the hierarchy implements (`crate::class_polymorphism`).
+//! Where neither the class nor the target is written, compared or otherwise shared,
+//! and only fields and methods answer, nobody can tell the instance from a record
+//! with its values and bound methods, and the conversion builds that.
 //! `docs/design/record-identity.md` states the requirements.
 //!
 //! # A class used as an object
@@ -828,10 +831,10 @@ fn is_generic(mir: &Mir, name: Symbol) -> bool {
     !record_type_params(mir, name).is_empty()
 }
 
-/// Move into `edges` every generic pair one of whose records is shared for
+/// Move into `edges` every pair of `open` one of whose records is shared for
 /// another reason, or through a pair already in `edges`; the others are
 /// answered as copies.
-fn settle_generic_edges(
+fn settle_open_edges(
     mir: &Mir,
     edges: &mut BTreeSet<(usize, usize)>,
     mut open: BTreeSet<(usize, usize)>,
@@ -980,11 +983,13 @@ fn reachable(
     found
 }
 
-/// Whether an object built as `source` answers some property of `target` by code
+/// The code by which an object built as `source` answers properties of `target`
 /// ([`code`]).
-fn answers_in_code(mir: &Mir, source: Symbol, target: Symbol) -> bool {
+fn answering_code(mir: &Mir, source: Symbol, target: Symbol) -> impl Iterator<Item = Code> {
     view_instance(mir, source, target)
-        .is_some_and(|instance| instance.fields.iter().any(|field| field.code.is_some()))
+        .into_iter()
+        .flat_map(|instance| instance.fields)
+        .filter_map(|field| field.code)
 }
 
 /// Whether some property of `target` is no field of an object built as `source`: code
@@ -1074,9 +1079,10 @@ impl StructuralViews {
         // The edges a pair adds depend on the pair alone: each is judged once,
         // however many value flows carry it.
         let mut judged: HashSet<(Symbol, Symbol)> = HashSet::new();
-        // Pairs with a generic record, a view only where someone could tell it
-        // from a copy (the module docs, "Generic records").
-        let mut generic_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+        // Pairs with a generic record, or answered in part by methods: a view only
+        // where someone could tell it from a copy (the module docs, "Generic records"
+        // and "Class instances as sources").
+        let mut open_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
         let subclasses = Subclasses::of(mir);
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
@@ -1091,7 +1097,7 @@ impl StructuralViews {
                     if crate::view_retarget::wrappable(mir, to)
                         && let Some(index) = position.get(&to)
                     {
-                        generic_edges.insert((*index, *index));
+                        open_edges.insert((*index, *index));
                     }
                     return;
                 }
@@ -1101,17 +1107,23 @@ impl StructuralViews {
                 if shares(mir, from, to)
                     && cells.iter().all(|cell| lends_as_base(mir, *cell, from, to))
                 {
-                    // A copy would copy the records it holds, and theirs, and the values
-                    // of what the instance computes.
+                    let cells: Vec<Symbol> = std::iter::once(from).chain(cells).collect();
+                    let mut answers = cells
+                        .iter()
+                        .flat_map(|cell| answering_code(mir, *cell, to))
+                        .peekable();
+                    let asked = answers.peek().is_some();
+                    // A copy would copy the records it holds, and theirs, and the value a
+                    // getter answers.
                     let always =
-                        !nested::names(mir, from, to).is_empty() || answers_in_code(mir, from, to);
-                    for cell in std::iter::once(from).chain(cells) {
+                        !nested::names(mir, from, to).is_empty() || answers.any(Code::is_getter);
+                    for cell in cells {
                         if let (Some(from_index), Some(to_index)) =
                             (position.get(&cell), position.get(&to))
                         {
                             let edge = (*from_index, *to_index);
-                            if (is_generic(mir, cell) || is_generic(mir, to)) && !always {
-                                generic_edges.insert(edge);
+                            if (asked || is_generic(mir, cell) || is_generic(mir, to)) && !always {
+                                open_edges.insert(edge);
                             } else {
                                 edges.insert(edge);
                             }
@@ -1121,16 +1133,14 @@ impl StructuralViews {
             });
         });
         let name_at = |index: usize| order.get(index).copied();
-        for refused in absent_edges_refused(
-            mir,
-            &edges.union(&generic_edges).copied().collect(),
-            &name_at,
-        ) {
+        for refused in
+            absent_edges_refused(mir, &edges.union(&open_edges).copied().collect(), &name_at)
+        {
             trace_refused(mir, name_at(refused.0), name_at(refused.1));
             edges.remove(&refused);
-            generic_edges.remove(&refused);
+            open_edges.remove(&refused);
         }
-        let copies = settle_generic_edges(mir, &mut edges, generic_edges, &name_at);
+        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at);
         let records = nested::Records {
             mir,
             order: &order,

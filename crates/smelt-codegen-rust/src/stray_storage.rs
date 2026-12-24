@@ -878,11 +878,6 @@ pub(crate) struct AbsentField<'text> {
     /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
     /// `self`.
     pub(crate) cell: &'text str,
-    /// Its emit context.
-    pub(crate) context: &'text EmitContext,
-    /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
-    /// `self`.
-    pub(crate) cell: &'text str,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the view answers it at, and as Rust.
