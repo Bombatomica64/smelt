@@ -1,15 +1,15 @@
 //! Bun's `int32` (`import type { int32 } from "bun"`): slot typing, store
 //! proofs and the TS100031–TS100034 diagnostics.
 //!
-//! Design adapted from Bun's `--aot` (oven-sh/bun#45631), the "32-bit
-//! integers" section of `docs/bundler/executables.mdx`. Each acceptance test
+//! The design is Bun's proposal in oven-sh/bun#45631 at commit 1ce5e158, which
+//! Bun 1.5 no longer follows (see `lowering::int32`). Each acceptance test
 //! pins the HIR slot type; each rejection test pins the exact message text,
-//! which follows Bun's wording.
+//! which follows the proposal's wording.
 
 use super::*;
 use smelt_hir::IntWidth;
 
-/// The `Cursor`/`advance` example from Bun's documentation, verbatim.
+/// The `Cursor`/`advance` example from the documentation of Bun's proposal, verbatim.
 const CURSOR: &str = "import type { int32 } from \"bun\";\n\nclass Cursor {\n  line: int32 = 0;\n  column: int32 = 0;\n}\n\nfunction advance(cursor: Cursor, by: int32): int32 {\n  cursor.column = (cursor.column + by) | 0;\n  return cursor.column;\n}\n\nconst c = new Cursor();\nconsole.log(advance(c, 3));\n";
 
 /// The single diagnostic of a failed lowering.
@@ -334,5 +334,442 @@ fn a_member_that_is_int32_in_only_one_of_two_types() -> Result<(), String> {
         "import type { int32 } from \"bun\";\ninterface Point {\n  x: number;\n}\nclass Pixel implements Point {\n  x: int32 = 0;\n}\nconsole.log(new Pixel().x);\n",
         "smelt::int32-differs",
         "A 'Pixel' is used as a 'Point', and 'x' is an 'int32' in only one of the two. Declare it 'int32' in both, or in neither.",
+    )
+}
+
+/// Every way a program can store a value, each with one that is no int32 and
+/// the diagnostic it must stop with. All of these print another number in Node
+/// than an `i32` slot would hold.
+#[test]
+fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
+    const CURSOR: &str =
+        "interface Cursor { column: int32; }\ninterface Loose { column: number; }\n";
+    let not_int32 = "smelt::int32-not-int32";
+    let unproven = "smelt::int32-unproven";
+    let differs = "smelt::int32-differs";
+    let cases = [
+        // Writes inside an expression.
+        (
+            "function f(): number { let i: int32 = 1; const y = (i = 1.5); return i + y; }",
+            not_int32,
+        ),
+        (
+            "function f(): number { let i: int32 = 2147483647; return i++; }",
+            unproven,
+        ),
+        (
+            "function f(n: number): number { let i: int32 = 0; let c = 0; while (i < 2147483647) { c += (i++) + (i++); if (c > n) break; } return i; }",
+            unproven,
+        ),
+        (
+            "function g(n: number): void {}\nfunction f(): void { let i: int32 = 0; g(i += 1); }",
+            unproven,
+        ),
+        (
+            "class C { n: int32 = 0; next(): number { return this.n++; } }",
+            unproven,
+        ),
+        // The test also writes what it bounds.
+        (
+            "function f(i: int32): void { if (i < 10 && (i = 2147483647) > 0) { i = i + 1; } }",
+            unproven,
+        ),
+        // A module variable another function writes.
+        (
+            "let i: int32 = 5;\nfunction set(): void { i = 2147483647; }\nif (i < 10) { set(); i = i + 1; }",
+            unproven,
+        ),
+        // Literals that become a record somewhere inside another value.
+        ("const xs: Cursor[] = [{ column: 1.5 }];", not_int32),
+        (
+            "const xs: Cursor[] = [];\nxs.push({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const xs: Cursor[] = [];\nxs[0] = { column: 1.5 };",
+            not_int32,
+        ),
+        (
+            "const xs: Cursor[] = [];\nxs.unshift({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const m = new Map<string, Cursor>();\nm.set(\"a\", { column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const s = new Set<Cursor>();\ns.add({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "interface Doc { cursor: Cursor; }\nconst d: Doc = { cursor: { column: 1.5 } };",
+            not_int32,
+        ),
+        (
+            "const r: Record<string, Cursor> = { a: { column: 1.5 } };",
+            not_int32,
+        ),
+        (
+            "const t: [Cursor, number] = [{ column: 1.5 }, 2];",
+            not_int32,
+        ),
+        (
+            "const k = [1].length;\nconst c: Cursor = k > 1 ? { column: 1 } : { column: 1.5 };",
+            not_int32,
+        ),
+        (
+            "async function f(): Promise<Cursor> { return { column: 1.5 }; }",
+            not_int32,
+        ),
+        // Values stored under a type that says `number`.
+        (
+            "const l: Loose = { column: 1.5 };\nconst c: Cursor = { ...l };",
+            unproven,
+        ),
+        (
+            "const l: Loose = { column: 1.5 };\nconst xs: Cursor[] = [l];",
+            differs,
+        ),
+        (
+            "const ls: Loose[] = [{ column: 1.5 }];\nconst cs: Cursor[] = ls;",
+            differs,
+        ),
+        (
+            "const c: Cursor = { column: 1 };\nObject.assign(c, { column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const l: Loose = { column: 1.5 };\nconst c: Cursor = { column: 1 };\nObject.assign(c, l);",
+            differs,
+        ),
+        (
+            "const cs: Cursor[] = [1.5].map((x) => ({ column: x }));",
+            differs,
+        ),
+        // Members reached under another name or signature.
+        (
+            "const c: Cursor = { column: 1 };\nconst k: keyof Cursor = \"column\";\nc[k] = 1.5;",
+            not_int32,
+        ),
+        (
+            "class S { set v(x: int32) { console.log(x); } }\nnew S().v = 1.5;",
+            not_int32,
+        ),
+        (
+            "class C { z: int32; constructor(z: int32) { this.z = z; } }\nclass D extends C { constructor() { super(1.5); } }",
+            not_int32,
+        ),
+        (
+            "class C { z: int32; constructor(z: int32) { this.z = z; } }\nclass D extends C {}\nnew D(1.5);",
+            not_int32,
+        ),
+        (
+            "class A { v(): int32 { return 1; } }\nclass B extends A { v(): number { return 1.5; } }",
+            differs,
+        ),
+        (
+            "class A { v(x: number): number { return x; } }\nclass B extends A { v(x: int32): number { return x; } }",
+            differs,
+        ),
+        (
+            "interface A { set(n: int32): number; }\nconst a: A = { set(n: number): number { return n; } };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nconst a: A = { get(): number { return 1.5; } };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nfunction h(): number { return 1.5; }\nconst a: A = { get: h };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nconst a: A = { get: () => 1.5 };",
+            not_int32,
+        ),
+        // A method's first argument, its second one, and one under another type.
+        (
+            "class C { take(n: int32): number { return n; } }\nnew C().take(1.5);",
+            not_int32,
+        ),
+        (
+            "class C { take(a: number, n: int32): number { return a + n; } }\nconst c = new C();\nc.take(0.5, 1.5);",
+            not_int32,
+        ),
+        (
+            "class C { n = 0; take(r: Cursor): void { this.n = r.column; } }\nconst l: Loose = { column: 1.5 };\nnew C().take(l);",
+            differs,
+        ),
+        (
+            "interface A { set(a: number, n: int32): number; }\nclass B { set(a: number, n: number): number { return a + n; } }\nconst a: A = new B();",
+            differs,
+        ),
+        // The field keeps its parent's type, so the store is what is refused.
+        (
+            "interface Wide extends Cursor { column: number; }\nconst w: Wide = { column: 1.5 };",
+            not_int32,
+        ),
+        // A `const` has its value's range, a `let` only its type's.
+        ("const half = 1.5;\nconst a: int32 = half;", unproven),
+        (
+            "function f(n: number): number { let m = 1; m = n; const a: int32 = m; return a; }",
+            unproven,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (source, code) in cases {
+        let program = format!("import type {{ int32 }} from \"bun\";\n{CURSOR}{source}\n");
+        let mut ctx = HirCtx::new();
+        let codes: Vec<&str> = match lower_checked(&[("main.ts", &program)], &mut ctx)? {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.iter().map(|error| error.code).collect(),
+        };
+        if codes != [code] {
+            wrong.push(format!("{source}\n  expected {code}, got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// Every operation on a list, map, set, record or tuple in a program that stores
+/// no `number` into an int32 slot. `node_parity` runs the same one against Node.
+#[test]
+fn an_operation_that_stores_no_int32_is_accepted() -> Result<(), String> {
+    accepted(include_str!(
+        "../../../smelt-transpiler/tests/fixtures/node-parity/int32_containers.ts"
+    ))
+    .map(drop)
+}
+
+/// An int32 record under a type that says `number` is the same object: the
+/// generated code keeps a value the field cannot hold and a read at the int32
+/// type throws, so nothing is cut and every use of the wider name is allowed.
+#[test]
+fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
+    all_accepted(&[
+        // The other arm is written for the wider type.
+        "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? c : { column: 1.5 }; }\nf(true);",
+        "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? { column: 1.5 } : c; }\nf(true);",
+        "function f(p?: Cursor): Loose { return p ?? { column: 1.5 }; }\nf();",
+        "const c: Cursor = { column: 1 };\nfunction f(l: Loose): number { return l.column; }\nf(c.column > 3 ? c : { column: 1.5 });",
+        "const c: Cursor = { column: 1 };\nconst ls: Loose[] = [];\nls.push(c.column > 3 ? c : { column: 1.5 });",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { const q = p; q.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { let q: Loose = { column: 2.5 }; q = p; q.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, up: boolean): void { const q = up ? p : { column: 2.5 }; q.column = 1.5; }\nf(c, true);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { for (const p of ps) { p.column = 1.5; } }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps[0].column = 1.5; }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f([p]: Loose[]): void { p.column = 1.5; }\nf(cs);",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nfunction f(l: LooseDoc): void { const at = l.at; at.column = 1.5; }\nf(d);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { Object.assign(p, { column: 1.5 }); }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nclass V { put(p: Loose): void { p.column = 1.5; } }\nnew V().put(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nclass V { static put(p: Loose): void { p.column = 1.5; } }\nV.put(c);",
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nl.column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nfunction f(): void { l.column = 1.5; }\nf();",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction g(p: Loose): void { p.column = 1.5; }\nfunction f(p: Loose): void { g(p); }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): Loose { return p; }\nf(c).column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): () => void { return () => { p.column = 1.5; }; }\nf(c)();",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, held: Loose[]): void { held.push(p); }\nconst held: Loose[] = [];\nf(c, held);\nheld[0].column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): { at: Loose } { const o = { at: p }; return o; }\nf(c).at.column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps.forEach((p) => { p.column = 1.5; }); }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nc.column = 2;\nconsole.log(l.column);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, q: Cursor): number { q.column = 2; return p.column; }\nf(c, c);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst wide = (x: Loose): void => { x.column = 1.5; };\ncs.forEach(wide);",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { at: { column: 0.5 } };\nObject.assign(w, d);\nw.at.column = 1.5;",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { ...d };\nw.at.column = 1.5;",
+    ])
+}
+
+/// The other direction has no such view: a `number` record used as an int32 one
+/// would have its value cut.
+#[test]
+fn a_number_record_used_as_an_int32_one_is_refused() -> Result<(), String> {
+    all_refused(&[
+        "const c: Cursor = { column: 1 };\nconst r = c.column > 3 ? c : { column: 1.5 };\nconst d: Cursor = r;",
+        "const c: Cursor = { column: 1 };\nfunction f(d: Cursor): number { return d.column; }\nf(c.column > 3 ? c : { column: 1.5 });",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(...ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.unshift(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.splice(0, 0, l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.fill(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs[0] = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst s = new Set<Cursor>();\ns.add(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Cursor>();\nm.set(\"a\", l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<Cursor, string>();\nm.set(l, \"a\");",
+        "const ls: Loose[] = [{ column: 1.5 }];\nls.forEach((x: Cursor) => { const n: int32 = x.column; console.log(n); });",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.slice();",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.filter((x) => x.column > 1);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = [...ls];",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.map((x) => x);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.concat(ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor | undefined = ls.find((x) => x.column > 1);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Loose>();\nm.set(\"a\", l);\nconst r: Cursor[] = [...m.values()];",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst see = (x: Cursor): void => { console.log(x.column); };\nls.forEach(see);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst take = (x: Cursor): number => x.column;\nls.map(take);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst by = (a: Cursor, b: Cursor): number => a.column - b.column;\nls.sort(by);",
+        "const l: Loose = { column: 1.5 };\nconst c: Cursor = { column: 1 };\nObject.assign(c, l);",
+        "const l: Loose = { column: 1.5 };\nconst c: Cursor = { ...l };",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst d: Record<string, Loose> = { a: l };\nconst r: Cursor[] = Object.values(d);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = Array.from(ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst n: Loose[][] = [ls];\nconst r: Cursor[] = n.flat();",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst c: Cursor = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor = ls.find((x) => x.column > 1) ?? { column: 1 };",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nclass B { at: Cursor = { column: 0 }; set to(v: Cursor) { this.at = v; } }\nnew B().to = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ninterface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst w: LooseDoc = { at: l };\nconst d: Doc = w;",
+    ])
+}
+
+/// What each argument of [`every_method_argument_is_proven_or_refused`] is
+/// passed to: an own, inherited, interface, overridden, abstract and optional
+/// call, a `super` call, and a plain function.
+const TAKERS: &str = "class C { x: int32 = 0; take(n: int32): void { this.x = n; } put(c: Cursor): void { this.x = c.column; } }\nclass D extends C { take(n: int32): void { super.take(n); } }\nclass E extends C { y: number = 0; }\ninterface V { take(n: int32): void; }\nabstract class A { abstract take(n: int32): void; }\nclass B extends A { x: int32 = 0; take(n: int32): void { this.x = n; } }\nfunction plain(n: int32): int32 { return n; }\nfunction three(): number { return 3; }\nconst c = new C();\nconst d: C = new D();\nconst e = new E();\nconst v: V = c;\nconst a: A = new B();\nconst m: C | undefined = c;\nconst mv: V | undefined = c;\n";
+
+/// The calls that take an int32, with `#` for the argument.
+const TAKES: [&str; 8] = [
+    "c.take(#);",
+    "d.take(#);",
+    "e.take(#);",
+    "v.take(#);",
+    "a.take(#);",
+    "m?.take(#);",
+    "mv?.take(#);",
+    "plain(#);",
+];
+
+/// Each statement has `$` where a call from [`TAKES`] goes; the argument is the
+/// one the prover has to decide.
+fn with_every_call(statements: &[(&str, &str)]) -> Vec<String> {
+    statements
+        .iter()
+        .flat_map(|(statement, argument)| {
+            TAKES.iter().map(move |call| {
+                format!(
+                    "{TAKERS}{}",
+                    statement.replace('$', &call.replace('#', argument))
+                )
+            })
+        })
+        .collect()
+}
+
+/// The argument of a method is checked against its own parameter, not against
+/// the `this` before it, however the method is reached.
+#[test]
+fn a_provable_argument_is_accepted_by_every_kind_of_call() -> Result<(), String> {
+    let programs = with_every_call(&[
+        ("const five = 5;\n$", "five"),
+        (
+            "function f(i: number): void { if (i < 10) { $ } }\nf(1);",
+            "(i | 0)",
+        ),
+        (
+            "function f(i: int32): void { if (i < 10) { $ } }\nf(1);",
+            "i + 1",
+        ),
+        ("for (let i = 0; i < 3; i++) { $ }", "i"),
+        ("for (let i = 3; i > 0; i--) { $ }", "i"),
+        ("$", "Math.max(1, 2)"),
+        ("$", "Math.min(\"abc\".length, 7)"),
+        ("$", "[1, 2].length"),
+    ]);
+    all_accepted(&programs.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A record argument is accepted when each int32 property of it is proven.
+#[test]
+fn a_provable_record_argument_is_accepted() -> Result<(), String> {
+    let programs = [
+        "class Sub { column: int32 = 1; }\nclass Subber extends Sub { more: number = 0.5; }\nc.put(new Subber());",
+        "interface More { column: int32; label: string; }\nconst more: More = { column: 1, label: \"a\" };\nc.put(more);",
+        "function f(up: boolean): void { c.put(up ? { column: 1 } : { column: 2 }); }\nf(true);",
+        "function f(p: Cursor | undefined): void { c.put(p ?? { column: 2 }); }\nf(undefined);",
+    ]
+    .map(|statement| format!("{TAKERS}{statement}"));
+    all_accepted(&programs.each_ref().map(String::as_str))
+}
+
+/// A fraction, or a `number` nothing is known about, is refused by every kind
+/// of call: main cut `1.5` to `1` in all but the first and last.
+#[test]
+fn an_unproven_argument_is_refused_by_every_kind_of_call() -> Result<(), String> {
+    let programs = with_every_call(&[
+        ("$", "1.5"),
+        ("$", "three()"),
+        ("for (let i = 0.5; i < 3; i++) { $ }", "i"),
+        ("for (let i = 0; i < 3; i += 0.5) { $ }", "i"),
+        (
+            "for (let i = 0; i < 3; i++) { if (i > 1) { i = three(); } $ }",
+            "i",
+        ),
+        (
+            "for (let i = 0; i < 3; i++) { if (i > 1) { [i] = [1.5]; } $ }",
+            "i",
+        ),
+        ("$", "Math.max(1, three())"),
+        ("$", "Math.max()"),
+    ]);
+    all_refused(&programs.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The diagnostic codes of `source` after the `Cursor` and `Loose` interfaces.
+fn cursor_codes(source: &str) -> Result<Vec<&'static str>, String> {
+    let program = format!(
+        "import type {{ int32 }} from \"bun\";\ninterface Cursor {{ column: int32; }}\ninterface Loose {{ column: number; }}\n{source}\n"
+    );
+    let mut ctx = HirCtx::new();
+    Ok(match lower_checked(&[("main.ts", &program)], &mut ctx)? {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|error| error.code).collect(),
+    })
+}
+
+/// Every program lowers; the failure lists each that does not.
+fn all_accepted(sources: &[&str]) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for source in sources {
+        let codes = cursor_codes(source)?;
+        if !codes.is_empty() {
+            wrong.push(format!("{source}\n  got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// Every program has one diagnostic, about an int32.
+fn all_refused(sources: &[&str]) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for source in sources {
+        let codes = cursor_codes(source)?;
+        if !matches!(codes[..], [code] if code.starts_with("smelt::int32-")) {
+            wrong.push(format!("{source}\n  got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// A product past `2^53` is rounded, so its exact bounds prove nothing about
+/// what is computed from it. The bounds used to overflow the prover's integers:
+/// a debug compiler panicked, a release one took the wrapped bounds as a proof.
+#[test]
+fn a_product_past_the_exact_range_proves_nothing() -> Result<(), String> {
+    assert_rejected(
+        "import type { int32 } from \"bun\";\nfunction f(x: number): number {\n  const a: int32 = ((x & 1) * 4294967296 * 4294967296 * 4294967296 * 4294967296) % 7;\n  return a;\n}\nconsole.log(f(1));\n",
+        "smelt::int32-unproven",
+        "'a' is an 'int32', and the compiler cannot prove that this value is one: a remainder can be -0 or NaN. Convert it with '| 0'.",
+    )
+}
+
+/// `1 ** NaN` is `NaN` in JavaScript, and `1` in IEEE `pow`.
+#[test]
+fn one_to_the_nan_is_not_an_int32() -> Result<(), String> {
+    assert_rejected(
+        "import type { int32 } from \"bun\";\nconst x: int32 = 1 ** (0 / 0);\nconsole.log(x);\n",
+        "smelt::int32-not-int32",
+        "'x' is an 'int32', and '1 ** (0 / 0)' is not: it is NaN.",
     )
 }

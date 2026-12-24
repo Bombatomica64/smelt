@@ -440,6 +440,7 @@ macro_rules! define_closure_carrying_operands {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => Vec::new(),
                 $(Rvalue::$name $({ $($field: _,)* })? => Vec::new(),)*
             }
