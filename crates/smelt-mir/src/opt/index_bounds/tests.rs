@@ -691,3 +691,14 @@ fn list_made_with_another_length_stays_total() {
         assert_marks(body, 0, 0);
     }
 }
+
+/// Negative control: an object behind `any` has any `length`, a negative one
+/// included, which `Array.from` takes as 0.
+#[test]
+fn length_of_an_erased_value_is_not_an_integer() {
+    assert_proven(
+        "export function run(v: any): number { const zs: number[] = Array.from({ length: v.length }); let s = 0; for (let i = 0; i < v.length; i++) { zs[i] = i; s += zs[i]; } return s; }\n",
+        "run",
+        0,
+    );
+}

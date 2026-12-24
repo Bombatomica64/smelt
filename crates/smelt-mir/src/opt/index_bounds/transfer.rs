@@ -934,14 +934,23 @@ impl Vars {
 }
 
 /// The `number` temporaries that only ever hold an integer within `2^53`, and
-/// whether it is never negative: every definition is a `FixedInt` local, a length
-/// or an integral constant. One a closure shares is left out.
+/// whether it is never negative: every definition is a `FixedInt` local, the length
+/// of a string or a collection, or an integral constant. One a closure shares is left out.
 fn whole_temporaries(
     locals: &[LocalDecl],
     blocks: &[BasicBlock],
     types: &TypeInterner,
     vars: &Vars,
 ) -> Vec<(LocalId, bool)> {
+    // An erased value answers whatever its `length` property is.
+    let is_counted = |local: LocalId| {
+        matches!(
+            locals
+                .get(local.index())
+                .and_then(|decl| types.get(decl.ty)),
+            Some(Type::String | Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Dict(..))
+        )
+    };
     // What each temporary has been seen to hold: `None` when it may be anything.
     let mut seen: HashMap<LocalId, Option<bool>> = HashMap::new();
     let mut define = |local: LocalId, never_negative: Option<bool>| {
@@ -955,7 +964,7 @@ fn whole_temporaries(
             };
             let assigned = match statement {
                 Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                    whole_value(value, vars)
+                    whole_value(value, vars, is_counted)
                 }
                 Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
             };
@@ -998,9 +1007,9 @@ fn whole_temporaries(
     clippy::wildcard_enum_match_arm,
     reason = "only the listed forms are integers; any other or future Rvalue may be any number"
 )]
-fn whole_value(value: &Rvalue, vars: &Vars) -> Option<bool> {
+fn whole_value(value: &Rvalue, vars: &Vars, is_counted: impl Fn(LocalId) -> bool) -> Option<bool> {
     match value {
-        Rvalue::Len { .. } => Some(true),
+        Rvalue::Len { operand } => operand.local().is_some_and(is_counted).then_some(true),
         Rvalue::Use(Operand::Const(constant)) => {
             integral_constant(constant).map(|integer| integer >= 0)
         }
