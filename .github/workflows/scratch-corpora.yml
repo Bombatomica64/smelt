@@ -1,0 +1,35 @@
+name: Scratch corpora
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ 'scratch/corpora/**' ]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [ remeda, radash, ts-pattern, date-fns, hono, es-toolkit ]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: tools
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/instance-views
+          path: code
+      - run: |
+          cp -a code/. . && rm -rf code
+          . tools/scratch/corpora/runs
+          gh run download $BASE -R $GITHUB_REPOSITORY -n bin-base -D bins/base
+          gh run download $MINE -R $GITHUB_REPOSITORY -n bin-h -D bins/mine
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: ./.github/actions/corpus-checkout
+        with:
+          name: ${{ matrix.library }}
+      - run: python3 tools/scratch/corpora/same.py ${{ matrix.library }}
