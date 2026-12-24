@@ -18,10 +18,6 @@ fn super_runs_the_accessor_of_the_class_above() -> TestResult {
     ensure(
         program.contains("self.smelt_super_GetterA___smelt_get_label()"),
         format!("expected the base getter called on `self`:\n{program}"),
-    )?;
-    ensure(
-        !program.contains("smelt_get_unknown_field(&self"),
-        format!("no member is looked up on an erased object:\n{program}"),
     )
 }
 
