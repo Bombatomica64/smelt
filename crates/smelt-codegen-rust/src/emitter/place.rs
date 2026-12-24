@@ -1521,9 +1521,14 @@ impl FunctionEmitter<'_> {
         {
             let field_name = self.symbol_source_name(field)?;
             let base_text = self.local_value(base)?;
-            // A concrete-union receiver stores a tagged enum; project it
-            // back to `SmeltUnknown` before the erased-object field match.
-            let scrutinee = self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?;
+            // A concrete-union receiver stores a tagged enum, and one of a type
+            // parameter this scope spells as a Rust generic is opaque: the
+            // erased-object field match reads the erased copy of either.
+            let receiver = Operand::Copy(Place::Local(base));
+            let scrutinee = match self.lifted_param_copy(&receiver)? {
+                Some(copy) => copy,
+                None => self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?,
+            };
             if let Some(read) = self.erased_member_field_read_expr(&scrutinee, field_name)? {
                 return Ok(read);
             }
