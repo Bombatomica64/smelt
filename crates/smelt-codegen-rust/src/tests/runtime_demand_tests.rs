@@ -333,3 +333,20 @@ console.log(text("a"));
     assert!(narrowed.contains("fn smelt_throw_union_arm"), "{narrowed}");
     assert!(narrowed.contains("struct SmeltPanic"), "{narrowed}");
 }
+
+/// `typeof` of an optional object, function or element is written from its
+/// presence, so it demands no erased carrier; an optional whose spelling the
+/// value decides demands the carrier it is erased through.
+#[test]
+fn typeof_of_an_optional_demands_the_carrier_only_where_the_value_decides() {
+    for fixed in [
+        "class P { name = 'x'; } export function f(p: P | undefined): string { return typeof p; }",
+        "interface Q { name: string } export function f(q?: Q): string { return typeof q; }",
+        "export function f(g: (() => void) | undefined): string { return typeof g; }",
+        "class P { name = 'x'; } export function f(ps: P[]): string { return typeof ps[9]; }",
+    ] {
+        assert!(!demand_of(fixed).has(Need::Unknown), "{fixed}");
+    }
+    let decided = "interface C { (): void; tag: string } export function f(c: C | undefined): string { return typeof c; }";
+    assert!(demand_of(decided).has(Need::Unknown), "{decided}");
+}

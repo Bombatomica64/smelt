@@ -300,10 +300,9 @@ impl FunctionEmitter<'_> {
         // `T | undefined` with a concrete `T` whose `typeof` is fixed is
         // decided by presence alone: `"undefined"` when absent, `T`'s spelling
         // otherwise. Only an inner type whose spelling depends on the value
-        // (erased, generic, a union, a function-or-object class) goes through
-        // the erased helper.
+        // (`classify::fixed_typeof`) goes through the erased helper.
         if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
-            && let Some(kind) = self.static_typeof_text(inner)
+            && let Some(kind) = crate::classify::fixed_typeof(self.mir, inner)
         {
             // `typeof null` is `"object"`.
             let absent = absence.unknown_kind().typeof_name();

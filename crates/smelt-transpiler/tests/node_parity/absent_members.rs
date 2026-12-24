@@ -157,3 +157,14 @@ fn list_shorter_after_a_test() -> TestResult {
 fn absent_hand_over() -> TestResult {
     verify_decided_difference("absent_hand_over")
 }
+
+/// `typeof` of an optional class instance, shape, function, enum or date is
+/// answered from its presence, without an erased copy.
+#[test]
+fn typeof_optional_values() -> TestResult {
+    let program = verified_program("typeof_optional_values", &[])?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a `typeof` of a typed optional needs no erased carrier:\n{program}"),
+    )
+}

@@ -1213,6 +1213,39 @@ pub(crate) fn record_field_type(
         .map(|candidate| candidate.ty)
 }
 
+/// The `typeof` spelling every present value of `ty` has, when the type alone
+/// decides it. `None` leaves the question to the value: an erased, generic,
+/// optional or union type, a future, and a record that carries a call
+/// signature. The emitter and the runtime-demand scan both ask here, so a
+/// `typeof` written without the erased carrier never demands it, and one that
+/// needs it always does.
+pub(crate) fn fixed_typeof(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static str> {
+    let declared = mir.types.get(ty)?;
+    if matches!(declared, Type::Future(_)) {
+        return None;
+    }
+    if let Type::Class { name, .. } = declared {
+        // A constructor held as a value, of the host or of the program.
+        if mir.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
+            || mir
+                .class_named(*name)
+                .is_some_and(|class| class.statics_of.is_some())
+        {
+            return Some(smelt_hir::UnknownKind::Function.typeof_name());
+        }
+        let call = smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
+        if record_fields(mir, *name)
+            .iter()
+            .any(|field| mir.symbols.get(field.name) == Some(call))
+        {
+            return None;
+        }
+    }
+    declared
+        .runtime_kind()
+        .map(smelt_hir::UnknownKind::typeof_name)
+}
+
 /// The property spelled `key` in source of the record type named `record`.
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {

@@ -1766,6 +1766,7 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        self.scan_optional_typeof(mir, locals, value);
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
@@ -2337,6 +2338,24 @@ impl RuntimeDemand {
             Operand::Copy(_) | Operand::Move(_) => false,
         };
         if !(typed(lhs) && typed(rhs)) {
+            self.add(Need::Unknown);
+        }
+    }
+
+    /// A `typeof` of an optional whose present value's type does not fix the
+    /// spelling is taken of the erased value; any other is written from the
+    /// presence alone (`crate::classify::fixed_typeof`).
+    fn scan_optional_typeof(&mut self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) {
+        let Rvalue::TypeofValue { value: operand } = value else {
+            return;
+        };
+        let ty = match operand.place() {
+            Some(Place::Local(local)) => local_type(locals, *local),
+            _ => crate::place_types::operand_ty(mir, locals, operand),
+        };
+        if let Some(&Type::Optional(inner, _)) = ty.and_then(|declared| mir.types.get(declared))
+            && crate::classify::fixed_typeof(mir, inner).is_none()
+        {
             self.add(Need::Unknown);
         }
     }
