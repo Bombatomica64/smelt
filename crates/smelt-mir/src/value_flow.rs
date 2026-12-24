@@ -177,8 +177,12 @@ pub fn for_each_operand_flow(
             }
         }
         match &block.terminator {
-            Some(Terminator::Call { callee, args, .. }) => {
-                let args: &[Operand] = args;
+            Some(Terminator::Call {
+                callee,
+                args: passed,
+                ..
+            }) => {
+                let args: &[Operand] = passed;
                 let static_params = |function: &FuncId| -> Vec<TypeId> {
                     usize::try_from(function.0)
                         .ok()

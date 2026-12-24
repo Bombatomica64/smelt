@@ -39,14 +39,14 @@ impl BodyAnalyses {
             .get_or_init(|| {
                 smelt_mir::analyze_list_escapes(mir)
                     .into_iter()
-                    .filter_map(|body| {
-                        let owned = body
+                    .filter_map(|escapes| {
+                        let owned = escapes
                             .locals
                             .iter()
                             .filter(|fact| fact.class.is_frame_owned())
                             .map(|fact| fact.local)
                             .collect::<HashSet<_>>();
-                        (!owned.is_empty()).then_some((body.key, owned))
+                        (!owned.is_empty()).then_some((escapes.key, owned))
                     })
                     .collect()
             })
