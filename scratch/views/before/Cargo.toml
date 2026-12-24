@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "e2e"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ryu-js = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
