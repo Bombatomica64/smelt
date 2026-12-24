@@ -269,13 +269,15 @@ impl ModuleBuilder<'_> {
             // Anything goes into an `Any`, and an `Any` is accepted anywhere
             // and checked where it is read ([`Self::at_dynamic_slot`]).
             (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
-            (Some(Type::PyInt), Some(Type::Bool)) => true,
+            // A `bool` is an `int`, and either one goes where a `float` is
+            // declared, as the `float` it equals ([`Self::number_at_slot`]).
+            (Some(Type::PyInt), Some(Type::Bool)) | (Some(Type::Float), Some(Type::Bool | Type::PyInt)) => true,
             (Some(Type::Optional(inner, _)), value_ty) => {
-                value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
+                value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner) || self.has_int_at_float(value, target)
             }
             (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
-                let bool_at_int = target_ty == Some(&Type::PyInt) && types.get(*arm) == Some(&Type::Bool);
-                !bool_at_int && self.is_value_of(*arm, target)
+                let widens = self.number_part(target, *arm).is_some() && target_ty != Some(&Type::Float);
+                !widens && self.is_value_of(*arm, target)
             }),
             (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
             (
@@ -288,12 +290,22 @@ impl ModuleBuilder<'_> {
 
     /// `expr` lowered as a value stored in a container whose items have type
     /// `target` (`xs.append(3)` on a `list[int | str]`), refused with
-    /// `mismatch` when it is no such value. It keeps its own type here; the
-    /// code generator converts it to the item's.
+    /// `mismatch` when it is no such value. It keeps its own type here, a
+    /// number in a `float` slot aside; the code generator converts it to the
+    /// item's.
     fn stored_value(&mut self, expr: &Expr, target: TypeId, mismatch: &'static str, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expr, body, Some(target))?;
         if !self.is_value_of(Self::expr_ty(body, value), target) {
             return Err(SmeltError::unsupported(self.span(expr.range()), mismatch));
+        }
+        self.float_at_slot(value, target, body)
+    }
+
+    /// `value`, with each `int` and `bool` of it as the `float` a slot of type
+    /// `slot` declares; the code generator converts everything else.
+    pub(crate) fn float_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if self.has_int_at_float(Self::expr_ty(body, value), slot) {
+            return self.numbers_at_slot(value, slot, body);
         }
         Ok(value)
     }
