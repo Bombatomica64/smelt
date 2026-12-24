@@ -388,10 +388,9 @@ impl FunctionEmitter<'_> {
         let dominators = &self.dominator_tree().dominators;
         self.predecessors()
             .get(block.index())
-            .is_some_and(|sources| {
-                let mut sources = sources.iter();
-                sources.any(|source| dominators.dominates(block.index(), *source))
-            })
+            .into_iter()
+            .flatten()
+            .any(|source| dominators.dominates(block.index(), *source))
     }
 
     /// Whether every path from the entry to `block` passes `dominator` (a block

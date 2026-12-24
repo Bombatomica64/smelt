@@ -148,7 +148,7 @@ fn a_block_that_does_not_exist_is_ignored() {
     let graph = FlowGraph::new(0, vec![vec![7, 1], vec![]]);
     assert_eq!(graph.reverse_post_order(), [0, 1]);
     let nowhere = FlowGraph::new(5, vec![vec![1], vec![]]);
-    assert_eq!(nowhere.reverse_post_order(), [] as [usize; 0]);
+    assert_eq!(nowhere.reverse_post_order().first(), None);
     assert!(!nowhere.dominators().reached(0));
 }
 
