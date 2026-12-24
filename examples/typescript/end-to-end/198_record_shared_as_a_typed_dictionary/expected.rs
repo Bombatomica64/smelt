@@ -6627,7 +6627,7 @@ pub(crate) fn double(mut sizes: &mut SmeltRecord<JsString, f64>) -> () {
     _smelt_tmp_4 = _smelt_tmp_2.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    key = _smelt_tmp_2.get(_smelt_tmp_3).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_2[_smelt_tmp_3].clone();
     _smelt_tmp_6 = sizes.clone().get(&key.clone());
     _smelt_tmp_7 = _smelt_tmp_6.unwrap_or(f64::NAN);
     _smelt_tmp_8 = _smelt_tmp_7 * 2.0;

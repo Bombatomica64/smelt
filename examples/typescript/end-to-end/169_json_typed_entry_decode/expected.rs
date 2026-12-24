@@ -6879,7 +6879,7 @@ pub(crate) fn count_nodes(tree: Tree) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    child = _smelt_tmp_3.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| Default::default());
+    child = _smelt_tmp_3.borrow()[_smelt_tmp_4].clone();
     let _smelt_tmp_7: f64 = count_nodes(child);
     total = total + _smelt_tmp_7;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;

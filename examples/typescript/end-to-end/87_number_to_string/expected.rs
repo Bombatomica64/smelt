@@ -5482,7 +5482,7 @@ fn main() {
     _smelt_tmp_9 = values.len();
     _smelt_tmp_10 = _smelt_tmp_8 < _smelt_tmp_9;
     if !(_smelt_tmp_10) { break; }
-    value = values.borrow().get(_smelt_tmp_8).cloned().unwrap_or_else(|| smelt_number_hole());
+    value = values.borrow()[_smelt_tmp_8];
     _smelt_tmp_11 = JsString::new() + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_12 = _smelt_tmp_11 + &JsString::from("|");
     _smelt_tmp_13 = JsString::from(smelt_number_to_string(value));

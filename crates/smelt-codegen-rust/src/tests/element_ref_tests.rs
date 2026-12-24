@@ -50,7 +50,9 @@ export function grow(xs: {{ v: number }}[]): number {{
     ));
     let body = emitted_function_body(&source, "fn sum_by<");
     assert!(
-        body.contains("get_value(&({ let smelt_element = items.borrow().get(i).cloned()"),
+        body.contains(
+            "get_value(&({ let smelt_element = items.borrow()[i].clone(); smelt_element })"
+        ),
         "{body}"
     );
     assert!(!body.contains(".element_ref("), "{body}");
