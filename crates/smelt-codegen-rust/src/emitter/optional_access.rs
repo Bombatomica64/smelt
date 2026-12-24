@@ -111,7 +111,7 @@ impl FunctionEmitter<'_> {
             receiver_ty,
             field,
         )?;
-        Ok((read, self.field_access_type(receiver_ty, field)?))
+        self.settled_read(read, self.field_access_type(receiver_ty, field)?)
     }
 
     /// The type a read of `field` answers when a getter of `receiver_ty` runs.

@@ -177,6 +177,7 @@ mod host_module;
 mod http_server;
 mod in_bounds;
 pub(crate) mod inherited_render;
+mod instance_absence;
 mod instance_of;
 mod json_decode;
 mod list;

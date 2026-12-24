@@ -48,6 +48,7 @@ mod mutating_calls;
 mod narrowed_optionals;
 mod narrowed_places;
 mod null_type_arguments;
+mod nullable_instances;
 mod number_text;
 mod one_type_argument_per_call;
 mod operand_order;

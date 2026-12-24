@@ -9,7 +9,6 @@
 //! on another adapter.
 
 use super::*;
-use crate::generic_bindings::substitute_existing_type;
 
 impl FunctionEmitter<'_> {
     /// Returns whether `source` can be coerced before wrapping into `Option`.
@@ -397,7 +396,7 @@ impl FunctionEmitter<'_> {
                 let stored_erased = self.union_member_is_type_param(field.ty);
                 field.ty = match self.existing_type_id(Type::Unknown) {
                     Some(unknown) if stored_erased => unknown,
-                    _ => substitute_existing_type(self.mir, field.ty, &substitutions),
+                    _ => self.substitute_type_params_late(field.ty, &substitutions),
                 };
                 field
             })
