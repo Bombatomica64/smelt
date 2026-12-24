@@ -283,6 +283,8 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// Python's `range` as a loop walks it (`py_range.rs`).
+    PyRange,
     /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
     PyMemo,
     /// A Python value of no static type, `SmeltPyValue`: what an `Any` or an
@@ -576,6 +578,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
+    (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1652,6 +1655,7 @@ impl RuntimeDemand {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
+            ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),

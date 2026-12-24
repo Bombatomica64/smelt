@@ -2301,6 +2301,31 @@ mod py_int_family {
         assert_eq!(SmeltPyInt::from(255_i64).bit_length(), SmeltPyInt::from(8_i64));
         assert_eq!(SmeltPyInt::from(-2_i64).abs(), SmeltPyInt::from(2_i64));
     }
+
+    #[test]
+    fn a_walked_range_has_the_numbers_of_the_listed_one() {
+        let near = |text: &str| (-3_i64..=3).map(|offset| &int(text) + &SmeltPyInt::from(offset)).collect::<Vec<_>>();
+        let steps = ["-4", "-1", "1", "3", "9223372036854775807", "-9223372036854775808", "18446744073709551616"].map(int);
+        for text in ["0", "9223372036854775807", "-9223372036854775808", "36893488147419103232"] {
+            for (start, limit) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |limit| (start.clone(), limit))) {
+                for step in &steps {
+                    let mut listed = SmeltPyInt::range_values(&start, &limit, step);
+                    let walk = |range: &SmeltPyRange| std::iter::from_fn(|| range.has_next().then(|| range.next())).collect::<Vec<_>>();
+                    let backwards = SmeltPyRange::new(&start, &limit, step).reversed();
+                    assert_eq!(walk(&SmeltPyRange::new(&start, &limit, step)), listed, "range({start}, {limit}, {step})");
+                    listed.reverse();
+                    assert_eq!(walk(&backwards), listed, "reversed(range({start}, {limit}, {step}))");
+                }
+            }
+        }
+        let full = SmeltPyRange::new(&int("-9223372036854775808"), &int("9223372036854775807"), &int("1"));
+        let backwards = full.reversed();
+        assert_eq!([backwards.next(), backwards.next()], ["9223372036854775806", "9223372036854775805"].map(int));
+        assert_eq!([full.next(), full.next()], ["-9223372036854775808", "-9223372036854775807"].map(int));
+        let endless = SmeltPyRange::new(&int("0"), &int("1208925819614629174706176"), &int("1"));
+        assert_eq!((endless.reversed().next(), endless.next()), (int("1208925819614629174706175"), int("0")));
+        assert!(SmeltPyRange::checked(&int("0"), &int("3"), &int("0")).is_err());
+    }
 }
 
 /// Python `round`, `str` methods and format specs: what `python3` answers.

@@ -1,13 +1,14 @@
 //! Operations on Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and on the `range` a loop walks.
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
-//! `py_collections.rs`), so an operation on one is selected statically, as a
-//! `HeadersOp` is: the frontend proves the receiver's class and the operand
-//! types, and the backend writes one method call. A variant names the RUST
-//! method and its calling convention, not a Python spelling: `items` on a
-//! deque (its elements) and on a mapping (its pairs) are one variant, because
-//! the call text is the same and the frontend gives each its own result type.
+//! `py_collections.rs`, `py_range.rs`), so an operation on one is selected
+//! statically, as a `HeadersOp` is: the frontend proves the receiver's class
+//! and the operand types, and the backend writes one method call. A variant
+//! names the RUST method and its calling convention, not a Python spelling:
+//! `items` on a deque (its elements) and on a mapping (its pairs) are one
+//! variant, because the call text is the same and the frontend gives each its
+//! own result type.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,11 @@ pub enum PyCollectionCtor {
     DefaultDict,
     /// `OrderedDict(pairs)`: `[pairs: list[tuple[K, V]]]`.
     OrderedDict,
+    /// `range(start, stop, step)` with a nonzero step: three `int`s.
+    Range,
+    /// `range(start, stop, step)` with any step: three `int`s; a zero step
+    /// raises `ValueError`.
+    RangeChecked,
 }
 
 impl PyCollectionCtor {
@@ -33,15 +39,19 @@ impl PyCollectionCtor {
     #[must_use]
     pub const fn rust_name(self) -> &'static str {
         match self {
-            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict => "new",
+            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict | Self::Range => {
+                "new"
+            }
+            Self::RangeChecked => "checked",
             Self::CounterFromCounts => "from_counts",
         }
     }
 
-    /// Whether building the container can raise (only a negative deque bound).
+    /// Whether building the container can raise (a negative deque bound, a zero
+    /// range step).
     #[must_use]
     pub const fn fallible(self) -> bool {
-        matches!(self, Self::Deque)
+        matches!(self, Self::Deque | Self::RangeChecked)
     }
 
     /// The operation's `dump` spelling.
@@ -53,6 +63,8 @@ impl PyCollectionCtor {
             Self::CounterFromCounts => "counter_from_counts",
             Self::DefaultDict => "defaultdict",
             Self::OrderedDict => "ordered_dict",
+            Self::Range => "range",
+            Self::RangeChecked => "range_checked",
         }
     }
 }
@@ -158,6 +170,12 @@ pub enum PyCollectionMethod {
     PopItem,
     /// `od.move_to_end(k, last)`: `[key, bool]`, `KeyError` when missing.
     MoveToEnd,
+    /// Whether a `range` being walked has a number left: `[]`, a `bool`.
+    RangeHasNext,
+    /// The next number of a `range` that has one left: `[]`.
+    RangeNext,
+    /// `reversed(r)` of a `range`: `[]`, a new range.
+    Reversed,
 }
 
 impl PyCollectionMethod {
@@ -204,6 +222,9 @@ impl PyCollectionMethod {
             Self::GetItem => "get_item",
             Self::PopItem => "popitem",
             Self::MoveToEnd => "move_to_end",
+            Self::RangeHasNext => "has_next",
+            Self::RangeNext => "next",
+            Self::Reversed => "reversed",
         }
     }
 
@@ -278,6 +299,8 @@ impl PyCollectionMethod {
                 | Self::Plus
                 | Self::Minus
                 | Self::GetItem
+                | Self::RangeHasNext
+                | Self::Reversed
         )
     }
 }
