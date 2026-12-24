@@ -809,7 +809,7 @@ impl ModuleBuilder<'_> {
         let ExprKind::ListIterator { op, list } = fresh.kind else {
             return None;
         };
-        if op == ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
+        if op == smelt_hir::ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
             return Some(list);
         }
         let span = fresh.span;

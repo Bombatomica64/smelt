@@ -344,7 +344,7 @@ impl FunctionEmitter<'_> {
         let list = |method: String| -> Result<(RustExpr, TypeId), EmitError> {
             let items = self.operand_expr(generator)?.postfix(method);
             Ok((
-                RustExpr::atom(format!("SmeltList::new({items})")),
+                RustExpr::atom(format!("SmeltList::new({})", items.delimited())),
                 self.type_id(Type::List(yield_ty))?,
             ))
         };
