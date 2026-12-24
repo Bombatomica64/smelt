@@ -138,7 +138,6 @@ fn insert (FuncId(2)) -> None throws
     goto bb9
   bb13:
     %22[copy %3] = copy %23
-    %2.field4 = move %22
     %4 = move %23
     goto bb6
   bb14:
@@ -275,11 +274,9 @@ fn add (FuncId(6)) -> None throws
     switch move %28 ? bb9 : bb10
   bb3:
     %7[copy %1] = move %8
-    %0.field12 = move %7
     %9 = copy %0.field13
     %10 = {}
     %9[copy %1] = move %10
-    %0.field13 = move %9
     %11 = copy %0.field13?.["ALL"]
     %12 = {}
     %13 = move %11 ?? move %12
@@ -323,24 +320,17 @@ fn add (FuncId(6)) -> None throws
   bb13:
     %38 = copy %0.field13
     %39 = present copy %38[copy %1] else "Cannot read properties of undefined"
-    %40 = present copy %39[copy %2] else "Cannot read properties of undefined (reading 'push')"
-    %38[copy %1] = copy %39
-    %0.field13 = move %38
-    %41 = list_push copy %40, move %3
-    %39[copy %2] = move %40
+    %41 = dict_entry_push copy %39[copy %2], move %3 else "Cannot read properties of undefined (reading 'push')"
     %42 = copy %0.field14
     %43 = move %1 + " "
     %44 = move %43 + move %2
-    %45 = list_push copy %42, move %44
-    %0.field14 = move %42
+    %45 = list_push move %42, move %44
     return undefined
   bb14:
     %35 = copy %0.field13
     %36 = present copy %35[copy %1] else "Cannot set properties of undefined"
     %37 = []
     %36[copy %2] = move %37
-    %35[copy %1] = move %36
-    %0.field13 = move %35
     goto bb13
 
 fn new (FuncId(7)) -> Router

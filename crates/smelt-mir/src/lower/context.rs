@@ -604,7 +604,7 @@ impl<'hir> LoweringCtx<'hir> {
 /// The free-function twin of [`LoweringCtx::source_language`], which cannot be
 /// used while the `MirFunction` is still being built: both body constructors
 /// need the answer before a `LoweringCtx` exists.
-fn language_of(
+pub(super) fn language_of(
     languages: &HashMap<smelt_hir::FileId, smelt_hir::Language>,
     span: Span,
 ) -> smelt_hir::Language {

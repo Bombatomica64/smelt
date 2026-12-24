@@ -181,6 +181,5 @@ closure ClosureId(0) -> None
     %3 = copy %0.field23
     %4 = copy %3.field21 + 1.0
     %2.field21 = move %4
-    %0.field23 = move %2
     return undefined
 

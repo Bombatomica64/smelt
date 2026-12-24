@@ -35,6 +35,8 @@ mod expr;
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
+/// The order in which one operation evaluates its operands.
+mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
@@ -149,41 +151,52 @@ impl LoweringFacts {
 /// Mapping from HIR function-item ids to their assigned MIR [`FuncId`]s.
 type FunctionIds = HashMap<smelt_hir::ItemId, FuncId>;
 
-/// Original place and temporary local used for collection mutation writeback.
-///
-/// The third field is the place's own type when the receiver was asserted at
-/// another one (`(xs as number[]).push(9)` on an `unknown[]`): the temporary
-/// is then a converted copy, and the writeback replaces the place's elements
-/// in place rather than rebinding it (see `write_back_mutation_receiver`).
-type MutationWriteback = Option<(Place, LocalId, Option<TypeId>)>;
+/// Where the temporary a collection mutation ran on is stored back to.
+struct MutationWriteback {
+    /// The place the temporary was read from.
+    place: Place,
+    /// The temporary.
+    local: LocalId,
+    /// The place's own type when the receiver was asserted at another one
+    /// (`(xs as number[]).push(9)` on an `unknown[]`): the temporary can then be
+    /// a converted copy (see `write_back_mutation_receiver`).
+    asserted_from: Option<TypeId>,
+    /// The copies the place itself is rooted in.
+    outer: PlaceWritebacks,
+}
 
 /// Lowered collection mutation receiver and its optional writeback.
-type LoweredMutationReceiver = (Operand, MutationWriteback);
+type LoweredMutationReceiver = (Operand, Option<MutationWriteback>);
 
-/// Copies of PROJECTED assignment receivers that a place write must commit back,
-/// outermost first.
+/// Copies of PROJECTED assignment receivers a place write may have to commit
+/// back, outermost first.
 ///
-/// A MIR place is rooted at a local, so `a.b[i] = v` materializes `a.b` into a
-/// temporary and writes through that. Whether the write reaches `a` then depends
-/// on the receiver's REPRESENTATION: a Smelt collection handle (`SmeltList`,
-/// `SmeltRecord`, a reference class) shares its storage across clones, so the
-/// write lands in the original, while a value representation (a plain
-/// `HashMap`/`Vec` field, a value-class struct) is deep-copied and the write is
-/// silently lost -- with no rustc error, because the generated code type-checks
-/// perfectly. MIR cannot tell the two apart: which Rust type a `Dict`/`List`
-/// becomes is a codegen representation choice.
+/// A MIR place is rooted at a local, so `a.b[i] = v` copies `a.b` into a
+/// temporary and writes through that. A shared handle
+/// ([`crate::shared_storage::is_shared_handle`]) takes the write in the storage
+/// `a.b` shares with it, and must NOT be stored back: `v` may have put another
+/// object into `a.b`, which the store would undo. A plain value (a tuple) took
+/// the write in the copy alone, so the copy is stored back into the place it was
+/// read from. Each level of a nested receiver (`a.b.c[i] = v`) has one entry;
+/// they are committed innermost first, up to the first handle, which everything
+/// outside it already shares.
 ///
-/// So the assignment path does what the collection-mutation path already does
-/// (`lower_mutation_receiver`): it records the projection it copied and stores
-/// the temporary back through it once the write has been emitted. Correct for
-/// both representations -- committing a handle stores an equal handle, and
-/// committing a value commits the copy -- and it needs no answer to the
-/// representation question. Nested receivers (`a.b.c[i] = v`) push one entry per
-/// level and are replayed INNERMOST FIRST, so each level commits into a base
-/// that is itself still live.
-///
-/// See `hono-h31-projected-receiver-writeback.md` (in git history).
+/// A read that converts what it hands out ([`ReadConversion`])
+/// gives a copy even of a handle, so that copy is stored back too.
 type PlaceWritebacks = Vec<(WritebackTarget, LocalId)>;
+
+/// Whether reading a field or an element converts it, so that the handle read is
+/// a copy of the object and not the object itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadConversion {
+    /// The read answers the stored handle.
+    Never,
+    /// It depends on the object ([`crate::shared_storage::may_be_view`]).
+    ThroughView,
+    /// An erased value converts what it hands out: a plain object is erased
+    /// anew on each read, and a typed read rebuilds the container.
+    Always,
+}
 
 /// Where a receiver copy commits back to once the write through it is done.
 #[derive(Debug, Clone)]
@@ -295,7 +308,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .map(|module| (module.source.file, module.source.path.clone()))
         .collect();
-    let volatile = volatile_locals::VolatileLocals::of(krate);
+    let languages = index_source_languages(krate);
+    let volatile =
+        volatile_locals::VolatileLocals::of(krate, |span| context::language_of(&languages, span));
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
@@ -350,7 +365,6 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .filter_map(|item| item_functions.get(item).copied())
         .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
-    let languages = index_source_languages(krate);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
         item_functions: &item_functions,

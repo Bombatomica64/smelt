@@ -1140,7 +1140,6 @@ impl Stack {
     let mut _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_4: JsString = x + &y;
     let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
-    self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
     let _smelt_tmp_6: f64 = self.0.borrow().items.clone().len() as f64;
     let _smelt_tmp_7: f64 = 100.0 + _smelt_tmp_6;
     return _smelt_tmp_7;
