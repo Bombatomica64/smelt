@@ -360,9 +360,7 @@ fn operand_reads_place(operand: &Operand, place: &Place) -> bool {
 
 /// The block with the given id, if the id is in range.
 fn block_at(function: &MirFunction, block: BlockId) -> Option<&BasicBlock> {
-    function
-        .blocks
-        .get(usize::try_from(block.0).unwrap_or(usize::MAX))
+    function.blocks.get(block.index())
 }
 
 /// Redirect the guard straight at the join and drop the two guard statements.
