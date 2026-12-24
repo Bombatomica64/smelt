@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::resolve::ValueBinding;
 use oxc::ast::ast::{Argument, CallExpression, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -171,9 +172,17 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The initializer of a local that is never assigned again.
+    fn const_initializer(body: &Body, local: smelt_hir::LocalId) -> Option<smelt_hir::ExprId> {
+        let declared = body.locals.get(usize::try_from(local.0).ok()?)?;
+        (!declared.mutable)
+            .then(|| Self::local_initializer(body, local))
+            .flatten()
+    }
+
     /// The source text of a lowered `RegExp`, where its expression fixes it: a
-    /// construction from a literal, read directly or through the identity slot
-    /// a module constant shares.
+    /// construction from a literal, read directly, through the identity slot a
+    /// module constant shares, or through a `const` of the function.
     fn static_regexp_source(&self, regexp: smelt_hir::ExprId, body: &Body) -> Option<String> {
         match &body.expr_at(regexp)?.kind {
             ExprKind::New { args, .. } => match &body.expr_at(*args.first()?)?.kind {
@@ -183,6 +192,9 @@ impl ModuleBuilder<'_> {
             ExprKind::GlobalGet { item } => {
                 let (init_body, value) = self.identity_slot_value(*item)?;
                 self.static_regexp_source(value, init_body)
+            }
+            ExprKind::Local(local) => {
+                self.static_regexp_source(Self::const_initializer(body, *local)?, body)
             }
             _ => None,
         }
@@ -351,7 +363,12 @@ impl ModuleBuilder<'_> {
                 .regexp_literal_match_operand(literal, body)
                 .map(|pattern| Some((pattern, true)));
         }
+        // A local of the constant's name is read as any other local.
         if let Expression::Identifier(identifier) = expression
+            && !matches!(
+                self.resolve_value(identifier.name.as_str()),
+                ValueBinding::Local(_)
+            )
             && let Some(regexp) = self.consts.regexp(identifier.name.as_str()).cloned()
         {
             let span = self.span(identifier.span.start, identifier.span.end);
@@ -882,10 +899,11 @@ impl ModuleBuilder<'_> {
     ///
     /// A regex literal lowers to `new RegExp(pattern, "<flags>")`, read
     /// directly or through the identity slot a module-level regex constant
-    /// shares (`identity_slot_value`), a `RegExp(pattern)` construction has
+    /// shares (`identity_slot_value`) or a `const` of the function, a
+    /// `RegExp(pattern)` construction has
     /// no flags, and a STRING pattern (`text.match("x")`) is converted by
     /// `String.prototype.match` into a flagless `new RegExp(x)`. Any other
-    /// operand (a parameter, a local, a field) carries its flags in the VALUE,
+    /// operand (a parameter, a `let`, a field) carries its flags in the VALUE,
     /// so the answer is `None` rather than a guess.
     pub(in crate::lowering) fn static_regexp_flags(
         &self,
@@ -912,6 +930,9 @@ impl ModuleBuilder<'_> {
             ExprKind::GlobalGet { item } => {
                 let (init_body, value) = self.identity_slot_value(*item)?;
                 self.static_regexp_flags(value, init_body)
+            }
+            ExprKind::Local(local) if self.is_regexp_class_type(expr.ty) => {
+                self.static_regexp_flags(Self::const_initializer(body, *local)?, body)
             }
             _ if self.ctx.krate.types.get(expr.ty) == Some(&Type::String) => Some(String::new()),
             _ => None,
