@@ -197,7 +197,7 @@ return;
     );
 }
 
-/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`); a `bigint` shift is the unbounded, fallible runtime shift.
+/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`), and Rust's own on a proven integer; a `bigint` shift is the unbounded, fallible runtime shift.
 #[test]
 fn emits_radix_to_string_and_numeric_shift_surface() {
     let source = source_for(
@@ -226,22 +226,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 let binary: JsString;
 let left: ::num_bigint::BigInt;
 let right: ::num_bigint::BigInt;
-let pivot: f64;
+let pivot: usize;
 let number_left: f64;
-let number_right: f64;
-let _smelt_tmp_9: f64;
-let _smelt_tmp_12: f64;
+let number_right: i64;
+let _smelt_tmp_9: usize;
+let _smelt_tmp_12: i64;
 let _smelt_tmp_6: JsString = smelt_bigint_to_string_radix(&::num_bigint::BigInt::from(10_i64), 2.0).map(JsString::from).map(JsString::from)?;
 binary = _smelt_tmp_6;
 let _smelt_tmp_7: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(8_i64))?;
 left = _smelt_tmp_7;
 let _smelt_tmp_8: ::num_bigint::BigInt = smelt_bigint_shr(&left, &::num_bigint::BigInt::from(1_i64))?;
 right = _smelt_tmp_8;
-_smelt_tmp_9 = 4.0 + 10.0;
-pivot = { let smelt_shift_value = (_smelt_tmp_9 as f64).trunc(); let smelt_shift_value = if smelt_shift_value.is_finite() { smelt_shift_value.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; let smelt_shift_count = (1.0 as f64).trunc(); let smelt_shift_count = if smelt_shift_count.is_finite() { smelt_shift_count.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 };
+_smelt_tmp_9 = 14;
+pivot = _smelt_tmp_9 >> 1;
 number_left = ((({ let smelt_int32_v = (1.0 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (31.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-_smelt_tmp_12 = -8.0;
-number_right = ((({ let smelt_int32_v = (_smelt_tmp_12 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (1.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
+_smelt_tmp_12 = -8;
+number_right = _smelt_tmp_12 >> 1;
 let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(pivot), smelt_console_number(number_left), smelt_console_number(number_right))); };
 return Ok(());
 }"#

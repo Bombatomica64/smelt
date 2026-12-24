@@ -926,7 +926,7 @@ fn main() {
     let _smelt_tmp_40: f64 = captured(_smelt_tmp_39);
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_36), smelt_console_number(_smelt_tmp_37), smelt_console_number(_smelt_tmp_38), smelt_console_number(_smelt_tmp_40))); };
     _smelt_tmp_42 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
-    let _smelt_tmp_43: f64 = from_start(1.0, _smelt_tmp_42);
+    let _smelt_tmp_43: f64 = from_start(1, _smelt_tmp_42);
     let _smelt_tmp_44: f64 = below_bound(2.5);
     _smelt_tmp_45 = -1.0;
     let _smelt_tmp_46: f64 = below_bound(_smelt_tmp_45);
@@ -1190,20 +1190,22 @@ pub(crate) fn captured(xs: SmeltList<f64>) -> f64 {
     return (*smelt_capture_seen.borrow());
 }
 
-pub(crate) fn from_start(start: f64, xs: SmeltList<f64>) -> f64 {
-    let mut _smelt_tmp_4: f64;
+pub(crate) fn from_start(start: usize, xs: SmeltList<f64>) -> f64 {
+    let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_8: f64;
-    let mut i: f64 = start;
+    let mut _smelt_tmp_9: f64;
+    let mut i: usize = start;
     let mut acc: f64 = 0.0;
     loop {
-    _smelt_tmp_4 = xs.len() as f64;
+    _smelt_tmp_4 = xs.len();
     _smelt_tmp_5 = i < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    acc = acc + xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
-    i = i + 1.0;
+    acc = acc + xs.borrow()[i];
+    i = i + 1;
     }
-    _smelt_tmp_8 = acc + i;
+    _smelt_tmp_9 = i as f64;
+    _smelt_tmp_8 = acc + _smelt_tmp_9;
     return _smelt_tmp_8;
 }
 
