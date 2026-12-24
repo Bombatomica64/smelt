@@ -238,7 +238,7 @@ impl ModuleBuilder<'_> {
                 let value = return_stmt
                     .argument
                     .as_ref()
-                    .map(|argument| self.expression_with_hint(argument, body, return_hint))
+                    .map(|argument| self.expression_at_slot(argument, body, return_hint))
                     .transpose()?
                     .map(|value| self.absent_static_at_slot(value, return_hint, body))
                     .transpose()?;

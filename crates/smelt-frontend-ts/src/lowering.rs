@@ -1516,11 +1516,10 @@ struct ModuleBuilder<'ctx> {
     /// counter before and after lowering one operand answers that exactly,
     /// without re-walking the argument's syntax looking for the spelling.
     asymmetric_matchers_lowered: usize,
-    /// Binding span starts of locals widened to `T | undefined` because the
-    /// function assigns them a keyed read and tests their presence; see
-    /// `presence_tested_locals`. The value is the strongest presence test the
-    /// binding saw.
-    presence_widened_bindings: HashMap<u32, presence_tested_locals::PresenceTest>,
+    /// What the module tests for presence: the locals widened to
+    /// `T | undefined` for it, and the reads that keep their absent case; see
+    /// `presence_tested_locals`.
+    presence_tests: presence_tested_locals::PresenceTests,
     /// Binding span starts of locals whose elements are written with an `any`
     /// value, which hold erased elements; see `any_written_locals`.
     any_written_bindings: HashSet<u32>,

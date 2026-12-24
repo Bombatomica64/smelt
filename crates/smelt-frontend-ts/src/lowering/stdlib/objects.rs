@@ -32,7 +32,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let lhs = self.argument(left_arg, body)?;
-        let rhs = self.argument_with_hint(right_arg, body, Some(Self::expr_ty(body, lhs)))?;
+        let rhs = self.compared_argument(right_arg, body, Some(Self::expr_ty(body, lhs)))?;
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::BinOp {

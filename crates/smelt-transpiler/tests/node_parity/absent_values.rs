@@ -213,3 +213,16 @@ fn loose_absent_objects() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: the record a function was made into is loosely equal
+/// to that function, to nothing else with its members, and to `undefined` when
+/// it is `null`. Type preservation: neither side is erased to be compared.
+#[test]
+fn function_records_loosely_absent() -> TestResult {
+    let program = verified_program("function_records_loosely_absent", &[])?;
+    let text = generated_fn(&program, "records")?;
+    ensure(
+        !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+        format!("`records` erases a side to compare it:\n{text}"),
+    )
+}

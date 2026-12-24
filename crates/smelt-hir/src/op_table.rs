@@ -428,7 +428,7 @@ macro_rules! op_group_transcribed {
             /// Read an index through a TypeScript optional-chain receiver.
             OptionalIndex {
                 /// Receiver operand, either an indexable `T` or `Option<T>`.
-                receiver: one,
+                receiver: one @RECV,
                 /// Index operand used when the receiver is present.
                 index: one,
                 /// Whether a negative index counts from the end (`.at(-1)`, Python)

@@ -126,7 +126,11 @@ impl FunctionEmitter<'_> {
         let source_ty = self.operand_ty(operand)?;
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
-        if let Some(record) = self.function_record_expr(Some(operand), source_ty, target)? {
+        if let Some(record) = self.function_record_expr(
+            crate::emitter::function_name::FunctionValue::Operand(operand),
+            source_ty,
+            target,
+        )? {
             return Ok(record);
         }
         let operand_expr = self.operand_expr(operand)?;

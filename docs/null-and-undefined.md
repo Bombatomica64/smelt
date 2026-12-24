@@ -57,7 +57,19 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   A slot is `undefined` where the element type allows it. Otherwise it is made up: a class instance with every field at
   its default, a function that answers its return type's default, an empty `Map`, an invalid `Date`. Reading such a slot
   answers that value where JavaScript answers `undefined`.
-- Apart from that, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
+- A read past the end of a list that nothing asserts (`takes(xs[9])`, no `!`, no `as`, no `T | undefined`) is the
+  element type's default where an element is required, where JavaScript reads `undefined`: `""`, `false`, a class
+  instance with every field at its default. A missing `number` prints as `undefined` and computes as `NaN`, as in
+  JavaScript. Decided by the project owner on 2026-12-24. Used as an object, tested or compared, such a read is
+  still the absent value.
+- An absent value the source asserts present (`xs[9]!`, `map.get(k)!`, `xs.find(f)!`, `xs.pop()!`, `record[k]!`, the
+  same with `as T`, or a local given one) throws a `TypeError` where it is handed on to a place whose type has no
+  `undefined`: an argument, a returned value, a field, an object's property, a list's element. JavaScript hands
+  `undefined` on and fails later or never. The error can be caught and names the source:
+  `xs[9] is undefined where a value is required`. Decided by the project owner on 2026-12-24. The declared type stays
+  as written: only a parameter its own function asks the presence of (`!x`, `x === undefined`, `x?.y`, `x ?? y`,
+  `typeof x === "undefined"`) takes the absent value.
+- Apart from these, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 
 ## Reading an absent value at a type without `undefined`
@@ -259,7 +271,7 @@ Still open, outside this rule:
 - A class `static n: number;` with no initializer, read at `number` before anything assigns it, prints `NaN` (Node:
   `undefined`). It is the one module-level read that still reaches the `NaN`/`"undefined"`/`false` conversion in
   `absent_static_at_slot`; the other is a record entry that may be missing ([#677](https://github.com/Bombatomica64/smelt/pull/677)).
-- Reads past the end of an array or a string (see **Open**).
+- Reads past the end of a string (see **Open**).
 
 ## Why not something else
 
@@ -282,7 +294,6 @@ Still open, outside this rule:
 
 ## Open
 
-- Reads past the end of an array or a string. They are undecided and need their own decision, because the answer
-  affects the cost of every indexed loop.
+- Reads past the end of a string. They are undecided.
 - A type that admits both, where nothing in the program can tell them apart, could be one `Option<T>`. That needs a
   whole-program proof that includes printing, JSON and `typeof`.

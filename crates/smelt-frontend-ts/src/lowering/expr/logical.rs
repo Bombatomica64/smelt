@@ -232,8 +232,18 @@ impl ModuleBuilder<'_> {
         lhs: smelt_hir::ExprId,
         body: &Body,
     ) -> Option<smelt_hir::ExprId> {
+        // A known answer may come after what gives it (`Self::after_evaluating`).
+        let mut answer = lhs;
+        while let Some(ExprKind::Block(block)) = body.expr_at(answer).map(|expr| &expr.kind)
+            && let Some(tail) = body
+                .blocks
+                .get(block.0 as usize)
+                .and_then(|block| block.tail)
+        {
+            answer = tail;
+        }
         let Some(ExprKind::Literal(Literal::Bool(value))) =
-            body.expr_at(lhs).map(|expr| &expr.kind)
+            body.expr_at(answer).map(|expr| &expr.kind)
         else {
             return None;
         };

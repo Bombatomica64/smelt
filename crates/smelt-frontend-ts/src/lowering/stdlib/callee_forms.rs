@@ -570,6 +570,8 @@ impl ModuleBuilder<'_> {
             callee = self.callee_as_function(callee, present_ty, call, body);
             callee_ty = present_ty;
         }
+        let callee_span = self.expression_span(&call.callee);
+        callee = self.present_at_object_position(callee, callee_span, body);
         // A callee asserted out of a wider type (`(x as Fn)(..)` over a union)
         // is the assertion's type, so the cast itself is the callee.
         if !matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Function(_)))

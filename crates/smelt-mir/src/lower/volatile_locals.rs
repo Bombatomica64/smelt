@@ -40,7 +40,9 @@
 //! state a getter can write, and does so before the operation:
 //! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote. A
 //! constant or `"a" + n` after it is the same whenever it is made.
-//! Two such reads side by side stay in place, where they run in order.
+//! Two such reads side by side stay in place, where they run in order. One whose
+//! value a statement discards (`level.value;`) is snapshotted too: no operation
+//! would read the place.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
@@ -165,7 +167,8 @@ impl VolatileLocals {
                     erased: &erased,
                     endless: &endless,
                 };
-                let reads = early_reads(body, siblings, krate, rules, &getters);
+                let mut reads = early_reads(body, siblings, krate, rules, &getters);
+                reads.extend(discarded_getters(body, &krate.types, &getters));
                 (body.id, reads)
             })
             .collect();
@@ -669,6 +672,70 @@ fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
     records
         .filter(|record| leads_back_to_itself(*record, of))
         .collect()
+}
+
+/// The reads whose value may go unused, when they can run a getter: a statement
+/// of its own (`level.value;`), and `!level.value` or `level.value === undefined`
+/// over an object, whose answer is known without it.
+fn discarded_getters<'a>(
+    body: &'a Body,
+    types: &'a TypeInterner,
+    getters: &'a GetterReads<'_>,
+) -> impl Iterator<Item = ExprId> + 'a {
+    let statements = body.stmts.iter().filter_map(|stmt| {
+        if let Stmt::Expr(discarded) = stmt {
+            Some(*discarded)
+        } else {
+            None
+        }
+    });
+    let is_object = |value: ExprId| {
+        usize::try_from(value.0)
+            .ok()
+            .and_then(|index| body.exprs.get(index))
+            .is_some_and(|expr| {
+                matches!(
+                    types.get(expr.ty),
+                    Some(
+                        Type::Class { .. }
+                            | Type::Function(_)
+                            | Type::List(_)
+                            | Type::Set(_)
+                            | Type::Dict(..)
+                            | Type::JsMap(..)
+                            | Type::Tuple(_)
+                    )
+                )
+            })
+    };
+    let tested = body.exprs.iter().flat_map(move |expr| {
+        let operands = if let ExprKind::UnaryOp {
+            op: smelt_hir::UnaryOp::Not,
+            operand,
+        } = expr.kind
+        {
+            [Some(operand), None]
+        } else if let ExprKind::BinOp { op, lhs, rhs } = expr.kind
+            && op.is_equality()
+        {
+            [Some(lhs), Some(rhs)]
+        } else {
+            [None, None]
+        };
+        operands
+            .into_iter()
+            .flatten()
+            .filter(move |operand| is_object(*operand))
+    });
+    statements.chain(tested).filter_map(|unused| {
+        let mut read = unused;
+        while let Some(ExprKind::TypeAssert { value }) = expr_kind(body, read) {
+            read = *value;
+        }
+        expr_kind(body, read)
+            .is_some_and(|kind| getters.may_run(body, kind))
+            .then_some(read)
+    })
 }
 
 /// The field and element reads of `body` followed by a sibling that can run code,

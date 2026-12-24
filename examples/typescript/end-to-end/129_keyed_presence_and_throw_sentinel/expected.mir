@@ -86,6 +86,7 @@ fn insert (FuncId(2)) -> None throws
     %21 temp: Bool
     %22 temp: Dict<String, TrieNode>
     %23 temp: TrieNode
+    %24 temp: TrieNode
   bb0:
     %2 = move %0
     %6 = 0
@@ -109,7 +110,7 @@ fn insert (FuncId(2)) -> None throws
     %12 = 0
     goto bb7
   bb6:
-    %2 = move %4
+    %2 = present move %4 else "Cannot read properties of undefined"
     goto bb3
   bb7:
     %13 = len copy %11

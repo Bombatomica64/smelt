@@ -1046,6 +1046,11 @@ impl RuntimeDemand {
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
         }
+        // A record built from a function known only at run time takes its name
+        // from the registry of names (`emitter::function_name`).
+        if crate::function_identity::records_take_registered_names(mir) {
+            demand.add(Need::FunctionNames);
+        }
         // A typed JavaScript dictionary handed to an erased slot is a live
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
@@ -1806,6 +1811,7 @@ impl RuntimeDemand {
         {
             self.add(Need::RegexpLiterals);
         }
+        self.scan_optional_typeof(mir, locals, value);
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
@@ -2411,6 +2417,24 @@ impl RuntimeDemand {
             Operand::Copy(_) | Operand::Move(_) => false,
         };
         if !(typed(lhs) && typed(rhs)) {
+            self.add(Need::Unknown);
+        }
+    }
+
+    /// A `typeof` of an optional whose present value's type does not fix the
+    /// spelling is taken of the erased value; any other is written from the
+    /// presence alone (`crate::classify::fixed_typeof`).
+    fn scan_optional_typeof(&mut self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) {
+        let Rvalue::TypeofValue { value: operand } = value else {
+            return;
+        };
+        let ty = match operand.place() {
+            Some(Place::Local(local)) => local_type(locals, *local),
+            _ => crate::place_types::operand_ty(mir, locals, operand),
+        };
+        if let Some(&Type::Optional(inner, _)) = ty.and_then(|declared| mir.types.get(declared))
+            && crate::classify::fixed_typeof(mir, inner).is_none()
+        {
             self.add(Need::Unknown);
         }
     }

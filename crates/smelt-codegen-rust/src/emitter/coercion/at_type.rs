@@ -1275,7 +1275,11 @@ impl FunctionEmitter<'_> {
             )
             && !self.is_erased_class_type(target)
         {
-            if let Some(record) = self.function_record_expr(None, source, target)? {
+            if let Some(record) = self.function_record_expr(
+                crate::emitter::function_name::FunctionValue::Text(value_text),
+                source,
+                target,
+            )? {
                 return Ok(record);
             }
             return self.default_value(target);

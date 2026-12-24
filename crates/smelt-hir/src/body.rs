@@ -46,6 +46,13 @@ pub struct Body {
     /// [`Body::push_flow_narrowing`].
     #[serde(default)]
     flow_narrowings: BTreeSet<ExprId>,
+    /// The element reads (`xs[i]`) whose value the source uses as an object, by
+    /// expression index, each with the `TypeError` JavaScript throws when there
+    /// is no such element. Any other read of a missing element answers the
+    /// element type's missing value. So has each assertion (`m.get(k)!`) that
+    /// unwraps an optional nothing proves present.
+    #[serde(default)]
+    pub required_elements: std::collections::BTreeMap<u32, String>,
 }
 
 impl Body {
@@ -69,6 +76,7 @@ impl Body {
             root: BlockId(0),
             unassigned_lets: Vec::new(),
             flow_narrowings: BTreeSet::new(),
+            required_elements: std::collections::BTreeMap::new(),
         }
     }
 

@@ -1,5 +1,6 @@
 //! Array literals: element types, contextual hints and spreads.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::{
@@ -82,13 +83,25 @@ impl ModuleBuilder<'_> {
             }
             ArrayExpressionElement::UnaryExpression(unary) => self.unary_expression(unary, body),
             ArrayExpressionElement::TSAsExpression(as_expr) => {
-                self.expression(&as_expr.expression, body)
+                let asserted = self.type_assertion_expression(
+                    &as_expr.expression,
+                    &as_expr.type_annotation,
+                    as_expr.span,
+                    None,
+                    body,
+                )?;
+                // An `unknown` value is converted where the list takes it, and
+                // `null as any` is the `null` it is.
+                let erased =
+                    self.ctx.krate.types.get(Self::expr_ty(body, asserted)) == Some(&Type::Unknown);
+                Ok(match body.expr_at(asserted).map(|expr| &expr.kind) {
+                    Some(&ExprKind::UnknownCast { value, .. }) => value,
+                    Some(&ExprKind::TypeAssert { value }) if erased => value,
+                    _ => asserted,
+                })
             }
             ArrayExpressionElement::TSSatisfiesExpression(satisfies) => {
                 self.expression(&satisfies.expression, body)
-            }
-            ArrayExpressionElement::TSNonNullExpression(non_null) => {
-                self.expression(&non_null.expression, body)
             }
             ArrayExpressionElement::ArrayExpression(array) => {
                 if let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice() {
@@ -388,7 +401,10 @@ impl ModuleBuilder<'_> {
                 })
             } else {
                 let item = self.array_element_with_hint(element, body, element_hint)?;
-                self.present_at_slot(item, element_hint, body)
+                // Without a declared element type the list holds what TypeScript
+                // infers, the type the element was asserted to have.
+                let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
+                self.present_at_slot(item, Some(slot), body)
             };
             items.push(item);
         }

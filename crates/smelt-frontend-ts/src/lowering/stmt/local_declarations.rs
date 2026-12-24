@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_text, static_name_text};
+use crate::lowering::presence_tested_locals::PresenceTest;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
@@ -994,8 +995,8 @@ impl ModuleBuilder<'_> {
             .intern(key.map_or(Type::List(erased), |key| Type::Dict(key, erased)))
     }
 
-    /// The type of a local the program assigns a keyed read and tests for
-    /// presence.
+    /// The type of a local the program gives a value that may be absent and
+    /// tests for presence.
     fn presence_widened_binding_type(
         &mut self,
         declarator: &oxc::ast::ast::VariableDeclarator<'_>,
@@ -1007,32 +1008,45 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let Some(test) = self
-            .presence_widened_bindings
+            .presence_tests
+            .widened
             .get(&binding.span.start)
             .copied()
         else {
             return annotated_ty;
         };
+        // `x!` of a value whose type has no absent case asserts nothing, and a
+        // value converted to its type (`args[1] as Node[]` of an erased `args`)
+        // is one. Only a list element can be missing without its type saying so.
+        if let Some(value) = value
+            && (matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
+                || matches!(
+                    declarator.init,
+                    Some(
+                        Expression::TSNonNullExpression(_) | Expression::StaticMemberExpression(_)
+                    )
+                ))
+            && !self.is_nullishable_type(Self::expr_ty(body, value))
+            && !Self::reads_element(value, body)
+        {
+            return annotated_ty;
+        }
         let Some(declared) = annotated_ty.or_else(|| value.map(|value| Self::expr_ty(body, value)))
         else {
             return annotated_ty;
         };
-        // A falsy-inhabited type answers a truthiness test through its Rust
-        // default, but not an explicit `=== undefined` comparison.
-        // The explicit comparison widens only a concrete scalar in addition:
-        // an erased or generic type (`unknown`, `T`) already represents
-        // `undefined` itself, and wrapping it in `Option` would only add a
-        // second encoding of absence.
-        let always_truthy = self.type_is_always_truthy_object_surface(declared);
-        let widened_by_comparison = test
-            == super::super::presence_tested_locals::PresenceTest::NullishComparison
-            && matches!(
-                self.ctx.krate.types.get(declared),
-                Some(Type::String | Type::Float | Type::Int | Type::Bool)
-            );
-        if self.is_nullishable_type(declared) || !(always_truthy || widened_by_comparison) {
+        let declaration = self.span(binding.span.start, binding.span.end);
+        if self.is_nullishable_type(declared) || !self.test_needs_absence(declared, test) {
+            if matches!(
+                test,
+                PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
+            ) && self.ctx.krate.types.get(declared) == Some(&Type::Float)
+            {
+                self.note_hole_local(declaration);
+            }
             return annotated_ty;
         }
+        self.note_absent_local(declaration);
         Some(
             self.ctx
                 .krate
@@ -1090,12 +1104,13 @@ impl ModuleBuilder<'_> {
         {
             return annotated_ty;
         }
-        let (_, _, null) =
+        // The absences the value has: `text.match(pattern)!` is never `undefined`.
+        let (_, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
         Some(smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             declared,
-            true,
+            undefined,
             null,
         ))
     }
@@ -1231,7 +1246,7 @@ impl ModuleBuilder<'_> {
     ///
     /// `smelt_mir`'s `passes::wide_reads` does the same for any other place. An
     /// entry may be missing, which its slot converts here, by its type.
-    fn unnarrowed_at_slot(
+    pub(in crate::lowering) fn unnarrowed_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
         slot: smelt_hir::TypeId,
@@ -1298,8 +1313,7 @@ impl ModuleBuilder<'_> {
     /// declaration: a list element, an object literal's property, a closure's
     /// result, a parameter property.
     ///
-    /// JavaScript stores an absent value there and throws at a later use. A
-    /// record slot has no room for it, so storing it is what throws.
+    /// An absent value throws there ([`Self::present_at_slot`]).
     pub(in crate::lowering) fn expression_at_slot(
         &mut self,
         expression: &Expression<'_>,
@@ -1308,31 +1322,6 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expression, body, slot)?;
         Ok(self.present_at_slot(value, slot, body))
-    }
-
-    /// [`Self::expression_at_slot`] for an expression already lowered.
-    pub(in crate::lowering) fn present_at_slot(
-        &mut self,
-        value: smelt_hir::ExprId,
-        slot: Option<smelt_hir::TypeId>,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let value = slot
-            .filter(|_| self.record_read_may_miss(body, value))
-            .and_then(|slot| self.unnarrowed_at_slot(value, slot, body))
-            .unwrap_or(value);
-        let record = slot.is_some_and(|slot| {
-            !self.admits_absent(slot)
-                && matches!(
-                    self.ctx.krate.types.get(slot),
-                    Some(Type::Class { .. } | Type::Dict(..))
-                )
-        });
-        if record {
-            self.present_value(value, &crate::context::ObjectUse::Read(None), body)
-        } else {
-            value
-        }
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.

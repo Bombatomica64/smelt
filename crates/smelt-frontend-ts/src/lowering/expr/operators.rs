@@ -120,7 +120,18 @@ impl ModuleBuilder<'_> {
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
     ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+        let (mut lhs, mut rhs) = (lhs, rhs);
         if op == BinOp::Add {
+            // `"x" + m.get(k)!` writes the word of an absent value.
+            let is_string = |this: &Self, operand, body: &Body| {
+                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+            };
+            if is_string(self, lhs, body) {
+                rhs = self.absence_kept(rhs, body);
+            }
+            if is_string(self, rhs, body) {
+                lhs = self.absence_kept(lhs, body);
+            }
             let present_string = |this: &Self, operand| {
                 this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
                     && !this.is_unproven_read(body, operand)
@@ -134,6 +145,13 @@ impl ModuleBuilder<'_> {
         }
         let (mut lhs, mut rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
+            // `m.get(k)! + 1` is `NaN` for an absent number.
+            for operand in [&mut lhs, &mut rhs] {
+                if self.ctx.krate.types.get(Self::expr_ty(body, *operand)) == Some(&Type::Float) {
+                    *operand = self.absence_kept(*operand, body);
+                    *operand = self.erased_number_operand(*operand, body);
+                }
+            }
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
             if op != BinOp::Add {
@@ -176,6 +194,30 @@ impl ModuleBuilder<'_> {
             }),
             _ => false,
         }
+    }
+
+    /// `operand`, a member of an erased value asserted to be a `number`
+    /// (`(x as { length: number }).length + 1`), without the check that it is
+    /// there: converting the erased value makes a missing one `NaN`.
+    fn erased_number_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let read = self.asserted_value(body, operand);
+        if read == operand {
+            return operand;
+        }
+        let ty = Self::expr_ty(body, operand);
+        let span = Self::body_expr_span(body, operand);
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: read,
+                target: ty,
+            },
+            ty,
+            span,
+        })
     }
 
     /// An operand of a numeric operator whose value is a `number` that may be
@@ -326,8 +368,10 @@ impl ModuleBuilder<'_> {
         }
         let value = self.expression(operand, body)?;
         let relational = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        Ok(if comparing || relational {
+        Ok(if comparing {
             self.inspected_value(body, value)
+        } else if relational {
+            self.asserted_value(body, value)
         } else {
             value
         })
@@ -429,6 +473,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value_ty = Self::expr_ty(body, value);
+        self.note_asserted_read(value, body);
         let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
             return value;
         };
@@ -437,12 +482,18 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
+        // The same for any value the source tests.
+        if self.keeps_tested_absence(span, non_null_ty) {
+            self.note_asserted_present(value, body);
+            return value;
+        }
         let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value },
             ty: non_null_ty,
             span,
         });
         self.note_asserted_present(asserted, body);
+        self.require_asserted(asserted, body);
         asserted
     }
 
@@ -1185,24 +1236,69 @@ impl ModuleBuilder<'_> {
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
-            if body
-                .expr_at(operand)
-                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
-                || runs_code(&unary.argument)
-            {
-                self.push_stmt_to_sink(body, Stmt::Expr(operand));
-            }
-            return Ok(body.push_expr(Expr {
+            let name = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
-            }));
+            });
+            return Ok(Self::after_named_operand(
+                operand,
+                &unary.argument,
+                name,
+                body,
+            ));
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },
             ty,
             span: self.span(unary.span.start, unary.span.end),
         }))
+    }
+
+    /// `answer`, what the type of a `typeof` operand already says, after the
+    /// operand is evaluated where `answer` is: a call or a write in it still
+    /// runs, and so does a getter it reads. A read that can run none is dropped
+    /// where statements are lowered.
+    pub(in crate::lowering) fn after_named_operand(
+        operand: smelt_hir::ExprId,
+        source: &Expression<'_>,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let mut read = operand;
+        while let Some(ExprKind::TypeAssert { value }) = body.expr_at(read).map(|expr| &expr.kind) {
+            read = *value;
+        }
+        if body.expr_at(read).is_some_and(|value| {
+            matches!(
+                value.kind,
+                ExprKind::Block(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+            )
+        }) || runs_code(source)
+        {
+            Self::after_evaluating(operand, answer, body)
+        } else {
+            answer
+        }
+    }
+
+    /// `answer`, after `value` is evaluated for what it does.
+    pub(in crate::lowering) fn after_evaluating(
+        value: smelt_hir::ExprId,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((ty, span)) = body.expr_at(answer).map(|expr| (expr.ty, expr.span)) else {
+            return answer;
+        };
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, Stmt::Expr(value));
+        body.blocks[block.0 as usize].tail = Some(answer);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
     }
 
     /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`
