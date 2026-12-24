@@ -3,7 +3,7 @@
 -- `if (xs.length !== 0)` says that the list has an item, since a length is not negative.
 from Prim.Native.Nat use ℕ, ◌<◌
 from native.Bool use ltb, ltb-eq-true_iff
-from native.Int use linear, ℤ, ℤ_discrete, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌≤◌
+from native.Int use linear, ℤ, 𝟘, 𝟙, ◌-◌, ◌≤◌
 use smelt.Answer
 from smelt.Answer use Answer, ask, malformed, proved, unproved, unreachable
 from smelt.Closure use State
@@ -19,7 +19,7 @@ from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
-from std.Path use refl, subst, sym, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 
 -- `x - y ≤ e` becomes `x - y ≤ e - 1` where the point gives the first
 unfoldable pub tightened : Point → ℕ → ℕ → ℤ → List Fact

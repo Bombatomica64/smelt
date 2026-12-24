@@ -96,6 +96,7 @@
     {"name": "remainder_by_a_negative_constant", "facts": [["zero", "i", 0]], "then": [{"make": ["k", "i", "%", -8]}], "query": ["k", "i", 0], "answer": "unproved"},
     {"name": "remainder_of_itself", "facts": [["zero", "i", 0], ["i", "len", -1], ["zero", "n", -1]], "then": [{"make": ["i", "i", "%", "n"]}], "query": ["i", "len", -1], "answer": "proved"},
     {"name": "remainder_of_itself_forgets_the_lower_bound", "facts": [["zero", "i", -3], ["zero", "n", -1]], "then": [{"make": ["i", "i", "%", "n"]}], "query": ["zero", "i", -1], "answer": "unproved"},
+    {"name": "remainder_by_itself_is_reached", "facts": [["zero", "i", -1]], "then": [{"make": ["i", "i", "%", "i"]}], "query": ["zero", "i", 0], "answer": "proved"},
     {"name": "remainder_into_the_divisor", "facts": [["zero", "i", 0], ["zero", "n", -1], ["n", "len", 0]], "then": [{"make": ["n", "i", "%", "n"]}], "query": ["n", "len", -1], "answer": "proved"},
     {"name": "remainder_into_the_divisor_is_not_below_itself", "facts": [["zero", "i", 0], ["zero", "n", -1]], "then": [{"make": ["n", "i", "%", "n"]}], "query": ["zero", "n", -1], "answer": "unproved"},
     {"name": "remainder_with_offsets", "facts": [["zero", "i", 0], ["zero", "n", -1]], "then": [{"make": ["k", ["i", 1], "%", ["n", 1]]}], "query": ["k", "n", 0], "answer": "proved"},
