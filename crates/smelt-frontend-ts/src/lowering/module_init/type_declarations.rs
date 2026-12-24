@@ -4,13 +4,7 @@
 
 use super::super::ModuleBuilder;
 use oxc::ast::ast::{Declaration, Program, Statement};
-use smelt_hir::Item;
 use std::collections::HashSet;
-
-/// How often type declarations are lowered ahead of the bodies, at most: the
-/// length of a chain of declarations, each of which names a later one, that is
-/// followed to its end.
-pub(in crate::lowering) const PREDECLARATION_ROUNDS: usize = 8;
 
 impl ModuleBuilder<'_> {
     /// Collect class names declared in the current module before lowering eager arrow bodies.
@@ -145,64 +139,35 @@ impl ModuleBuilder<'_> {
     /// TypeScript hoists types: each may name one declared further down, and an
     /// intersection repeats the properties of the records it names, so it is the
     /// right type only once they are lowered. The declarations are lowered in
-    /// source order until none of them changes. A recursion through a growing
-    /// type argument (`crate::recursive_aliases`) never settles and stops at the
-    /// last round.
-    ///
-    /// Returns the types the declarations are made of.
-    pub(in crate::lowering) fn predeclare_type_items(
-        &mut self,
-        program: &Program<'_>,
-    ) -> Vec<smelt_hir::TypeId> {
-        let mut declared = Vec::new();
-        for _ in 0..PREDECLARATION_ROUNDS {
-            let before = std::mem::take(&mut declared);
+    /// source order as many times as that takes
+    /// (`crate::recursive_aliases`), and twice at least.
+    pub(in crate::lowering) fn predeclare_type_items(&mut self, program: &Program<'_>) {
+        let rounds = self
+            .ctx
+            .module_graph
+            .recursive_aliases()
+            .rounds_in(&self.module_key)
+            .max(2);
+        for _ in 0..rounds {
             for statement in &program.body {
-                match statement {
-                    Statement::ExportDeclaration(export) => {
-                        self.predeclare_type_item(&export.declaration, &mut declared);
+                let declaration = match statement {
+                    Statement::ExportDeclaration(export) => Some(&export.declaration),
+                    _ => statement.as_declaration(),
+                };
+                // What cannot be lowered yet is reported when the module itself
+                // is lowered.
+                match declaration {
+                    Some(Declaration::TSTypeAliasDeclaration(alias)) => {
+                        drop(self.type_alias_declaration(alias));
                     }
-                    _ => {
-                        if let Some(declaration) = statement.as_declaration() {
-                            self.predeclare_type_item(declaration, &mut declared);
-                        }
+                    Some(Declaration::TSInterfaceDeclaration(interface)) => {
+                        drop(self.interface_declaration(interface));
                     }
+                    Some(Declaration::TSNamespaceDeclaration(namespace)) => {
+                        drop(self.type_namespace_declaration(namespace));
+                    }
+                    _ => {}
                 }
-            }
-            if declared == before {
-                break;
-            }
-        }
-        declared
-    }
-
-    /// Lower `declaration` when it declares types, adding the types it is made
-    /// of to `declared`. What it cannot lower yet is reported when the module
-    /// itself is lowered.
-    fn predeclare_type_item(
-        &mut self,
-        declaration: &Declaration<'_>,
-        declared: &mut Vec<smelt_hir::TypeId>,
-    ) {
-        let items = match declaration {
-            Declaration::TSTypeAliasDeclaration(alias) => {
-                self.type_alias_declaration(alias).into_iter().collect()
-            }
-            Declaration::TSInterfaceDeclaration(interface) => {
-                self.interface_declaration(interface).into_iter().collect()
-            }
-            Declaration::TSNamespaceDeclaration(namespace) => self
-                .type_namespace_declaration(namespace)
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        for item in items {
-            match self.item_ref(item) {
-                Item::TypeAlias(alias) => declared.push(alias.ty),
-                Item::Interface(interface) => {
-                    declared.extend(interface.fields.iter().map(|field| field.ty));
-                }
-                _ => {}
             }
         }
     }

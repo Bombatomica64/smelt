@@ -450,9 +450,81 @@ pub(crate) struct RecursiveLiteral {
     pub(crate) params: Vec<String>,
 }
 
+/// How the type declarations of a crate depend on each other.
+#[derive(Debug, Default)]
+struct Dependencies {
+    /// The module of each declaration, and where it starts. Its two nodes are
+    /// [`View::node`]'s.
+    declarations: Vec<(ModuleKey, u32)>,
+    /// The nodes each node needs lowered to be right.
+    needs: Vec<Vec<usize>>,
+    /// The component of each node; a component needs only itself and those
+    /// numbered below it.
+    components: Vec<usize>,
+}
+
+impl Dependencies {
+    /// How many times the declarations of each module have to be lowered, in a
+    /// fixed order, for each to be lowered after everything it needs.
+    /// `is_later` says whether that order has the second declaration after the
+    /// first.
+    ///
+    /// Repeating them until none changes would not end: a recursion through a
+    /// growing type argument is another type each time.
+    fn rounds(
+        &self,
+        is_later: impl Fn(&(ModuleKey, u32), &(ModuleKey, u32)) -> bool,
+    ) -> HashMap<ModuleKey, usize> {
+        let mut order: Vec<usize> = (0..self.needs.len()).collect();
+        order.sort_by_key(|node| self.components.get(*node));
+        let declaration = |node: usize| self.declarations.get(node / 2);
+        let mut settled: HashMap<usize, usize> = HashMap::new();
+        for group in order.chunk_by(|a, b| self.components.get(*a) == self.components.get(*b)) {
+            let Some(own) = group
+                .first()
+                .and_then(|node| self.components.get(*node).copied())
+            else {
+                continue;
+            };
+            let mut rounds = 1_usize;
+            let mut is_cyclic = false;
+            for node in group {
+                for target in self.needs.get(*node).into_iter().flatten() {
+                    let component = self.components.get(*target).copied().unwrap_or_default();
+                    if component == own {
+                        is_cyclic |= declaration(*node)
+                            .zip(declaration(*target))
+                            .is_some_and(|(from, to)| from == to || is_later(from, to));
+                        continue;
+                    }
+                    let waits = declaration(*node)
+                        .zip(declaration(*target))
+                        .is_some_and(|(from, to)| is_later(from, to));
+                    let needed = settled.get(&component).copied().unwrap_or(1);
+                    rounds = rounds.max(needed.saturating_add(usize::from(waits)));
+                }
+            }
+            settled.insert(own, rounds.saturating_add(usize::from(is_cyclic)));
+        }
+        let mut of_modules: HashMap<ModuleKey, usize> = HashMap::new();
+        for (node, component) in self.components.iter().enumerate() {
+            if let Some((module, _)) = declaration(node) {
+                let rounds = of_modules.entry(module.clone()).or_default();
+                *rounds = (*rounds).max(settled.get(component).copied().unwrap_or(1));
+            }
+        }
+        of_modules
+    }
+}
+
 /// The recursive aliases of a crate.
 #[derive(Debug, Default)]
 pub(crate) struct RecursiveAliases {
+    /// Which declaration needs which.
+    dependencies: Dependencies,
+    /// How many times the declarations of a module are lowered, in source
+    /// order, for each to see what it needs of the others.
+    rounds: HashMap<ModuleKey, usize>,
     /// Where each recursive alias of a module is declared.
     declarations: HashMap<ModuleKey, BTreeSet<u32>>,
     /// The object types and intersections on a cycle, by module and where they
@@ -568,7 +640,44 @@ impl RecursiveAliases {
                 }
             }
         }
+        found.dependencies = Dependencies {
+            declarations: nodes
+                .iter()
+                .map(|(module, declared)| ((*module).clone(), declared.start))
+                .collect(),
+            needs: edges
+                .iter()
+                .map(|out| out.iter().map(|(target, _)| *target).collect())
+                .collect(),
+            components: component.clone(),
+        };
+        found.rounds = found
+            .dependencies
+            .rounds(|(from, start), (to, target)| from == to && target > start);
         found
+    }
+
+    /// How many times the declarations of `module` are lowered, in source order,
+    /// for each to see the declarations of the module it needs.
+    pub(crate) fn rounds_in(&self, module: &ModuleKey) -> usize {
+        self.rounds.get(module).copied().unwrap_or(1)
+    }
+
+    /// How many times each module of `order` is predeclared, in that order, for
+    /// its declarations to see those of other modules they need.
+    pub(crate) fn rounds_of(&self, order: &[ModuleKey]) -> Vec<usize> {
+        let position: HashMap<&ModuleKey, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(index, module)| (module, index))
+            .collect();
+        let rounds = self
+            .dependencies
+            .rounds(|(from, _), (to, _)| position.get(to) > position.get(from));
+        order
+            .iter()
+            .map(|module| rounds.get(module).copied().unwrap_or(1))
+            .collect()
     }
 
     /// The object types and intersections of `module` that lie on a cycle, by

@@ -463,61 +463,6 @@ impl ModuleGraph {
             .collect()
     }
 
-    /// Whether each module of `order` names a type of a module after it, itself
-    /// or through a type of a module that does.
-    pub(crate) fn names_types_ahead(&self, order: &[ModuleKey]) -> Vec<bool> {
-        let position: HashMap<&ModuleKey, usize> = order
-            .iter()
-            .enumerate()
-            .map(|(index, module)| (module, index))
-            .collect();
-        let named: Vec<Vec<usize>> = order
-            .iter()
-            .map(|module| {
-                let imports = self
-                    .modules
-                    .get(module)
-                    .into_iter()
-                    .flat_map(|record| record.imports.keys());
-                imports
-                    .filter_map(|local| match self.resolve_binding(module, local)? {
-                        ExportResolution::Found(ExportTarget::Binding(declared)) => self
-                            .modules
-                            .get(&declared.module)
-                            .is_some_and(|record| record.types.contains(&declared.name))
-                            .then_some(declared.module),
-                        ExportResolution::Found(ExportTarget::Namespace(namespace)) => {
-                            Some(namespace)
-                        }
-                        _ => None,
-                    })
-                    .filter_map(|declaring| position.get(&declaring).copied())
-                    .collect()
-            })
-            .collect();
-        let mut ahead: Vec<bool> = named
-            .iter()
-            .enumerate()
-            .map(|(index, targets)| targets.iter().any(|target| *target > index))
-            .collect();
-        loop {
-            let next: Vec<bool> = named
-                .iter()
-                .zip(&ahead)
-                .map(|(targets, is_ahead)| {
-                    *is_ahead
-                        || targets
-                            .iter()
-                            .any(|target| ahead.get(*target).copied().unwrap_or_default())
-                })
-                .collect();
-            if next == ahead {
-                return ahead;
-            }
-            ahead = next;
-        }
-    }
-
     /// The binding (not the class an alias of one names) or namespace that
     /// `module` exports as `name`, when exactly one.
     pub(crate) fn exported_binding(&self, module: &ModuleKey, name: &str) -> Option<ExportTarget> {

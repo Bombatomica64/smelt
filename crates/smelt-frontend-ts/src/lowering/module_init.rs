@@ -31,8 +31,6 @@ pub(in crate::lowering) mod test_tier;
 mod tuple_writes;
 mod type_declarations;
 
-pub(in crate::lowering) use type_declarations::PREDECLARATION_ROUNDS;
-
 use super::ModuleBuilder;
 use super::state::fn_ctx::FnCtx;
 use super::support::is_implemented_overload_signature;

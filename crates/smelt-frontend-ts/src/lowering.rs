@@ -720,68 +720,8 @@ pub fn predeclare_type_declarations_with_facts(
     ctx: &mut HirCtx,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
 ) -> Result<(), Vec<SmeltError>> {
-    predeclare_module_types(source, file_id, path, ctx, ts_facts).map(|_declared| ())
-}
-
-/// [`predeclare_type_declarations_with_facts`] for each of `modules` (its path,
-/// its source and its file), in the order they lower.
-///
-/// A module may name types of one that lowers after it, by a type-only import
-/// or in an import cycle. It is predeclared again once those are, until its own
-/// types no longer change.
-///
-/// # Errors
-///
-/// Returns the path of the first module that is not valid TypeScript, with its
-/// parse diagnostics.
-pub fn predeclare_program_types(
-    modules: &[(&str, &str, FileId)],
-    ctx: &mut HirCtx,
-    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
-) -> Result<(), (String, Vec<SmeltError>)> {
-    let mut declared = Vec::with_capacity(modules.len());
-    for &(path, source, file_id) in modules {
-        declared.push(
-            predeclare_module_types(source, file_id, path, ctx, ts_facts)
-                .map_err(|errors| (path.to_owned(), errors))?,
-        );
-    }
-    let order: Vec<ModuleKey> = modules
-        .iter()
-        .map(|(path, ..)| ctx.module_key(path))
-        .collect();
-    let mut ahead: Vec<_> = modules
-        .iter()
-        .zip(declared)
-        .zip(ctx.module_graph.names_types_ahead(&order))
-        .filter_map(|((module, declared), names_ahead)| names_ahead.then_some((module, declared)))
-        .collect();
-    for _ in 0..PREDECLARATION_ROUNDS {
-        let mut changed = false;
-        for (module, declared) in &mut ahead {
-            let &mut &(path, source, file_id) = module;
-            let again = predeclare_module_types(source, file_id, path, ctx, ts_facts)
-                .map_err(|errors| (path.to_owned(), errors))?;
-            changed |= again != *declared;
-            *declared = again;
-        }
-        if !changed {
-            break;
-        }
-    }
-    Ok(())
-}
-
-/// Predeclare the types of one module, and return the types they are made of.
-fn predeclare_module_types(
-    source: &str,
-    file_id: FileId,
-    path: &str,
-    ctx: &mut HirCtx,
-    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
-) -> Result<Vec<smelt_hir::TypeId>, Vec<SmeltError>> {
     if is_generated_declaration_file(path, source) {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
@@ -809,7 +749,7 @@ fn predeclare_module_types(
     // exporting module's rendering (see `predeclare_import_provenance`).
     builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
-    let declared = builder.predeclare_type_items(&program);
+    builder.predeclare_type_items(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
@@ -825,7 +765,38 @@ fn predeclare_module_types(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
-    Ok(declared)
+    Ok(())
+}
+
+/// [`predeclare_type_declarations_with_facts`] for each of `modules` (its path,
+/// its source and its file), in the order they lower.
+///
+/// A module may need the types of one that lowers after it, by a type-only import
+/// or in an import cycle. It is predeclared again once those are.
+///
+/// # Errors
+///
+/// Returns the path of the first module that is not valid TypeScript, with its
+/// parse diagnostics.
+pub fn predeclare_program_types(
+    modules: &[(&str, &str, FileId)],
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+) -> Result<(), (String, Vec<SmeltError>)> {
+    let order: Vec<ModuleKey> = modules
+        .iter()
+        .map(|(path, ..)| ctx.module_key(path))
+        .collect();
+    let rounds = ctx.module_graph.recursive_aliases().rounds_of(&order);
+    for round in 0..rounds.iter().copied().max().unwrap_or_default() {
+        for (&(path, source, file_id), needed) in modules.iter().zip(&rounds) {
+            if round < *needed {
+                predeclare_type_declarations_with_facts(source, file_id, path, ctx, ts_facts)
+                    .map_err(|errors| (path.to_owned(), errors))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Parse the TypeScript module `source` at `path`, its declarations in one shape
@@ -1483,8 +1454,6 @@ struct ModuleBuilder<'ctx> {
     current_class: Option<String>,
     /// What `this` names in a type annotation, inside a class ([`this_types`]).
     this_type: Option<this_types::ThisType>,
-    /// Whether a `this` annotation has been lowered since this was last cleared.
-    this_type_read: bool,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the
@@ -1745,7 +1714,6 @@ mod expr;
 mod guards;
 mod host_override;
 mod module_init;
-use module_init::PREDECLARATION_ROUNDS;
 mod new_expr;
 mod stmt;
 mod testing;
