@@ -653,7 +653,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Return the MIR class described by a class type.
-    fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
+    pub(super) fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };

@@ -360,6 +360,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("SmeltInspectContext"),
     Entry::Item("impl_SmeltInspect_for_SmeltList"),
     Entry::Item("impl_SmeltInspect_for_SmeltPrimSet"),
+    Entry::Item("smelt_inspect_container_instances"),
     Entry::Item("impl_SmeltInspect_for_SmeltAccessor"),
     Entry::Item("impl_SmeltInspect_for_BigInt"),
     Entry::Item("impl_SmeltInspect_for_SmeltRecord"),

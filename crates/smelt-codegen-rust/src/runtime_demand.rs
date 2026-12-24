@@ -74,6 +74,11 @@ declare_needs! {
     ObjectIds,
     /// The insertion-ordered primitive-keyed `SmeltPrimSet<T>`.
     PrimSet,
+    /// A class whose instances answer `[Symbol.toStringTag]`, which
+    /// `Object.prototype.toString` and `console.log` show.
+    ClassTags,
+    /// A class that extends `Map` or `Set` (`crate::container_classes`).
+    ContainerClasses,
     /// Every `Set` of the program is a `SmeltJsSet`, because one of them holds
     /// members of a type parameter ([`a_set_is_generic_over_its_members`]).
     OneSetStorage,
@@ -597,6 +602,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds]),
+    (
+        Need::ContainerClasses,
+        &[Need::ClassTags, Need::Unknown, Need::JsString],
+    ),
+    (Need::ClassTags, &[Need::JsString]),
     (Need::GlobalRegexp, &[Need::Unknown]),
     (
         Need::DepRegress,
@@ -1409,6 +1419,12 @@ impl RuntimeDemand {
 
     /// Records what the shape of the program's declarations demands.
     fn scan_declarations(&mut self, mir: &Mir, generics: GenericsCarrier) {
+        if crate::container_classes::some_class_is_tagged(mir) {
+            self.add(Need::ClassTags);
+        }
+        if !mir.container_classes.is_empty() {
+            self.add(Need::ContainerClasses);
+        }
         if !mir.accessor_fields.is_empty() {
             self.add(Need::Accessors);
         }

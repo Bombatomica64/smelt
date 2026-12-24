@@ -127,6 +127,9 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
 // @smelt:if date_timezone_context
         if let Some(text) = smelt_erased_zoned_date_to_string(object) { return text; }
 // @smelt:end
+// @smelt:if class_tags
+        { let tag = smelt_class_tag(object); if !tag.is_empty() { return format!("[object {tag}]"); } }
+// @smelt:end
         return "[object Object]".to_owned();
     };
 // @smelt:if this_channel

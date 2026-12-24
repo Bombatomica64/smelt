@@ -1387,9 +1387,13 @@ impl FunctionEmitter<'_> {
                     value.tight()
                 ))
             }
-            Some(Type::Dict(_, _) | Type::Class { .. }) => {
-                RustExpr::chain("\"[object Object]\".to_owned()")
-            }
+            Some(Type::Dict(_, _) | Type::Class { .. }) => match self.class_tag_expr(value, ty)? {
+                Some(tag) => RustExpr::atom(format!(
+                    "format!(\"[object {{}}]\", {})",
+                    tag.delimited()
+                )),
+                None => RustExpr::chain("\"[object Object]\".to_owned()"),
+            },
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
             Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
             Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {

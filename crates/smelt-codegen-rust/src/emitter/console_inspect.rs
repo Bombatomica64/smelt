@@ -40,7 +40,7 @@
 
 use super::*;
 use crate::console_inspect_prelude::{
-    self, InspectField, InspectGenerics, InspectedInstance, InspectedSubclass,
+    self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
 };
 
 /// A generated record struct, as the inspect impl needs to see it.
@@ -51,6 +51,8 @@ struct InspectRecord {
     constructor: String,
     /// Every stored field, base fields first.
     fields: Vec<MirField>,
+    /// The container an instance of a class extending `Map` or `Set` holds.
+    contents: Option<MirField>,
     /// Shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`).
     reference: bool,
     /// An object shape (interface / type literal) rather than a class.
@@ -232,6 +234,7 @@ impl FunctionEmitter<'_> {
                 .fields
                 .iter()
                 .filter(|field| field.visibility.is_own_property())
+                .chain(&record.contents)
                 .all(|field| self.inspectable_in(field.ty, Some(&record.params), records, judged))
     }
 
@@ -298,6 +301,13 @@ impl FunctionEmitter<'_> {
         if record.is_shape {
             return Ok(instance);
         }
+        if let Some(getter) = crate::classes::find_class(self.mir, symbol)
+            .and_then(|class| crate::container_classes::tag_getter(self.mir, class))
+        {
+            let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
+            instance.tag = Some(tag.into_string());
+        }
+        instance.contents = self.inspected_contents(record)?;
         if self.context.is_polymorphic_class(symbol) {
             for concrete in crate::class_polymorphism::concrete_classes(
                 self.mir,
@@ -328,6 +338,34 @@ impl FunctionEmitter<'_> {
             };
         }
         Ok(instance)
+    }
+
+    /// How the container `record` holds is drawn.
+    fn inspected_contents(
+        &self,
+        record: &InspectRecord,
+    ) -> Result<Option<InspectedContents>, EmitError> {
+        let Some(field) = &record.contents else {
+            return Ok(None);
+        };
+        let (helper, parts) = match self.mir.types.get(field.ty) {
+            Some(Type::JsMap(key, value)) => ("smelt_inspect_map_instance", vec![*key, *value]),
+            Some(Type::Set(item)) => ("smelt_inspect_set_instance", vec![*item]),
+            _ => return Ok(None),
+        };
+        let inspectors = parts
+            .into_iter()
+            .map(|part| {
+                Ok(self
+                    .console_inspector_in(part, &record.params)?
+                    .unwrap_or_else(|| "SmeltInspect::smelt_inspect".to_owned()))
+            })
+            .collect::<Result<_, EmitError>>()?;
+        Ok(Some(InspectedContents {
+            rust_name: self.context.names().field(self.mir, field.name).into_string(),
+            helper,
+            inspectors,
+        }))
     }
 
     /// The position, among the parameters `ancestor`'s struct declares, of each
@@ -377,6 +415,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                 rust_name,
                 constructor: String::new(),
                 fields: crate::classes::effective_interface_fields(mir, interface),
+                contents: None,
                 reference: context.is_reference_class(symbol),
                 is_shape: true,
                 params: declared_params(context, symbol, &interface.type_params),
@@ -394,6 +433,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                         .filter(|field| !slots.contains(&field.name))
                         .collect()
                 },
+                contents: crate::container_classes::contents_field(mir, class),
                 reference: context.is_reference_class(symbol),
                 is_shape: false,
                 params: declared_params(context, symbol, &class.type_params),
@@ -596,7 +636,7 @@ pub(crate) fn emit_console_inspect_support(
         text.push('\n');
         text.push_str(&console_inspect_prelude::struct_impl_text(
             &record.rust_name,
-            &emitter.inspected_instance(*symbol, record, &records)?,
+            &item.inspected_instance(*symbol, record, &records)?,
             &fields,
             record.reference,
             // A live record's views may have given the object properties and

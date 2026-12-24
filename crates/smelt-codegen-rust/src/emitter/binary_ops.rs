@@ -1901,8 +1901,9 @@ impl FunctionEmitter<'_> {
     ///
     /// A reference record compared with a dictionary (one that may be its
     /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
-    /// object id, which is the dictionary's space; any other pair by
-    /// [`Self::reference_identity_expr`].
+    /// object id, which is the dictionary's space. An instance of a class that
+    /// extends `Map` or `Set` compared with a container is read by the container
+    /// it holds. Any other pair by [`Self::reference_identity_expr`].
     fn identity_against(&self, text: &RustExpr, ty: TypeId, other: TypeId) -> Option<RustExpr> {
         let is_record = matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name));
         let against_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
@@ -1911,6 +1912,12 @@ impl FunctionEmitter<'_> {
                 "smelt_reference_object_identity(&({text}).0)",
                 text = text.delimited()
             )));
+        }
+        if is_record
+            && matches!(self.mir.types.get(other), Some(Type::JsMap(..) | Type::Set(_)))
+            && let Ok(Some((contents, held))) = self.held_container(text, ty)
+        {
+            return self.reference_identity_expr(&contents, held);
         }
         self.reference_identity_expr(text, ty)
     }

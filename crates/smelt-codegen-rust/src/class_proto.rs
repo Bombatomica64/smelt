@@ -835,6 +835,19 @@ pub(crate) fn class_proto_entries_method(
         ));
     }
     pushes.extend(hidden_field_entries(mir, context, class)?);
+    if let Some(contents) = crate::container_classes::contents_field(mir, class) {
+        let place = format!(
+            "self.0.borrow().{}",
+            context.names().field_text(mir, contents.name)
+        );
+        let read = RustExpr::chain(place).cloned_value();
+        let value = record_field_unknown_expr(mir, &read, contents.ty)?;
+        pushes.push(format!(
+            "        smelt_proto_entries.push(({:?}.to_owned(), {}));\n",
+            crate::container_classes::CONTENTS_KEY,
+            value.delimited()
+        ));
+    }
     if let Some(adapter) = constructor_adapter(mir, context, class)? {
         pushes.push(format!(
             "        smelt_proto_entries.push(({CONSTRUCTOR_KEY:?}.to_owned(), {adapter}));\n",

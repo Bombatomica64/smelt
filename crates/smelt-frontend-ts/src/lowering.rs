@@ -11,6 +11,7 @@ mod body_arena;
 mod checker_types;
 mod compound_operators;
 mod conditional_base;
+mod container_classes;
 mod declared_arguments;
 mod early_reads;
 mod erasure;
@@ -538,6 +539,7 @@ pub fn to_hir_with_options(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    container_classes::declare_container_classes(&program, ctx)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
     let key = ctx.module_key(path);
@@ -735,6 +737,7 @@ pub fn predeclare_type_declarations_with_facts(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    container_classes::declare_container_classes(&program, ctx)?;
     link_module(&mut program, shapes, &allocator, path, ctx, ts_facts);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);

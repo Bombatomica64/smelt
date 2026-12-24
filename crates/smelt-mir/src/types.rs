@@ -118,6 +118,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
     pub accessor_fields: Vec<(Symbol, Symbol)>,
+    /// [`smelt_hir::Crate::container_classes`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_classes: Vec<(Symbol, String)>,
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
@@ -207,6 +210,7 @@ impl Mir {
             symbols,
             names,
             accessor_fields: Vec::new(),
+            container_classes: Vec::new(),
             keyed_record_reads: Vec::new(),
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
@@ -216,6 +220,16 @@ impl Mir {
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),
         }
+    }
+
+    /// The class that stands for the built-in container `name` as a base
+    /// class, when the program extends that built-in.
+    #[must_use]
+    pub fn container_class(&self, name: &str) -> Option<Symbol> {
+        self.container_classes
+            .iter()
+            .find(|(_, builtin)| builtin == name)
+            .map(|(class, _)| *class)
     }
 
     /// Adds a function to the MIR and returns its ID.

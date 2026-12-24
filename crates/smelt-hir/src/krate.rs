@@ -106,6 +106,11 @@ pub struct Crate {
     /// `"Inner"`. Keyed by the class's symbol.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub class_js_names: Vec<(Symbol, String)>,
+    /// The classes that stand for a built-in container as a base class, with the
+    /// built-in's name (`Map`, `Set`): a class that extends one is an instance
+    /// of the built-in too, and the class's first field holds its contents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_classes: Vec<(Symbol, String)>,
     /// How each test module's tests run; see [`TestPlan`].
     #[serde(default)]
     pub test_plans: Vec<TestPlan>,

@@ -303,14 +303,46 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor
     smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
 }
 
+// @smelt:if class_tags
+/// `getPrefix`: the class name and, where it differs, the value of the
+/// instance's `[Symbol.toStringTag]` (`Registry(2) [Map]`).
+fn smelt_inspect_prefix(constructor: &str, size: &str, tag: &JsString) -> String {
+    let tag = tag.to_string_lossy();
+    if tag.is_empty() || tag == constructor { format!("{constructor}{size}") } else { format!("{constructor}{size} [{tag}]") }
+}
+
+// @smelt:end
 /// `formatSet`/`formatMap`: a keyed collection with its `Set(n)`/`Map(n)` prefix.
 //~
 //~ Each entry is a value (a set) or a `key => value` pair (a map).
+// @smelt:if container_classes
 fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
-    let open = format!("{kind}({}) {{", entries.len());
-    if entries.is_empty() {
+    smelt_inspect_contents(ctx, depth, &SmeltInspectedInstance { constructor: kind, tag: &JsString::new(), properties: &[] }, entries)
+}
+
+/// The instance a container is the contents of: its class name, its tag and its
+/// own properties.
+struct SmeltInspectedInstance<'a> {
+    constructor: &'a str,
+    tag: &'a JsString,
+    properties: &'a [(&'a str, &'a dyn SmeltInspect)],
+}
+
+/// `formatRaw` over an instance of a class that extends `Map` or `Set`: the
+/// contents, then the own properties.
+fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, instance: &SmeltInspectedInstance<'_>, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+    let kind = smelt_inspect_prefix(instance.constructor, "", instance.tag);
+    let open = format!("{} {{", smelt_inspect_prefix(instance.constructor, &format!("({})", entries.len()), instance.tag));
+    if entries.is_empty() && instance.properties.is_empty() {
         return format!("{open}}}");
     }
+// @smelt:else
+//= fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+//=     let open = format!("{kind}({}) {{", entries.len());
+//=     if entries.is_empty() {
+//=         return format!("{open}}}");
+//=     }
+// @smelt:end
     if depth > 2 {
         return format!("[{kind}]");
     }
@@ -334,6 +366,14 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
+// @smelt:if container_classes
+    for (key, value) in instance.properties {
+        ctx.indentation += 2;
+        let text = value.smelt_inspect(ctx, depth);
+        ctx.indentation -= 2;
+        output.push(format!("{}: {text}", smelt_inspect_key(key)));
+    }
+// @smelt:end
     smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
 }
 
@@ -447,6 +487,24 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
     let members = store.entries.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = members.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
     smelt_inspect_collection(ctx, depth, "Set", &entries)
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_container_instances when container_classes
+/// The instance of a class extending `Map`, whose contents are `map`.
+fn smelt_inspect_map_instance<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    let pairs = map.iter().collect::<Vec<_>>();
+    let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
+    let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
+    smelt_inspect_contents(ctx, depth, instance, &entries)
+}
+
+/// The instance of a class extending `Set`, whose contents are `set`.
+fn smelt_inspect_set_instance<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &SmeltJsSet<T>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    let members = set.iter().collect::<Vec<_>>();
+    let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+    let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
+    smelt_inspect_contents(ctx, depth, instance, &entries)
 }
 // @smelt:item-end
 
@@ -583,11 +641,23 @@ impl SmeltInspect for SmeltUnknown {
                 //~ hidden field) or an own function keeps the opaque rendering.
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
                 let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
+                /*@if class_tags*/let tag = smelt_class_tag(object);/*@end*/
                 if pairs.iter().any(|(key, value)| key.eq_str_prefix("__smelt") || matches!(value, Self::Function(_))) {
                     return self.to_string();
                 }
                 let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
                 let entries = pairs.iter().zip(&key_texts).map(|((_, value), key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+// @smelt:if container_classes
+                if let Some(Self::Object(contents)) = object.get("__smelt_method:#contents") {
+                    /*@if live_containers*/smelt_live_container_refresh(&contents);/*@end*/
+                    let is_map = contents.contains_key("__smelt_map");
+                    let Some(Self::Array(items)) = contents.get(if is_map { "__smelt_map" } else { "__smelt_set" }) else { return self.to_string() };
+                    let held = items.iter().map(|item| match item { Self::Array(pair) if is_map => (pair.get(0).unwrap_or(Self::Undefined), pair.get(1)), member => (member, None) }).collect::<Vec<_>>();
+                    let held = held.iter().map(|(key, value)| (key as &dyn SmeltInspect, value.as_ref().map(|value| value as &dyn SmeltInspect))).collect::<Vec<_>>();
+                    return smelt_inspect_contents(ctx, depth, &SmeltInspectedInstance { constructor: &constructor, tag: &tag, properties: &entries }, &held);
+                }
+// @smelt:end
+                /*@if class_tags*/let constructor = smelt_inspect_prefix(&constructor, "", &tag);/*@end*/
                 smelt_inspect_object(ctx, depth, &constructor, &entries)
             }
             Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => self.to_string(),

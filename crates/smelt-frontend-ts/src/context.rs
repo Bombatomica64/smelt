@@ -580,6 +580,9 @@ pub struct HirCtx {
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// Whether the classes a subclass of `Map` or `Set` extends are lowered
+    /// (`lowering::container_classes`).
+    pub(crate) container_classes_declared: bool,
     /// What a method's `this is T` or `asserts this is T` proves of its receiver:
     /// `T`, by class, method and whether it asserts.
     pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
@@ -908,6 +911,7 @@ impl HirCtx {
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             class_bases: HashMap::new(),
+            container_classes_declared: false,
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),

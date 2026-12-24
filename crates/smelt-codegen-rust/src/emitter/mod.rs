@@ -142,6 +142,7 @@ pub(crate) use coercion::record as record_coercion;
 mod blob;
 mod console_inspect;
 mod construct;
+mod container_view;
 mod control_flow;
 mod control_flow_match;
 mod core;

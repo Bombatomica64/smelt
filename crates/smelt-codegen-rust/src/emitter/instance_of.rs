@@ -167,6 +167,14 @@ impl FunctionEmitter<'_> {
                 ),
             )));
         }
+        // An instance of a class that extends `Map` or `Set` is one too: its
+        // class says so, not its storage. An erased operand may be either.
+        let by_class = self.extends_container_check(value, value_ty, class_name)?;
+        if let Some(check) = &by_class
+            && matches!(self.mir.types.get(value_ty), Some(Type::Class { .. }))
+        {
+            return Ok(check.clone());
+        }
         // A concrete source `Map`/`Set` is unconditionally an instance of its own
         // class, and any OTHER concrete operand carries no such identity. Those
         // are static answers about storage, which is why the two keep an arm; the
@@ -186,7 +194,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(RustExpr::path("false"));
         }
-        self.host_instance_of_expr(value, class, value_ty, class_name)
+        let by_storage = self.host_instance_of_expr(value, class, value_ty, class_name)?;
+        Ok(match by_class {
+            Some(check) => RustExpr::loose(format!(
+                "{} || {}",
+                by_storage.delimited(),
+                check.delimited()
+            )),
+            None => by_storage,
+        })
     }
 
     /// `value instanceof Object` and `value instanceof Function`, the two classes
@@ -607,7 +623,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// `value instanceof C` for a class `C` the program declares.
-    fn declared_class_instance_of_expr(
+    pub(super) fn declared_class_instance_of_expr(
         &self,
         value: &RustExpr,
         value_ty: TypeId,

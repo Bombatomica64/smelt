@@ -84,6 +84,7 @@ pub(crate) mod classes;
 pub(crate) mod classify;
 pub(crate) mod closure_frame;
 mod console_inspect_prelude;
+mod container_classes;
 mod contract;
 mod crate_builder;
 mod crate_writer;
