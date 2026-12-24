@@ -97,7 +97,8 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower Python `dict.update(other)` calls for same-typed dictionaries.
+    /// Lower Python `dict.update(other, key=value)` calls for same-typed
+    /// dictionaries. The keywords are the entries that go in last.
     pub(super) fn dict_update_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -114,19 +115,32 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(dict_ty), Some(Type::Dict(_, _))) {
             return Ok(None);
         }
-        if call.arguments.args.len() != 1 {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "dict.update() requires exactly one dict argument",
-            ));
+        let span = self.span(call.range());
+        let (positional, keywords) = (&call.arguments.args, &call.arguments.keywords);
+        if positional.len() > 1 || (positional.is_empty() && keywords.is_empty()) {
+            return Err(SmeltError::unsupported(span, "dict.update() requires exactly one dict argument"));
         }
-        let other = self.expression(&call.arguments.args[0], body)?;
-        if Self::expr_ty(body, other) != dict_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "dict.update() argument must match the receiver dict type",
-            ));
+        let mut others = Vec::new();
+        for arg in positional {
+            let given = self.expression(arg, body)?;
+            if Self::expr_ty(body, given) != dict_ty {
+                return Err(SmeltError::unsupported(
+                    self.span(arg.range()),
+                    "dict.update() argument must match the receiver dict type",
+                ));
+            }
+            others.push(given);
         }
+        if let Some(&Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(dict_ty).filter(|_| !keywords.is_empty()) {
+            if self.ctx.krate.types.get(key_ty) != Some(&Type::PyStr) {
+                return Err(SmeltError::unsupported(span, "dict.update() keywords need a dict with str keys"));
+            }
+            others.push(self.kwargs_argument(&keywords.iter().collect::<Vec<_>>(), value_ty, span, body)?);
+        }
+        let other = match *others {
+            [only] => only,
+            _ => Self::merged_dicts(others, dict_ty, span, body),
+        };
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::DictUpdate { dict, other },
