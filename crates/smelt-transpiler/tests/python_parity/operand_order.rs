@@ -16,3 +16,9 @@ fn assignment_order() -> TestResult {
 fn shared_receivers() -> TestResult {
     verify_python_parity("shared_receivers")
 }
+
+/// A property runs at its own place among the operands around it.
+#[test]
+fn getter_order() -> TestResult {
+    verify_python_parity("getter_order")
+}

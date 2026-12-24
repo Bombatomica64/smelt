@@ -1,0 +1,21 @@
+//! One container passed to several parameters of a call that write it.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Each such argument was a `&mut` borrow of the one local, which rustc
+/// refuses (E0499). The local is a shared handle, so each gets a handle.
+///
+/// A container named once is still borrowed: it needs no second handle.
+#[test]
+fn one_container_reaches_every_writing_parameter() -> TestResult {
+    let program = verified_program("repeated_container_arguments", &[])?;
+    ensure(
+        program.contains("lists(&mut list.clone(), &mut list.clone())"),
+        "a repeated list is not passed as two handles",
+    )?;
+    ensure(
+        !program.contains("lists(&mut list, &mut list)"),
+        "a repeated list is borrowed twice",
+    )
+}
