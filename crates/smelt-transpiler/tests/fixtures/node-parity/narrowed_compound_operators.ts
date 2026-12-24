@@ -182,3 +182,44 @@ for (const next of ["y", 4]) {
     console.log(joined(cell, cell, next, by), joined({ v: "x" }, { v: "x" }, next, by));
   }
 }
+
+// An object the place holds by then becomes a primitive: by its `valueOf`, else as its text.
+class Money {
+  n: number;
+  constructor(n: number) { this.n = n; }
+  valueOf(): number { return this.n; }
+}
+type Tag = { k: number };
+type NumberSlot = { v: number | Money };
+type TextSlot = { v: string | Money };
+type TagSlot = { v: string | Tag };
+type CountSlot = { v: number | Tag };
+function kindAndText(v: unknown): string { return typeof v + " " + String(v); }
+function moneyPlus(a: NumberSlot, b: NumberSlot): string { if (typeof a.v === "number") { b.v = new Money(4); a.v += 1; } return kindAndText(a.v); }
+function moneyTimes(a: NumberSlot, b: NumberSlot): string { if (typeof a.v === "number") { b.v = new Money(4); a.v *= 2; } return kindAndText(a.v); }
+function moneyNext(a: NumberSlot, b: NumberSlot): string { if (typeof a.v === "number") { b.v = new Money(4); a.v++; } return kindAndText(a.v); }
+function moneyJoin(a: TextSlot, b: TextSlot): string { if (typeof a.v === "string") { b.v = new Money(4); a.v += "!"; } return kindAndText(a.v); }
+function tagJoin(a: TagSlot, b: TagSlot): string { if (typeof a.v === "string") { b.v = { k: 1 }; a.v += "!"; } return kindAndText(a.v); }
+function tagTimes(a: CountSlot, b: CountSlot): string { if (typeof a.v === "number") { b.v = { k: 1 }; a.v *= 2; } return kindAndText(a.v); }
+function joinTag(a: { v: string | number }, b: { v: string | number }, tag: string | Tag): string {
+  if (typeof a.v === "string") { b.v = 4; a.v += tag; }
+  return kindAndText(a.v);
+}
+const cash: NumberSlot = { v: 1 };
+const cashAgain = cash;
+console.log(moneyPlus(cash, cashAgain), moneyTimes({ v: 3 }, cash));
+cash.v = 1; console.log(moneyTimes(cash, cashAgain));
+cash.v = 1; console.log(moneyNext(cash, cashAgain));
+const label: TextSlot = { v: "a" };
+const labelAgain = label;
+console.log(moneyJoin(label, labelAgain), moneyJoin({ v: "z" }, label));
+const tag: TagSlot = { v: "a" };
+const tagAgain = tag;
+console.log(tagJoin(tag, tagAgain), tagJoin({ v: "z" }, tag));
+const tally: CountSlot = { v: 1 };
+const tallyAgain = tally;
+console.log(tagTimes(tally, tallyAgain));
+const either: { v: string | number } = { v: "a" };
+const eitherAgain = either;
+console.log(joinTag(either, eitherAgain, { k: 1 }));
+either.v = "a"; console.log(joinTag(either, eitherAgain, "t"), joinTag({ v: "z" }, either, { k: 1 }));

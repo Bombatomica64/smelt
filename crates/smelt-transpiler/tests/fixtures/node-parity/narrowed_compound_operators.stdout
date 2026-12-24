@@ -31,3 +31,11 @@ string yz string xz
 string y5 string x5
 string 4z string xz
 number 9 string x5
+number 5 number 6
+number 8
+number 5
+string 4! string z!
+string [object Object]! string z!
+number NaN
+string 4[object Object]
+string 4t string z[object Object]
