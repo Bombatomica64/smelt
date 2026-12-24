@@ -263,7 +263,7 @@ impl Crossings<'_> {
                 for param in &function.params {
                     self.visit(*param, way.turned());
                 }
-                self.visit(function.ret, way);
+                self.visit(function.return_ty, way);
             }
             Some(Type::Class { name, .. }) => {
                 for field in crate::classify::record_fields(self.mir, *name) {

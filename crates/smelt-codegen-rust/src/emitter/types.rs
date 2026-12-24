@@ -241,7 +241,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` renders to the runtime carrier in the current scope.
-    pub(super) fn renders_erased(&self, ty: TypeId) -> Result<bool, EmitError> {
+    pub(crate) fn renders_erased(&self, ty: TypeId) -> Result<bool, EmitError> {
         Ok(self.rust_shape(ty)? == RustShape::Erased)
     }
 
