@@ -269,7 +269,15 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
         // An `Option` method that reads its payload by value clones it.
-        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NestedAbsence)),
+        "optional_clones" => Some(
+            demand.has(Need::JsonTyped)
+                || demand.has(Need::NestedAbsence)
+                || demand.has(Need::PyDictOrder),
+        ),
+        // An optional compares its value as a set member by the value's own rule.
+        "optional_members" => {
+            Some(demand.has(Need::NestedAbsence) || demand.has(Need::PyDictOrder))
+        }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -300,6 +308,10 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A Python program's dicts keep insertion order; JavaScript's own-key
         // order moves array-index keys to the front.
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),
+        // A Python program's tuples are set members and dict keys by value.
+        "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
+        // Both a tuple's JSON text and its member test read items by borrow.
+        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
     }
 }
@@ -313,6 +325,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "record_list_links" => Need::RecordListLinks,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
+        "optional_keys" => Need::OptionalKeys,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,

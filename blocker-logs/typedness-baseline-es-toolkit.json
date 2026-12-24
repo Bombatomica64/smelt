@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14620,
+      "concrete": 14628,
       "generic": 471,
       "erased": 6249
     },
     "reads": {
-      "concrete": 397,
+      "concrete": 399,
       "generic": 58,
       "erased": 939
     },
     "calls": {
-      "concrete": 2323,
+      "concrete": 2324,
       "generic": 77,
       "erased": 1039
     }
@@ -8061,12 +8061,12 @@
     },
     "src/compat/string/truncate.ts": {
       "values": {
-        "concrete": 56,
+        "concrete": 61,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 6,
+        "concrete": 8,
         "generic": 0,
         "erased": 0
       },
@@ -8877,7 +8877,7 @@
     },
     "src/function/asyncNoop.spec.ts": {
       "values": {
-        "concrete": 5,
+        "concrete": 8,
         "generic": 0,
         "erased": 0
       },
@@ -8887,7 +8887,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 1,
+        "concrete": 2,
         "generic": 0,
         "erased": 0
       }

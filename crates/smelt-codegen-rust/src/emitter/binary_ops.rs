@@ -1649,7 +1649,7 @@ impl FunctionEmitter<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "single-shape recogniser: only class handles and the stdlib containers with an object id carry a JavaScript identity"
     )]
-    fn reference_identity_expr(&self, text: &RustExpr, ty: TypeId) -> Option<RustExpr> {
+    pub(super) fn reference_identity_expr(&self, text: &RustExpr, ty: TypeId) -> Option<RustExpr> {
         match self.mir.types.get(ty)? {
             Type::List(_) => Some(text.postfix(".id()")),
             // A generator is its state machine, or the hand-written iterator
@@ -2624,6 +2624,9 @@ impl FunctionEmitter<'_> {
         // An absence test of a lifted type parameter value reads its erased
         // copy (`emitter::generic_scrutinee`).
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.js_loose_equality_expr(op, lhs, rhs)? {

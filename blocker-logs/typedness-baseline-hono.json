@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13685,
+      "concrete": 13687,
       "generic": 334,
       "erased": 3999
     },
     "reads": {
-      "concrete": 2176,
+      "concrete": 2181,
       "generic": 115,
-      "erased": 686
+      "erased": 681
     },
     "calls": {
       "concrete": 2065,
@@ -81,14 +81,14 @@
     },
     "src/context.ts": {
       "values": {
-        "concrete": 253,
+        "concrete": 255,
         "generic": 47,
         "erased": 26
       },
       "reads": {
-        "concrete": 52,
+        "concrete": 57,
         "generic": 8,
-        "erased": 18
+        "erased": 13
       },
       "calls": {
         "concrete": 19,

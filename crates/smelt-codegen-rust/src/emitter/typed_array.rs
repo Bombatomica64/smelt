@@ -464,31 +464,29 @@ impl FunctionEmitter<'_> {
     /// is statically false: a concrete family value cannot be one.
     pub(super) fn typed_array_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
+        value_ty: TypeId,
         class_name: &str,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let value_ty = self.operand_ty(value)?;
         if self.is_typed_array_view_class_type(value_ty)? {
             if smelt_stdlib::is_typed_array_class_name(class_name) {
-                let text = self.operand_expr(value)?;
                 return Ok(Some(RustExpr::loose(format!(
                     "{text}.class_name() == {class_name:?}",
-                    text = text.tight()
+                    text = value.tight()
                 ))));
             }
             return Ok(Some(RustExpr::path("false")));
         }
-        if self.operand_is_array_buffer(value)? {
+        if self.is_array_buffer_class_type(value_ty)? {
             // `ArrayBuffer` and `SharedArrayBuffer` are unrelated constructors
             // in JavaScript, so one storage type answering both would be
             // wrong: the species flag is what separates them, and every other
             // class answers false.
-            let text = self.operand_expr(value)?;
             return Ok(Some(match class_name {
                 "ArrayBuffer" => {
-                    RustExpr::loose(format!("!{text}.is_shared()", text = text.tight()))
+                    RustExpr::loose(format!("!{text}.is_shared()", text = value.tight()))
                 }
-                "SharedArrayBuffer" => text.postfix(".is_shared()"),
+                "SharedArrayBuffer" => value.postfix(".is_shared()"),
                 _ => RustExpr::path("false"),
             }));
         }

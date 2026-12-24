@@ -31,7 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -66,6 +66,8 @@ declare_needs! {
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
+    /// A `Map` whose key may be absent (`Map<Row | undefined, string>`).
+    OptionalKeys,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
@@ -477,6 +479,8 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    // The length a function was created with is on its identity.
+    (Need::FunctionLengths, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -501,6 +505,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::SmeltList, &[Need::ObjectIds]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
@@ -1447,6 +1452,11 @@ impl RuntimeDemand {
             self.add(Need::NestedAbsence);
         }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
+            if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
+                && matches!(mir.types.get(*key), Some(Type::Optional(..)))
+            {
+                self.add(Need::OptionalKeys);
+            }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
                 // entries without interning `Unknown`. A deferred `T[K]` the
@@ -1454,6 +1464,16 @@ impl RuntimeDemand {
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                    // A Python union of numbers is a key by its exact value
+                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    if let Type::Union(arms) = ty
+                        && has_python(mir)
+                        && arms.iter().any(|arm| {
+                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                        })
+                    {
+                        self.add(Need::PyInt);
+                    }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {
@@ -1728,9 +1748,7 @@ impl RuntimeDemand {
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
         if let Rvalue::Len { operand } = value
-            && operand
-                .local()
-                .and_then(|local| local_type(locals, local))
+            && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
@@ -2228,6 +2246,17 @@ impl RuntimeDemand {
         else {
             return;
         };
+        let local_ty = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
+            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+        {
+            return;
+        }
         let typed = |operand: &Operand| match operand {
             Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {

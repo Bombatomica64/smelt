@@ -37,6 +37,7 @@
 //! TypeScript does not.
 
 use super::FunctionEmitter;
+use super::function_name::signature_length;
 use super::types::MutablePrefix;
 use crate::EmitError;
 use crate::generic_bindings::{CalleeTypeParamBindings, bind_record_instantiation};
@@ -85,6 +86,34 @@ impl BridgedSlot {
 }
 
 impl FunctionEmitter<'_> {
+    /// What makes `smelt_slot_adapted` the JavaScript function `value`, of the
+    /// type `from_ty`, that it wraps: the statement before the adapter and those
+    /// after it. Both are empty where the function has no identity to hand on.
+    fn slot_identity_link(
+        &self,
+        value: &RustExpr,
+        from_ty: TypeId,
+        from_env: &TypeSubstitution<'_>,
+    ) -> Result<(&'static str, String), EmitError> {
+        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
+        let Some(Type::Function(from)) = self.mir.types.get(from_ty) else {
+            return Ok(("", String::new()));
+        };
+        if !self.context.demand().has(Need::FunctionIdentity)
+            || !Self::is_shared_callable(value, &from_text)
+        {
+            return Ok(("", String::new()));
+        }
+        Ok((
+            "let smelt_identity_source = smelt_slot_callback.clone(); ",
+            self.same_function_link(
+                "smelt_slot_adapted",
+                "smelt_identity_source",
+                signature_length(from),
+            ),
+        ))
+    }
+
     /// The DECLARED type of `field` on the nominal record `record_ty`, plus the
     /// bindings that instantiate the record's own type parameters.
     ///
@@ -470,38 +499,17 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
-        let (identity_source, identity_link) = self.slot_identity_link(from_ty, from_env)?;
+        // The adapter is the SAME JavaScript function: `===` and its `length`
+        // read the source's through it.
+        let (identity_source, identity_link) =
+            self.slot_identity_link(value_text, from_ty, from_env)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
-             ::std::rc::Rc::new(move |{param_decls}| {returned}); \
-             {identity_link}smelt_slot_adapted }}",
+             ::std::rc::Rc::new(move |{param_decls}| {returned});{identity_link} \
+             smelt_slot_adapted }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
-    }
-
-    /// The statements that make an adapted callable the SAME JavaScript function
-    /// (`===`, its `prototype`) as the one it wraps, as for every other
-    /// function-shape adapter: it shares the source's identity when the source
-    /// is a shared callable. One runs before the adapter takes the source, one
-    /// after it is built.
-    fn slot_identity_link(
-        &self,
-        from_ty: TypeId,
-        from_env: &TypeSubstitution<'_>,
-    ) -> Result<(&'static str, &'static str), EmitError> {
-        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
-        let link_identity = self.context.demand().has(Need::FunctionIdentity)
-            && from_text.starts_with("::std::rc::Rc<dyn Fn")
-            && !from_text.contains('\'');
-        Ok(if link_identity {
-            (
-                "let smelt_identity_source = smelt_slot_callback.clone(); ",
-                "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
-            )
-        } else {
-            ("", "")
-        })
     }
 
     /// The argument tuple a function type's argument-list slot is bound to
@@ -631,11 +639,15 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
-        let (identity_source, identity_link) = self.slot_identity_link(from_ty, from_env)?;
+        // The re-packed callable is the SAME JavaScript function (`===`, its
+        // `prototype`), as for every other function-shape adapter: it shares
+        // the source's identity when the source is a shared callable.
+        let (identity_source, identity_link) =
+            self.slot_identity_link(value_text, from_ty, from_env)?;
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
-             ::std::rc::Rc::new(move |{param_decls}| {returned}); \
-             {identity_link}smelt_slot_adapted }}",
+             ::std::rc::Rc::new(move |{param_decls}| {returned});{identity_link} \
+             smelt_slot_adapted }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         ))))

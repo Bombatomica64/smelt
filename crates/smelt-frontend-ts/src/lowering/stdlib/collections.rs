@@ -277,7 +277,13 @@ impl ModuleBuilder<'_> {
         element_ty: smelt_hir::TypeId,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let item = self.argument(argument, body)?;
+        let item = match argument {
+            // A literal is an object of the collection's element type.
+            Argument::ObjectExpression(_) | Argument::ArrayExpression(_) => {
+                self.argument_with_hint(argument, body, Some(element_ty))?
+            }
+            _ => self.argument(argument, body)?,
+        };
         let item = self.present_at_slot(item, Some(element_ty), body);
         let types = &self.ctx.krate.types;
         if types.get(element_ty) != Some(&Type::Float)

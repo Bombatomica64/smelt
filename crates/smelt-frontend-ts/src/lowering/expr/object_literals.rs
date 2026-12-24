@@ -624,7 +624,7 @@ impl ModuleBuilder<'_> {
                     if self.object_spread_source_erases_to_empty(source_ty)
                         || (!joins_erased
                             && self
-                                .accept_object_spread_source(source_ty, record_ty, spread.span)
+                                .accept_object_spread_source(source_ty, spread.span)
                                 .is_err())
                     {
                         let ty = record_ty.unwrap_or_else(|| {
@@ -737,7 +737,7 @@ impl ModuleBuilder<'_> {
             this.expression_with_hint(&logical.right, body, record_ty)
         })?;
         let source_ty = Self::expr_ty(body, then_expr);
-        self.accept_object_spread_source(source_ty, record_ty, span)?;
+        self.accept_object_spread_source(source_ty, span)?;
         let else_expr = body.push_expr(Expr {
             kind: ExprKind::DictLit(Vec::new()),
             ty: source_ty,
@@ -760,7 +760,9 @@ impl ModuleBuilder<'_> {
         property: &oxc::ast::ast::ObjectProperty<'_>,
         object_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = object_hint?;
+        // A literal is never the absent value of an optional slot: a getter
+        // hinted `number | undefined` for a `number` field fits no record.
+        let hint = self.optional_receiver_inner_type(object_hint?);
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
@@ -1135,47 +1137,15 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn accept_object_spread_source(
         &mut self,
         source_ty: smelt_hir::TypeId,
-        record_ty: Option<smelt_hir::TypeId>,
         span: oxc::span::Span,
     ) -> Result<(), SmeltError> {
         match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Dict(_, _)) if record_ty.is_none() || record_ty == Some(source_ty) => Ok(()),
-            Some(Type::Dict(source_key, source_value)) => {
-                let Some(record_ty) = record_ty else {
-                    return Ok(());
-                };
-                let Some(Type::Dict(record_key, record_value)) =
-                    self.ctx.krate.types.get(record_ty).cloned()
-                else {
-                    return Ok(());
-                };
-                // A record whose values are the dynamic boundary holds any
-                // source value: `{ ...params }` of a `Record<string, string>`
-                // into an erased record copies the strings. Rejecting it made
-                // the caller replace the source with an EMPTY record, which
-                // silently dropped every copied property (Hono's trie-router
-                // lost a parent node's path params this way).
-                let record_holds_any =
-                    matches!(self.ctx.krate.types.get(record_value), Some(Type::Unknown));
-                if self.map_key_type_compatible(record_key, *source_key)
-                    && (record_value == *source_value
-                        || record_holds_any
-                        || self.numeric_type_compatible(record_value, *source_value)
-                        || self
-                            .non_nullish_type(*source_value)
-                            .is_some_and(|inner| self.numeric_type_compatible(record_value, inner)))
-                {
-                    Ok(())
-                } else {
-                    Err(SmeltError::unsupported(
-                        self.span(span.start, span.end),
-                        "object spread sources must be record, generic object, or unknown values",
-                    ))
-                }
-            }
-            Some(Type::Optional(inner, _)) => {
-                self.accept_object_spread_source(*inner, record_ty, span)
-            }
+            // A record's properties are copied whatever type the result holds
+            // them at: the checker has made sure each value is one of it, and
+            // the copy converts it (`{ ...counts }` of a `Record<string, number>`
+            // at `Record<string, number | string>`).
+            Some(Type::Dict(_, _)) => Ok(()),
+            Some(Type::Optional(inner, _)) => self.accept_object_spread_source(*inner, span),
             Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) => {
                 Ok(())
             }
@@ -1340,8 +1310,10 @@ impl ModuleBuilder<'_> {
     /// [`smelt_hir::FieldDecodeFacts`]. A hand port builds the matching
     /// variant directly. A literal that is a value of several arms (`{}` for
     /// `{ width?: W } | { height?: H }`) is built as the arm declaring the most
-    /// properties, the first of them on a tie: every arm describes it. No
-    /// fitting arm declines and keeps the record path.
+    /// properties, the first of them on a tie: every arm describes it. A
+    /// literal is no instance of a class whose members it has too: beside `A`,
+    /// `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`. No fitting arm
+    /// declines and keeps the record path.
     fn contextual_union_record_literal_member(
         &mut self,
         members: &[smelt_hir::TypeId],
@@ -1363,6 +1335,7 @@ impl ModuleBuilder<'_> {
             }
         }
         let mut fitting: Option<(usize, smelt_hir::TypeId)> = None;
+        let mut classes = Vec::new();
         for member in &flat {
             if !matches!(self.ctx.krate.types.get(*member), Some(Type::Class { .. })) {
                 continue;
@@ -1371,13 +1344,22 @@ impl ModuleBuilder<'_> {
                 && self.record_literal_keys_declared(*member, entries, body)
                 && let Some(fit) = self.contextual_record_literal_member(*member, entries, body)
             {
+                if matches!(self.ctx.krate.types.get(fit), Some(Type::Class { name, .. })
+                    if self.is_program_class(*name))
+                {
+                    classes.push(fit);
+                    continue;
+                }
                 let declared = self.record_property_count(*member);
                 if fitting.is_none_or(|(most, _)| declared > most) {
                     fitting = Some((declared, fit));
                 }
             }
         }
-        fitting.map(|(_, fit)| fit)
+        fitting.map(|(_, fit)| fit).or(match classes.as_slice() {
+            [class] => Some(*class),
+            _ => None,
+        })
     }
 
     /// How many properties the interface `member` declares itself.

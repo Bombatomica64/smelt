@@ -1978,6 +1978,32 @@ mod live_view_family {
         assert!(object(&[("x", SmeltUnknown::Number(1.0))]).smelt_typed_view(|_| 0.0, |number: &f64| SmeltUnknown::Number(*number)).is_none(), "a plain object is its own store");
     }
 
+    /// A typed dictionary view of an object that keeps another type's value:
+    /// the value is no entry of the view's type, and a reader that carries the
+    /// entries away gets it as it is.
+    #[test]
+    fn a_typed_dictionary_view_carries_another_types_value() {
+        let record = point(1.0, "a");
+        view(&record).insert("x", text("s"));
+        let numbers = |fits: bool| {
+            let seen: SmeltRecord<JsString, f64> = view(&record)
+                .smelt_typed_view(|value| match value { SmeltUnknown::Number(number) => number, _ => 0.0 }, |number| SmeltUnknown::Number(*number))
+                .expect("a view of a record gives a typed view of it");
+            if fits { seen.smelt_admitting(|value| matches!(value, SmeltUnknown::Number(_))) } else { seen }
+        };
+        for dictionary in [numbers(true), numbers(false)] {
+            let kept = dictionary.store.live_kept().expect("the object keeps a value");
+            assert_eq!(kept.iter().find(|(key, _)| key.eq_str("x")).map(|(_, seen)| seen.clone()), Some(Err(text("s"))));
+            let carried = dictionary.smelt_carried().collect::<Vec<_>>();
+            assert_eq!(carried.len(), 2, "every entry is carried");
+            assert!(carried.iter().any(|(_, seen)| *seen == Err(text("s"))));
+            assert_eq!(dictionary.keys().len(), 2, "keys read no value");
+        }
+        view(&record).insert("x", SmeltUnknown::Number(4.0));
+        assert_eq!(numbers(true).get(&JsString::from("x")), Some(4.0), "a number is the record's again");
+        assert!(numbers(true).store.live_kept().is_none());
+    }
+
     /// Property names that share storage (one literal is a slice of another)
     /// are still distinct keys: the interned key is the name's own text.
     #[test]

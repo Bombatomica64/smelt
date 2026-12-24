@@ -3,6 +3,7 @@
 //! its cell, a cast back checks the cell's concrete record, and a property of
 //! a view target is read and written through its trait's accessors.
 
+use super::function_name::signature_length;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::Absence;
@@ -613,10 +614,17 @@ impl FunctionEmitter<'_> {
         {
             return Ok(converted);
         }
+        let length = match self.mir.types.get(from_function) {
+            Some(Type::Function(function)) => signature_length(function),
+            _ => return Ok(converted),
+        };
         let link = if optional {
-            "if let (Some(smelt_seen), Some(smelt_own)) = (&smelt_converted, &smelt_own_function) { smelt_link_function_identity(smelt_seen, smelt_own); }"
+            format!(
+                "if let (Some(smelt_seen), Some(smelt_own)) = (&smelt_converted, &smelt_own_function) {{{link} }}",
+                link = self.same_function_link("*smelt_seen", "*smelt_own", length)
+            )
         } else {
-            "smelt_link_function_identity(&smelt_converted, &smelt_own_function);"
+            self.same_function_link("smelt_converted", "smelt_own_function", length)
         };
         Ok(RustExpr::atom(format!(
             "{{ let smelt_own_function = smelt_value.clone(); let smelt_converted = {}; {link} smelt_converted }}",
