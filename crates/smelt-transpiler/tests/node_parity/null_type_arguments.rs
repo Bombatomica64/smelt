@@ -102,3 +102,34 @@ fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
         "the argument is not a `Parser<f64>`",
     )
 }
+
+/// `T | null` is an `Option<T>`: a body that answers `null` moves its `T`, and
+/// no value of it goes through the erased carrier.
+#[test]
+fn a_function_that_answers_null_keeps_its_item_type() -> TestResult {
+    let program = verified_program("null_from_generic_bodies", &[])?;
+    for name in ["draw", "find", "either"] {
+        let declared = declarations(&program, name);
+        ensure_eq(&declared.len(), &1, "declarations of one generic function")?;
+        ensure(
+            declared.iter().all(|line| !line.contains("SmeltUnknown")),
+            format!("`{name}` erases its item: {declared:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_method_that_answers_null_keeps_its_item_type() -> TestResult {
+    verified_program("null_from_generic_methods", &[]).map(drop)
+}
+
+#[test]
+fn a_null_result_stays_apart_from_an_absent_item() -> TestResult {
+    verified_program("null_beside_absent_items", &[]).map(drop)
+}
+
+#[test]
+fn a_nullable_parameter_binds_the_type_argument() -> TestResult {
+    verified_program("null_type_argument_results", &[]).map(drop)
+}

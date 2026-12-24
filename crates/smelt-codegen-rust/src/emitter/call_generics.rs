@@ -1263,7 +1263,13 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
-        Ok(substituted_type_id(self.mir, function.return_ty, &bindings))
+        // `T | null` at `T = string | undefined` is a type the program may not
+        // spell anywhere.
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir,
+            function.return_ty,
+            &bindings,
+        ))
     }
 
     /// The receiver of a class method call, seen as an instance of the
