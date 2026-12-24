@@ -63,3 +63,8 @@ const next = big.next;
 console.log(next(4), next === big.next, checks[0].next?.(5));
 function over(limit: number, check: Check<number>): number { const { hit: test } = check; const own = check.hit; return [limit, limit + 1].filter((x) => test(x) && own(x)).length; }
 console.log(over(10, big));
+// One function, whichever of the two records it is read from.
+console.log(checks[0].hit === big.hit, checks[0].next === big.next, checks[0].hit === hit);
+const always = (): boolean => true;
+checks[0].hit = always;
+console.log(big.hit(0), checks[0].hit === big.hit, big.hit === always, big.hit === hit);

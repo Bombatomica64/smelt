@@ -582,13 +582,46 @@ impl FunctionEmitter<'_> {
             let read =
                 self.slot_read_at_substituted_abi(RustExpr::path("smelt_value"), from.0, field)?;
             let converted = self.rendered_at_type(&read, from.1, to.1, scope)?;
-            self.slot_write_at_declared_abi(converted, to.0, field)
+            let stored = self.slot_write_at_declared_abi(converted, to.0, field)?;
+            self.same_function(stored, from.1, to.1)
         };
         Ok(format!(
             "(|smelt_value| {}, |smelt_value| {})",
             between(own, seen)?.delimited(),
             between(seen, own)?.delimited()
         ))
+    }
+
+    /// `converted`, the callable `smelt_value` of type `from` adapted to `to`,
+    /// as the same JavaScript function (`seen.hit === own.hit`): both ends are
+    /// slots of a record, so each is a shared callable or an absent one.
+    fn same_function(
+        &self,
+        converted: RustExpr,
+        from: TypeId,
+        to: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let is_shared = |text: &str| text.starts_with("::std::rc::Rc<dyn Fn");
+        let present = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => (*inner, true),
+            _ => (ty, false),
+        };
+        let ((from_function, optional), (to_function, _)) = (present(from), present(to));
+        if !self.context.demand().has(Need::FunctionIdentity)
+            || !is_shared(self.rendered_type(from_function)?.as_str())
+            || !is_shared(self.rendered_type(to_function)?.as_str())
+        {
+            return Ok(converted);
+        }
+        let link = if optional {
+            "if let (Some(smelt_seen), Some(smelt_own)) = (&smelt_converted, &smelt_own_function) { smelt_link_function_identity(smelt_seen, smelt_own); }"
+        } else {
+            "smelt_link_function_identity(&smelt_converted, &smelt_own_function);"
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_own_function = smelt_value.clone(); let smelt_converted = {}; {link} smelt_converted }}",
+            converted.delimited()
+        )))
     }
 
     /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless

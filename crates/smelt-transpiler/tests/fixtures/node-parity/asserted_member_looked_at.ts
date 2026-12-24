@@ -15,6 +15,7 @@ show("or list", () => ((bare as { list2: number[] }).list2 || [5]).length);
 show("or object", () => ((bare as { o: { p: number } }).o || { p: 3 }).p);
 show("or taken", () => (bare as { s: string }).s || "none");
 show("or chain", () => view.k || view.s || "none");
+show("or chain missing", () => (bare as View).k || (bare as View).n || "none");
 show("and taken", () => (bare as { s: string }).s && "some");
 show("and bool", () => (bare as { on: boolean }).on && (bare as { b: boolean }).b === undefined);
 show("and right", () => (view.k || view.n) === undefined);
@@ -91,6 +92,9 @@ once("once get", () => new Map([["x", 1]]).get((there as View).k));
 once("once guarded", () => calls === 0 && list().indexOf((there as View).k) > 0);
 once("once not reached", () => calls > 0 && list().indexOf((there as View).k) > 0);
 once("once or", () => (there as View).k || "none");
+once("once or gone", () => (gone as View).k || "none");
+once("once or chain", () => (gone as View).k || (there as View).k || "none");
+once("once or number", () => (there as View).k || 3);
 once("once equal", () => (there as View).k === "x");
 // So is the member of a call's result, whose object the assertion says is there.
 const order: string[] = [];

@@ -792,11 +792,10 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let field_ty = field_ty.ok()?;
-        // An erased arm of a union says nothing of the property, which then
-        // has its own type.
+        // A union whose arms give the property no common type (one is erased,
+        // or lacks it) says nothing of it: the property has its own type.
         if self.ctx.krate.types.get(field_ty) == Some(&Type::Unknown)
-            && matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms))
-                if arms.iter().any(|arm| self.ctx.krate.types.get(*arm) == Some(&Type::Unknown)))
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_)))
         {
             self.ctx.krate.erasures.truncate(records_before);
             return None;

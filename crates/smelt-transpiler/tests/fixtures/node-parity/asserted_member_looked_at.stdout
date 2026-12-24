@@ -5,6 +5,7 @@ or list 1
 or object 3
 or taken in
 or chain in
+or chain missing none
 and taken some
 and bool true
 and right true
@@ -73,6 +74,9 @@ once get 1 0 1
 once guarded true 1 1
 once not reached false 0 0
 once or x 0 1
+once or gone none 0 1
+once or chain x 0 2
+once or number x 0 1
 once equal true 0 1
 call includes true names,load
 call missing false names,load

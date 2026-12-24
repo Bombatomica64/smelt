@@ -10,3 +10,5 @@ true undefined
 true false true
 5 true 6
 1
+true true true
+true true true false

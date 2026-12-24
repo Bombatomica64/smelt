@@ -55,20 +55,6 @@ impl ModuleBuilder<'_> {
         Ok(Self::block_value(arm_block, arm_expr, span, body))
     }
 
-    /// [`Self::lower_in_place`] for a lowering that may decline: `None` leaves
-    /// none of the statements it pushed in the enclosing block.
-    pub(in crate::lowering) fn lower_in_place_if_taken(
-        &mut self,
-        body: &mut Body,
-        span: Span,
-        lower: impl FnOnce(&mut Self, &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError>,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let block = body.push_block(span);
-        let value = self
-            .with_immediate_updates(|this| this.with_stmt_block(block, |this| lower(this, body)))?;
-        Ok(value.map(|value| Self::block_value(block, value, span, body)))
-    }
-
     /// `value` behind the statements of `block`, or alone where it has none.
     pub(in crate::lowering) fn block_value(
         block: smelt_hir::BlockId,
