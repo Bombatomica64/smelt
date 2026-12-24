@@ -37,10 +37,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The class and type arguments of a Python container type.
-    fn py_collection_class(
-        &self,
-        ty: TypeId,
-    ) -> Result<(StdlibClass, Vec<TypeId>), EmitError> {
+    fn py_collection_class(&self, ty: TypeId) -> Result<(StdlibClass, Vec<TypeId>), EmitError> {
         if let Some(Type::Class { name, args }) = self.mir.types.get(ty)
             && let Some(class) = self.stdlib_class_of_symbol(*name)?
             && matches!(
