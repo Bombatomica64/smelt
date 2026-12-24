@@ -1259,6 +1259,7 @@ macro_rules! op_group_transcribed {
                 /// Operation arguments (name; name and value; or a callback).
                 args: many,
             }
+                fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             /// `new Response(body?, init?)`.
             ///
@@ -1555,6 +1556,8 @@ macro_rules! op_group_transcribed {
             ListCallback {
                 /// List callback operation to apply.
                 op: [$crate::ListCallbackOp],
+                /// Which elements are visited when the callback changes the list.
+                walk: [$crate::ListWalk],
                 /// List value to process.
                 list: one @CALLED,
                 /// Closure or callable value.
@@ -1568,7 +1571,7 @@ macro_rules! op_group_transcribed {
                         | $crate::ListCallbackOp::Filter
                         | $crate::ListCallbackOp::FlatMap
                 ))
-                => (format!("list_{op} {list}, {callback}"));
+                => (format!("list_{op} {list}, {callback}{}", if matches!(walk, $crate::ListWalk::Iterator) { " iterator" } else { "" }));
             /// Build a sparse-like unknown list from a numeric length.
             ListFromLength {
                 /// Numeric length source.

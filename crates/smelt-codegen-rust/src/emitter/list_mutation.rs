@@ -1,6 +1,8 @@
 //! List Mutation emission helpers.
 
+use super::list_ordering::PySortTarget;
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// Source location for a list local copied out of a mutable JavaScript property.
@@ -887,8 +889,9 @@ impl FunctionEmitter<'_> {
                     &RustExpr::path("smelt_sorted"),
                     &RustExpr::unit(),
                 )?;
+                self.context.note_emitted_need(Need::ListWalks);
                 return Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list}.to_vec(); {sorted}; {list}.replace_all(smelt_sorted); {result_text} }}",
+                    "{{ let mut smelt_sorted = {list}.to_vec(); {sorted}; {list}.store_sorted(smelt_sorted); {result_text} }}",
                     list = list_text.tight(),
                     sorted = sorted.delimited(),
                     result_text = result_text.delimited()
@@ -908,7 +911,21 @@ impl FunctionEmitter<'_> {
             || (!returns_list
                 && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
         {
-            let target = format!("&mut {}", list_mut.tight());
+            if let Some(key_operand) = key
+                && !list_text.is_plain_vec()
+                && self.callback_may_read_lists(key_operand)?
+            {
+                // The key can look at the list being sorted: `CPython` shows
+                // it an empty list and refuses one it changed.
+                let target = PySortTarget::List(format!("&{}", list_text.tight()));
+                let (prefix, call) = self.py_sort_call(&target, key, reverse, element_ty)?;
+                self.context.note_emitted_need(Need::PyListSort);
+                return Ok(RustExpr::atom(format!(
+                    "{{ {prefix}if {call} {{ smelt_panic_throw(smelt_py_value_error(\"list modified during sort\")) }} {result_text} }}",
+                    result_text = result_text.delimited()
+                )));
+            }
+            let target = PySortTarget::Items(format!("&mut {}", list_mut.tight()));
             let (prefix, call) = self.py_sort_call(&target, key, reverse, element_ty)?;
             return Ok(RustExpr::atom(format!(
                 "{{ {prefix}{call}; {result_text} }}",
