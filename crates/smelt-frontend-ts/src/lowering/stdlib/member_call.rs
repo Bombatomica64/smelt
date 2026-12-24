@@ -435,7 +435,7 @@ impl ModuleBuilder<'_> {
     /// that position is that array already (`m(...xs)` into `m(...rest)`), so
     /// it is passed through; any other tail becomes a list literal.
     fn pack_rest_arguments(
-        &self,
+        &mut self,
         mut args: Vec<smelt_hir::ExprId>,
         spread_positions: &[bool],
         rest_index: usize,
@@ -464,11 +464,7 @@ impl ModuleBuilder<'_> {
         let packed = if single_list_spread {
             tail[0]
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::ListLit(tail),
-                ty: rest_ty,
-                span,
-            })
+            self.rest_argument_list(tail, rest_ty, span, body)
         };
         args.push(packed);
         args
@@ -498,7 +494,7 @@ impl ModuleBuilder<'_> {
     /// are spreads, by position. A callee with no list-typed rest keeps its
     /// arguments as they are.
     pub(in crate::lowering) fn pack_value_call_arguments(
-        &self,
+        &mut self,
         function: &FunctionType,
         args: Vec<smelt_hir::ExprId>,
         spread_positions: &[bool],
