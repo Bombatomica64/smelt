@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13654,
+      "concrete": 13663,
       "generic": 315,
       "erased": 4004
     },
@@ -489,7 +489,7 @@
     },
     "src/middleware/trailing-slash/index.ts": {
       "values": {
-        "concrete": 117,
+        "concrete": 125,
         "generic": 0,
         "erased": 0
       },
@@ -540,7 +540,7 @@
     },
     "src/request.ts": {
       "values": {
-        "concrete": 105,
+        "concrete": 106,
         "generic": 21,
         "erased": 63
       },
