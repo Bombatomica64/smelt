@@ -69,6 +69,10 @@ impl FunctionEmitter<'_> {
         if function.is_async || function.is_generator {
             return false;
         }
+        // The rest parameter is an array of the callee's own (`rest_list`).
+        if super::rest_list::rest_list_param(function) == Some(local) {
+            return false;
+        }
         if !self
             .function_local_decl(function, local)
             .is_ok_and(|decl| self.parameter_type_has_shared_mutation_semantics(decl.ty))

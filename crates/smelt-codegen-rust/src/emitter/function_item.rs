@@ -184,7 +184,7 @@ impl FunctionEmitter<'_> {
             self.return_type(self.function.return_ty)?
         ));
         if self.function.is_generator {
-            self.emit_generator_wrapper(&body, out);
+            self.emit_generator_wrapper(&body, out)?;
         } else {
             out.push_str(&body);
         }
@@ -270,8 +270,12 @@ impl FunctionEmitter<'_> {
 
     /// Wraps a generator's rendered `body` in the `genawaiter` producer and the
     /// `SmeltGenerator` or `SmeltAsyncGenerator` handle a call returns.
-    fn emit_generator_wrapper(&self, body: &str, out: &mut String) {
-        // The receiver is taken at the call, then moved into the producer.
+    fn emit_generator_wrapper(&self, body: &str, out: &mut String) -> Result<(), EmitError> {
+        // The receiver and the rest list are taken at the call, then moved into
+        // the producer.
+        if let Some(own) = self.own_rest_list_prologue()? {
+            out.push_str(&format!("    {own}\n"));
+        }
         if let Some(prologue) = self.this_frame_prologue() {
             out.push_str(&format!("    {prologue}\n"));
         }
@@ -288,6 +292,7 @@ impl FunctionEmitter<'_> {
             let resume = FunctionEmitter::sync_generator_resume_closure(self.function.can_throw);
             out.push_str(&format!("    SmeltGenerator::new({resume})\n"));
         }
+        Ok(())
     }
 
     /// The declarations of this function's parameters after the first `skip`,
@@ -314,13 +319,20 @@ impl FunctionEmitter<'_> {
             .join(", "))
     }
 
-    /// Emits shared cells for parameters mutated through lexical closures.
+    /// Takes the rest list as this frame's own (`rest_list`), then emits shared
+    /// cells for parameters mutated through lexical closures.
     ///
     /// Parameters already exist at function entry, so their shared binding
     /// must be created before statements can observe it. A value class's
     /// receiver is the one exception: it is borrowed from the caller, and no
     /// closure shares it.
     fn emit_shared_parameter_preludes(&self, out: &mut String) -> Result<(), EmitError> {
+        // A generator takes it when CALLED, in its wrapper.
+        if !self.function.is_generator
+            && let Some(own) = self.own_rest_list_prologue()?
+        {
+            out.push_str(&format!("    {own}\n"));
+        }
         for local in &self.function.params {
             let borrowed_receiver = matches!(self.function.origin, HirOrigin::ClassMethod { .. })
                 && self.function.params.first() == Some(local)
@@ -671,7 +683,7 @@ impl FunctionEmitter<'_> {
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
-            self.emit_generator_wrapper(&body, out);
+            self.emit_generator_wrapper(&body, out)?;
         } else {
             self.emit_shared_parameter_preludes(out)?;
             // A method body needs the same function-scope declarations a free

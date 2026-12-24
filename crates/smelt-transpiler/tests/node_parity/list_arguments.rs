@@ -6,12 +6,13 @@ use crate::{verified_program, verify_node_parity};
 
 /// `fill([a, b])` in `make<T>` is a list of `make`'s own `T`.
 ///
-/// Type preservation, on the same source: the callers keep their parameter. The
-/// bound `IntoSmeltUnknown` names a conversion, not an erased value.
+/// Type preservation, on the same source: the callers keep their parameter,
+/// also where they spread a list into the rest arguments. The bound
+/// `IntoSmeltUnknown` names a conversion, not an erased value.
 #[test]
 fn a_list_of_the_callers_type_parameter_is_typed() -> TestResult {
     let program = verified_program("forwarded_list_arguments", &[])?;
-    for name in ["make", "pick", "nested"] {
+    for name in ["make", "pick", "forward", "ahead"] {
         let function = generated_fn(&program, name)?;
         let mut words = function.split(|at: char| !at.is_alphanumeric() && at != '_');
         ensure(
@@ -48,4 +49,11 @@ fn a_list_literal_has_the_type_of_the_call() -> TestResult {
 #[test]
 fn methods_write_the_callers_list() -> TestResult {
     verify_node_parity("lists_written_by_methods")
+}
+
+/// `f(...items)` hands `f` a new array: what `f` writes to its rest parameter,
+/// or keeps of it, is not the caller's list.
+#[test]
+fn a_spread_list_is_the_callees_own() -> TestResult {
+    verify_node_parity("spread_lists_are_copied")
 }

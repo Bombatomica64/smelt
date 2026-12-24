@@ -761,6 +761,10 @@ impl FunctionEmitter<'_> {
                     ))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?;
+            if let Some(own) = emitter.own_rest_list_prologue()? {
+                owned_param_prelude.push_str(&own);
+                owned_param_prelude.push(' ');
+            }
             // A parameter a nested closure writes lives in a cell from entry on,
             // the same prelude a function parameter gets.
             for param in &closure.params {

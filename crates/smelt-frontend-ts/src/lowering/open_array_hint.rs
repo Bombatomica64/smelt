@@ -180,7 +180,11 @@ impl ModuleBuilder<'_> {
     /// `declared`, a parameter type of the callee, with the callee's type
     /// parameters replaced by the checker's type arguments of the call at
     /// `span`. `None` where one is not known, or `declared` spells none.
-    fn resolved_at_call(&mut self, declared: TypeId, span: Span) -> Option<TypeId> {
+    pub(in crate::lowering) fn resolved_at_call(
+        &mut self,
+        declared: TypeId,
+        span: Span,
+    ) -> Option<TypeId> {
         let mut open = Vec::new();
         self.collect_type_params(declared, &mut open);
         let instantiation = self

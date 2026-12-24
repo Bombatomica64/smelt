@@ -220,6 +220,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
 /// release build, so neither do its assertions or their call sites.

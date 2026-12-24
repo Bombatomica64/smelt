@@ -8,6 +8,7 @@ function rows<T>(items: T[][]): T[][] { return items; }
 function last<T>(...items: T[]): T { return items[items.length - 1]; }
 function pick<T>(a: T, b: T): T { return last(a, b, a); }
 function forward<T>(...items: T[]): T { return last(...items); }
+function ahead<T>(first: T, items: T[]): T { return last(first, ...items, ...items); }
 function where<T>(items: T[], wanted: T): number[] { return [items.indexOf(wanted), items.lastIndexOf(wanted), items.indexOf(wanted, 1)]; }
 class Shelf<T> {
   items: T[] = [];
@@ -19,3 +20,5 @@ console.log(one("k", 1), one(1, null as string | null), nested("x"));
 console.log(pick(1, 2), pick("a", "b"), forward(1, 2, 3));
 console.log(where([1, 2, 1], 1), where(["a", "b"], "b"));
 console.log(new Shelf(NaN).at(NaN), new Shelf("a").at("a"), new Shelf<number | null>(null).at(null));
+const maybe: (number | null)[] = [4, null];
+console.log(ahead(1, [2, 3]), ahead("a", []), ahead<number | null>(1, [null]), last<number | null>(1, ...[2, 3]), last(...maybe));

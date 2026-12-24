@@ -643,7 +643,13 @@ impl ModuleBuilder<'_> {
         })?;
         let fixed_param_count = rest.index;
         let mut args = Vec::new();
-        let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
+        // The list has the type the call resolves: `last(...items)` on the
+        // caller's `T[]` is that list, not one of the callee's own parameter.
+        let call_span = self.span(call.span.start, call.span.end);
+        let item_ty = self
+            .resolved_at_call(rest.item_ty, call_span)
+            .unwrap_or(rest.item_ty);
+        let rest_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut rest_items = Vec::new();
         let mut rest_list = None;
         let mut fixed_index = 0;
@@ -679,7 +685,7 @@ impl ModuleBuilder<'_> {
                         .copied()
                         .unwrap_or_else(|| {
                             self.index_type(Self::expr_ty(body, spread_list))
-                                .unwrap_or(rest.item_ty)
+                                .unwrap_or(item_ty)
                         });
                     let kind = if matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
                         ExprKind::OptionalIndex {
@@ -777,7 +783,7 @@ impl ModuleBuilder<'_> {
             body.push_expr(Expr {
                 kind: ExprKind::ListLit(Vec::new()),
                 ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
+                span: call_span,
             })
         }));
         Ok(args)
