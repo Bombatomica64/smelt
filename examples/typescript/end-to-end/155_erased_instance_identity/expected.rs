@@ -951,7 +951,7 @@ impl<T: Clone> SmeltList<T> {
     fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
     fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { self.replace_items(index, 0, items); }
     fn replace_items(&self, start: usize, delete: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, start, delete, items); return; } self.borrow_mut().splice(start..start + delete, items).for_each(drop); }
-    fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let taken = (start..start + delete).map(|index| smelt_list_try_item(&self.values, index)).collect::<Vec<_>>(); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
+    fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let mut taken = Vec::new(); taken.extend((start..start + delete).map(|index| smelt_list_try_item(&self.values, index))); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
     fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.get_index(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn reverse_items(&self) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |count| (0..count).rev().collect()); return; } self.borrow_mut().reverse(); }
     fn copy_items(&self, target: usize, start: usize, count: usize) where T: Clone + 'static {
@@ -2722,7 +2722,7 @@ fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, t
 /// read (`smelt_list_edge`).
 fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static, adopt: impl Fn(&[S], &::std::cell::RefCell<Vec<T>>, usize, usize) + 'static) -> SmeltList<T> {
     let id = list.id();
-    let own = ::std::rc::Rc::clone(&list.values);
+    let own = list.values;
     let address = smelt_list_address(&own);
     if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
     // A list left behind by a value it cannot hold gives what it has, and its
