@@ -101,9 +101,15 @@ impl FunctionEmitter<'_> {
                 _ => self.operand_expr(arg)?.delimited().to_owned(),
             });
         }
+        // Only a generic type needs the brackets to be named in a path.
+        let path = if container.contains('<') {
+            format!("<{container}>")
+        } else {
+            container
+        };
         Ok((
             RustExpr::atom(format!(
-                "<{container}>::{}({})",
+                "{path}::{}({})",
                 ctor.rust_name(),
                 rendered.join(", ")
             )),

@@ -21,27 +21,34 @@ use super::LowerError;
 use super::context::LoweringCtx;
 use crate::{LocalId, Operand, Place, Rvalue};
 
+/// A range a loop walks.
+pub(super) struct LoopRange {
+    /// The local holding the numbers still to come.
+    pub(super) local: LocalId,
+    /// The type of a number.
+    pub(super) item_ty: TypeId,
+}
+
 impl LoweringCtx<'_> {
-    /// The range a loop over `iter` walks, built at the cursor, and the type of
-    /// its items. `None` when `iter` is neither `range(...)` nor
+    /// The range a loop over `iter` walks, built at the cursor. `None` when `iter` is neither `range(...)` nor
     /// `reversed(range(...))`.
     pub(super) fn loop_range(
         &mut self,
         iter: ExprId,
-    ) -> Result<Option<(LocalId, TypeId)>, LowerError> {
+    ) -> Result<Option<LoopRange>, LowerError> {
         let expr = self.hir_expr(iter)?;
         let span = expr.span;
         let (ctor, bounds) = if let ExprKind::ListReversed { list } = expr.kind {
-            let Some((forwards, item_ty)) = self.loop_range(list)? else {
+            let Some(forwards) = self.loop_range(list)? else {
                 return Ok(None);
             };
             let backwards = Rvalue::PyCollectionOp {
                 method: PyCollectionMethod::Reversed,
-                receiver: Operand::Copy(Place::Local(forwards)),
+                receiver: Operand::Copy(Place::Local(forwards.local)),
                 args: Vec::new(),
             };
             let reversed = self.assign_temp(self.loop_range_ty, span, backwards)?;
-            return self.range_local(&reversed, item_ty, span).map(Some);
+            return self.range_local(&reversed, forwards.item_ty, span).map(Some);
         } else if let ExprKind::ListRange { start, end, step } = expr.kind {
             (PyCollectionCtor::Range, [start, end, step])
         } else if let ExprKind::PyNumericCall {
@@ -77,16 +84,16 @@ impl LoweringCtx<'_> {
         self.range_local(&built, item_ty, span).map(Some)
     }
 
-    /// The local a built range is in, with the type of its items.
+    /// The range built into the local `range`, of numbers of type `item_ty`.
     fn range_local(
         &self,
         range: &Operand,
         item_ty: TypeId,
         span: Span,
-    ) -> Result<(LocalId, TypeId), LowerError> {
+    ) -> Result<LoopRange, LowerError> {
         range
             .local()
-            .map(|local| (local, item_ty))
+            .map(|local| LoopRange { local, item_ty })
             .ok_or_else(|| self.error("internal: a range is built into a local", Some(span)))
     }
 }
