@@ -54,6 +54,7 @@ pub(super) fn insert_checks(
             id: next,
             statements: Vec::new(),
             terminator: None,
+            method_walk: false,
             span,
         });
         block_mut(blocks, current)?.terminator = Some(Terminator::Call {
@@ -161,6 +162,7 @@ pub(super) fn guard_statement(
         id: next,
         statements: rest,
         terminator,
+        method_walk: false,
         span,
     });
     // The assignment that stays stands where the statement stood.
