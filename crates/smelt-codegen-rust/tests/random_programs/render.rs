@@ -1186,6 +1186,10 @@ fn binary(op: Pick, left: &str, right: &str) -> String {
     let op = constant(&OPS, op);
     if op.starts_with("Math") {
         format!("{op}({left}, {right})")
+    } else if op == "<<" && right.starts_with("((") {
+        // TypeScript tries `<<` as the start of type arguments, and takes a
+        // later `>` for their end. Adding zero changes no shift.
+        format!("({left} << (0 + {right}))")
     } else {
         format!("({left} {op} {right})")
     }
