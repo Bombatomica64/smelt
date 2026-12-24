@@ -876,9 +876,9 @@ impl FunctionEmitter<'_> {
     /// keys, which only the erased carrier ever writes: without the carrier a
     /// record's keys are exactly the program's own keys.
     fn records_may_hold_markers(&self, key_ty: TypeId) -> bool {
-        // Markers are JavaScript object representation; a Python `str`-keyed
-        // dict never holds them.
-        !matches!(self.mir.types.get(key_ty), Some(Type::PyStr))
+        // Markers are JavaScript object representation, stored under string
+        // keys: a Python `str`, a number, a tuple or a frozen set is never one.
+        matches!(self.mir.types.get(key_ty), Some(Type::String))
             && self.context.demand().has(Need::Unknown)
     }
 

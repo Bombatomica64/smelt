@@ -102,6 +102,18 @@ def unpacked(path: tuple[int, ...], numbers: list[int]) -> None:
         print(error)
 
 
+def grouped() -> None:
+    # Keys, values and items of dicts whose keys are not text.
+    anagrams: dict[frozenset[str], list[str]] = {}
+    for word in ["abc", "cab", "xyz", "bca"]:
+        anagrams.setdefault(frozenset(word), []).append(word)
+    print(list(anagrams.values()), [sorted(key) for key in anagrams])
+    routes: dict[tuple[int, ...], int] = {(1, 2): 3, (): 0, (4,): 1}
+    print(list(routes), list(routes.values()), list(routes.items()))
+    counts: dict[int, str] = {3: "c", 1: "a"}
+    print(list(counts.keys()), list(counts.values()), list(counts.items()))
+
+
 known = primes(5)
 unpacked((3, 1, 2), [7, 8])
 slices(known)
@@ -110,3 +122,4 @@ compares()
 keys()
 floats()
 ordered()
+grouped()
