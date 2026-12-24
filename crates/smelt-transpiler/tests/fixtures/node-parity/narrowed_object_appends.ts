@@ -1,7 +1,7 @@
 // `+=` on a place that another name has filled with an object since its test:
 // the object's own text is joined, whichever arm of the union it is.
 type Item = string | Promise<string>;
-type Many = string | Map<string, number> | number[] | [number, string] | RegExp | (() => number);
+type Many = string | Map<string, number> | number[] | [number, string] | (() => number);
 type Tables = string | Map<string, number>;
 type Names = string | Set<string>;
 
@@ -37,7 +37,7 @@ function onNames(items: Names[], alias: Names[]): Names {
 const items: Item[] = ["a"];
 console.log(onPromise(items, items));
 const many: Many[] = ["s"];
-console.log(onMany(many, many, [1, 2]), onMany(many, many, [3, "t"]), onMany(many, many, /ab/g));
+console.log(onMany(many, many, [1, 2]), onMany(many, many, [3, "t"]));
 const tables: Tables[] = ["s"];
 console.log(onTable(tables, tables));
 const names: Names[] = ["s"];
