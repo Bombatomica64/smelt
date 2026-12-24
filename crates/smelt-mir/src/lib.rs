@@ -86,7 +86,7 @@ pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
     analyze_list_escapes, rvalue_mints_fresh_list, rvalue_stored_operands,
 };
-pub use lower::{LowerError, PENDING_THROWN_LOCAL, lower_hir};
+pub use lower::{LowerError, PENDING_THROWN_LOCAL, lower_hir, read_kept_values};
 pub use traversal::{Body, BodyOwner, Edge, MirBody, MirBodyMut, Read, ReadMut};
 pub use type_arguments::map_type_arguments;
 pub use type_normalize::normalize_operational_types;

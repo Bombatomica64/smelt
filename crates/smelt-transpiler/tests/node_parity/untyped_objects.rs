@@ -3,6 +3,34 @@
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
+/// Rule: a record read from such an object and seen as one with a property more is
+/// one object, which keeps what it holds under that property.
+///
+/// Behaviour, against Node: the object is an `any` parameter, comes from
+/// `JSON.parse`, is an element of an `any[]`, is frozen, or a record handed to code
+/// without a type; writes from both sides, keys and JSON through both names, a
+/// property added and deleted later, a declared property given a wrong type, and
+/// a value of another type taken by uses that need any value and that need a
+/// `string`. Type preservation: the record stores what it declares, and the wider
+/// one holds that object.
+#[test]
+fn an_untyped_object_seen_with_a_property_more_is_one_object() -> TestResult {
+    let program = verified_program("untyped_object_seen_with_more", &[])?;
+    for use_ in 1..=9 {
+        ensure(
+            program.contains(&format!("struct Bare{use_}Inner {{\n    a: f64,\n}}")),
+            format!("`Bare{use_}` stores what it declares"),
+        )?;
+        ensure(
+            program.contains(&format!(
+                "struct View{use_}(::std::rc::Rc<dyn View{use_}SmeltView>)"
+            )),
+            format!("`View{use_}` holds the object of `Bare{use_}`"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Rule: a function field of a record converted at a type parameter calls the
 /// function the object holds, and throws where it holds none.
 ///

@@ -20,7 +20,7 @@ NARROWING = {"name": "a", "test": ["&&", ["<", "i", 5], ["!", [">", None, "n"]]]
 COUNTER = {"name": "a", "op": "counter", "left": [0, 1], "up": True, "down": False, "result": [0, 5]}
 VIEW = {"name": "a", "records": {"A": None, "B": ["string"]}, "views": [["A", "B"]], "asked": ["A", "B"],
         "answer": "view"}
-VIEWS = [VIEW, {**VIEW, "name": "b", "untyped": ["A"], "answer": "copy"}]
+VIEWS = [VIEW, {**VIEW, "name": "b", "untyped": ["A"], "answer": "kept"}, {**VIEW, "name": "d", "answer": "copy"}]
 
 
 def cycle(**changes):
@@ -91,7 +91,7 @@ class Render(unittest.TestCase):
     def test_a_view_case_numbers_its_records(self):
         self.assertEqual(
             check_proofs.render_view(VIEWS[1]),
-            "judge [ (0, 1) ] [ none, some (members true false false) ] [ 0 ] 0 1 ≡ copy")
+            "judge [ (0, 1) ] [ none, some (members true false false) ] [ 0 ] 0 1 ≡ kept")
 
     def test_a_view_case_outside_the_format_is_refused(self):
         for change in ({"record": {}}, {"answer": "maybe"}, {"asked": ["B", "A"]}, {"untyped": ["C"]},

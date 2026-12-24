@@ -50,7 +50,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
-| `View` | `absent_edges_refused` in `structural_views.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it since is of a type that fits: one of the two widens the other |
+| `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 
@@ -248,7 +248,8 @@ their own ahead of the test, `{"i": [0, 9007199254740992]}` for a counter. A tes
   `boolean`), and `null` when the record does not declare it.
 - `views` are the conversions of the program, from and to; `untyped` (optional) the records whose
   objects may hold anything there.
-- `answer` says whether the conversion `asked` is a `"view"` of the same object or a `"copy"`.
+- `answer` says what the conversion `asked` is: a `"view"` of the same object, `"kept"` for a view that keeps
+  a value of any type because code without a type may have written one, or a `"copy"`.
 
 `structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
 

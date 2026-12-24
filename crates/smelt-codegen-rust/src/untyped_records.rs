@@ -9,8 +9,8 @@
 //! const two: Bare = JSON.parse('{"a":1,"b":5}');     // `two` always had one
 //! ```
 //!
-//! `crate::structural_views` asks before it lets a slot answer a property that the
-//! object's type does not declare.
+//! `crate::stray_storage` asks: a slot that answers a property the object's type
+//! does not declare has to keep a value of any type there.
 //!
 //! The answer is an upper bound, by one rule: an object passes between a record
 //! type and a value without a type only in a statement (or call) that holds both,

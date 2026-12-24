@@ -1163,7 +1163,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.context.demand().has(Need::Strays)
+        if !self.context.strays().mistypes()
             || self.mir.types.get(key) != Some(&Type::String)
             || source == target
             || matches!(self.mir.types.get(source), Some(Type::Unknown))

@@ -821,9 +821,12 @@ fn settle_generic_edges(
 /// - each record they are built as fits the target: it declares no `b`, or one
 ///   that the target's widens;
 /// - each record they are seen as, where `b` may be written, declares no `b`, or
-///   one that widens to the target's or is widened by it;
-/// - none of these is an untyped record (`crate::untyped_records`), whose objects
-///   may have a `b` of any type.
+///   one that widens to the target's or is widened by it.
+///
+/// An untyped record (`crate::untyped_records`) refuses nothing, though its objects
+/// may have a `b` of any type: they come from a place without types, or went to
+/// one. The view keeps such a value (`StrayPlan::may_be_undeclared`), so a use that
+/// takes any value gets it and one that needs the declared type throws.
 ///
 /// Every edge is judged against all of `edges`. Removing one only takes objects
 /// and types away from the others, so the answer for those that stay holds and
@@ -842,8 +845,6 @@ fn absent_edges_refused(
     let records = |found: BTreeSet<usize>| found.into_iter().filter_map(name_at).collect();
     // By the source of an edge: what its objects are built as, and seen as.
     let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
-    // Found when a conversion asks: most programs have none that does.
-    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::untyped_records(mir));
     let mut refused = BTreeSet::new();
     for edge in edges {
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
@@ -871,9 +872,7 @@ fn absent_edges_refused(
             })
         };
         if built.iter().any(|own| *own != to && !shares(mir, *own, to))
-            || seen
-                .iter()
-                .any(|other| untyped.contains(other) || !fits(*other))
+            || seen.iter().any(|other| !fits(*other))
         {
             refused.insert(*edge);
         }
@@ -1514,14 +1513,15 @@ pub(crate) fn view_impl_text(
                 keyed: slot.target_keyed,
                 view_trait: &view_trait,
             };
-            let current = absent.current(strays);
+            let current = absent.current(strays, false);
+            let replaced = absent.current(strays, true);
             let on_write = absent.written(&accessors.get_mut, leaves);
             methods.push(format!(
                 "fn {}(&self) -> {read}<'_, {answered}> {{ SmeltFieldRead::Owned({current}) }}",
                 accessors.get
             ));
             methods.push(format!(
-                "fn {}(&self{}) -> {write}<'_, {answered}> {{ SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }}) }}",
+                "fn {}(&self{}) -> {write}<'_, {answered}> {{ SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ {on_write} }}) }}",
                 accessors.get_mut,
                 cell_param(leaves)
             ));
@@ -1557,11 +1557,10 @@ pub(crate) fn view_impl_text(
                 format!("SmeltFieldWrite::Cell({lend_write})"),
             ),
             Some(FieldAccess::Converted) if strays => {
-                let current =
-                    stray
-                        .current(&slot.seen(&|value| {
-                            widened_value_text(mir, context, value, held, wanted)
-                        })?);
+                let seen =
+                    slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
+                let current = stray.current(&seen, false);
+                let replaced = stray.current(&seen, true);
                 let on_write = if leaves {
                     let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
                     stray.written(&accessors.get_mut, "smelt_held", &fit)
@@ -1574,7 +1573,7 @@ pub(crate) fn view_impl_text(
                 (
                     format!("SmeltFieldRead::Owned({current})"),
                     format!(
-                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }})"
+                        "SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ {on_write} }})"
                     ),
                 )
             }

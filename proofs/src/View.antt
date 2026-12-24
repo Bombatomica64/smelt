@@ -3,7 +3,9 @@
 --
 -- Records are numbers. A type is the list of its members, here three of them, and `none` is a record
 -- that does not declare the property. An object is built as one record and seen as every record that
--- conversions lead to from there; whoever sees it may write the property at the type they see.
+-- conversions lead to from there; whoever sees it may write the property at the type they see. Code that
+-- has the object without a type may write anything. The view keeps such a value beside the object:
+-- `keep_undeclared` and `read_kept_values` in stray_storage.rs and wide_reads.rs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use all_below, eqb, of_all_below
 from native.List use get_or
@@ -11,7 +13,7 @@ from smelt.Table use tabulate
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌≡◌
 
 -- a type: whether it has strings, numbers, booleans
 pub data Members : Type 0 where
@@ -63,27 +65,32 @@ closed n e s = all_below n λ p. all_below n λ q. implied (s p && e p q) (s q)
 -- does what is known of the objects of `u` let them be seen at `w`? `built` and `seen` are what they
 -- are built and seen as. How those two were found does not matter: they are checked.
 unfoldable pub answers :
-    ℕ → Edges → (ℕ → Option Members) → Records → Records → Records → ℕ → Members → Bool
-answers n e own untyped built seen u w =
+    ℕ → Edges → (ℕ → Option Members) → Records → Records → ℕ → Members → Bool
+answers n e own built seen u w =
     built u
       && (closed n (back e) built
       && (closed n e seen
       && ((all_below n λ o. implied (built o) (seen o && builds (own o) w))
-      && (all_below n λ p. implied (seen p) (not (untyped p) && fits (own p) w)))))
+      && (all_below n λ p. implied (seen p) (fits (own p) w)))))
+
+-- may code without a type have written the property of an object seen as one of `seen`?
+unfoldable pub keeps : ℕ → Records → Records → Bool
+keeps n untyped seen = not (all_below n λ p. not (seen p && untyped p))
 
 pub data Verdict : Type 0 where
-  view copy : Verdict
+  view kept copy : Verdict
 
-unfoldable pub verdict : Bool → Verdict
-verdict true = view
-verdict false = copy
+unfoldable pub verdict : Bool → Bool → Verdict
+verdict true false = view
+verdict true true = kept
+verdict false k = copy
 
 unfoldable pub judged : ℕ → Edges → (ℕ → Option Members) → Records → ℕ → Option Members → Verdict
 judged n e own untyped u none = view
 judged n e own untyped u (some w) =
     let built = reachable n n (back e) (tabulate n (eqb u)) in
     let seen = reachable n n e built in
-    verdict (answers n e own untyped (has built) (has seen) u w)
+    verdict (answers n e own (has built) (has seen) u w) (keeps n untyped (has seen))
 
 unfoldable pub among : List ℕ → Records
 among [] p = false
@@ -116,6 +123,50 @@ contradicts : {A : Type 0} {a : Bool} → a ≡ true → not a ≡ true → A
 contradicts {a = true} x y = absurd (grind_qf y)
 contradicts {a = false} x y = absurd (grind_qf x)
 
+-- what is not false is true
+decided : (a : Bool) → (a ≡ true → false ≡ true) → not a ≡ true
+decided true h = absurd (grind_qf (h refl))
+decided false h = refl
+
+-- What a use of the property gets from a view of the type `w`: the value, given by its type, or a
+-- `TypeError` that the program can catch. `nothing` is a plain `undefined`.
+pub data Got : Type 0 where
+  value : Members → Got
+  throws nothing : Got
+
+-- `any` takes a value of every type (`String(o.b)`, `o.b === x`); `narrow` needs one of the type `w`
+pub data Demand : Type 0 where
+  any narrow : Demand
+
+unfoldable pub fitting : Bool → Members → Got → Got
+fitting true t other = value t
+fitting false t other = other
+
+-- a value written at the type `t`, read by a use, where the view keeps values (`k`) or not
+unfoldable pub reads : Bool → Members → Members → Demand → Got
+reads true t w any = value t
+reads true t w narrow = fitting (widens t w) t throws
+reads false t w u = fitting (widens t w) t nothing
+
+-- a view that keeps values gives a use that takes any value the one the object holds
+pub any_reads_it : {k : Bool} (t w : Members) → k ≡ true → reads k t w any ≡ value t
+unfolding reads
+any_reads_it {k = true} t w h = refl
+any_reads_it {k = false} t w h = absurd (grind_qf h)
+
+-- and one that needs the declared type gets it if it has that type, and a throw if not
+pub narrow_reads_it : {k : Bool} (t w : Members)
+    → k ≡ true → widens t w ≡ true → reads k t w narrow ≡ value t
+unfolding reads fitting
+narrow_reads_it {k = true} t w h f = ap (λ b. fitting b t throws) f
+narrow_reads_it {k = false} t w h f = absurd (grind_qf h)
+
+pub narrow_throws : {k : Bool} (t w : Members)
+    → k ≡ true → widens t w ≡ false → reads k t w narrow ≡ throws
+unfolding reads fitting
+narrow_throws {k = true} t w h f = ap (λ b. fitting b t throws) f
+narrow_throws {k = false} t w h f = absurd (grind_qf h)
+
 -- What a program does. `Kept` are the conversions that are views; the others make a new object.
 mod _ (n : ℕ) (Kept : ℕ → ℕ → Type 0) (own : ℕ → Option Members) (untyped : ℕ → Bool) where
   -- an object built as `o` is seen as this
@@ -123,11 +174,14 @@ mod _ (n : ℕ) (Kept : ℕ → ℕ → Type 0) (own : ℕ → Option Members) (
     here : o < n → Seen o o
     next : {p q : ℕ} → Seen o p → Kept p q → q < n → Seen o q
 
-  -- the type at which the property of an object built as `o` was last written: at the type of one that
-  -- sees it, or at any type by code that has the object without a type
+  -- the type at which the property of an object built as `o` was last written through a type: that of one
+  -- that sees it
   pub data Written (o : ℕ) : Option Members → Type 0 where
     typed : {p : ℕ} → Seen o p → Written o (own p)
-    loose : {p : ℕ} (t : Option Members) → Seen o p → untyped p ≡ true → Written o t
+
+  -- or code that has the object without a type wrote it, at any type
+  pub data Loose (o : ℕ) : Type 0 where
+    loose : {p : ℕ} → Seen o p → untyped p ≡ true → Loose o
 
   seen_below : {o p : ℕ} → Seen o p → p < n
   seen_below (here h) = h
@@ -160,10 +214,11 @@ mod _ (n : ℕ) (Kept : ℕ → ℕ → Type 0) (own : ℕ → Option Members) (
   pub answers_sound :
       (e : Edges) (built seen : Records) (u : ℕ) (w : Members)
       → ((p q : ℕ) → Kept p q → e p q ≡ true)
-      → answers n e own untyped built seen u w ≡ true
+      → answers n e own built seen u w ≡ true
       → {o : ℕ} → Seen o u
-      → (builds (own o) w ≡ true) × ((t : Option Members) → Written o t → fits t w ≡ true)
-  unfolding answers
+      → (builds (own o) w ≡ true)
+        × (((t : Option Members) → Written o t → fits t w ≡ true) × (Loose o → keeps n untyped seen ≡ true))
+  unfolding answers keeps
   answers_sound e built seen u w sub h {o = o} r =
       let a = both h in
       let b = both a.1 in
@@ -171,18 +226,29 @@ mod _ (n : ℕ) (Kept : ℕ → ℕ → Type 0) (own : ℕ → Option Members) (
       let d = both c.1 in
       let start = both (follows (of_all_below n _ d.0 o (first_below r))
             (built_in e built sub b.0 r a.0)) in
-      let known : (p : ℕ) → Seen o p → (not (untyped p) ≡ true) × (fits (own p) w ≡ true) =
-          λ p m. both
-            (follows (of_all_below n _ d.1 p (seen_below m)) (seen_in e seen sub c.0 start.0 m)) in
-      (start.1, held known)
+      let into : (p : ℕ) → Seen o p → seen p ≡ true = λ p m. seen_in e seen sub c.0 start.0 m in
+      (start.1, (held (λ p m. follows (of_all_below n _ d.1 p (seen_below m)) (into p m)), kept_for into))
     where
-      held : ((p : ℕ) → Seen o p → (not (untyped p) ≡ true) × (fits (own p) w ≡ true))
+      held : ((p : ℕ) → Seen o p → fits (own p) w ≡ true)
           → (t : Option Members) → Written o t → fits t w ≡ true
-      held known _ (typed {p = p} m) = (known p m).1
-      held known _ (loose {p = p} t m x) = contradicts x (known p m).0
+      held known _ (typed {p = p} m) = known p m
+      kept_for : ((p : ℕ) → Seen o p → seen p ≡ true) → Loose o → keeps n untyped seen ≡ true
+      kept_for into (loose {p = p} m x) =
+          decided _ λ none_is. contradicts (pair (into p m) x) (of_all_below n _ none_is p (seen_below m))
+
+  -- So what code without a type wrote is never lost: whoever sees the object as `u`, of the type `w`, reads
+  -- it where any value will do.
+  pub loose_is_read :
+      (e : Edges) (built seen : Records) (u : ℕ) (w : Members)
+      → ((p q : ℕ) → Kept p q → e p q ≡ true)
+      → answers n e own built seen u w ≡ true
+      → {o : ℕ} → Seen o u → Loose o
+      → (t : Members) → reads (keeps n untyped seen) t w any ≡ value t
+  loose_is_read e built seen u w sub h r l t =
+      any_reads_it t w ((answers_sound e built seen u w sub h r).1.1 l)
 
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
-unfolding tabulate widens builds fits back implied leads has reachable closed answers verdict judged among
+unfolding tabulate widens builds fits back implied leads has reachable closed answers keeps verdict judged among
   count judge
 runs = tt

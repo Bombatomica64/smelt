@@ -146,6 +146,7 @@ fn accepted_reads(
         locals: body.locals,
         result,
         reads,
+        kept: &|_, _| false,
     };
     let carriers = Carriers::collect(&mut uses, body.blocks);
     let mut refused = HashSet::new();
@@ -320,6 +321,10 @@ struct Arms {
 /// parameter that is not here stands for a type nobody stated.
 type Binding = HashMap<Symbol, TypeId>;
 
+/// Whether an object of a record type may hold a value of any type under one of
+/// its properties.
+type KeptProperties<'mir> = &'mir dyn Fn(Symbol, Symbol) -> bool;
+
 /// The classes and record types of a program by name.
 struct Records<'mir>(HashMap<Symbol, Record<'mir>>);
 
@@ -373,6 +378,9 @@ struct Uses<'mir> {
     result: TypeId,
     /// By temporary, the declared type of the place it reads.
     reads: DeclaredTypes,
+    /// The properties whose object may hold a value of any type
+    /// ([`read_kept_values`]).
+    kept: KeptProperties<'mir>,
 }
 
 impl Uses<'_> {
@@ -437,7 +445,12 @@ impl Uses<'_> {
         if needed.is_empty() {
             return;
         }
-        let slots = match statement {
+        self.refuse_but(needed, &self.statement_slots(statement), refused);
+    }
+
+    /// The slots `statement` hands its operands to.
+    fn statement_slots<'use_>(&self, statement: &'use_ Statement) -> Vec<(&'use_ Operand, Slot)> {
+        match statement {
             Statement::Assign { dest, value } => self.slots(value, self.local_type(*dest)),
             Statement::AssignPlace {
                 place,
@@ -449,8 +462,7 @@ impl Uses<'_> {
                 .collect(),
             Statement::AssignPlace { value, .. } => self.slots(value, None),
             Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => Vec::new(),
-        };
-        self.refuse_but(needed, &slots, refused);
+        }
     }
 
     /// Adds to `refused` the reads `terminator` needs at their narrow type.
@@ -459,7 +471,15 @@ impl Uses<'_> {
         if needed.is_empty() {
             return;
         }
-        let slots = match terminator {
+        self.refuse_but(needed, &self.terminator_slots(terminator), refused);
+    }
+
+    /// The slots `terminator` hands its operands to.
+    fn terminator_slots<'use_>(
+        &self,
+        terminator: &'use_ Terminator,
+    ) -> Vec<(&'use_ Operand, Slot)> {
+        match terminator {
             Terminator::Return(operand) => vec![(operand, self.slot(self.result, None))],
             Terminator::Call {
                 callee, args, dest, ..
@@ -469,8 +489,7 @@ impl Uses<'_> {
             | Terminator::Switch { .. }
             | Terminator::Match { .. }
             | Terminator::Throw(_) => Vec::new(),
-        };
-        self.refuse_but(needed, &slots, refused);
+        }
     }
 
     /// The slots a call of `callee` hands `args` to.
@@ -715,7 +734,12 @@ impl Uses<'_> {
     /// a text of its own, as an absence has. An object's text can run its
     /// `toString`, which lowering resolves from the narrowed type.
     fn converts_to_text(&self, operand: &Operand) -> bool {
-        self.read(operand).is_some_and(|(_, declared)| {
+        self.kept_property(operand).is_some_and(|(_, ty)| {
+            matches!(
+                self.mir.types.get(self.present(ty)),
+                Some(Type::String | Type::Float | Type::FixedInt(_) | Type::Bool | Type::BigInt)
+            )
+        }) || self.read(operand).is_some_and(|(_, declared)| {
             matches!(
                 self.mir.types.get(self.present(declared)),
                 Some(Type::Union(arms)) if arms.iter().all(|arm| matches!(
@@ -724,6 +748,41 @@ impl Uses<'_> {
                 ))
             )
         })
+    }
+
+    /// The object `operand` reads a kept property of, with the type the property
+    /// is declared at.
+    fn kept_property(&self, operand: &Operand) -> Option<(LocalId, TypeId)> {
+        let Some(Place::Field { base, field }) = operand.place() else {
+            return None;
+        };
+        let Some(Type::Class { name, .. }) = self.mir.types.get(self.local_type(*base)?) else {
+            return None;
+        };
+        if !(self.kept)(*name, *field) {
+            return None;
+        }
+        Some((*base, self.operand_type(operand)?))
+    }
+
+    /// The objects whose kept property is read among `read`, each read being in
+    /// a slot of `slots` that takes any value.
+    fn wholly_taken(&self, read: &[&Operand], slots: &[(&Operand, Slot)]) -> Vec<Place> {
+        let mut found: Vec<Place> = Vec::new();
+        for operand in read {
+            let Some(place) = operand.place() else {
+                continue;
+            };
+            let all = read.iter().filter(|own| own.place() == Some(place)).count();
+            let taken = slots
+                .iter()
+                .filter(|(own, slot)| own.place() == Some(place) && matches!(slot, Slot::Any))
+                .count();
+            if self.kept_property(operand).is_some() && taken == all && !found.contains(place) {
+                found.push(place.clone());
+            }
+        }
+        found
     }
 
     /// `ty` without the absences around it.
@@ -885,6 +944,137 @@ impl Uses<'_> {
         own.present.iter().all(|arm| arms.present.contains(arm))
             && (arms.undefined || met_undefined || !own.undefined)
             && (arms.null || met_null || !own.null)
+    }
+}
+
+/// One read to move to an erased view of its object: the block, the statement (or
+/// the terminator, for none), and the property read.
+type KeptRead = (usize, Option<usize>, Place);
+
+/// Reads the properties `kept` names through an erased view of their object
+/// wherever the use takes any value.
+///
+/// ```ts
+/// const s: Bare = JSON.parse('{"a":1,"b":5}');
+/// const t: { a: number; b?: string } = s;
+/// console.log(String(t.b));
+/// ```
+///
+/// Node prints `5`. The object still holds it, and `t.b` read as a `string`
+/// throws; a use that asks for no `string` gets what the object holds.
+///
+/// Answers whether it changed anything.
+pub fn read_kept_values(mir: &mut Mir, kept: &dyn Fn(Symbol, Symbol) -> bool) -> bool {
+    let found: Vec<(BodyOwner, Vec<KeptRead>)> = {
+        let program = &*mir;
+        let records = Records::of(program);
+        program
+            .bodies()
+            .filter_map(|body| {
+                let uses = Uses {
+                    mir: program,
+                    records: &records,
+                    locals: body.locals,
+                    result: result_type(program, body.owner)?,
+                    reads: DeclaredTypes::new(),
+                    kept,
+                };
+                let reads = kept_reads(&uses, body.blocks);
+                (!reads.is_empty()).then_some((body.owner, reads))
+            })
+            .collect()
+    };
+    if found.is_empty() {
+        return false;
+    }
+    let erased = mir.types.intern(Type::Unknown);
+    for (owner, reads) in found {
+        if let Some((locals, blocks)) = body_mut(mir, owner) {
+            read_erased(locals, blocks, reads, erased);
+        }
+    }
+    true
+}
+
+/// The reads of `blocks` that [`read_kept_values`] moves, in program order.
+fn kept_reads(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<KeptRead> {
+    let mut found = Vec::new();
+    for (block, own) in blocks.iter().enumerate() {
+        for (at, statement) in own.statements.iter().enumerate() {
+            let mut read = Vec::new();
+            statement.reads(|one| {
+                if let crate::Read::Operand(operand) = one {
+                    read.push(operand.clone());
+                }
+            });
+            let read: Vec<&Operand> = read.iter().collect();
+            let taken = uses.wholly_taken(&read, &uses.statement_slots(statement));
+            found.extend(taken.into_iter().map(|place| (block, Some(at), place)));
+        }
+        if let Some(terminator) = &own.terminator {
+            let mut read = Vec::new();
+            terminator.reads(|operand| read.push(operand.clone()));
+            let read: Vec<&Operand> = read.iter().collect();
+            let taken = uses.wholly_taken(&read, &uses.terminator_slots(terminator));
+            found.extend(taken.into_iter().map(|place| (block, None, place)));
+        }
+    }
+    found
+}
+
+/// Moves each of `reads` to a temporary of the type `erased` that holds its
+/// object.
+fn read_erased(
+    locals: &mut Vec<LocalDecl>,
+    blocks: &mut [BasicBlock],
+    reads: Vec<KeptRead>,
+    erased: TypeId,
+) {
+    // The last first: a statement put before another moves those after it.
+    for (block, at, place) in reads.into_iter().rev() {
+        let (Place::Field { base, field }, Some(own)) = (&place, blocks.get_mut(block)) else {
+            continue;
+        };
+        let Some(span) = locals.get(base.index()).map(|decl| decl.span) else {
+            continue;
+        };
+        let Ok(next) = u32::try_from(locals.len()) else {
+            continue;
+        };
+        let view = LocalId(next);
+        locals.push(LocalDecl {
+            ty: erased,
+            kind: LocalKind::Temp,
+            span,
+            init: crate::LocalInit::Definite,
+        });
+        let moved = |operand: &mut Operand| {
+            if operand.place() == Some(&place) {
+                *operand = Operand::Copy(Place::Field {
+                    base: view,
+                    field: *field,
+                });
+            }
+        };
+        let taken = Statement::Assign {
+            dest: view,
+            value: Rvalue::Use(Operand::Copy(Place::Local(*base))),
+        };
+        if let Some(at) = at {
+            if let Some(statement) = own.statements.get_mut(at) {
+                statement.reads_mut(|one| {
+                    if let crate::ReadMut::Operand(operand) = one {
+                        moved(operand);
+                    }
+                });
+            }
+            own.statements.insert(at, taken);
+        } else {
+            if let Some(terminator) = &mut own.terminator {
+                terminator.reads_mut(moved);
+            }
+            own.statements.push(taken);
+        }
     }
 }
 

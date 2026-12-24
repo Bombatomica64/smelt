@@ -72,8 +72,9 @@ export const keep = (value: From): string => value.k;"#,
 
 /// A required field the value lacks, and a field at another type, exclude the
 /// arm. An optional one it lacks does not: the value enters as the object it is.
-/// When an object of its type may have the property at another type, a value that
-/// says the wrong thing about it would be a copy, and the error names it.
+/// So does one that code without a type made: the object keeps what it holds
+/// there. When an object of its type is built with the property at another type, a
+/// value that says the wrong thing about it would be a copy, and the error names it.
 #[test]
 fn required_fields_decide() {
     let declarations = "
@@ -91,6 +92,17 @@ type From = Bare | Text | To;";
 
     let text = conversion(&format!(
         "{declarations}\nexport function parsed(text: string): Bare {{ return JSON.parse(text); }}"
+    ));
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert_eq!(copied(&text), 0, "a parsed `Bare` is no copy: {text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "a parsed `Bare` is the same object: {text}"
+    );
+
+    let text = conversion(&format!(
+        "interface Own {{ id: number; name: number }}\n{declarations}\n\
+         export function hide(own: Own): Bare {{ return own; }}"
     ));
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
     assert_eq!(copied(&text), 1, "`Bare` would be a copy: {text}");

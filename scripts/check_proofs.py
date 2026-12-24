@@ -48,7 +48,7 @@ COLLECTIONS = ("plain", "traced", "malformed")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
-VERDICTS = ("view", "copy")
+VERDICTS = ("view", "kept", "copy")
 CAPTURE_ANSWERS = ("copied", "shared")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -411,7 +411,7 @@ use smelt.Int32
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
-from smelt.View use copy, judge, members, view
+from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from native.Int use computes, neg_of_nat, of_nat
 from std.Bool use cond, false, true

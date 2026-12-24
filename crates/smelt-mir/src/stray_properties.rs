@@ -26,7 +26,8 @@
 //!
 //! A property whose type is only an absence (`error?: undefined`) is one too, on
 //! every record of a program with a value of no static type: an object converted
-//! from such a value may hold anything there.
+//! from such a value may hold anything there. There, one that `S` does not declare
+//! and `W` has optional is stray-capable without any write.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -403,22 +404,54 @@ impl StrayProperties {
                 found.see_write(&view, key, &records, &mut written);
             }
         }
-        found.keep_absences(&mut written);
+        found.keep_untyped(&mut written);
         found.store(&written, &records);
         found
     }
 
-    /// Adds to `written` the properties whose type is only an absence, when the
-    /// program has a value of no static type: an object it is converted from may
-    /// hold anything there.
-    fn keep_absences(&self, written: &mut WiderTypes<TypeId>) {
-        let Some(erased) = self.types.lookup(&Type::Unknown) else {
-            return;
-        };
-        for (source, seen) in &self.seen {
-            let Seen::Record(_, stored) = seen else {
+    /// Adds to `written` what an object without a static type may hold at any type
+    /// once it is read as a record: a property whose type is only an absence, and
+    /// one that only another view of the record declares.
+    fn keep_untyped(&mut self, written: &mut WiderTypes<TypeId>) {
+        // `JSON.parse` answers such an object in a program that names no `unknown`.
+        let erased = self.types.intern(Type::Unknown);
+        // The views with an optional property, by one that they require: a source
+        // without that one is not seen as them. `None` for those that require none.
+        let mut views: HashMap<Option<Symbol>, Vec<&Seen>> = HashMap::new();
+        for view in self.seen.values() {
+            let Seen::Record(_, wanted) = view else {
                 continue;
             };
+            let missing = |own: &Property| may_be_missing(&self.types, own.ty);
+            if wanted.iter().any(missing) {
+                let required = wanted.iter().find(|own| !missing(own));
+                views
+                    .entry(required.map(|own| own.symbol))
+                    .or_default()
+                    .push(view);
+            }
+        }
+        for (source, seen) in &self.seen {
+            let Seen::Record(owner, stored) = seen else {
+                continue;
+            };
+            let required = stored.iter().map(|held| Some(held.symbol));
+            for view in required
+                .chain([None])
+                .filter_map(|symbol| views.get(&symbol))
+                .flatten()
+            {
+                let mut added = view.added(&self.types, stored).peekable();
+                if added.peek().is_none() || !view.shows(&self.types, *owner, stored) {
+                    continue;
+                }
+                for own in added {
+                    written
+                        .entry((*source, own.symbol))
+                        .or_default()
+                        .insert(erased);
+                }
+            }
             for held in stored {
                 if only_absence(&self.types, held.ty).is_some() {
                     written

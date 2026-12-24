@@ -18,3 +18,5 @@ pub(super) mod list_checks;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
 pub(super) mod wide_reads;
+
+pub use wide_reads::read_kept_values;
