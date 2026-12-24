@@ -13,9 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: x883, ref: scratch/x883 }
-          - { who: x904, ref: scratch/x904 }
-          - { who: q936, ref: queue/24dec-proofs-2 }
+          - { who: two, ref: scratch/two-faults }
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,16 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: x883, set: i32, shard: 0, of: 3 }
-          - { who: x883, set: i32, shard: 1, of: 3 }
-          - { who: x883, set: i32, shard: 2, of: 3 }
-          - { who: x904, set: i32, shard: 0, of: 3 }
-          - { who: x904, set: i32, shard: 1, of: 3 }
-          - { who: x904, set: i32, shard: 2, of: 3 }
-          - { who: q936, set: i32, shard: 0, of: 3 }
-          - { who: q936, set: i32, shard: 1, of: 3 }
-          - { who: q936, set: i32, shard: 2, of: 3 }
-          - { who: q936, set: two, shard: 0, of: 1 }
+          - { who: two, set: two, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
