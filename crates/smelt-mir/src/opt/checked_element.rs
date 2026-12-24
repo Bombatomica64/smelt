@@ -14,8 +14,8 @@
 //! The two become one read that throws where there is no element
 //! ([`IndexBounds::Required`]).
 //!
-//! Requirements. Behaviour: the check is in the read's block, and the statements
-//! between them ([`unobserved`]) run no source code, cannot throw, and write only
+//! Requirements. Behaviour: every way from the read comes to the check
+//! ([`check_after`]), and the statements between them ([`unobserved`]) run no source code, cannot throw, and write only
 //! locals no closure shares, so nothing can tell that the throw comes before them.
 //! (A check inside a `try` is a call, not a statement, and is left.) Types: the local then holds the element's own
 //! type, which is what the check gave.
@@ -25,7 +25,7 @@ use super::proven_unwrap::rename_reads;
 use super::shared_locals::SharedLocals;
 use crate::{
     BasicBlock, BlockId, Body, Constant, IndexBounds, LocalDecl, LocalId, LocalInit, LocalKind,
-    Mir, MirBody, NegativeIndex, Operand, Place, Rvalue, Statement,
+    Mir, MirBody, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
 };
 use smelt_hir::{AbsentMessage, Type, TypeId};
 use std::collections::HashSet;
@@ -70,10 +70,12 @@ impl Pass for CheckedElement {
 
 /// A list read whose value the next statement checks, and nothing else reads.
 struct CheckedRead {
-    /// The block of both statements.
+    /// The block of the read.
     block: BlockId,
     /// The place of the read.
     at: usize,
+    /// The block of the check.
+    checked_in: BlockId,
     /// The place of the check.
     check: usize,
     /// The local that takes the element, absent or not.
@@ -135,11 +137,7 @@ fn unobserved(
 }
 
 /// The checked list reads of `body`, whose locals in `shared` a closure writes.
-fn checked_reads(
-    body: MirBody<'_>,
-    mir: &Mir,
-    shared: &HashSet<LocalId>,
-) -> Vec<CheckedRead> {
+fn checked_reads(body: MirBody<'_>, mir: &Mir, shared: &HashSet<LocalId>) -> Vec<CheckedRead> {
     let types = &mir.types;
     let view = body.view();
     let mut found = Vec::new();
@@ -157,18 +155,10 @@ fn checked_reads(
             else {
                 continue;
             };
-            let next = at.saturating_add(1);
-            let Some((check, present, message)) = block
-                .statements
-                .iter()
-                .enumerate()
-                .skip(next)
-                .find_map(|(place, later)| match check_of(later, *element) {
-                    Some((present, message)) => Some(Some((place, present, message))),
-                    None if unobserved(later, view, types, shared) => None,
-                    None => Some(None),
+            let Some((checked_in, check, present, message)) =
+                check_after(&body, block, at, *element, |later| {
+                    unobserved(later, view, types, shared)
                 })
-                .flatten()
             else {
                 continue;
             };
@@ -195,6 +185,7 @@ fn checked_reads(
                 found.push(CheckedRead {
                     block: block.id,
                     at,
+                    checked_in,
                     check,
                     element: *element,
                     present,
@@ -207,6 +198,37 @@ fn checked_reads(
         }
     }
     found
+}
+
+/// The check of `element` that always follows its read at `at` of `from`: its
+/// block, its place, its temporary and its message. Only statements `quiet`
+/// holds for come between them, and only jumps with one way to go: the first
+/// use of a `row` is often the condition of a loop over it.
+fn check_after<'mir>(
+    body: &MirBody<'mir>,
+    from: &'mir BasicBlock,
+    at: usize,
+    element: LocalId,
+    quiet: impl Fn(&Statement) -> bool,
+) -> Option<(BlockId, usize, LocalId, &'mir AbsentMessage)> {
+    let (mut block, mut next) = (from, at.saturating_add(1));
+    let mut seen = HashSet::new();
+    while seen.insert(block.id) {
+        for (place, later) in block.statements.iter().enumerate().skip(next) {
+            if let Some((present, message)) = check_of(later, element) {
+                return Some((block.id, place, present, message));
+            }
+            if !quiet(later) {
+                return None;
+            }
+        }
+        let Some(Terminator::Goto(target)) = &block.terminator else {
+            return None;
+        };
+        block = body.blocks.get(target.index())?;
+        next = 0;
+    }
+    None
 }
 
 /// The temporary and the message of the check `statement` makes of `element`.
@@ -243,7 +265,7 @@ fn read_checked(
         if let Some((decl, held)) = locals.get_mut(element).zip(ty) {
             decl.ty = held;
         }
-        edits.push((read.block, read.check, None));
+        edits.push((read.checked_in, read.check, None));
         let base = read.list.local().unwrap_or_else(|| {
             let base = LocalId(u32::try_from(locals.len()).unwrap_or(u32::MAX));
             locals.push(LocalDecl {
@@ -253,7 +275,11 @@ fn read_checked(
                 span,
             });
             let value = Rvalue::Use(read.list.clone());
-            edits.push((read.block, read.at, Some(Statement::Assign { dest: base, value })));
+            edits.push((
+                read.block,
+                read.at,
+                Some(Statement::Assign { dest: base, value }),
+            ));
             base
         });
         if let Some(Statement::Assign { value, .. }) = blocks
@@ -337,6 +363,18 @@ mod tests {
              class Box { parts: Part[] = []; at(i: number): number { \
              const p = this.parts[i]!; return p.a * p.b; } }\n\
              console.log(new Box().parts.length);",
+        );
+        assert_eq!(text.matches("?.[").count(), 0, "{text}");
+        assert_eq!(text.matches("!req").count(), 1, "{text}");
+    }
+
+    /// The first use is the condition of a loop, which always runs.
+    #[test]
+    fn a_check_in_a_loop_condition_is_one_with_the_read() {
+        let text = optimized(
+            "function f(rows: number[][]): number { let sum = 0; \
+             for (let r = 0; r < rows.length; r++) { const row = rows[r]; \
+             for (let c = 0; c < row.length; c++) { sum += row[c]; } } return sum; }",
         );
         assert_eq!(text.matches("?.[").count(), 0, "{text}");
         assert_eq!(text.matches("!req").count(), 1, "{text}");

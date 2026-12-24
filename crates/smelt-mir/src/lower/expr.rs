@@ -317,7 +317,7 @@ impl LoweringCtx<'_> {
             ExprKind::OptionalCoalesce { optional, fallback } => {
                 let lowered_optional = self.lower_expr(*optional)?;
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional),
                     *fallback,
                     &Constant::None,
                     &expr,
@@ -338,7 +338,7 @@ impl LoweringCtx<'_> {
             ExprKind::OptionalDefault { optional, fallback } => {
                 let lowered_optional = self.lower_expr(*optional)?;
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional),
                     *fallback,
                     &Constant::Undefined,
                     &expr,
@@ -1490,16 +1490,19 @@ impl LoweringCtx<'_> {
     /// An element read whose absence is not an `Option` keeps the eager form.
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
-    /// `undefined` for a parameter default.
+    /// `undefined` for a parameter default. `selected` is the operand tested, as
+    /// written and as lowered.
     fn lower_short_circuit_coalesce(
         &mut self,
-        optional: &Operand,
+        selected: (ExprId, &Operand),
         fallback: ExprId,
         absent: &Constant,
         expr: &Expr,
     ) -> Result<Option<Operand>, LowerError> {
         let (ty, span) = (expr.ty, expr.span);
-        if self.hir_expr_is_eager_safe(fallback)? {
+        let (written, optional) = selected;
+        let passed = self.checks_passed_by(written)?;
+        if self.hir_expr_is_eager_safe_after(fallback, &passed)? {
             return Ok(None);
         }
         // The present arm of an erased result erases the value it reads.
@@ -1642,13 +1645,53 @@ impl LoweringCtx<'_> {
     /// method, a construction, a block) counts as work that a short-circuiting
     /// operator must not perform when its operand is not selected.
     fn hir_expr_is_eager_safe(&self, expr_id: ExprId) -> Result<bool, LowerError> {
+        self.hir_expr_is_eager_safe_after(expr_id, &[])
+    }
+
+    /// The locals whose presence evaluating `expr_id` has always checked: the `m`
+    /// of `m![k]`, where `k` calls nothing that could replace it.
+    fn checks_passed_by(&self, expr_id: ExprId) -> Result<Vec<smelt_hir::LocalId>, LowerError> {
+        let mut passed = Vec::new();
+        let mut next = Some(expr_id);
+        while let Some(at) = next {
+            next = match self.hir_expr(at)?.kind {
+                ExprKind::TypeAssert { value } | ExprKind::PresentValue { value, .. } => {
+                    if let ExprKind::Local(local) = self.hir_expr(value)?.kind {
+                        passed.push(local);
+                    }
+                    Some(value)
+                }
+                ExprKind::Field { receiver, .. } => Some(receiver),
+                ExprKind::Index { receiver, index, .. } if self.hir_expr_is_eager_safe(index)? => {
+                    Some(receiver)
+                }
+                _ => None,
+            };
+        }
+        Ok(passed)
+    }
+
+    /// [`Self::hir_expr_is_eager_safe`] where the presence of each of `passed` was
+    /// checked just before: asserting it again cannot fail.
+    fn hir_expr_is_eager_safe_after(
+        &self,
+        expr_id: ExprId,
+        passed: &[smelt_hir::LocalId],
+    ) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
+        let checked = |value: ExprId| -> Result<bool, LowerError> {
+            Ok(matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)))
+        };
+        if let ExprKind::PresentValue { value, .. } = kind {
+            return checked(value);
+        }
         // An assertion that narrows an absent or erased value (`b!`, `x as T`
         // over `unknown`) is a runtime check that can fail, not a free read.
         if let ExprKind::TypeAssert { value } = kind {
             let from = self.hir_expr(value)?.ty;
             if from != expr.ty
+                && !checked(value)?
                 && matches!(
                     self.krate.types.get(from),
                     Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
@@ -1703,7 +1746,7 @@ impl LoweringCtx<'_> {
             Ok::<_, ()>(child)
         }));
         for child in children {
-            if !self.hir_expr_is_eager_safe(child)? {
+            if !self.hir_expr_is_eager_safe_after(child, passed)? {
                 return Ok(false);
             }
         }

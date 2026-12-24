@@ -69,6 +69,21 @@ fn asserted_reads_keep_absence() -> TestResult {
     ensure(
         tested.contains("Option<P>") && !tested.contains("SmeltUnknown"),
         format!("a tested element is not an `Option<P>`:\n{tested}"),
+    )?;
+    let either = body("either");
+    ensure(
+        either.matches("smelt_throw_absent").count() == 1 && !either.contains("is_none()"),
+        format!("the second key is not read as the default of the first:\n{either}"),
+    )?;
+    let defaulted = body("defaulted");
+    ensure(
+        !defaulted.contains("Option<"),
+        format!("an element with a default is held as an `Option`:\n{defaulted}"),
+    )?;
+    let several = body("several");
+    ensure(
+        several.contains("len()") && !several.contains("Option<"),
+        format!("a test of a place reads the element:\n{several}"),
     )
 }
 
@@ -79,4 +94,11 @@ fn asserted_reads_keep_absence() -> TestResult {
 #[test]
 fn captured_assertion_views() -> TestResult {
     verified_program("captured_assertion_views", &[]).map(drop)
+}
+
+/// Behaviour, against Node: reading a property that has a getter runs it, also as
+/// a statement, in a test whose outcome the type fixes and under `typeof`.
+#[test]
+fn getter_values_not_needed() -> TestResult {
+    verified_program("getter_values_not_needed", &[]).map(drop)
 }

@@ -166,3 +166,41 @@ function described(parts: P[], i: number): string {
   return part ? part.name : "none";
 }
 run("described", () => described(one, 0) + described(none, 0));
+// Two reads of one checked record need one check, and neither can fail after it.
+function either(records: Record<string, P>[], i: number): string {
+  const record = records[i]!;
+  const found = record["x"] || record["all"];
+  return found ? found.name : "none";
+}
+const records: Record<string, P>[] = [{ all: new P("a"), x: new P("x") }, { all: new P("a") }];
+run("either", () => either(records, 0) + either(records, 1));
+run("either, absent", () => either(records, 2));
+// A default takes the place of a missing element in the read itself.
+function defaulted(parts: P[], i: number, other: P): string {
+  const part = parts[i] ?? other;
+  return part.name;
+}
+run("defaulted", () => defaulted(one, 0, new P("o")) + defaulted(none, 0, new P("o")));
+// Whether a list reaches a place is a question of its length.
+function several(parts: P[]): boolean {
+  if (parts[1]) return true;
+  return false;
+}
+run("several", () => several([new P("a"), new P("b")]));
+run("not several", () => several(one) || several(none));
+// Two reads that may be absent are the same object, or both absent.
+interface Point { x: number; label?: string }
+const a: Point = { x: 1 };
+const b: Point = { x: 1 };
+const points: Point[] = [a, b, a];
+const byName = new Map<string, Point>([["a", a], ["b", b]]);
+const lists: number[][] = [[1], [1]];
+const twins = [new P("t"), new P("t")];
+run("same record", () => [points[0] === points[1], points[0] === points[2], points[0] !== points[1], points[5] === points[6], points[0] === points[6]].join());
+run("same entry", () => [byName.get("a") === byName.get("b"), byName.get("a") === byName.get("a"), byName.get("a") === a, byName.get("z") === byName.get("y")].join());
+run("same list", () => [lists[0] === lists[1], lists[1] === lists[1]].join());
+run("same instance", () => [twins[0] === twins[1], twins[0] === twins[0], twins[0] == twins[1]].join());
+function sameOrNull(left: Point | null | undefined, right: Point | null | undefined): boolean {
+  return left === right;
+}
+run("same nullish", () => [sameOrNull(a, b), sameOrNull(a, a), sameOrNull(null, undefined), sameOrNull(null, null)].join());

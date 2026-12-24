@@ -506,12 +506,15 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
 
     /// Visits a logical expression to collect presence-tested locals.
     fn visit_logical_expression(&mut self, logical: &LogicalExpression<'a>) {
-        let test = if logical.operator.is_coalesce() {
-            PresenceTest::Value
-        } else {
-            PresenceTest::Truthiness
-        };
-        self.record_test(&logical.left, test);
+        if !logical.operator.is_coalesce() {
+            self.record_test(&logical.left, PresenceTest::Truthiness);
+        } else if !matches!(
+            logical.left.without_parentheses(),
+            Expression::ComputedMemberExpression(_)
+        ) {
+            // `a[k] ?? b` reads the element or `b` in one step already.
+            self.record_test(&logical.left, PresenceTest::Value);
+        }
         oxc::ast_visit::walk::walk_logical_expression(self, logical);
     }
 

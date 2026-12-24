@@ -111,6 +111,51 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The truthiness of `value`, when it reads a list at a place the source spells
+    /// (`xs[1]`) and every element is truthy: `1 < xs.length`. Any other index has
+    /// to be proven one first, so the element itself is read.
+    fn element_presence(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let expr = body.expr_at(value)?;
+        let ExprKind::Index { receiver, index } = expr.kind else {
+            return None;
+        };
+        let types = &self.ctx.krate.types;
+        let (read, _, _) = smelt_hir::type_normalize::peel_optional(types, expr.ty);
+        let item = match types.get(Self::expr_ty(body, receiver)) {
+            Some(Type::List(item)) => *item,
+            _ => return None,
+        };
+        let place = match body.expr_at(index)?.kind {
+            ExprKind::Literal(Literal::Float(place)) => place >= 0.0 && place.fract() == 0.0,
+            ExprKind::Literal(Literal::Int(place)) => place >= 0,
+            _ => false,
+        };
+        if item != read || !place || !self.type_is_always_truthy_object_surface(item) {
+            return None;
+        }
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        let length = body.push_expr(Expr {
+            kind: ExprKind::Len { operand: receiver },
+            ty: float_ty,
+            span,
+        });
+        Some(body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: BinOp::Lt,
+                lhs: index,
+                rhs: length,
+            },
+            ty,
+            span,
+        }))
+    }
+
     /// Lower a JavaScript condition to a boolean expression.
     ///
     /// TypeScript permits optional values in truthiness positions. Smelt models
@@ -186,6 +231,9 @@ impl ModuleBuilder<'_> {
                 ty,
                 span,
             }));
+        }
+        if let Some(present) = self.element_presence(cond, span, body) {
+            return Ok(present);
         }
         // A function or class value is always truthy in JavaScript, and so is a
         // type parameter whose constraint pins it to an object surface. An

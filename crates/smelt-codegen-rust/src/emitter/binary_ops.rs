@@ -410,6 +410,43 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether `left` and `right`, references to present values of type `left_ty`
+    /// and `right_ty`, are the same object: by identity, through a second
+    /// `Option` where `null` is told from `undefined`. `None` for a type that
+    /// carries no identity.
+    fn present_identity_expr(&self, left_ty: TypeId, right_ty: TypeId) -> Option<RustExpr> {
+        if let (Some(Type::Optional(left_inner, _)), Some(Type::Optional(right_inner, _))) =
+            (self.mir.types.get(left_ty), self.mir.types.get(right_ty))
+        {
+            let same = self.present_identity_expr(*left_inner, *right_inner)?;
+            return Some(RustExpr::atom(format!(
+                "match (left.as_ref(), right.as_ref()) {{ (Some(left), Some(right)) => {same}, (None, None) => true, _ => false }}",
+                same = same.delimited(),
+            )));
+        }
+        if !self.identities_share_a_space(left_ty, right_ty) {
+            return None;
+        }
+        let left = self.reference_identity_expr(&RustExpr::path("left"), left_ty)?;
+        let right = self.reference_identity_expr(&RustExpr::path("right"), right_ty)?;
+        Some(RustExpr::loose(format!(
+            "{left} == {right}",
+            left = left.delimited(),
+            right = right.as_binary_operand()
+        )))
+    }
+
+    /// Whether [`Self::reference_identity_expr`] numbers `left` and `right`
+    /// alike: a record's is an address and a dictionary's an object id.
+    fn identities_share_a_space(&self, left: TypeId, right: TypeId) -> bool {
+        let is = |ty: TypeId, class: bool| match self.mir.types.get(ty) {
+            Some(Type::Class { .. }) => class,
+            Some(Type::Dict(..)) => !class,
+            _ => false,
+        };
+        !(is(left, true) && is(right, false) || is(left, false) && is(right, true))
+    }
+
     /// Emits equality and inequality for optional operands.
     fn optional_equality_expr(
         &self,
@@ -433,20 +470,17 @@ impl FunctionEmitter<'_> {
         // the present values while absence stays comparable: two absent values
         // are the same (`undefined === undefined`), and present-vs-absent never
         // is. Applies to every identity-bearing container, not just the
-        // string-keyed record this arm originally covered.
-        if strict
+        // string-keyed record this arm originally covered, and to `===` as to
+        // `Object.is`, which agree on references.
+        if strict_nullish
             && let (Some(left_inner), Some(right_inner)) = (lhs_inner, rhs_inner)
-            && let (Some(left_identity), Some(right_identity)) = (
-                self.reference_identity_expr(&RustExpr::path("left"), left_inner),
-                self.reference_identity_expr(&RustExpr::path("right"), right_inner),
-            )
+            && let Some(same) = self.present_identity_expr(left_inner, right_inner)
         {
             let text = RustExpr::atom(format!(
-                "match ({}.as_ref(), {}.as_ref()) {{ (Some(left), Some(right)) => {left_identity} == {right_identity}, (None, None) => true, _ => false }}",
+                "match ({}.as_ref(), {}.as_ref()) {{ (Some(left), Some(right)) => {same}, (None, None) => true, _ => false }}",
                 self.operand_expr(lhs)?.tight(),
                 self.operand_expr(rhs)?.tight(),
-                left_identity = left_identity.delimited(),
-                right_identity = right_identity.as_binary_operand()
+                same = same.delimited(),
             ));
             return Ok(Some(if negate {
                 RustExpr::loose(format!("!({text})", text = text.delimited()))
@@ -457,7 +491,7 @@ impl FunctionEmitter<'_> {
         // Exactly one side is optional and both hold reference values: an absent
         // optional is `undefined`, which is never the same reference as a
         // present object, so only the present case compares identities.
-        if strict
+        if strict_nullish
             && let Some(pair) = match (lhs_inner, rhs_inner) {
                 (Some(inner), None) => Some((lhs, inner, rhs)),
                 (None, Some(inner)) => Some((rhs, inner, lhs)),
@@ -466,7 +500,8 @@ impl FunctionEmitter<'_> {
         {
             let (option_operand, inner, bare_operand) = pair;
             let bare_ty = self.operand_ty(bare_operand)?;
-            if let (Some(inner_identity), Some(bare_identity)) = (
+            if self.identities_share_a_space(inner, bare_ty)
+                && let (Some(inner_identity), Some(bare_identity)) = (
                 self.reference_identity_expr(&RustExpr::path("smelt_value"), inner),
                 self.reference_identity_expr(&self.operand_expr(bare_operand)?, bare_ty),
             ) {

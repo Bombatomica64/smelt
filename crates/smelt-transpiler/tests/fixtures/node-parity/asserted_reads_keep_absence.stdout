@@ -112,3 +112,13 @@ effects: yescall,getter,call
 used at once: 1
 used at once, absent: threw true Cannot read properties of undefined (reading 'name')
 described: anone
+either: xa
+either, absent: threw true Cannot read properties of undefined (reading 'x')
+defaulted: ao
+several: true
+not several: false
+same record: false,true,true,true,false
+same entry: false,true,true,true
+same list: false,true
+same instance: false,true,false
+same nullish: false,true,false,true
