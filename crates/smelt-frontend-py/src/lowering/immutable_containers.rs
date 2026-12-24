@@ -184,7 +184,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The container `class` of the items of `list`.
-    pub(crate) fn immutable_of_list(&mut self, class: PyCollectionClass, list: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn immutable_of_list(&mut self, class: PyCollectionClass, list: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let item = match self.ctx.krate.types.get(Self::expr_ty(body, list)) {
             Some(&Type::List(item)) => item,
             _ => self.intern_type(Type::UNDEFINED),
@@ -371,7 +371,6 @@ impl ModuleBuilder<'_> {
 
     /// `t[start:end:step]` of a `tuple[T, ...]`, whose bounds clamp as a list's
     /// do. `None` for any other receiver.
-    #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
     fn var_tuple_slice(
         &mut self,
         receiver: smelt_hir::ExprId,
@@ -444,9 +443,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// `iterable` lowered for a constructor that reads all of it, its items at
-    /// `item` when the context gives their type.
-    fn iterable_operand(&mut self, iterable: &Expr, item: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(item) = item else {
+    /// `known_item` when the context gives their type.
+    fn iterable_operand(&mut self, iterable: &Expr, known_item: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(item) = known_item else {
             return self.drained_iterable(iterable, body);
         };
         let list_ty = self.intern_type(Type::List(item));

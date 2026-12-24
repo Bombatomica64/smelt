@@ -1684,16 +1684,19 @@ pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
     let python = crate::stdlib::has_python(mir);
     let mut classes = HashSet::new();
     for ty in mir.types.all() {
-        let key = match ty {
-            Type::JsMap(key, _) | Type::Set(key) => *key,
-            Type::Dict(key, _) if python => *key,
-            Type::Class { name, args }
-                if stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyFrozenSet) =>
-            {
-                let [member] = args.as_slice() else { continue };
-                *member
-            }
-            _ => continue,
+        let key = if let Type::JsMap(key, _) | Type::Set(key) = ty {
+            *key
+        } else if let Type::Dict(key, _) = ty
+            && python
+        {
+            *key
+        } else if let Type::Class { name, args } = ty
+            && let [member] = args.as_slice()
+            && stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyFrozenSet)
+        {
+            *member
+        } else {
+            continue;
         };
         if python {
             python_key_classes(mir, key, &mut classes);
