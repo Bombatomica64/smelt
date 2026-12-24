@@ -30,3 +30,13 @@ function area(s: Shape | number | string): string {
   return "small";
 }
 console.log(area({ kind: "k", size: 2 }), area(3), area({ kind: "z" }));
+// Several arms are left, and the value may be absent before the tests.
+type Separator = RegExp | number | string;
+function parted(by: Separator | undefined, text: string): string[] {
+  return typeof by === "number" || by === undefined ? text.split(",", by) : text.split(by);
+}
+function shown(by: Separator | undefined): string {
+  if (by === undefined || typeof by === "number") { return "none"; }
+  return typeof by === "string" ? by : by.source;
+}
+console.log(parted(/[;,]/u, "a,b;c"), shown(/a/u), shown("b"), shown(2));
