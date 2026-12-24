@@ -16,6 +16,12 @@ function truthy(x: A | C): string { return x.v ? `yes ${x.n}` : "no"; }
 function optional(x?: A | B): string { return `${x?.v} ${x?.n}`; }
 function optionalMixed(x: A | C | undefined): string { return x === undefined ? "none" : three(x.n, x.v, x.n); }
 function optionalChain(x: A | C | undefined): string { return `${x?.n} ${x?.v} ${x?.n}`; }
+function show(a?: number, b?: number, c?: number): string { return `${a}|${b}|${c}`; }
+function chainedArguments(x: A | C | undefined): string { return show(x?.n, x?.v, x?.n); }
+function chainedBoth(x: A | B | undefined): string { return show(x?.n, x?.v, x?.n); }
+function chainedShape(x: A | HasNext | undefined): string { return show(x?.n, x?.v, x?.n); }
+let picks = 0;
+function pick(): A | C { picks += 1; return new A(); }
 function shaped(x: A | HasNext): string { return three(x.n, x.v, x.n); }
 function bounded<T extends A | C>(x: T): string { return three(x.n, x.v, x.n); }
 function boundedBoth<T extends A | B>(x: T): string { return three(x.n, x.v, x.n); }
@@ -50,6 +56,10 @@ console.log("truthy", truthy(new A()), truthy(new C()));
 console.log("optional", optional(new A()), optional(new B()), optional());
 console.log("optionalMixed", optionalMixed(new A()), optionalMixed(new C()), optionalMixed(undefined));
 console.log("optionalChain", optionalChain(new A()), optionalChain(new C()), optionalChain(undefined));
+console.log("chainedArguments", chainedArguments(new A()), chainedArguments(new C()), chainedArguments(undefined));
+console.log("chainedBoth", chainedBoth(new A()), chainedBoth(new B()), chainedBoth(undefined));
+console.log("chainedShape", chainedShape(new A()), chainedShape({ n: 1, get v() { return 3; } }), chainedShape(undefined));
+console.log("pick", pick().v, picks);
 console.log("shaped", shaped(new A()), shaped({ n: 1, v: 2 }));
 console.log("bounded", bounded(new A()), bounded(new C()));
 console.log("boundedBoth", boundedBoth(new A()), boundedBoth(new B()));

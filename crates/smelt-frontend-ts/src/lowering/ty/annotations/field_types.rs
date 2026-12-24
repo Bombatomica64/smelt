@@ -185,26 +185,28 @@ impl ModuleBuilder<'_> {
                 }
             }
             Type::Class { name, args } => {
-                match self.declared_class_member_type(receiver_ty, name, &args, field)? {
-                    Some(ty) => Ok(ty),
-                    // Static resolution is exhausted: the field is not a declared
-                    // named field/method, an index-signature value, a builtin
-                    // member, or reachable through the base class or interface
-                    // heritage chains. In valid TypeScript, dot access still type-
-                    // checks in exactly one situation — the receiver's static shape
-                    // is *widened* or *dynamic*: an index signature on a base type,
-                    // an `any`-typed heritage clause, a declaration-merged member,
-                    // or (during isolated per-file lowering, where cross-module
-                    // classes expose no fields here) a class whose full member set
-                    // is simply not visible yet. Routing these to the `Unknown`
-                    // dynamic boundary is the honest lowering; hard-erroring would
-                    // reject source TypeScript accepts. This is not SmeltUnknown
-                    // *widening* of statically-typed access — every static resolver
-                    // above is tried first, so declared members keep their concrete
-                    // types and only genuinely-unresolvable dynamic access lands
-                    // here.
-                    None => Ok(self.erase(ErasureReason::ByName)),
+                if let Some(ty) =
+                    self.declared_class_member_type(receiver_ty, name, &args, field)?
+                {
+                    return Ok(ty);
                 }
+                // Static resolution is exhausted: the field is not a declared
+                // named field/method, an index-signature value, a builtin
+                // member, or reachable through the base class or interface
+                // heritage chains. In valid TypeScript, dot access still type-
+                // checks in exactly one situation — the receiver's static shape
+                // is *widened* or *dynamic*: an index signature on a base type,
+                // an `any`-typed heritage clause, a declaration-merged member,
+                // or (during isolated per-file lowering, where cross-module
+                // classes expose no fields here) a class whose full member set
+                // is simply not visible yet. Routing these to the `Unknown`
+                // dynamic boundary is the honest lowering; hard-erroring would
+                // reject source TypeScript accepts. This is not SmeltUnknown
+                // *widening* of statically-typed access — every static resolver
+                // above is tried first, so declared members keep their concrete
+                // types and only genuinely-unresolvable dynamic access lands
+                // here.
+                Ok(self.erase(ErasureReason::ByName))
             }
             _ => Err(SmeltError::unsupported(
                 self.span(0, 0),
