@@ -50,7 +50,8 @@ function elements(): void {
   const zeros = Array.from({ length: 2 }, () => 0);
   const maps = Array.from({ length: 2 }, () => new Map<string, number>());
   zeros[0] += 0.5;
-  maps[0].set("k", 1);
+  const [firstMap] = maps;
+  firstMap.set("k", 1);
   console.log(words.join("|"), flags.join(), pairs.map(([n, s]) => `${n}${s}`).join());
   console.log(maybe.map((m) => m ?? -1).join(), adders.map((add) => add(10)).join());
   console.log(zeros.join(), maps.map((m) => m.size).join());
