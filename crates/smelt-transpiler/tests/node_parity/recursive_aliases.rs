@@ -139,13 +139,13 @@ fn an_arm_without_a_value_is_left_out() -> TestResult {
 /// it never loses its property without an error.
 ///
 /// Type preservation: the surviving arm's `undefined` stays a unit field, and
-/// its conversion checks what arrives.
+/// what arrives there is kept beside the record.
 #[test]
 fn a_value_of_a_left_out_arm_is_never_cut() -> TestResult {
     let generated = verified_program("union_arm_without_a_value_arrives", &[])?;
     ensure(
-        generated.contains("smelt_take_absent_record_field(&smelt_value, \"undefined\""),
-        format!("a field of type `undefined` takes any value:\n{generated}"),
+        generated.contains("&[(\"value\", false, true)])"),
+        format!("a value where the type says `undefined` is not kept:\n{generated}"),
     )
 }
 

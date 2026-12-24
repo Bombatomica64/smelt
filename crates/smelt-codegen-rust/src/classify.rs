@@ -118,6 +118,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     references.extend(identity_keyed_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
+    // A value such a property cannot hold is kept beside the object's cell.
+    references.extend(crate::absent_properties::kept_absences(mir).into_keys());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its

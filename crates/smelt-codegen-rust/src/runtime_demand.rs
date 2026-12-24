@@ -329,10 +329,6 @@ declare_needs! {
     ThisRead,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
-    /// A record field whose type is only an absence (`value: undefined`), which
-    /// the conversion of an erased object checks
-    /// (`emitter::record_coercion::absent_field_conversion`).
-    AbsentField,
     /// JavaScript `[[Construct]]` through a function value.
     Construct,
     /// `instanceof` through a function value.
@@ -589,7 +585,6 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
     (Need::PromiseReceiver, &[Need::Construct]),
-    (Need::AbsentField, &[Need::Unknown]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
@@ -725,19 +720,6 @@ pub(crate) enum GenericsCarrier {
     Always,
     /// Generic items demand nothing by themselves; the emitted text is checked.
     Speculative,
-}
-
-/// Whether a field of a record of the program holds only an absence, by its
-/// declared type or as the type argument its record is used at (`Box<undefined>`).
-fn holds_only_absence_in_a_record(mir: &Mir, types: &ReachableTypes) -> bool {
-    let absent = |ty| crate::emitter::record_coercion::only_absence(mir, ty).is_some();
-    let declared = mir.classes.iter().flat_map(|class| &class.fields);
-    declared
-        .chain(mir.interfaces.iter().flat_map(|interface| &interface.fields))
-        .any(|field| absent(field.ty))
-        || types.ids().any(|ty| {
-            matches!(mir.types.get(ty), Some(Type::Class { args, .. }) if args.iter().any(|arg| absent(*arg)))
-        })
 }
 
 /// Whether the program declares a generic class, interface or function.
@@ -1083,9 +1065,6 @@ impl RuntimeDemand {
         if demand.has(Need::Unknown) {
             let with_unions = ReachableTypes::of_with_unions(mir);
             demand.scan_types(mir, &with_unions);
-            if holds_only_absence_in_a_record(mir, &with_unions) {
-                demand.add(Need::AbsentField);
-            }
             demand.close();
         }
         // A dict whose key space is neither a JS map's nor a record's renders as

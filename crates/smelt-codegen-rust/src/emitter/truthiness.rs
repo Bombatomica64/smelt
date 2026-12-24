@@ -207,8 +207,12 @@ impl FunctionEmitter<'_> {
                     "match ({value_text}) {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), value_text = value_text.delimited()
                 ))))
             }
-            Some(Type::Optional(inner, _)) => self.optional_truthy_expr(value_text, *inner),
-            Some(Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
+            Some(Type::Optional(inner, _))
+                if !matches!(self.mir.types.get(*inner), Some(Type::None(_))) =>
+            {
+                self.optional_truthy_expr(value_text, *inner)
+            }
+            Some(Type::Optional(..) | Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
             Some(
                 Type::Class { .. }
                 | Type::Function(_)

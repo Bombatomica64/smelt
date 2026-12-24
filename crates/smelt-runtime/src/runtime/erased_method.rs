@@ -552,19 +552,6 @@ fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::
 
 // @smelt:item-end
 
-// @smelt:item smelt_take_absent_record_field when absent_field
-/// Take `value` for field `field` of `record`, whose type `expected` holds only
-/// an absence (`undefined`, `null`): throws for a value the field would lose,
-/// `TypeError: expected undefined, got a value at Data.items[1].error`.
-fn smelt_take_absent_record_field(value: &SmeltUnknown, expected: &str, record: &str, field: &str) {
-    let absent = match value { SmeltUnknown::Undefined => true, SmeltUnknown::Null => expected == "null", _ => false };
-    if !absent {
-        let path = smelt_conv_path(record);
-        smelt_throw_builtin_error("TypeError", format!("expected {expected}, got a value at {path}.{field}"))
-    }
-}
-// @smelt:item-end
-
 // @smelt:item smelt_require_promise_receiver when promise_receiver
 /// Enforce the object and capability-constructor checks of a Promise static.
 fn smelt_require_promise_receiver(receiver: &SmeltUnknown, builtin: &str) {

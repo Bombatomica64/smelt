@@ -4,9 +4,8 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
-    /// `mapped`, a conversion of field `key` of `target` from `smelt_value`,
-    /// with a step on the error path while it runs, when the field's type holds
-    /// a record, and with the check of a field that holds only an absence.
+    /// `mapped`, a conversion of field `key` of `target`, with a step on the
+    /// error path while it runs, when the field's type holds a record.
     fn conversion_framed(
         &self,
         mapped: RustExpr,
@@ -15,25 +14,10 @@ impl FunctionEmitter<'_> {
         key: &str,
         field_ty: TypeId,
     ) -> RustExpr {
-        if !source_is_erased {
+        if !source_is_erased || !record_coercion::type_holds_generated_record(self.mir, field_ty) {
             return mapped;
         }
         let record = json_decode::ts_type_text(self.mir, target);
-        if let Some(check) = record_coercion::absent_field_conversion(
-            self.mir,
-            &record,
-            key,
-            field_ty,
-            "smelt_value",
-        ) {
-            return RustExpr::atom(format!(
-                "{{ {check}; {mapped} }}",
-                mapped = mapped.delimited()
-            ));
-        }
-        if !record_coercion::type_holds_generated_record(self.mir, field_ty) {
-            return mapped;
-        }
         RustExpr::atom(format!(
             "{{ let _smelt_conv_frame = smelt_conv_enter({record:?}, {key:?}); {mapped} }}",
             mapped = mapped.delimited()
@@ -884,6 +868,13 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
+                let rebuild = crate::reference_origin::keeping_strays(
+                    self.mir,
+                    self.context,
+                    *name,
+                    &rebuild,
+                    "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+                );
                 // A polymorphic class also takes back an erased instance of
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {

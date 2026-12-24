@@ -135,6 +135,25 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// Whether `operand` reads a property that may hold what its field cannot, so
+    /// that the read throws and no use of it may leave the read out.
+    pub(super) fn reads_stray_property(&self, operand: &Operand) -> Result<bool, EmitError> {
+        let (Operand::Copy(place) | Operand::Move(place)) = operand else {
+            return Ok(false);
+        };
+        let Place::Field { base, field } = place else {
+            return Ok(false);
+        };
+        let base_ty = self.local(*base)?.ty;
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0;
+        Ok(match self.mir.types.get(payload) {
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .any(|arm| self.stray_field(*arm, *field).is_some()),
+            _ => self.stray_field(payload, *field).is_some(),
+        })
+    }
+
     /// The property `field` of a record of type `ty`, when a view may leave it
     /// holding what its field cannot.
     fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<MirField> {

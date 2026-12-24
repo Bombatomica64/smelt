@@ -199,7 +199,7 @@ impl ModuleBuilder<'_> {
     /// items, says nothing of the items, which keep their own types: the hint
     /// stays the optional one.
     fn array_literal_hint(
-        &self,
+        &mut self,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
         let hint = type_hint?;
@@ -230,11 +230,17 @@ impl ModuleBuilder<'_> {
     /// A union contributes an arm only when exactly ONE of its members is a
     /// list or a tuple: with two candidate arms (`string[] | number[]`) the
     /// literal's own elements are the better evidence, which is what the
-    /// no-hint path already uses.
-    fn array_literal_union_arm_hint(&self, hint: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
-        let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
+    /// no-hint path already uses. Arms are counted through a union that is
+    /// itself an arm, which a computed type may have (`[res] = pair` over a union
+    /// of tuples): a candidate it hides is a candidate.
+    fn array_literal_union_arm_hint(
+        &mut self,
+        hint: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
             return Some(hint);
-        };
+        }
+        let items = self.flatten_union_member_types(hint);
         // A union with an ERASED arm (`unknown[] | unknown`) renders as the
         // erased carrier, so its arms are not distinguishable in Rust and
         // contextual typing at one of them buys nothing: the literal is erased
@@ -242,7 +248,7 @@ impl ModuleBuilder<'_> {
         if items.iter().any(|item| self.is_erased_hint(*item)) {
             return Some(hint);
         }
-        let mut arms = items.iter().copied().filter(|item| {
+        let mut arms = items.into_iter().filter(|item| {
             matches!(
                 self.ctx.krate.types.get(*item),
                 Some(Type::List(_) | Type::Tuple(_))

@@ -108,6 +108,17 @@ fn smelt_stray_put(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce
     });
     drop(replaced);
 }
+/// Keep beside `cell`, a record just built from `object`, the values its fields
+/// cannot hold: those of the properties `absent`, whose types hold only an absence,
+/// each named with whether it may be `null` and `undefined`.
+#[allow(dead_code)]
+fn smelt_stray_keep(cell: &::std::rc::Rc<dyn ::std::any::Any>, object: &SmeltObject, absent: &[(&str, bool, bool)]) {
+    for (key, nulls, undefineds) in absent {
+        let Some(value) = smelt_erased_member(object, key) else { continue };
+        if match value { SmeltUnknown::Null => *nulls, SmeltUnknown::Undefined => *undefineds, _ => false } { continue; }
+        smelt_stray_put(cell, || object.iter().into_iter().map(|(name, _)| name).collect(), key, value);
+    }
+}
 /// Delete the property `key`, whose field cannot be empty, from the object of
 /// `cell`.
 #[allow(dead_code)]

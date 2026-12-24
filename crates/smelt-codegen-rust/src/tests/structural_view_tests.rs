@@ -276,6 +276,76 @@ fn a_property_strays_when_a_wider_view_writes_it() {
     }
 }
 
+/// Rule: a property whose type is only an absence may hold a value when an
+/// operation handles its record beside an erased value, at any depth and in
+/// either direction, or through a generic function that converts one. A record the
+/// erased value does not reach has no trace of it, though the program has one.
+#[test]
+fn an_absent_property_strays_when_an_erased_value_reaches_its_record() {
+    let program = |rest: &str| {
+        format!(
+            "interface Done {{ n: number; v?: undefined }}\ninterface Cut {{ n: number; w: null }}\n\
+             interface Holder {{ list: Done[] }}\n{rest}\n"
+        )
+    };
+    for (rest, expected) in [
+        (
+            "function run(u: unknown): number { const d = u as Done; return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Cut = u; return c.n; }",
+            vec!["Cut.w"],
+        ),
+        (
+            "function run(u: any): number { const h: Holder = u; return h.list.length; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Done | Cut = u; return c.n; }",
+            vec!["Cut.w", "Done.v"],
+        ),
+        (
+            "function set(o: any): void { o.v = 1; }\nfunction run(d: Done): number { set(d); return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function like<T>(u: unknown, _shape: T): T { return u as T; }\nfunction run(u: unknown, d: Done): number { return like(u, d).n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(d: Done, u: unknown): number { return typeof u === 'string' ? d.n : 0; }",
+            vec![],
+        ),
+        (
+            "interface Next { n: number; v: unknown }\nfunction run(d: Done | Next): unknown { return d.v; }",
+            vec![],
+        ),
+    ] {
+        assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
+    }
+}
+
+/// Rule: a use of a property that may hold what its type cannot reads it, so that
+/// it throws, also where the type alone answers the question; and a value written
+/// to it through an erased view is refused by the field and kept on the object.
+#[test]
+fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
+    let source = source_for(
+        "interface Done { n: number; v?: undefined }\n\
+         function test(u: any): number { const d: Done = u; return d.v ? 1 : 2; }\n",
+    );
+    let test = rust_fn(&source, "test");
+    assert!(
+        test.contains("smelt_typed_read(&d.0, \"v\", false)"),
+        "{test}"
+    );
+    assert!(
+        source.contains("if !matches!(value, SmeltUnknown::Undefined) { return Err(value); }"),
+        "{source}"
+    );
+}
+
 /// A class's objects may be read at any type of its hierarchy, so a property
 /// one of them may leave stray is one in all of them.
 #[test]
