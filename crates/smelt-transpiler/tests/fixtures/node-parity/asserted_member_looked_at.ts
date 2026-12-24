@@ -104,3 +104,5 @@ ordered("call skipped", () => order.length > 0 && names().includes((load() as Vi
 ordered("call reached", () => order.length === 0 && names().includes((load() as View).k));
 ordered("call or", () => (load() as View).k || "none");
 ordered("call or skipped", () => (order.length > 0 && (load("x") as View).k) || "none");
+ordered("call or reached", () => (order.length === 0 && (load("x") as View).k) || "none");
+ordered("call or missing", () => (order.length === 0 && (load("x") as { other: string }).other) || "none");

@@ -944,7 +944,9 @@ impl ModuleBuilder<'_> {
             if self.is_plain_read(&left.right) && !self.read_may_run_code(value, body) {
                 (self.condition_expression(&outer.left, body)?, value)
             } else {
-                let guarded = self.guarded_value(left, value, body)?;
+                // The test looks at the value, so an asserted member may be missing.
+                let looked_at = self.asserted_read_or_absent(value, body);
+                let guarded = self.guarded_value(left, looked_at, body)?;
                 let cond = self.lowered_condition_expression(guarded, span, body)?;
                 let present = if Self::expr_ty(body, guarded) == value_ty {
                     guarded
