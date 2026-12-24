@@ -875,6 +875,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PyException,
     Need::PyRepr,
     Need::PythonNumberFormat,
+    Need::ShortestDigits,
 ];
 
 /// The closed set of everything one program demands of the runtime.
