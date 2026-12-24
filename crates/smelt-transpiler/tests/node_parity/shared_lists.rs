@@ -34,7 +34,7 @@ fn shared_typed_lists() -> TestResult {
 fn shared_list_views() -> TestResult {
     let program = verified_program("shared_list_views", &[])?;
     for expected in [
-        "fn names(xs: &SmeltList<Animal>)",
+        "fn names(xs: SmeltList<Animal>)",
         "let mut tags: SmeltList<JsString>",
         "smelt_list_narrowed(",
     ] {

@@ -242,7 +242,7 @@ fn a_read_of_one_element_does_not_settle_the_list() {
     assert_eq!(checks(&settled), 1, "{settled}");
 }
 
-/// The length, a push and a store look at no element.
+/// The length, a push, a store and a test for `undefined` look at no element.
 #[test]
 fn a_use_that_looks_at_no_element_is_not_checked() {
     let dump = lowered(
@@ -254,6 +254,12 @@ fn a_use_that_looks_at_no_element_is_not_checked() {
             .any(|line| line.contains("@callback_op") && line.contains(" unwind "))
     };
     assert!(!guarded(&dump), "nobody reads what `pop` answers:\n{dump}");
+    let optional = lowered(
+        "const ys: number[] | undefined = xs.length > 9 ? undefined : xs;\n\
+         try { put(xs); return ys?.length ?? 0 } catch { return 0 }",
+    );
+    assert!(optional.contains("== none"), "{optional}");
+    assert_eq!(checks(&optional), 0, "{optional}");
     let used = lowered("try { put(xs); return xs.pop() ?? 0 } catch { return 0 }");
     assert!(guarded(&used), "{used}");
 }

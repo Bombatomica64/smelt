@@ -51,8 +51,8 @@ use crate::list_escape::{
     rvalue_value_uses,
 };
 use crate::{
-    BasicBlock, BlockId, BodyOwner, ExceptionHandler, IndexBounds, LocalDecl, LocalId, LocalKind,
-    Mir, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Constant, ExceptionHandler, IndexBounds, LocalDecl, LocalId,
+    LocalKind, Mir, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 use crate::value_flow::{ListElementPairs, RecordTypes, for_each_typed_flow};
@@ -836,6 +836,14 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }
     ) {
+        return Vec::new();
+    }
+    // `xs == null` asks whether there is a list.
+    if let Rvalue::Binary { lhs, rhs, .. } = value
+        && [lhs, rhs]
+            .iter()
+            .any(|side| matches!(side, Operand::Const(Constant::None | Constant::Undefined)))
+    {
         return Vec::new();
     }
     if let Rvalue::ListContains { list: read, .. }

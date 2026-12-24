@@ -971,11 +971,11 @@ impl<T> SmeltList<T> {
     fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Self { Self { id, values } }
     fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<T>>> { smelt_list_sync(&self.values, false);::std::rc::Rc::clone(&self.values) }
     fn id(&self) -> usize { self.id }
-    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { smelt_list_sync(&self.values, false);self.values.borrow() }
-    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { smelt_list_sync(&self.values, true);self.values.borrow_mut() }
-    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
-    fn len(&self) -> usize { if let Some(count) = smelt_list_count(&self.values) { return count; } self.values.borrow().len() }
-    fn is_empty(&self) -> bool { if let Some(count) = smelt_list_count(&self.values) { return count == 0; } self.values.borrow().is_empty() }
+    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> where T: 'static { if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, false); } self.values.borrow() }
+    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> where T: 'static { if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, true); } self.values.borrow_mut() }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> where T: 'static { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
+    fn len(&self) -> usize where T: 'static { if let Some(count) = smelt_list_count(&self.values) { return count; } self.values.borrow().len() }
+    fn is_empty(&self) -> bool where T: 'static { if let Some(count) = smelt_list_count(&self.values) { return count == 0; } self.values.borrow().is_empty() }
     fn replace_all(&self, values: Vec<T>) { smelt_list_sync(&self.values, true);*self.values.borrow_mut() = values; }
 }
 #[allow(dead_code)]
@@ -986,16 +986,15 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } smelt_list_sync(&self.values, false);let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> where T: 'static { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } if smelt_list_refusing(&self.values).is_some() { return self.slice_items(start, count); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { smelt_list_sync(&self.values, false);self.values.borrow().clone() }
-    fn get_index(&self, index: usize) -> Option<T> { smelt_list_sync(&self.values, false);self.values.borrow().get(index).cloned() }
+    fn get_index(&self, index: usize) -> Option<T> where T: 'static { if smelt_list_may_link::<T>() { return smelt_list_item(&self.values, index); } self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, mut fill: impl FnMut() -> T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { let held = self.len(); if index < held { smelt_list_splice_behind(&behind, index, 1, vec![value]); } else { smelt_list_splice_behind(&behind, held, 0, (held..index).map(|_| fill()).chain(::std::iter::once(value)).collect()); } return; } let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } drop(values); smelt_list_mirror(&self.values, index);}
     fn push_item(&self, value: T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, usize::MAX, 0, vec![value]); return; } self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
-    fn item(&self, index: usize) -> Option<T> where T: Clone + 'static { smelt_list_item(&self.values, index) }
     fn take_item(&self, last: bool) -> Option<T> where T: Clone + 'static { let count = self.len(); let index = if last { count.checked_sub(1)? } else if count == 0 { return None } else { 0 }; let item = smelt_list_try_item(&self.values, index); self.drop_item(last); item.unwrap_or_else(|error| smelt_list_throw(error)) }
     fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
     fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { self.replace_items(index, 0, items); }
     fn replace_items(&self, start: usize, delete: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, start, delete, items); return; } self.borrow_mut().splice(start..start + delete, items).for_each(drop); }
     fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let taken = (start..start + delete).map(|index| smelt_list_try_item(&self.values, index)).collect::<Vec<_>>(); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
-    fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.item(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.get_index(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn reverse_items(&self) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |count| (0..count).rev().collect()); return; } self.borrow_mut().reverse(); }
     fn copy_items(&self, target: usize, start: usize, count: usize) where T: Clone + 'static {
         if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |len| (0..len).map(|index| if index >= target && index - target < count { start + (index - target) } else { index }).collect()); return; }
@@ -2385,7 +2384,7 @@ struct SmeltListGroup {
 type SmeltListEntry = (::std::rc::Rc<SmeltListGroup>, ::std::rc::Rc<SmeltListView>);
 
 thread_local! {
-    static SMELT_LIST_LINKS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltListEntry>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_LIST_LINKS: ::std::cell::RefCell<SmeltAddressMap<SmeltListEntry>> = ::std::cell::RefCell::new(SmeltAddressMap::default());
     static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
     static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<usize>> = ::std::cell::RefCell::new(::std::collections::HashSet::new());
     static SMELT_LIST_HELD_COUNT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
@@ -2396,6 +2395,10 @@ fn smelt_list_address<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -
 
 /// The group and view of the buffer at `address`, when it has one.
 fn smelt_list_entry(address: usize) -> Option<SmeltListEntry> { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|(group, view)| (::std::rc::Rc::clone(group), ::std::rc::Rc::clone(view)))) }
+
+/// Whether a read of the buffer at `address` has nothing to do first: it holds
+/// the last write, and every view of its group is in use.
+fn smelt_list_in_step(address: usize) -> bool { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).is_none_or(|(group, view)| view.at.get() == group.now.get() && !group.views.borrow().iter().any(|view| view.is_unused()))) }
 
 impl SmeltListGroup {
     fn view(&self, address: usize) -> Option<::std::rc::Rc<SmeltListView>> { self.views.borrow().iter().find(|view| view.address == address).cloned() }
@@ -2506,7 +2509,14 @@ fn smelt_list_held_changed(address: usize, held: bool) {
 fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, write: bool) {
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return; }
-    if let Err(error) = smelt_list_settle(smelt_list_address(values), write) { smelt_list_throw(error); }
+    smelt_list_sync_linked(smelt_list_address(values), write);
+}
+
+/// [`smelt_list_sync`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_sync_linked(address: usize, write: bool) {
+    if !write && smelt_list_in_step(address) { return; }
+    if let Err(error) = smelt_list_settle(address, write) { smelt_list_throw(error); }
 }
 
 /// Bring the buffer at `address` up to date, or answer the error of a value
@@ -2531,10 +2541,18 @@ fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, in
 
 /// The view of `values` in its group when it is left behind by a value it
 /// cannot hold; `None` once its own buffer is the answer.
-fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
+#[inline]
+fn smelt_list_refusing<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
+    if !smelt_list_may_link::<T>() { return None; }
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return None; }
-    let address = smelt_list_address(values);
+    smelt_list_refusing_linked(smelt_list_address(values))
+}
+
+/// [`smelt_list_refusing`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_refusing_linked(address: usize) -> Option<SmeltListEntry> {
+    if smelt_list_in_step(address) { return None; }
     let (group, view) = smelt_list_entry(address)?;
     if view.refused_at.get() != group.now.get() { smelt_list_settle(address, false).err()?; }
     Some((group, view))
@@ -2542,7 +2560,8 @@ fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) 
 
 /// The length of the array `values` is a view of, while it holds a value this
 /// view cannot; `None` when the buffer's own length is the answer.
-fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+#[inline]
+fn smelt_list_count<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
     let (group, _) = smelt_list_refusing(values)?;
     let writer = group.view(group.writer.get())?;
     (writer.count)()
@@ -2753,7 +2772,7 @@ fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltL
     let _ = smelt_list_refusing(&own);
     let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
     let (group, at) = smelt_list_group_of(&own);
-    smelt_list_join(&group, SmeltListView::new(&values, at));
+    smelt_list_join(&group, &values, at);
     group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, true, move |value| Ok(to(value)), |_, _, _, _| {}), smelt_list_edge(&values, &own, true, back, adopt)]);
     group.settle_holds();
     SmeltList::with_storage(id, values)
@@ -2766,7 +2785,7 @@ fn smelt_list_group_of<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::R
     if let Some((group, view)) = smelt_list_entry(address) { return (group, view.at.get()); }
     let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
     smelt_list_sweep_links();
-    smelt_list_join(&group, SmeltListView::new(values, 0));
+    smelt_list_join(&group, values, 0);
     (group, 0)
 }
 
@@ -2785,12 +2804,20 @@ fn smelt_list_bridge_adopting<A: Clone + 'static, C: Clone + 'static, L>(list: &
     group.settle_holds();
 }
 
-/// Add `view` to `group`.
-fn smelt_list_join(group: &::std::rc::Rc<SmeltListGroup>, view: SmeltListView) {
+/// Add the view `values`, up to date with the write `at`, to `group`.
+fn smelt_list_join<T: Clone + 'static>(group: &::std::rc::Rc<SmeltListGroup>, values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) {
+    assert!(smelt_list_may_link::<T>(), "a list is linked at an element type its uses do not ask for");
+    let view = SmeltListView::new(values, at);
     let view = ::std::rc::Rc::new(view);
     group.views.borrow_mut().push(::std::rc::Rc::clone(&view));
     SMELT_LIST_LINKS.with(|links| links.borrow_mut().insert(view.address, (::std::rc::Rc::clone(group), view)));
 }
+/// Whether some list of `T`s may be linked to one of another element type: any
+/// may, in a program that also links lists of erased elements. A program that
+/// links typed lists only answers it by element type.
+#[inline]
+#[allow(clippy::extra_unused_type_parameters)]
+const fn smelt_list_may_link<T: 'static>() -> bool { true }
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.
     const fn list_item_kind(&self) -> &'static str { match self { Self::Undefined => "undefined", Self::Null => "null", Self::Bool(_) => "boolean", Self::Number(_) => "number", Self::String(_) => "string", Self::Symbol(_) => "symbol", Self::Function(_) => "function", Self::Array(_) => "array", _ => "object" } }
@@ -2873,7 +2900,7 @@ fn smelt_list_narrowed_with<T: SmeltFromUnknown + Clone + 'static>(list: impl In
     let holds = typed.values.borrow().iter().zip(&whole).all(|(held, value)| smelt_live_same_content(&erase(held.clone()), value, 0));
     if !holds { return typed; }
     let (group, at) = smelt_list_group_of(&list.values);
-    smelt_list_join(&group, SmeltListView::new(&typed.values, at));
+    smelt_list_join(&group, &typed.values, at);
     group.edges.borrow_mut().extend([smelt_list_edge(&typed.values, &list.values, true, move |value| Ok(erase(value)), |_, _, _, _| {}), smelt_list_edge(&list.values, &typed.values, true, back, adopt)]);
     group.settle_holds();
     typed
@@ -5309,7 +5336,7 @@ impl IntoSmeltUnknown for () {
     }
 }
 
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
+impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
     thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltArray>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
     let id = self.id();
     if let Some(array) = SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow().get(&id).cloned()) { return SmeltUnknown::Array(array); }
@@ -5321,7 +5348,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
 }
 }
 
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
 
 pub trait SmeltIntoUnknownWith<T> {
     fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown;

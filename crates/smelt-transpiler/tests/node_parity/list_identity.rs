@@ -47,7 +47,7 @@ fn erased_generic_list_foreign_value_throws() -> TestResult {
         &project,
         "erased_generic_list_foreign_value",
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        "erased side 3\ntyped side threw true Smelt list cast: expected number, got string\n",
+        "erased side 3\ntyped length 3\ntyped side threw true Smelt list cast: expected number, got string\n",
     )
 }
 
