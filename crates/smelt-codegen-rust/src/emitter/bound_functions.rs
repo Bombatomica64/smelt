@@ -170,7 +170,7 @@ impl FunctionEmitter<'_> {
         } else {
             String::new()
         };
-        let named = match self.dynamic_function_name_expr(callee)? {
+        let answer = match self.dynamic_function_name_expr(callee)? {
             Some(name) if names => format!(
                 "smelt_named_function(smelt_bound_target, {name})",
                 name = name.delimited()
@@ -178,7 +178,7 @@ impl FunctionEmitter<'_> {
             Some(_) | None => "smelt_bound_target".to_owned(),
         };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_bound_target = {bound};{length} {named} }}",
+            "{{ let smelt_bound_target = {bound};{length} {answer} }}",
             bound = bound.delimited()
         )))
     }
