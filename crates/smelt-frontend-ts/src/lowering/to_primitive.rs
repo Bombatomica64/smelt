@@ -621,6 +621,9 @@ impl ModuleBuilder<'_> {
         operand: ExprId,
         body: &mut Body,
     ) -> ExprId {
+        if self.declares_conversion(Self::expr_ty(body, operand), PrimitiveHint::Number) {
+            return self.number_of_object(operand, body);
+        }
         let value = self.numeric_operand(operand, body);
         if self.may_convert_dynamically(Self::expr_ty(body, value)) {
             return value;

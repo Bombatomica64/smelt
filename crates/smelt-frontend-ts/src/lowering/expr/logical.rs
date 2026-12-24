@@ -1232,8 +1232,19 @@ impl ModuleBuilder<'_> {
                 .get(optional_ty)
                 .is_some_and(Type::is_bare_absent)
             {
-                let fallback = self.expression(&logical.right, body)?;
-                return Ok(fallback);
+                let evaluates = body.expr_at(optional).is_some_and(|left| {
+                    !matches!(left.kind, ExprKind::Literal(_) | ExprKind::Local(_))
+                });
+                if !evaluates {
+                    return self.expression(&logical.right, body);
+                }
+                // The fallback is always the answer, but the left side still runs
+                // first: `log(null) ?? 1`.
+                let span = self.span(logical.span.start, logical.span.end);
+                return self.lower_in_place(body, span, |this, body| {
+                    this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(optional));
+                    this.expression(&logical.right, body)
+                });
             }
             return Ok(optional);
         };
