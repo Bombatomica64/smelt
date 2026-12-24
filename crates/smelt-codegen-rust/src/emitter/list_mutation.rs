@@ -6,23 +6,13 @@ use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
-/// Source location for a list local copied out of a mutable JavaScript property.
+/// The field of an erased object a list local was read from.
 #[derive(Clone)]
-enum ListAliasOrigin {
-    /// A statically named field on an erased object.
-    Field {
-        /// Object local that owns the aliased field.
-        base: LocalId,
-        /// Static field name copied into the local list alias.
-        field: Symbol,
-    },
-    /// A dynamic dictionary entry.
-    Index {
-        /// Dictionary local that owns the aliased entry.
-        base: LocalId,
-        /// Dynamic key operand copied into the local list alias.
-        index: Box<Operand>,
-    },
+struct ErasedFieldOrigin {
+    /// Object local that owns the field.
+    base: LocalId,
+    /// Name of the field read.
+    field: Symbol,
 }
 
 impl FunctionEmitter<'_> {
@@ -196,7 +186,7 @@ impl FunctionEmitter<'_> {
             ))));
         }
         if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list
-            && let Some(ListAliasOrigin::Field { base, field }) = self.list_alias_origin(*local)
+            && let Some(ErasedFieldOrigin { base, field }) = self.erased_field_origin(*local)
             && self.list_alias_base_is_erased_object(base)?
         {
             let list_text = self.local_value(*local)?;
@@ -222,44 +212,6 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{{ {push_expr} let smelt_result = {result}; let smelt_value = {smelt_value_text}; let mut smelt_base = {base_text}; match &mut smelt_base {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", smelt_value_text = smelt_value_text.delimited(), base_text = base_text.cloned_value().tight()
             ))));
-        }
-        if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list
-            && let Some(ListAliasOrigin::Index { base, index }) = self.list_alias_origin(*local)
-            && let Some(Type::Dict(key_ty, value_ty)) =
-                self.mir.types.get(self.local_decl(base)?.ty)
-            && *value_ty == list_ty
-        {
-            let list_text = self.local_value(*local)?;
-            let base_text = self.local_mut_value(base)?;
-            let key_text = if self.mir.types.get(*key_ty).is_some_and(Type::is_text) {
-                let source_key = self.operand_ty(index.as_ref())?;
-                let index_text = self.operand_expr(index.as_ref())?;
-                self.property_key_to_string_expr(&index_text, source_key)?
-            } else {
-                self.value_at_type(index.as_ref(), *key_ty)?
-            };
-            let item_text = self.value_at_type(item, *item_ty)?;
-            let result = if returns_length {
-                format!("{list_text}.len() as f64", list_text = list_text.tight())
-            } else {
-                "()".to_owned()
-            };
-            let list_mut = list_write_expr(&list_text);
-            // Materialize the pushed item into a temp before the push, ALWAYS.
-            // The receiver's `borrow_mut()` guard must never coexist with a read
-            // borrow of the same shared buffer ("already borrowed"), and since a
-            // `SmeltList` clone shares its buffer, two DIFFERENT locals can name
-            // one cell — `groups[k].push(groups[k][0])` reads through a second
-            // handle. A syntactic "does the item mention this local" test cannot
-            // see that, so there is no cheap condition to gate this on: aliasing
-            // is a runtime property. One `let` removes the whole class.
-            let push_expr = self.push_statement(&list_text, &list_mut, &item_text);
-            return Ok(RustExpr::atom(format!(
-                "{{ {push_expr} let smelt_result = {result}; {base_text}.insert({key_text}, {list_text}); smelt_result }}",
-                base_text = base_text.tight(),
-                key_text = key_text.delimited(),
-                list_text = list_text.cloned_value().tight()
-            )));
         }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
@@ -353,17 +305,20 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// Find the mutable property whose array value initialized a local alias.
-    fn list_alias_origin(&self, local: LocalId) -> Option<ListAliasOrigin> {
-        self.list_alias_origin_inner(local, &mut HashSet::new())
+    /// The field whose array initialized `local`. A push through the name writes
+    /// the array back there, because an erased array read at an element type of
+    /// its own can be a copy. A list read from a typed place is the list that is
+    /// stored there, so it needs none.
+    fn erased_field_origin(&self, local: LocalId) -> Option<ErasedFieldOrigin> {
+        self.erased_field_origin_inner(local, &mut HashSet::new())
     }
 
     /// Follow simple local copies until reaching the property read.
-    fn list_alias_origin_inner(
+    fn erased_field_origin_inner(
         &self,
         local: LocalId,
         seen: &mut HashSet<LocalId>,
-    ) -> Option<ListAliasOrigin> {
+    ) -> Option<ErasedFieldOrigin> {
         if !seen.insert(local) {
             return None;
         }
@@ -378,25 +333,18 @@ impl FunctionEmitter<'_> {
             if origin.is_some() {
                 return None;
             }
-            origin = match source {
-                Operand::Copy(Place::Field { base, field })
-                | Operand::Move(Place::Field { base, field }) => Some(ListAliasOrigin::Field {
+            origin = match source.place() {
+                Some(Place::Field { base, field }) => Some(ErasedFieldOrigin {
                     base: *base,
                     field: *field,
                 }),
-                Operand::Copy(Place::Index { base, index, .. })
-                | Operand::Move(Place::Index { base, index, .. }) => Some(ListAliasOrigin::Index {
-                    base: *base,
-                    index: index.clone(),
-                }),
-                Operand::Copy(Place::Local(source_local))
-                | Operand::Move(Place::Local(source_local)) => {
-                    self.list_alias_origin_inner(*source_local, seen)
+                Some(Place::Local(source_local)) => {
+                    self.erased_field_origin_inner(*source_local, seen)
                 }
+                Some(Place::Index { .. }) => return None,
                 // A global-rooted place is an assignment target, never
-                // a source operand, so it is not an alias origin.
-                Operand::Copy(Place::Global { .. }) | Operand::Move(Place::Global { .. }) => None,
-                Operand::Const(_) => None,
+                // a source operand.
+                Some(Place::Global { .. }) | None => None,
             };
         }
         origin

@@ -140,3 +140,13 @@ fn callbacks_that_only_read_keep_the_borrow() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a list read from a record or an object is the list that is stored there,
+/// so a push through its name writes nothing back.
+///
+/// Behaviour, against Node: the name may hold a list from one of two places, and
+/// the place may hold another list by the time of the push.
+#[test]
+fn a_push_through_a_name_leaves_the_place_it_was_read_from() -> TestResult {
+    verified_program("list_read_then_pushed", &[]).map(drop)
+}
