@@ -124,6 +124,7 @@
     {"name": "mask_in_place_on_the_right", "facts": [["zero", "i", 0], ["i", "len", -1]], "then": [{"make": ["i", 7, "&", "i"]}], "query": ["i", "len", -1], "answer": "proved"},
     {"name": "mask_in_place_keeps_the_mask", "facts": [], "then": [{"make": ["i", 7, "&", "i"]}], "query": ["i", "zero", 7], "answer": "proved"},
     {"name": "mask_of_itself", "facts": [["zero", "i", 0], ["i", "len", -1]], "then": [{"make": ["i", "i", "&", "i"]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "mask_of_itself_and_one_less_is_reached", "facts": [["zero", "i", -1]], "then": [{"make": ["i", ["i", -1], "&", "i"]}], "query": ["zero", "i", 0], "answer": "proved"},
     {"name": "cut_int32_is_a_copy", "facts": [["zero", "i", 0], ["i", "zero", 2147483647]], "then": [{"int32": ["w", "i"]}], "query": ["i", "w", 0], "answer": "proved"},
     {"name": "cut_int32_with_a_sign_is_a_copy", "facts": [["zero", "i", 2147483648], ["i", "zero", 2147483647]], "then": [{"int32": ["w", "i"]}], "query": ["w", "i", 0], "answer": "proved"},
     {"name": "cut_past_int32_changes_sign", "facts": [["zero", "i", 0], ["i", "zero", 2147483648]], "then": [{"int32": ["w", "i"]}], "query": ["zero", "w", 0], "answer": "unproved"},

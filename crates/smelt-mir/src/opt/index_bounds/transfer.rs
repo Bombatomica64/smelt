@@ -57,14 +57,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, IntWidth, Type, TypeInterner, UnaryOp};
+use smelt_hir::{BinOp, IntWidth, PrimitiveCastOp, Type, TypeInterner, UnaryOp};
 
 use super::Reach;
 use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
-    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, PrimitiveCastOp, Rvalue,
-    Statement, Terminator,
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Largest magnitude of an integer constant used in a fact.
