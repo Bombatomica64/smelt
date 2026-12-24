@@ -32,12 +32,13 @@
 mod convert;
 mod diagnostics;
 mod layered_fs;
+mod missing_members;
 mod node_types;
 mod project;
 mod unchecked_values;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
@@ -47,6 +48,7 @@ pub use smelt_ts_model::{
 };
 
 use crate::convert::Converter;
+use crate::missing_members::MissingMembers;
 use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
@@ -168,6 +170,39 @@ fn unchecked_parameters(
         .collect())
 }
 
+/// The members of `inputs` a value can lack although its type requires them, by
+/// input path and where the member's name starts.
+fn missing_members(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<HashSet<(String, u32)>, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut files = Vec::new();
+    let mut missing = MissingMembers::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        missing.collect(converter, file);
+        files.push(file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    if missing.is_empty() {
+        return Ok(HashSet::new());
+    }
+    for file in files {
+        missing.collect_uses(converter, file);
+    }
+    let reached = missing.reached();
+    converter.mark_missing(&reached);
+    Ok(reached
+        .into_iter()
+        .filter_map(|(file, start)| Some(((*paths.get(&file)?).to_owned(), start)))
+        .collect())
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -231,6 +266,7 @@ fn analyze_on_checker_thread(
         );
     }
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
+    let missing_members = missing_members(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -240,7 +276,8 @@ fn analyze_on_checker_thread(
         .with_instantiations(instantiations)
         .with_generic_value_slots(generic_value_slots)
         .with_declared_keys(declared_keys)
-        .with_unchecked_parameters(unchecked_parameters))
+        .with_unchecked_parameters(unchecked_parameters)
+        .with_missing_members(missing_members))
 }
 
 /// Best-effort text of a thread panic payload.

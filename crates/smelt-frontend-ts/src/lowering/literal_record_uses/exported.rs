@@ -85,6 +85,8 @@ pub(in crate::lowering) struct InterfaceProperty {
     pub(in crate::lowering) name: String,
     /// Whether it is declared `name?`.
     pub(in crate::lowering) optional: bool,
+    /// Where its name starts in its module's source.
+    pub(in crate::lowering) key: u32,
     /// The span of its type in its module's source.
     pub(in crate::lowering) ty: (u32, u32),
 }
@@ -238,6 +240,7 @@ fn interface_properties(interface: &TSInterfaceDeclaration<'_>) -> Option<Vec<In
             Some(InterfaceProperty {
                 name,
                 optional: property.optional,
+                key: property.key.span().start,
                 ty: (ty.start, ty.end),
             })
         })

@@ -301,10 +301,14 @@ impl ModuleBuilder<'_> {
         // `[[1, 'a'], [2, 'b']]` hinted `SmeltList<(f64, String)>` lowers each
         // inner literal as the `(f64, String)` tuple). Only the homogeneous list
         // element type is propagated; the per-index tuple path above still wins
-        // when the hint is itself a tuple.
-        let list_element_hint = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-            Some(Type::List(item)) => Some(*item),
-            _ => None,
+        // when the hint is itself a tuple. A slot that can also be absent
+        // (`items?: Item[]`) says the same of the elements.
+        let list_element_hint = type_hint.and_then(|hint| {
+            let (list, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+            match self.ctx.krate.types.get(list) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            }
         });
         // Several list arms (`A[] | B[]`): TypeScript types each element
         // against the union of their elements, and the literal is a value of
