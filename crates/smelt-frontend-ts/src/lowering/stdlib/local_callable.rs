@@ -484,7 +484,8 @@ impl ModuleBuilder<'_> {
     /// type is emitted as `SmeltUnknown` when its name resolves to neither a
     /// declared class nor a declared interface. Generic structural type aliases
     /// such as `Funnel<Args>` (a `type` literal, not an `interface`) therefore
-    /// erase, while `RegExp` keeps its dedicated runtime type. Keeping the
+    /// erase, while a host class with a runtime type of its own (`RegExp`, `URL`,
+    /// `Headers`) keeps it (`StdlibClass::has_concrete_runtime_type`). Keeping the
     /// predicate aligned with codegen lets the lowering decide, in the frontend,
     /// whether a receiver value will be a runtime `SmeltUnknown` at the call site.
     pub(in crate::lowering) fn class_type_erases_to_unknown(&self, ty: smelt_hir::TypeId) -> bool {
@@ -494,10 +495,9 @@ impl ModuleBuilder<'_> {
         let Some(type_name) = self.ctx.krate.symbols.get(*name) else {
             return false;
         };
-        if Self::is_ts_stdlib_class_name(type_name, smelt_stdlib::StdlibClass::RegExp) {
-            return false;
-        }
         !self.names_source_class_or_interface(*name)
+            && !smelt_stdlib::typescript_stdlib_class(type_name)
+                .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
     }
 
     /// Return whether a value of this type dispatches member calls through the

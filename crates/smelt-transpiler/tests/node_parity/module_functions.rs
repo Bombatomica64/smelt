@@ -27,6 +27,33 @@ fn module_arrow_defaults() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a parameter whose default is a host object (`URL`,
+/// `Headers`, `Request`, a typed array) reads that default when the argument is
+/// omitted or `undefined`, in a function, an arrow and a method.
+///
+/// Types: each such parameter keeps the host class's own Rust type.
+#[test]
+fn host_default_parameters() -> TestResult {
+    let program = verified_program("host_default_parameters", &[])?;
+    for (name, parameter) in [
+        ("a", "Option<SmeltUrl>"),
+        ("b", "Option<SmeltHeaders>"),
+        ("c", "Option<SmeltRequest>"),
+        ("d", "Option<SmeltResponse>"),
+        ("f", "Option<SmeltTypedArray>"),
+        ("arrow", "Option<SmeltHeaders>"),
+    ] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            text.lines()
+                .next()
+                .is_some_and(|signature| signature.contains(parameter)),
+            format!("`{name}` does not take `{parameter}`:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: each prints and throws what Node does. One module per
 /// form, and two that import each other's arrow. Types: the arrows of the cycle are
 /// plain functions with their declared types.
