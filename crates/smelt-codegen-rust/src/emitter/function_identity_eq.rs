@@ -272,7 +272,7 @@ impl FunctionEmitter<'_> {
             smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
         if undefined || null {
             let place = self.operand_value_place_expr(operand)?;
-            return self.reference_side(&place.tight().to_string(), ty, shape);
+            return self.reference_side(&place.tight(), ty, shape);
         }
         // A function may be a borrowed parameter, with no handle to read.
         if matches!(self.mir.types.get(present), Some(Type::Function(_))) {
@@ -283,7 +283,7 @@ impl FunctionEmitter<'_> {
         Ok(shape.present(&if self.instance_cell_class(present)
             && self.token_record(present).is_none()
         {
-            self.held_key(&text.tight().to_string(), present)?
+            self.held_key(&text.tight(), present)?
         } else {
             // Parenthesized: a block that starts a statement ends it.
             format!(
