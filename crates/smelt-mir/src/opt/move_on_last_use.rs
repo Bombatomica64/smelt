@@ -38,10 +38,18 @@
 //!
 //! These guards are intentionally conservative; later passes relax them.
 //!
+//! # Index keys
+//!
+//! The key of an element read or write (`record[key]`) is a read like any
+//! other, but the passes that pair a read of an entry with its write compare the
+//! two keys, and only the second would be a move. So the pass leaves keys alone
+//! until those have run: [`MoveOnLastUse::settled`] runs once after them, and
+//! also moves the reads that [`super::CapturedOperands`] adds.
+//!
 //! The same liveness answers which assignments nothing reads, so the pass also
 //! drops those: see [`super::unread_value`].
 
-use crate::{BasicBlock, LocalId, Mir, Operand, Place};
+use crate::{BasicBlock, GlobalProjection, LocalId, Mir, Operand, Place, Read, ReadMut};
 
 use super::Pass;
 use super::liveness::{Liveness, LocalSet, Point, private_locals};
@@ -50,7 +58,17 @@ use super::unread_value::{Effects, StoredFields, drop_unread};
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the
 /// assignments nothing reads.
 #[derive(Debug, Default)]
-pub struct MoveOnLastUse;
+pub struct MoveOnLastUse {
+    /// Whether index keys move too: see the module docs.
+    keys: bool,
+}
+
+impl MoveOnLastUse {
+    /// The pass for a program no other pass will rewrite.
+    pub(super) const fn settled() -> Self {
+        Self { keys: true }
+    }
+}
 
 impl Pass for MoveOnLastUse {
     /// Applies the pass to `mir`, returning true if it was modified.
@@ -72,7 +90,7 @@ impl Pass for MoveOnLastUse {
                 locals: &function.locals,
                 language: function.language,
             };
-            changed |= run_body(&mut function.blocks, &effects, &[]);
+            changed |= run_body(&mut function.blocks, &effects, &[], self.keys);
         }
         for closure in closures {
             let captures: Vec<LocalId> = closure
@@ -86,7 +104,7 @@ impl Pass for MoveOnLastUse {
                 locals: &closure.locals,
                 language: closure.language,
             };
-            changed |= run_body(&mut closure.blocks, &effects, &captures);
+            changed |= run_body(&mut closure.blocks, &effects, &captures, self.keys);
         }
         changed
     }
@@ -94,8 +112,13 @@ impl Pass for MoveOnLastUse {
 
 /// Apply the pass to one function or closure body. `captures` are the body's
 /// locals whose storage outlives the body: they never move, and something else
-/// can read them. Returns true if modified.
-fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalId]) -> bool {
+/// can read them. `keys` says whether index keys move. Returns true if modified.
+fn run_body(
+    blocks: &mut [BasicBlock],
+    effects: &Effects<'_>,
+    captures: &[LocalId],
+    keys: bool,
+) -> bool {
     let local_count = effects.locals.len();
     let mut changed = false;
     loop {
@@ -106,7 +129,7 @@ fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalI
             // A move reads what the copy read, so the liveness still holds.
             liveness.walk_back(block, |point, live| match point {
                 Point::Terminator(terminator) => {
-                    let mut last = LastUses::new(live, &private);
+                    let mut last = LastUses::new(live, &private, keys);
                     terminator.reads(|operand| last.offer(operand));
                     terminator.read_locals(|local| last.count(local));
                     terminator.reads_mut(|operand| changed |= last.rewrite(operand));
@@ -117,14 +140,22 @@ fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalI
                             && !live.contains(dest)
                             && effects.none(dest, value);
                     }
-                    let mut last = LastUses::new(live, &private);
-                    if let Some(value) = statement.value() {
+                    let mut last = LastUses::new(live, &private, keys);
+                    if keys {
+                        statement.reads(|read| {
+                            if let Read::Operand(operand) = read {
+                                last.offer(operand);
+                            }
+                        });
+                    } else if let Some(value) = statement.value() {
                         value.reads(|operand| last.offer(operand));
                     }
                     statement.read_locals(|local| last.count(local));
-                    if let Some(value) = statement.value_mut() {
-                        value.reads_mut(|operand| changed |= last.rewrite(operand));
-                    }
+                    statement.reads_mut(|read| {
+                        if let ReadMut::Operand(operand) = read {
+                            changed |= last.rewrite(operand);
+                        }
+                    });
                 }
             });
         }
@@ -147,22 +178,31 @@ struct LastUses<'a> {
     live: &'a LocalSet,
     /// The locals only this body reads.
     private: &'a LocalSet,
+    /// Whether index keys move.
+    keys: bool,
     /// The locals copied here for the last time, with how often it reads each.
     candidates: Vec<(LocalId, usize)>,
 }
 
 impl<'a> LastUses<'a> {
     /// No operand yet.
-    const fn new(live: &'a LocalSet, private: &'a LocalSet) -> Self {
+    const fn new(live: &'a LocalSet, private: &'a LocalSet, keys: bool) -> Self {
         Self {
             live,
             private,
+            keys,
             candidates: Vec::new(),
         }
     }
 
-    /// Notes the local `operand` copies, if nothing reads it later.
+    /// Notes the local `operand` or its index key copies, if nothing reads it
+    /// later.
     fn offer(&mut self, operand: &Operand) {
+        if self.keys
+            && let Some(key) = index_key(operand)
+        {
+            self.offer(key);
+        }
         if let Operand::Copy(Place::Local(local)) = operand
             && self.private.contains(*local)
             && !self.live.contains(*local)
@@ -181,10 +221,11 @@ impl<'a> LastUses<'a> {
         }
     }
 
-    /// Turns `operand` into a move if it is the only read of its local here.
+    /// Turns `operand` or its index key into a move if it is the only read of
+    /// its local here.
     fn rewrite(&self, operand: &mut Operand) -> bool {
         let Operand::Copy(Place::Local(local)) = operand else {
-            return false;
+            return self.keys && index_key_mut(operand).is_some_and(|key| self.rewrite(key));
         };
         let target = *local;
         let moves = self.candidates.contains(&(target, 1));
@@ -194,3 +235,36 @@ impl<'a> LastUses<'a> {
         moves
     }
 }
+
+/// The key `operand` reads an element at.
+fn index_key(operand: &Operand) -> Option<&Operand> {
+    match operand {
+        Operand::Copy(place) | Operand::Move(place) => match place {
+            Place::Index { index, .. }
+            | Place::Global {
+                projection: GlobalProjection::Index { index, .. },
+                ..
+            } => Some(index),
+            Place::Local(_) | Place::Field { .. } | Place::Global { .. } => None,
+        },
+        Operand::Const(_) => None,
+    }
+}
+
+/// [`index_key`], in rewritable form.
+fn index_key_mut(operand: &mut Operand) -> Option<&mut Operand> {
+    match operand {
+        Operand::Copy(place) | Operand::Move(place) => match place {
+            Place::Index { index, .. }
+            | Place::Global {
+                projection: GlobalProjection::Index { index, .. },
+                ..
+            } => Some(index),
+            Place::Local(_) | Place::Field { .. } | Place::Global { .. } => None,
+        },
+        Operand::Const(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

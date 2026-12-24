@@ -29,8 +29,8 @@ fn sift_down (FuncId(0)) -> None
     switch move %9 ? bb4 : bb5
   bb4:
     %4 = copy %0[copy %3]
-    %0[copy %3] = copy %0[copy %1]
-    %0[copy %1] = move %4
+    %0[move %3] = copy %0[copy %1]
+    %0[move %1] = move %4
     goto bb5
   bb5:
     return undefined

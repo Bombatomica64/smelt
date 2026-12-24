@@ -24,7 +24,7 @@ fn get_pattern (FuncId(0)) -> (String, String, Bool)
     goto bb2
   bb2:
     %8 = global_get #0
-    %9 = present copy %8[copy %0] else "Cannot read properties of undefined"
+    %9 = present copy %8[move %0] else "Cannot read properties of undefined"
     return move %9
 
 fn smelt_global_init__cache__4 (FuncId(1)) -> Dict<String, (String, String, Bool)>
@@ -166,13 +166,13 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
   bb11:
     %24 = present copy %1[copy %4] else "Cannot read properties of undefined (reading 'push')"
     %25 = list_push copy %24, move %5
-    %1[copy %4] = move %24
+    %1[move %4] = move %24
     goto bb12
   bb12:
     goto bb3
   bb13:
     %6 = move %5
-    %1[copy %4] = move %6
+    %1[move %4] = move %6
     goto bb14
   bb14:
     goto bb12

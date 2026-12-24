@@ -5979,7 +5979,7 @@ impl TrieNode {
     }
     _smelt_tmp_22 = node.0.borrow().children.clone();
     let _smelt_tmp_23: TrieNode = TrieNode::new();
-    _smelt_tmp_22.insert(token.clone(), _smelt_tmp_23.clone());
+    _smelt_tmp_22.insert(token, _smelt_tmp_23.clone());
     next = Some(_smelt_tmp_23);
     } else {
     }

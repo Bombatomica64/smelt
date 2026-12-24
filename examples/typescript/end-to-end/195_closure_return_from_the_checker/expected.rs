@@ -5746,7 +5746,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
         let smelt_async_value = {
     let _smelt_tmp_2: f64 = closure_arg_1.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 * 2.0;
-    closure_arg_0.insert(closure_arg_1.clone(), _smelt_tmp_3);
+    closure_arg_0.insert(closure_arg_1, _smelt_tmp_3);
     closure_arg_0
         };
         Ok::<SmeltRecord<JsString, f64>, Box<dyn std::error::Error>>(smelt_async_value)
@@ -5793,7 +5793,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     letter = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_7 = match counts.get(&letter) { Some(smelt_value) => smelt_value, None => 0.0 };
     _smelt_tmp_8 = _smelt_tmp_7 + 1.0;
-    counts.insert(letter.clone(), _smelt_tmp_8);
+    counts.insert(letter, _smelt_tmp_8);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     } else {
     return counts;

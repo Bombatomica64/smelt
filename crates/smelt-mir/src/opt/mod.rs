@@ -168,7 +168,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
 /// [`AppendInPlace`], [`IntegerRange`], [`CapturedOperands`],
-/// [`InBoundsReads`] and [`EmptyTests`] once each.
+/// [`MoveOnLastUse::settled`], [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
 /// [`AppendInPlace`] reads the settled shape of a text append, and splits a
 /// store in two where the fixpoint passes only remove statements.
@@ -302,6 +302,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run_pass(mir, &MoveOnLastUse::settled())?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
     Ok(())

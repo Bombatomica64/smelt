@@ -5,7 +5,7 @@ fn describe (FuncId(0)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %2 = "[" + copy %0[copy %1]
+    %2 = "[" + copy %0[move %1]
     %3 = move %2 + "]"
     return move %3
 

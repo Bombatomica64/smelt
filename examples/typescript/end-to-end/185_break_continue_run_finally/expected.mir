@@ -253,7 +253,7 @@ fn loop_inside_try (FuncId(3)) -> None throws
     goto bb9
   bb11:
     %7 = global_get #0
-    %19 = primitive_cast_float copy %0
+    %19 = primitive_cast_float move %0
     %8 = "loop finally " + move %19
     %9 = list_push move %7, move %8
     goto bb7

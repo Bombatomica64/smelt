@@ -263,7 +263,7 @@ fn rethrow_through__module_main (FuncId(6)) -> String
   bb2:
     %6 = "kind " + move %0
     %7 = move %6 + " caught, finally ran "
-    %9 = primitive_cast_float copy %1
+    %9 = primitive_cast_float move %1
     %8 = move %7 + move %9
     return move %8
   bb3:

@@ -32,6 +32,7 @@ mod generic_union_arguments;
 mod generic_union_containers;
 mod generic_value_text;
 mod in_bounds_reads;
+mod index_keys;
 mod inline_object_types;
 mod instance_forms;
 mod instance_printing;

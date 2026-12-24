@@ -150,7 +150,7 @@ fn count (FuncId(3)) -> i32
     switch move %8 ? bb2 : bb4
   bb2:
     %9 = primitive_cast_float copy %3
-    %10 = copy %0[copy %9] == copy %1
+    %10 = copy %0[move %9] == copy %1
     switch move %10 ? bb5 : bb6
   bb3:
     %15 = primitive_cast_float move %3

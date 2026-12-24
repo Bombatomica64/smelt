@@ -19,7 +19,7 @@ fn make_record (FuncId(0)) -> Dict<String, String>
   bb2:
     %2 = copy %0[copy %4]!inb
     %7 = copy %2 + "!"
-    %1[copy %2] = move %7
+    %1[move %2] = move %7
     goto bb3
   bb3:
     %4 = copy %4 + 1

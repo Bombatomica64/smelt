@@ -120,7 +120,7 @@ fn indexed_read (FuncId(4)) -> Float
     %2 = move %0
     %3 = copy %2
     %2 = move %2 + 1.0
-    %4 = copy %1[copy %3] + copy %1[copy %2]
+    %4 = copy %1[move %3] + copy %1[copy %2]
     %8 = move %4 * 100.0
     %9 = move %8 + move %2
     return move %9
@@ -217,7 +217,7 @@ fn main (FuncId(9)) -> None
     %22 = primitive_cast_float copy %0
     %5 = call fn7(move %4, move %22) -> bb2
   bb2:
-    %23 = primitive_cast_float copy %1
+    %23 = primitive_cast_float move %1
     %2 = move %23 + move %5
     %7 = call fn0(5.0) -> bb3
   bb3:
@@ -247,7 +247,7 @@ fn main (FuncId(9)) -> None
   bb15:
     %20 = call @console_log(move %19) -> bb16
   bb16:
-    %24 = primitive_cast_float copy %0
+    %24 = primitive_cast_float move %0
     %21 = call @console_log(move %2, move %24) -> bb17
   bb17:
     return undefined

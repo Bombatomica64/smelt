@@ -884,7 +884,7 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
         "= first_key(".to_owned(),
         // A `K` value keys the record through its own bound, not through
         // the erased carrier (`k.clone().into_smelt_unknown()`).
-        "out.entry_or_insert(SmeltToPropKey::smelt_to_prop_key(&(k.clone())),".to_owned(),
+        "out.entry_or_insert(SmeltToPropKey::smelt_to_prop_key(&(k)),".to_owned(),
     ] {
         ensure(
             generated.contains(&line),
