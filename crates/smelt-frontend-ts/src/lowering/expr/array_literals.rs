@@ -711,12 +711,13 @@ impl ModuleBuilder<'_> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut packed = None;
         let mut current_items = Vec::new();
+        let joined_span = self.span(span.start, span.end);
         let mut append = |target: &mut Body, right: smelt_hir::ExprId| {
             packed = Some(packed.map_or(right, |left| {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(span.start, span.end),
+                    span: joined_span,
                 })
             }));
         };
