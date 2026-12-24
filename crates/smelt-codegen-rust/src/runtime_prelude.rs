@@ -347,6 +347,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
+        "held_regexp" => Need::HeldRegexp,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,
