@@ -2348,7 +2348,8 @@ impl RuntimeDemand {
             Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
         };
         if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
-            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+            && (crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+                || crate::loose_equality::is_optional_object_pair(mir, left, right))
         {
             return;
         }

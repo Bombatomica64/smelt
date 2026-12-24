@@ -132,7 +132,9 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
             return Ok(false);
         }
-        let shape = self.lexical_rust_type(ty, false)?.to_string();
+        let shape = self
+            .without_erasure_records(|| self.lexical_rust_type(ty, false))?
+            .to_string();
         Ok(shape.starts_with("::std::rc::Rc<") && !shape.contains('\''))
     }
 

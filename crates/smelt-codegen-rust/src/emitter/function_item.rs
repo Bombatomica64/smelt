@@ -317,10 +317,15 @@ impl FunctionEmitter<'_> {
     /// Emits shared cells for parameters mutated through lexical closures.
     ///
     /// Parameters already exist at function entry, so their shared binding
-    /// must be created before statements can observe it.
+    /// must be created before statements can observe it. A value class's
+    /// receiver is the one exception: it is borrowed from the caller, and no
+    /// closure shares it.
     fn emit_shared_parameter_preludes(&self, out: &mut String) -> Result<(), EmitError> {
         for local in &self.function.params {
-            if !self.local_uses_shared_capture_storage(*local) {
+            let borrowed_receiver = matches!(self.function.origin, HirOrigin::ClassMethod { .. })
+                && self.function.params.first() == Some(local)
+                && !self.method_owner_is_reference_class();
+            if borrowed_receiver || !self.local_uses_shared_capture_storage(*local) {
                 continue;
             }
             let name = self.local_name(*local)?;
@@ -657,26 +662,18 @@ impl FunctionEmitter<'_> {
             }
             HirOrigin::Body(_) => return self.emit(out, FreeFunctionVisibility::Private),
         }
-        // Reference-class methods may capture `self` into an escaping closure;
-        // that receiver must be bound once as a cloned handle before the body.
-        // Value-class methods emit no prelude here, keeping their output
-        // byte-identical to the pre-reference-class emitter.
         let is_generator = self.function.is_generator;
         if is_generator {
             let mut body = String::new();
             self.binding_uses.reset_self_owned();
-            if self.method_owner_is_reference_class() {
-                self.emit_shared_parameter_preludes(&mut body)?;
-            }
+            self.emit_shared_parameter_preludes(&mut body)?;
             self.emit_block(self.entry_block()?, &mut body)?;
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
             self.emit_generator_wrapper(&body, out);
         } else {
-            if self.method_owner_is_reference_class() {
-                self.emit_shared_parameter_preludes(out)?;
-            }
+            self.emit_shared_parameter_preludes(out)?;
             // A method body needs the same function-scope declarations a free
             // function body gets. MIR locals are function-scoped while generated
             // Rust branch bodies are lexically scoped, so a temporary first
@@ -847,9 +844,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let mut body = String::new();
         self.binding_uses.reset_self_owned();
-        if self.method_owner_is_reference_class() {
-            self.emit_shared_parameter_preludes(&mut body)?;
-        }
+        self.emit_shared_parameter_preludes(&mut body)?;
         self.emit_block(self.entry_block()?, &mut body)?;
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
