@@ -36,3 +36,30 @@ fn int32_containers() -> TestResult {
         format!("both records keep their own type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an `int32` argument reaches the method however it
+/// is called: on a subclass, through an interface, an abstract method, `super`
+/// or `?.`.
+///
+/// Type preservation: the parameter is an `i32`.
+#[test]
+fn int32_calls() -> TestResult {
+    let program = verified_program("int32_calls", &[])?;
+    ensure(
+        program.contains("to: i32") && program.contains("by: i32"),
+        format!("the parameters are i32:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: what the prover accepts as an argument, counters,
+/// `Math.max` and records among them, keeps its value in methods and functions.
+///
+/// Type preservation: the parameter is an `i32`.
+#[test]
+fn int32_proven() -> TestResult {
+    let program = verified_program("int32_proven", &[])?;
+    ensure(
+        program.contains("n: i32"),
+        format!("the parameter is an i32:\n{program}"),
+    )
+}
