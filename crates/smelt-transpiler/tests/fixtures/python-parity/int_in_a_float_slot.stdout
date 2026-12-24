@@ -49,4 +49,6 @@ no error 6
 made 7.0 7.0
 no error 7
 7 int too large to convert to float
+no error 8
+8 int too large to convert to float
 10 6

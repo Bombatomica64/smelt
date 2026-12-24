@@ -1967,6 +1967,15 @@ pub enum RecordMerge {
     Assign,
 }
 
+impl std::fmt::Display for RecordMerge {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal { own } => write!(formatter, "literal with own {own:?}"),
+            Self::Assign => formatter.write_str("assign"),
+        }
+    }
+}
+
 /// A directly lowered list projection operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListProjectionOp {

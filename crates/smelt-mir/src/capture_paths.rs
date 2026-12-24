@@ -73,8 +73,8 @@ pub fn reassigned_after(
 ) -> bool {
     let mut pending: Vec<BlockId> = Vec::new();
     // Whether the variable is assigned from `statements` of `block` on, before
-    // the next block; the blocks that then run are left in `pending`.
-    let assigned = |block: &BasicBlock, statements: &[Statement], pending: &mut Vec<BlockId>| {
+    // the next block; the blocks that then run are left in `reached`.
+    let assigned = |block: &BasicBlock, statements: &[Statement], reached: &mut Vec<BlockId>| {
         if let Some(found) = first_step(statements, local) {
             return found == Step::Assign;
         }
@@ -84,7 +84,7 @@ pub fn reassigned_after(
         terminator.edges().iter().any(|edge| {
             let found = edge_step(edge, terminator, local);
             if found.is_none() {
-                pending.push(edge.target);
+                reached.push(edge.target);
             }
             found == Some(Step::Assign)
         })

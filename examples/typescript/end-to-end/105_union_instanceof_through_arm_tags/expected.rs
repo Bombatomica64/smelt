@@ -3548,6 +3548,21 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
 }
 
+/// The value a copy of an object's properties (`{ ...object }`,
+/// `Object.assign`, an object rest) takes for `key`: the copy reads the
+/// property, so an own accessor runs. An entry of the prototype is no own
+/// property and stays as it is stored.
+#[allow(dead_code)]
+fn smelt_copied_value(key: &JsString, value: SmeltUnknown, receiver: impl FnOnce() -> SmeltUnknown) -> SmeltUnknown {
+    if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { value } else { smelt_resolve_accessor(value, receiver) }
+}
+
+/// The entries of the erased record `record` as a copy of it takes them.
+#[allow(dead_code)]
+fn smelt_copied_entries(record: &SmeltRecord<JsString, SmeltUnknown>) -> impl Iterator<Item = (JsString, SmeltUnknown)> + '_ {
+    record.iter().map(|(key, value)| { let value = smelt_copied_value(&key, value, || SmeltUnknown::Object(record.shared_object())); (key, value) })
+}
+
 /// A dotted property read on a string-keyed record of erased values: the own
 /// entry, else the prototype entries, with an accessor called.
 #[allow(dead_code)]
@@ -5491,7 +5506,7 @@ pub(crate) fn lookup(value: SmeltUnion9) -> JsString {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion9::M1(_));
+    let _smelt_tmp_1: bool = match &value.clone() { SmeltUnion9::M1(smelt_instance) => !smelt_instance.is_weak(), _ => false };
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("object", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;

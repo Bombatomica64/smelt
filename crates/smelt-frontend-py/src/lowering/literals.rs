@@ -406,20 +406,7 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
-                let receiver_ty = Self::expr_ty(body, receiver);
-                if receiver_ty == self.py_exception_type() {
-                    return self.exception_attribute_expr(receiver, attr, body);
-                }
-                if let Some(read) = self.instance_class_variable_read(attr, receiver_ty, body)? {
-                    return Ok(read);
-                }
-                let field = self.intern_name(attr.attr.as_str());
-                let field_ty = self.field_type(receiver_ty, field)?;
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::Field { receiver, field },
-                    ty: field_ty,
-                    span: self.span(attr.range),
-                }))
+                self.attribute_read(receiver, attr, body)
             }
 
             // --- Subscript: `obj[index]` ---
@@ -451,7 +438,7 @@ impl ModuleBuilder<'_> {
                 let mut index = self.expression(&sub.slice, body)?;
                 index = match self.ctx.krate.types.get(receiver_ty) {
                     // The key a store adds is the object given.
-                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.number_at_slot(index, key_ty, body),
+                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.numbers_at_slot(index, key_ty, body)?,
                     Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
                     _ => {
                         let int = self.intern_type(Type::PyInt);
@@ -1691,6 +1678,33 @@ impl ModuleBuilder<'_> {
         local
     }
 
+    /// Read the attribute `attr` of the evaluated `receiver`. One held in a
+    /// union reads it from the member it is, so a property of one member runs
+    /// where another member stores the attribute.
+    fn attribute_read(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range);
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+            && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
+        {
+            return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_read(member, attr, inner));
+        }
+        if receiver_ty == self.py_exception_type() {
+            return self.exception_attribute_expr(receiver, attr, body);
+        }
+        if let Some(read) = self.instance_class_variable_read(attr, receiver_ty, body)? {
+            return Ok(read);
+        }
+        let field = self.intern_name(attr.attr.as_str());
+        let ty = self.field_type(receiver_ty, field)?;
+        Ok(body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty, span }))
+    }
+
     /// An operation on `value`, a concrete union, run on the member it holds:
     /// `lower` builds the operation once per member, from the value read as
     /// that member, and the member test (`ExprKind::UnionArmTest`) picks the
@@ -2517,7 +2531,7 @@ impl ModuleBuilder<'_> {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if needle_ty == *item_ty => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },
@@ -2589,11 +2603,14 @@ impl ModuleBuilder<'_> {
     /// `value` converted to `slot` when that only stores numbers of it where a
     /// wider number is declared (`numbers += flags`, `floats += numbers`).
     pub(crate) fn numbers_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
-            let span = Self::expr_span(body, value);
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
+        // The `float`s first: that conversion raises for an `int` past their
+        // range, where the code generator's own would round it.
+        let numbers = self.number_parts_at_slot(value, slot, body)?;
+        if !smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, numbers), slot) {
+            return Ok(numbers);
         }
-        self.number_parts_at_slot(value, slot, body)
+        let span = Self::expr_span(body, numbers);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: numbers }, ty: slot, span }))
     }
 
     /// Lower a unary expression.

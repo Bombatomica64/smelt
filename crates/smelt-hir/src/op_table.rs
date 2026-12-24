@@ -2008,7 +2008,7 @@ macro_rules! op_group_transcribed {
                 merge: [$crate::RecordMerge],
             }
                 mutates(Some(target))
-                => ({ let _ = merge; format!("dict_assign {target}, [{}]", sources.join(", ")) });
+                => (format!("dict_assign {target}, [{}], {merge}", sources.join(", ")));
             /// Attach object-literal properties to a callable JavaScript value.
             CallableObjectAssign {
                 /// Callable value receiving the properties.

@@ -3628,6 +3628,21 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
 }
 
+/// The value a copy of an object's properties (`{ ...object }`,
+/// `Object.assign`, an object rest) takes for `key`: the copy reads the
+/// property, so an own accessor runs. An entry of the prototype is no own
+/// property and stays as it is stored.
+#[allow(dead_code)]
+fn smelt_copied_value(key: &JsString, value: SmeltUnknown, receiver: impl FnOnce() -> SmeltUnknown) -> SmeltUnknown {
+    if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { value } else { smelt_resolve_accessor(value, receiver) }
+}
+
+/// The entries of the erased record `record` as a copy of it takes them.
+#[allow(dead_code)]
+fn smelt_copied_entries(record: &SmeltRecord<JsString, SmeltUnknown>) -> impl Iterator<Item = (JsString, SmeltUnknown)> + '_ {
+    record.iter().map(|(key, value)| { let value = smelt_copied_value(&key, value, || SmeltUnknown::Object(record.shared_object())); (key, value) })
+}
+
 /// A dotted property read on a string-keyed record of erased values: the own
 /// entry, else the prototype entries, with an accessor called.
 #[allow(dead_code)]
@@ -6324,7 +6339,7 @@ impl App {
     Ok::<f64, Box<dyn std::error::Error>>(_smelt_tmp_6)
     }
 })) };
-    { let smelt_keyed_value = _smelt_tmp_10; let smelt_key = (verb.clone()).to_string(); match smelt_key.as_str() { "get" => { this.0.borrow_mut().get = { let smelt_callback = smelt_keyed_value.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_adapted }; } "post" => { this.0.borrow_mut().post = { let smelt_callback = smelt_keyed_value.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_adapted }; } _ => {} } }
+    { let smelt_keyed_value = _smelt_tmp_10; let smelt_key = (verb.clone()).to_string(); match smelt_key.as_str() { "get" => { this.0.borrow_mut().get = { let smelt_callback = smelt_keyed_value.clone(); let smelt_source_callback = smelt_callback.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_adapted }; } "post" => { this.0.borrow_mut().post = { let smelt_callback = smelt_keyed_value.clone(); let smelt_source_callback = smelt_callback.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_adapted }; } _ => {} } }
     _smelt_tmp_7 = _smelt_tmp_7 + 1;
     }
     return this;

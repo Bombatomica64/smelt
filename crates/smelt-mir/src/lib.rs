@@ -31,9 +31,9 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
-/// Closure construction sites, the source of capture `source_local`s.
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
+/// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;

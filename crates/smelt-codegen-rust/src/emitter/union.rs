@@ -36,40 +36,6 @@ fn every_value_is_kept(entered: &[EnteredArm]) -> bool {
     every_value_enters(entered) && entered.iter().all(|arm| arm.kept)
 }
 
-/// One union arm that can hold an instance of the class a test names.
-struct ClassArm {
-    /// The arm's pattern, binding `smelt_instance` for `test`.
-    pattern: String,
-    /// What the instance it holds has to answer, when its type does not settle
-    /// it.
-    test: Option<String>,
-}
-
-/// The test of whether `value_text` holds one of `arms`, each pattern put
-/// through `at` (`Some(..)` for an optional union).
-fn class_arms_check(
-    value_text: &RustExpr,
-    arms: &[ClassArm],
-    at: impl Fn(String) -> String,
-) -> String {
-    let value = value_text.delimited();
-    if arms.is_empty() {
-        return "false".to_owned();
-    }
-    if arms.iter().all(|arm| arm.test.is_none()) {
-        let patterns: Vec<String> = arms.iter().map(|arm| at(arm.pattern.clone())).collect();
-        return format!("matches!({value}, {})", patterns.join(" | "));
-    }
-    let tests: Vec<String> = arms
-        .iter()
-        .map(|arm| {
-            let answer = arm.test.as_deref().unwrap_or("true");
-            format!("{} => {answer}", at(arm.pattern.clone()))
-        })
-        .collect();
-    format!("match &{value} {{ {}, _ => false }}", tests.join(", "))
-}
-
 /// One union member's method, as a call on that member sees it.
 struct UnionMemberMethod {
     /// The types of its parameters, without the receiver.
@@ -1892,115 +1858,6 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::atom(check))
     }
 
-    /// Emit an `instanceof` discriminant test for concrete class union arms.
-    pub(super) fn concrete_union_class_check(
-        &self,
-        value_text: &RustExpr,
-        union_ty: TypeId,
-        class: Symbol,
-    ) -> Option<String> {
-        let arms = self.concrete_union_class_arms(union_ty, class)?;
-        Some(class_arms_check(value_text, &arms, |pattern| pattern))
-    }
-
-    /// Emit the same test for an OPTIONAL union.
-    ///
-    /// `null instanceof File` is `false` in JavaScript, so an absent value is
-    /// simply not one of the accepted patterns: the check is the arm patterns
-    /// wrapped in `Some(..)`, which answers `false` for `None` by construction.
-    ///
-    /// Its own method rather than a flag on the check above, because the
-    /// patterns are the same and only their context differs — and because this
-    /// shape had no answer at all before. `form.get(name) instanceof File` is
-    /// `Optional<string | File>`, and the marker probe that claimed it emitted
-    /// `matches!(x.clone(), Some(SmeltUnknown::Object(value)) if ..)` against a
-    /// value of type `Option<SmeltUnion…>`, which does not compile.
-    pub(super) fn optional_union_class_check(
-        &self,
-        value_text: &RustExpr,
-        optional_ty: TypeId,
-        class: Symbol,
-    ) -> Option<String> {
-        let Some(&Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
-            return None;
-        };
-        let arms = self.concrete_union_class_arms(inner, class)?;
-        Some(class_arms_check(value_text, &arms, |pattern| {
-            format!("Some({pattern})")
-        }))
-    }
-
-    /// The generated-union arms that can satisfy `instanceof <class>`: an arm
-    /// of that class or one below it does, and an arm of a class above it does
-    /// when the instance it holds says so.
-    ///
-    /// Empty when no arm can, which is a real `false` rather than a missing
-    /// answer: the union cannot hold one. `None` only when the type is not a
-    /// concrete generated union at all.
-    fn concrete_union_class_arms(&self, union_ty: TypeId, class: Symbol) -> Option<Vec<ClassArm>> {
-        let members = self.concrete_union_members(union_ty)?;
-        let union_enum_name = union_name(union_ty);
-        let arm_of = |index: usize, member: TypeId| {
-            if self.union_member_is_class(member, class) {
-                return Some(ClassArm {
-                    pattern: format!("{union_enum_name}::M{index}(_)"),
-                    test: None,
-                });
-            }
-            let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
-                return None;
-            };
-            let check = self.tagged_instance_check(*name, class)?;
-            Some(ClassArm {
-                pattern: format!("{union_enum_name}::M{index}(smelt_instance)"),
-                test: Some(check("smelt_instance")),
-            })
-        };
-        Some(
-            members
-                .iter()
-                .enumerate()
-                .filter_map(|(index, member)| arm_of(index, *member))
-                .collect(),
-        )
-    }
-
-    /// Whether a union arm's type IS the class `instanceof` names.
-    ///
-    /// A nominal answer is not enough. Several JavaScript classes lower to a
-    /// dedicated `Type` variant rather than to `Type::Class`, because Smelt
-    /// models their data directly: a `Promise<T>` is `Type::Future`, an array
-    /// is `Type::List`, a `Map` is `Type::JsMap`, a `Set` is `Type::Set`. Those
-    /// arms are still that class, and `value instanceof Promise` on a
-    /// `string | Promise<string>` is the discriminant test for the future arm.
-    ///
-    /// Asking only "is this arm `Type::Class { name: Promise }`?" answered no
-    /// for every one of them, and an empty pattern list is emitted as a
-    /// constant `false` — a real answer for a union that genuinely cannot hold
-    /// the class, but here it made the promise branch DEAD CODE and the
-    /// function returned its string-formatted promise instead of awaiting it.
-    /// That is silently wrong output, not a compile error, which is why it
-    /// survived so long.
-    ///
-    /// Stated over the representation, so any class Smelt models as its own
-    /// `Type` variant is answered here rather than by naming spellings.
-    fn union_member_is_class(&self, member: TypeId, class: Symbol) -> bool {
-        let Ok(class_name) = self.symbol_name(class) else {
-            return false;
-        };
-        let rule = smelt_stdlib::instance_of_rule(class_name);
-        match self.mir.types.get(member) {
-            Some(Type::Class { name, .. }) => self.class_extends_or_equals(*name, class),
-            Some(Type::Future(_)) => rule == Some(smelt_stdlib::InstanceOfRule::Promise),
-            Some(Type::List(_) | Type::Tuple(_)) => {
-                rule == Some(smelt_stdlib::InstanceOfRule::Array)
-            }
-            Some(Type::JsMap(_, _)) => rule == Some(smelt_stdlib::InstanceOfRule::Map),
-            Some(Type::Set(_)) => rule == Some(smelt_stdlib::InstanceOfRule::Set),
-            _ => false,
-        }
-    }
-
     /// Return the `SmeltUnknown` variant pattern a concrete member reconstructs from.
     ///
     /// Reconstruction (`from_smelt_unknown`) routes an erased value to the union
@@ -2957,31 +2814,17 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let union_enum_name = union_name(base_ty);
-        let field_name = self.context.names().field_text(self.mir, field);
         let arms = members
             .iter()
             .enumerate()
             .map(|(index, member)| {
-                // A reference class keeps its fields in its shared cell.
-                let read = if self.is_reference_class_type(*member) {
-                    self.reference_field_read_place("smelt_union_arm", *member, field)?
-                } else if crate::presence_storage::is_presence_field_of_type(
-                    self.mir, *member, field,
-                ) {
-                    crate::presence_storage::read_place(&RustExpr::path(format!(
-                        "smelt_union_arm.{field_name}"
-                    )))
-                    .delimited()
-                    .to_owned()
-                } else {
-                    format!("smelt_union_arm.{field_name}")
-                };
+                let read = self.union_arm_stored_read(*member, field)?;
                 Ok(match wrapped.get(index).copied().unwrap_or(ArmReadWrap::Plain) {
                     ArmReadWrap::Plain => {
-                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}.clone()")
+                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}")
                     }
                     ArmReadWrap::Some => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => Some({read}.clone())"
+                        "{union_enum_name}::M{index}(smelt_union_arm) => Some({read})"
                     ),
                     ArmReadWrap::Absent => format!("{union_enum_name}::M{index}(_) => None"),
                     ArmReadWrap::Null => {
@@ -2994,7 +2837,7 @@ impl FunctionEmitter<'_> {
                         "{union_enum_name}::M{index}(smelt_union_arm) => {read}.clone().map(Some)"
                     ),
                     ArmReadWrap::Variant(variant) => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read}.clone())",
+                        "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read})",
                         read_union = union_name(read_ty)
                     ),
                 })
@@ -3005,6 +2848,30 @@ impl FunctionEmitter<'_> {
             "match &{} {{ {arms} }}",
             self.local_value(base)?.tight()
         ))))
+    }
+
+    /// The value of the field `field` that the matched arm `smelt_union_arm`, of
+    /// type `member`, stores.
+    fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+        // A reference class keeps its fields in its shared cell.
+        let place = RustExpr::chain(if self.is_reference_class_type(member) {
+            self.reference_field_read_place("smelt_union_arm", member, field)?
+        } else {
+            let field_name = self.context.names().field_text(self.mir, field);
+            let stored = RustExpr::path(format!("smelt_union_arm.{field_name}"));
+            if crate::presence_storage::is_presence_field_of_type(self.mir, member, field) {
+                crate::presence_storage::read_place(&stored)
+                    .delimited()
+                    .to_owned()
+            } else {
+                stored.into_string()
+            }
+        });
+        // An accessor field runs its getter on every read.
+        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, member, field) {
+            return Ok(crate::accessor_prelude::read_expr(&place).into_string());
+        }
+        Ok(format!("{}.clone()", place.tight()))
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is
@@ -3354,7 +3221,8 @@ impl FunctionEmitter<'_> {
     /// union whose arms do NOT all declare the field at one type (the case
     /// [`Self::concrete_union_field_read_expr`] declines).
     ///
-    /// Each arm answers on its own: a record arm reads its declared field, a
+    /// Each arm answers on its own: a class arm runs its getter, a record arm
+    /// reads its declared field, a
     /// modeled host class arm reads its data property (`Response.status`), and
     /// a `number`/`boolean` arm answers `undefined`, which is what JavaScript
     /// reads for a property neither primitive has (`(5).status`). The read's
@@ -3378,7 +3246,9 @@ impl FunctionEmitter<'_> {
         let mut base: Option<TypeId> = None;
         let mut optional = false;
         for member in members {
-            let read = if let Some(field_ty) = self.class_named_field_ty(*member, field) {
+            let read = if let Some(getter_ty) = self.getter_read_ty(*member, field) {
+                UnionArmRead::Getter(getter_ty)
+            } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
                 UnionArmRead::Field(field_ty)
             } else if let Some(property) = self.host_data_property(*member, field)? {
                 let primitive = match property.ty {
@@ -3396,7 +3266,9 @@ impl FunctionEmitter<'_> {
             } else {
                 return Ok(None);
             };
-            if let UnionArmRead::Field(ty) | UnionArmRead::Host(ty, _) = read {
+            if let UnionArmRead::Field(ty) | UnionArmRead::Getter(ty) | UnionArmRead::Host(ty, _) =
+                read
+            {
                 let arm_base = match self.mir.types.get(ty) {
                     Some(Type::Optional(inner, _)) => {
                         optional = true;
@@ -3439,19 +3311,29 @@ impl FunctionEmitter<'_> {
         let Some((read_ty, reads)) = self.concrete_union_member_reads(union_ty, field)? else {
             return Ok(None);
         };
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
         let read_is_optional = matches!(self.mir.types.get(read_ty), Some(Type::Optional(..)));
         let union_enum_name = union_name(union_ty);
-        let field_name = self.context.names().field_text(self.mir, field);
         let arms = reads
             .iter()
+            .zip(members)
             .enumerate()
-            .map(|(index, read)| {
+            .map(|(index, (read, member))| {
                 let (value, ty) = match read {
                     UnionArmRead::Absent => {
-                        return format!("{union_enum_name}::M{index}(_) => None");
+                        return Ok(format!("{union_enum_name}::M{index}(_) => None"));
                     }
-                    UnionArmRead::Field(ty) => {
-                        (format!("smelt_union_arm.{field_name}.clone()"), *ty)
+                    UnionArmRead::Field(ty) => (self.union_arm_stored_read(*member, field)?, *ty),
+                    UnionArmRead::Getter(ty) => {
+                        // The read can sit in a closure over the present value of
+                        // an optional chain, which returns no `Result`.
+                        let arm = RustExpr::path("smelt_union_arm");
+                        let answer = self
+                            .descriptor_getter_on(&arm, *member, field, false)?
+                            .ok_or_else(|| EmitError::new("a union arm lost its getter"))?;
+                        (answer.into_string(), *ty)
                     }
                     UnionArmRead::Host(ty, property) => (
                         field_access::host_data_property_read(
@@ -3469,9 +3351,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     value
                 };
-                format!("{union_enum_name}::M{index}(smelt_union_arm) => {value}")
+                Ok(format!(
+                    "{union_enum_name}::M{index}(smelt_union_arm) => {value}"
+                ))
             })
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
         Ok(Some(RustExpr::atom(format!(
             "match &{receiver_text} {{ {arms} }}",
@@ -4046,7 +3930,11 @@ pub(crate) fn emit_union_definitions(
                 erased = erased.delimited()
             ));
         }
-        output.push_str("        }\n    }\n}\n");
+        output.push_str("        }\n    }\n");
+        if context.demand().has(Need::PyDictOrder) {
+            output.push_str(&python_value::python_union_member_text(mir, members));
+        }
+        output.push_str("}\n");
         output.push_str(&format!("impl{impl_generics} {target} {{\n"));
         // Genuine dynamic boundary: recovering a union from an erased value is
         // the adapter's whole job, and `smelt-unknown-report` counts it as one.
@@ -4192,6 +4080,8 @@ pub(super) enum UnionArmIndexRead {
 pub(super) enum UnionArmRead {
     /// A record arm's declared field, of this type.
     Field(TypeId),
+    /// A class arm's getter, answering this type.
+    Getter(TypeId),
     /// A modeled host class's data property: its type and how it is read.
     Host(TypeId, smelt_stdlib::HostDataProperty),
     /// A `number`/`boolean` arm: JavaScript reads `undefined`.
