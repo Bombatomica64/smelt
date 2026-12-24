@@ -251,15 +251,7 @@ impl FunctionEmitter<'_> {
         // `rendered_at_type`, which this delegates to so the two spellings
         // of the coercion cannot disagree; the operand entry point is the one
         // an ordinary assignment reaches.
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(source_ty)
-            && matches!(
-                self.mir.types.get(target),
-                Some(Type::Dict(_, _) | Type::List(_) | Type::Set(_))
-            )
-            && self
-                .stdlib_class_of_symbol(*name)?
-                .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
-        {
+        if self.host_value_reads_erased(source_ty, target) {
             return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
         // `Future<A>` -> `Future<B>` is a coercion of the AWAITED value, so it
@@ -600,15 +592,7 @@ impl FunctionEmitter<'_> {
         //
         // Stated over `erases_through_adapter`, so it holds for every host class
         // with an adapter rather than for the one that exposed it.
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(source)
-            && matches!(
-                self.mir.types.get(target),
-                Some(Type::Dict(_, _) | Type::List(_) | Type::Set(_))
-            )
-            && self
-                .stdlib_class_of_symbol(*name)?
-                .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
-        {
+        if self.host_value_reads_erased(source, target) {
             let erased = RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -627,11 +611,7 @@ impl FunctionEmitter<'_> {
         // Without it a struct passed to a `Record<K, V>` parameter
         // (`invert({ a: "x", length: 2 })` under its own record type) did not
         // compile (E0308).
-        if matches!(self.mir.types.get(target), Some(Type::Dict(_, _)))
-            && self
-                .structural_record_fields(source)
-                .is_some_and(|fields| !fields.is_empty())
-        {
+        if self.record_reads_as_dict(source, target) {
             let erased = match self.map_view_of_instance(value_text, source, target)? {
                 Some(view) => view,
                 None => self.erase_rendered(value_text, source)?,

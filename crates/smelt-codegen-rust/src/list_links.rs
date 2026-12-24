@@ -92,6 +92,29 @@ pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool 
         && links_source(mir, source)
 }
 
+/// Whether a list of `source`s at a slot whose elements are `target`s is the
+/// same array there because its elements are the same OBJECTS at another type:
+/// a record of the program and a dictionary of its fields (a live record's
+/// typed view, `crate::dict_adoption`), in either direction, or lists or
+/// optionals of them. Each converts to the object the other one stands for,
+/// both ways, so the link (`SmeltList::into_linked_list`) hands every element
+/// across without copying it. Two record types are not: a value built as the
+/// narrower one has no way to be the wider one.
+pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool {
+    match (mir.types.get(source), mir.types.get(target)) {
+        (Some(Type::Class { name, .. }), Some(Type::Dict(key, _)))
+        | (Some(Type::Dict(key, _)), Some(Type::Class { name, .. })) => {
+            matches!(mir.types.get(*key), Some(Type::String))
+                && crate::dict_adoption::adoptable(mir, *name)
+        }
+        (Some(Type::List(from)), Some(Type::List(to))) => shares_elements(mir, *from, *to),
+        (Some(Type::Optional(from, held)), Some(Type::Optional(to, wanted))) => {
+            held == wanted && shares_elements(mir, *from, *to)
+        }
+        _ => false,
+    }
+}
+
 /// Whether some value flow of the program hands a list of a concrete element
 /// type to an `unknown[]` slot (a parameter, a binding, an assertion
 /// `xs as unknown[]`, an element of another list): the runtime then carries
@@ -275,6 +298,22 @@ pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustEx
         expected = expected.escape_default(),
         list = list.tight(),
         element = element.delimited()
+    ))
+}
+
+/// The list `list` at a slot whose elements are the same objects at another
+/// record type ([`shares_elements`]): `forward` and `back` (expressions of
+/// `smelt_value`) convert one element each way.
+pub(crate) fn linked_record_list_expr(
+    list: &RustExpr,
+    forward: &RustExpr,
+    back: &RustExpr,
+) -> RustExpr {
+    RustExpr::atom(format!(
+        "{{ let smelt_l: SmeltList<_> = {list}.into(); smelt_l.into_linked_list(|smelt_value| {forward}, |smelt_value| {back}) }}",
+        list = list.tight(),
+        forward = forward.delimited(),
+        back = back.delimited()
     ))
 }
 

@@ -917,6 +917,9 @@ impl<'mir> FunctionEmitter<'mir> {
         negative: NegativeIndex,
         usize_conversion: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(text) = in_bounds::constant_index_text(index) {
+            return Ok(RustExpr::atom(text));
+        }
         if let Some(text) = self.fixed_int_index_expr(index, usize_conversion)? {
             return Ok(text);
         }

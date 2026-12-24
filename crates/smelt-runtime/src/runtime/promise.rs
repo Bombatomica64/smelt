@@ -185,8 +185,10 @@ fn smelt_check_rejections() {
 //~ hold: no job is queued, no timer is pending and no I/O or open handle can
 //~ wake one, so nothing can ever make it hold.
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    /*@if output_errors*/smelt_check_output();/*@end*/
     loop {
         smelt_run_jobs();
+        /*@if output_errors*/smelt_check_output();/*@end*/
         smelt_check_rejections();
         if done() { return true; }
 // @smelt:if timers

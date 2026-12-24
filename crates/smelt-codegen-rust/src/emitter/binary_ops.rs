@@ -437,8 +437,8 @@ impl FunctionEmitter<'_> {
         if strict
             && let (Some(left_inner), Some(right_inner)) = (lhs_inner, rhs_inner)
             && let (Some(left_identity), Some(right_identity)) = (
-                self.reference_identity_expr(&RustExpr::path("left"), left_inner),
-                self.reference_identity_expr(&RustExpr::path("right"), right_inner),
+                self.identity_against(&RustExpr::path("left"), left_inner, right_inner),
+                self.identity_against(&RustExpr::path("right"), right_inner, left_inner),
             )
         {
             let text = RustExpr::atom(format!(
@@ -467,8 +467,8 @@ impl FunctionEmitter<'_> {
             let (option_operand, inner, bare_operand) = pair;
             let bare_ty = self.operand_ty(bare_operand)?;
             if let (Some(inner_identity), Some(bare_identity)) = (
-                self.reference_identity_expr(&RustExpr::path("smelt_value"), inner),
-                self.reference_identity_expr(&self.operand_expr(bare_operand)?, bare_ty),
+                self.identity_against(&RustExpr::path("smelt_value"), inner, bare_ty),
+                self.identity_against(&self.operand_expr(bare_operand)?, bare_ty, inner),
             ) {
                 let text = {
                     let receiver = self.operand_expr(option_operand)?;
@@ -998,6 +998,10 @@ impl FunctionEmitter<'_> {
     /// structural equality. JavaScript compares function values by identity, so
     /// matching callback shapes can use `Rc::ptr_eq`; mismatched shapes are
     /// unequal and compile to a constant.
+    ///
+    /// Two containers of different types may still hold equal values (a list
+    /// of records against a list of dictionaries), so those compare as the
+    /// objects they are, where a function keeps its identity.
     pub(super) fn function_equality_expr(
         &self,
         op: smelt_hir::BinOp,
@@ -1022,6 +1026,17 @@ impl FunctionEmitter<'_> {
                 &self.operand_expr(rhs)?,
                 lhs_ty,
             )?
+        } else if type_holds_function(self.mir, lhs_ty, NominalStorage::Followed)
+            && type_holds_function(self.mir, rhs_ty, NominalStorage::Followed)
+            && !self.is_function_slot_type(lhs_ty)
+            && !self.is_function_slot_type(rhs_ty)
+            && !self.equality_shapes_are_definitely_incompatible(lhs_ty, rhs_ty)
+        {
+            RustExpr::loose(format!(
+                "{} == {}",
+                self.erase(lhs)?.as_binary_operand(),
+                self.erase(rhs)?.as_binary_operand()
+            ))
         } else {
             RustExpr::path("false")
         };
@@ -1033,6 +1048,54 @@ impl FunctionEmitter<'_> {
         } else {
             equal_text
         }))
+    }
+
+    /// Equality of two values of one type that holds records with callbacks
+    /// (`[{ run: () => 1 }]`): such a record's struct has no `==` of its own,
+    /// so the two compare as the objects they are, a callback by its identity.
+    /// One compared field by field (`crate::deep_equality`) stays typed.
+    fn callback_record_equality_expr(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let ty = self.operand_ty(lhs)?;
+        if !is_equality_op(op)
+            || ty != self.operand_ty(rhs)?
+            || !type_holds_function(self.mir, ty, NominalStorage::Followed)
+            || self
+                .context
+                .deep_equality()
+                .holds_trait_record(self.mir, ty, 0)
+            || crate::derive_impls::type_supports_partial_eq(
+                self.mir,
+                self.context,
+                ty,
+                &mut Vec::new(),
+            )
+        {
+            return Ok(None);
+        }
+        let equal_text = RustExpr::loose(format!(
+            "{} == {}",
+            self.erase(lhs)?.as_binary_operand(),
+            self.erase(rhs)?.as_binary_operand()
+        ));
+        Ok(Some(if is_negated_equality(op) {
+            RustExpr::loose(format!("!({})", equal_text.delimited()))
+        } else {
+            equal_text
+        }))
+    }
+
+    /// Whether `ty` is a function, or an optional one.
+    fn is_function_slot_type(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Function(_)) => true,
+            Some(Type::Optional(inner, _)) => self.is_function_slot_type(*inner),
+            _ => false,
+        }
     }
 
     /// Whether `operand` is held as a `SmeltErasedFunction` (an erased-rest
@@ -1067,7 +1130,9 @@ impl FunctionEmitter<'_> {
                 Some(place) => self.is_function_parameter_place(place)?,
                 None => false,
             };
-            Ok(is_borrowed || self.renders_erased_function(operand)?)
+            Ok(is_borrowed
+                || self.renders_erased_function(operand)?
+                || self.operand_is_at_slot_abi(operand)?)
         };
         let both_functions = [lhs, rhs].iter().all(|operand| {
             self.operand_ty(operand)
@@ -1138,6 +1203,12 @@ impl FunctionEmitter<'_> {
         })))
     }
 
+    /// Whether a value of type `ty` may be `null` and may be `undefined`.
+    fn holds_both_absences(&self, ty: TypeId) -> bool {
+        let (_, undefined, null) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        undefined && null
+    }
+
     /// The function type `operand` holds and whether it may be absent, or
     /// `None` when it is neither a function nor an optional one.
     pub(super) fn function_slot(
@@ -1145,15 +1216,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<Option<(TypeId, bool)>, EmitError> {
         let ty = self.operand_ty(operand)?;
-        Ok(match self.mir.types.get(ty) {
-            Some(Type::Function(_)) => Some((ty, false)),
-            Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
-            {
-                Some((*inner, true))
-            }
-            _ => None,
-        })
+        let (present, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        Ok(
+            matches!(self.mir.types.get(present), Some(Type::Function(_)))
+                .then_some((present, undefined || null)),
+        )
     }
 
     /// The identity key behind `reference`, a reference to a stored function
@@ -1186,8 +1254,14 @@ impl FunctionEmitter<'_> {
     pub(super) fn optional_function_key(&self, operand: &Operand) -> Result<String, EmitError> {
         let key = match self.function_slot(operand)? {
             Some((function_ty, true)) => format!(
-                "{text}.as_ref().map(|smelt_fn| {pointer})",
-                text = self.operand_expr(operand)?.tight(),
+                "{text}{present}.map(|smelt_fn| {pointer})",
+                text = self.operand_value_place_expr(operand)?.tight(),
+                // `null` beside `undefined` is a second `Option`.
+                present = if self.holds_both_absences(self.operand_ty(operand)?) {
+                    ".as_ref().and_then(Option::as_ref)"
+                } else {
+                    ".as_ref()"
+                },
                 pointer = self.function_reference_key(&RustExpr::path("smelt_fn"), function_ty)?
             ),
             _ => format!(
@@ -1695,6 +1769,25 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The identity of `text`, a `ty`, in the id space it shares with a value
+    /// of type `other`.
+    ///
+    /// A reference record compared with a dictionary (one that may be its
+    /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
+    /// object id, which is the dictionary's space; any other pair by
+    /// [`Self::reference_identity_expr`].
+    fn identity_against(&self, text: &RustExpr, ty: TypeId, other: TypeId) -> Option<RustExpr> {
+        let is_record = matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name));
+        let against_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
+        if is_record && against_dictionary && self.context.demand().has(Need::Unknown) {
+            return Some(RustExpr::atom(format!(
+                "smelt_reference_object_identity(&({text}).0)",
+                text = text.delimited()
+            )));
+        }
+        self.reference_identity_expr(text, ty)
+    }
+
     /// Emits JavaScript SameValue checks for numeric and reference values.
     ///
     /// Reference-typed operands compare by JavaScript object identity, matching
@@ -1773,28 +1866,10 @@ impl FunctionEmitter<'_> {
                 }
             }
             _ if self.is_reference_type(lhs_ty) || self.is_reference_type(rhs_ty) => {
-                // A reference record compared with a dictionary (one that may
-                // be its adopted view, `SmeltRecord::smelt_adopt_typed`) is read
-                // by its erased object id, which is the dictionary's space.
-                let record_against_dict = |record: TypeId, other: TypeId| {
-                    matches!(self.mir.types.get(record), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name))
-                        && matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key))
-                        && self.context.demand().has(Need::Unknown)
-                };
-                let by_object_id =
-                    record_against_dict(lhs_ty, rhs_ty) || record_against_dict(rhs_ty, lhs_ty);
-                let identity = |text: RustExpr, ty: TypeId| {
-                    if by_object_id && matches!(self.mir.types.get(ty), Some(Type::Class { .. })) {
-                        Some(RustExpr::atom(format!(
-                            "smelt_reference_object_identity(&({text}).0)",
-                            text = text.delimited()
-                        )))
-                    } else {
-                        self.reference_identity_expr(&text, ty)
-                    }
-                };
-                let lhs_identity = identity(self.operand_expr(lhs)?, lhs_ty);
-                let rhs_identity = identity(self.operand_expr(rhs)?, rhs_ty);
+                let lhs_text = self.operand_expr(lhs)?;
+                let rhs_text = self.operand_expr(rhs)?;
+                let lhs_identity = self.identity_against(&lhs_text, lhs_ty, rhs_ty);
+                let rhs_identity = self.identity_against(&rhs_text, rhs_ty, lhs_ty);
                 match (lhs_identity, rhs_identity) {
                     (Some(left), Some(right)) => RustExpr::loose(format!(
                         "{left} == {right}",
@@ -2616,6 +2691,9 @@ impl FunctionEmitter<'_> {
             return Ok(text);
         }
         if let Some(text) = self.function_equality_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.callback_record_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.nested_float_equality_expr(op, lhs, rhs)? {

@@ -2557,7 +2557,7 @@ function resolve(value: TokenValue, count: number): string {
     ensure_signature(
         &ctx,
         "resolve",
-        "resolve(value: String | Dict<String, String>, count: Float) -> String",
+        "resolve(value: String | SmeltRecord81acbad593b96377, count: Float) -> String",
     )?;
     ensure_exprs!(&ctx, UnknownIs);
     ensure!(crate_has_field(&ctx, "one"), "no read of field `one`");
@@ -2621,7 +2621,7 @@ function format(tokenValue: FormatDistanceTokenValue, count: number): string {
     ensure_signature(
         &ctx,
         "format",
-        "format(token_value: String | Dict<String, String>, count: Float) -> String",
+        "format(token_value: String | SmeltRecord81acbad593b96377, count: Float) -> String",
     )?;
     ensure_exprs!(&ctx, StringReplace);
     ensure!(crate_has_field(&ctx, "one"), "no read of field `one`");
@@ -3650,7 +3650,7 @@ function buildLocalizeFn<
     ensure_signature(
         &ctx,
         "build_localize_fn",
-        "build_localize_fn<Value, ArgCallback>(args: BuildLocalizeFnArgs<Value, ArgCallback>) -> fn(Value, Optional<Dict<String, Optional<String>>>) -> String",
+        "build_localize_fn<Value, ArgCallback>(args: BuildLocalizeFnArgs<Value, ArgCallback>) -> fn(Value, Optional<SmeltRecord384787a3823ba812>) -> String",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     ensure!(

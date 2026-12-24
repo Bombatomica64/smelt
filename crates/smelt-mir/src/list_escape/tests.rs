@@ -209,7 +209,8 @@ fn two_names_for_one_buffer_are_aliased() {
     let (class, reason) = class_of(
         "export function run(): number {\n\
          \x20 const first: number[] = [1, 2, 3];\n\
-         \x20 const second = first;\n\
+         \x20 let second = first;\n\
+         \x20 if (first.length > 2) { second = [0]; }\n\
          \x20 second.push(4);\n\
          \x20 return first.length + second.length;\n\
          }\n",

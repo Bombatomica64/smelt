@@ -1942,7 +1942,7 @@ impl<'mir> Analysis<'mir> {
             if let Some(statement) = statement_at {
                 // The length or an element of the list, read and nothing else.
                 let only_reads = statement.value().is_some_and(|value| {
-                    matches!(value, Rvalue::Len { operand } if names(operand))
+                    matches!(value, Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } if names(operand))
                         || self.walks_privately(body, value, list)
                 });
                 statement.reads(|read| match read {

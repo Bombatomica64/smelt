@@ -691,37 +691,6 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
-/// A Smelt `throw` crossing an unwind boundary, keeping its class.
-#[derive(Debug)]
-struct SmeltPanic { class: String, message: String }
-impl ::std::fmt::Display for SmeltPanic { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { write!(formatter, "{}: {}", self.class, self.message) } }
-static SMELT_PANIC_HOOK: ::std::sync::Once = ::std::sync::Once::new();
-thread_local! { static SMELT_PANIC_CATCH_DEPTH: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) }; }
-/// Arm a Smelt `catch` around the call about to unwind into it.
-#[allow(dead_code)]
-fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() + 1)); }
-/// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
-#[allow(dead_code)]
-fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
-/// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
-/// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
-/// instead, so one test's throw fails that test and not the whole harness.
-fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
-/// Report a Smelt error through the panic channel, keeping its identity.
-fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
-/// Recover the message text a `catch` observes from a caught panic.
-fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
-/// Recover the error class a `catch` observes from a caught panic.
-fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
-/// Build the unwind payload for a crate with no erased values.
-fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { SmeltPanic { class: "Error".to_owned(), message: error.to_string() } }
-/// Raise an error that is only its class and message.
-fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(error) }
-
-/// Throw the `TypeError` JavaScript throws where an absent value is used as an
-/// object.
-fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
-
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -816,6 +785,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -855,13 +855,13 @@ fn main() {
     if !(_smelt_tmp_16) { break; }
     __smelt_spread = routes[i].clone();
     let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), __smelt_spread.1.clone(), __smelt_spread.2);
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     i = i + 1;
     }
     tail = (JsString::from("/c"), 7.0);
     __smelt_spread_1 = tail;
     let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), __smelt_spread_1.0.clone(), __smelt_spread_1.1);
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_3: JsString = record(closure_arg_0, closure_arg_1, closure_arg_2);
@@ -869,26 +869,26 @@ fn main() {
     _smelt_tmp_4
     });
     via_closure = _smelt_tmp_23.clone();
-    __smelt_spread_2 = routes.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("undefined is not iterable"));
+    __smelt_spread_2 = routes[0].clone();
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     let _smelt_tmp_26: Sink = Sink::new();
     sink = _smelt_tmp_26;
-    __smelt_spread_3 = routes.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("undefined is not iterable"));
+    __smelt_spread_3 = routes[1].clone();
     let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0.clone(), __smelt_spread_3.1.clone(), __smelt_spread_3.2);
-    let _ = { println!("{}", _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
     __smelt_spread_4 = _smelt_tmp_29;
     let _smelt_tmp_30: JsString = record(__smelt_spread_4.0.clone(), __smelt_spread_4.1.clone(), __smelt_spread_4.2);
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
-    let _ = { println!("{}", _smelt_tmp_33); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
     one_route = vec![_smelt_tmp_35.clone()];
-    __smelt_spread_5 = one_route.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("undefined is not iterable"));
+    __smelt_spread_5 = one_route[0].clone();
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     return;
 }
 

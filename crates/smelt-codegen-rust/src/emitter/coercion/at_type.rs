@@ -617,6 +617,11 @@ impl FunctionEmitter<'_> {
             if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
                 return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
             }
+            if let Some(linked) =
+                self.linked_record_list(&op, (*source_item, *target_item), &value_text)?
+            {
+                return Ok(linked);
+            }
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {value_text}).collect::<Vec<_>>()) }}",
                 op = op.tight(),
@@ -988,6 +993,13 @@ impl FunctionEmitter<'_> {
                     &smelt_owned_value,
                     &element_text,
                 ));
+            }
+            if let Some(linked) = self.linked_record_list(
+                &smelt_owned_value,
+                (source_item, target_item),
+                &element_text,
+            )? {
+                return Ok(linked);
             }
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_l: SmeltList<_> = {smelt_owned_value}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element_text}).collect::<Vec<_>>()) }}",

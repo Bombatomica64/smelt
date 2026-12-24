@@ -33,7 +33,7 @@ fn starts_with_slash (FuncId(1)) -> Bool
     %1 temp: String
     %2 temp: Bool
   bb0:
-    %1 = copy %0[0.0]!req
+    %1 = copy %0[0.0]
     %2 = copy %1[0.0] == "/"
     return move %2
 
@@ -245,17 +245,17 @@ async fn main (FuncId(6)) -> None throws
   bb4:
     %21 = ("y", move %20)
     %1 = [move %18, move %21]
-    %23 = tuple_index copy %1[0.0]!req, 1
+    %23 = tuple_index copy %1[0.0]!inb, 1
     %24 = move %23?.["id"]
     %25 = move %24 == undefined
-    %26 = tuple_index copy %1[1.0]!req, 1
+    %26 = tuple_index copy %1[1.0], 1
     %27 = move %26?.["id"]
     %28 = move %27 == none
     %29 = call @console_log(move %25, move %28) -> bb5
   bb5:
     %2 = ["q"]
     %31 = copy %2[3.0] == undefined
-    %32 = copy %2[0.0] == undefined
+    %32 = copy %2[0.0]!inb == undefined
     %33 = call @console_log(move %31, move %32) -> bb6
   bb6:
     %34 = [""]

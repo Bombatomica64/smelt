@@ -783,6 +783,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -809,10 +840,10 @@ fn main() {
     _smelt_tmp_11 = present.clone().as_ref().map(|_smelt_value| _smelt_value.scores.clone());
     score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value))));
     label = present.as_ref().map(|_smelt_value| _smelt_value.label());
-    let _ = { println!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &absent_name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &score { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &label { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &absent_name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &score { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &label { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return;
 }
 

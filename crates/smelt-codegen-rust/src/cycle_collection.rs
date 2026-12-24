@@ -32,11 +32,22 @@
 //! not traced, which the collector reads as an outside reference, so it only
 //! ever keeps values alive.
 //!
-//! A cycle of values needs a value that is written after it is created, so a
-//! type cycle counts only when it passes through a *mutable* node: a reference
-//! record, a list, a map, a shared cell, an erased object. Then:
+//! # Early and late references
 //!
-//! * a reference record on such a cycle is a **root**: its handle's `Drop`
+//! A reference made while nothing points to its owner yet, such as a field a
+//! constructor stores, leads to an older value: it is *early*. References that
+//! are all early form no cycle, so a type is on a cycle of values only when a
+//! *late* edge stays inside its strongly connected component. `Cycle` in
+//! `proofs/` proves both, and [`traced_components`] is the check it proves; the shared
+//! cases are `proofs/cases/cycles.json`.
+//!
+//! The elements of a list or a map, the content of a shared cell and the
+//! properties of an erased object are late. A record's field is late when the
+//! program can write it after something points to the record ([`late_writes`]).
+//! Everything else is early: the value inside a `T | undefined`, a closure's
+//! captures, a field only constructors store. In a component with a late edge:
+//!
+//! * a reference record is a **root**: its handle's `Drop`
 //!   releases a candidate (`smelt_cc_release`). Only non-generic records: a
 //!   `Drop` impl cannot carry the `'static` bound the collector needs, and Rust
 //!   refuses a `Drop` with bounds its struct does not have;
@@ -53,10 +64,16 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 
 use smelt_hir::{CaptureMode, Symbol, Type, TypeId};
-use smelt_mir::{BasicBlock, LocalId, Mir, MirClosure, Operand, Place, Rvalue, Statement};
+use smelt_mir::{
+    BasicBlock, LocalId, Mir, MirClosure, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 use crate::classes::{effective_class_fields, effective_interface_fields, find_class};
 use crate::emitter::weak_receiver::WeakReceiverPlan;
+
+mod late_writes;
+
+use late_writes::LateWrites;
 
 /// A node of the type graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +97,27 @@ impl Node {
             Self::Record(name) => Some(name),
             Self::Ty(_) | Self::Function | Self::Cell(_) | Self::Erased => None,
         }
+    }
+}
+
+/// One reference a value can own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Edge {
+    /// What it leads to.
+    to: Node,
+    /// Whether it can be made after something points to its owner.
+    late: bool,
+}
+
+impl Edge {
+    /// A reference every owner has from the moment it is made.
+    const fn early(to: Node) -> Self {
+        Self { to, late: false }
+    }
+
+    /// A reference an owner can get at any time.
+    const fn late(to: Node) -> Self {
+        Self { to, late: true }
     }
 }
 
@@ -175,8 +213,9 @@ fn is_generic(mir: &Mir, name: Symbol) -> bool {
     )
 }
 
-/// The declared field types of the record `name`.
-fn record_field_types(mir: &Mir, name: Symbol) -> Vec<TypeId> {
+/// The references a record `name` holds: one for each declared field, late when
+/// the program can write that field late.
+fn record_field_edges(mir: &Mir, name: Symbol, late: &LateWrites) -> Vec<Edge> {
     find_class(mir, name)
         .map(|class| effective_class_fields(mir, class))
         .or_else(|| {
@@ -187,7 +226,10 @@ fn record_field_types(mir: &Mir, name: Symbol) -> Vec<TypeId> {
         })
         .unwrap_or_default()
         .iter()
-        .map(|field| field.ty)
+        .map(|field| Edge {
+            to: Node::Ty(field.ty),
+            late: late.reaches(mir, field.name),
+        })
         .collect()
 }
 
@@ -241,7 +283,7 @@ struct TypeGraph {
     /// Every node reachable from a record or a capture, in discovery order.
     nodes: Vec<Node>,
     /// Each node's successors: the nodes a value there can own directly.
-    edges: HashMap<Node, Vec<Node>>,
+    edges: HashMap<Node, Vec<Edge>>,
 }
 
 impl TypeGraph {
@@ -337,25 +379,26 @@ impl TypeGraph {
                 }
             }
         }
-        let successors = |node: Node| -> Vec<Node> {
+        let late = LateWrites::of(mir);
+        let successors = |node: Node| -> Vec<Edge> {
             match node {
                 Node::Ty(ty) => match mir.types.get(ty) {
-                    Some(Type::Optional(inner, _) | Type::List(inner)) => vec![Node::Ty(*inner)],
-                    Some(Type::JsMap(key, value)) => vec![Node::Ty(*key), Node::Ty(*value)],
-                    Some(Type::Class { name, .. }) if handles.contains(name) => {
-                        vec![Node::Record(*name)]
+                    Some(Type::Optional(inner, _)) => vec![Edge::early(Node::Ty(*inner))],
+                    Some(Type::List(inner)) => vec![Edge::late(Node::Ty(*inner))],
+                    Some(Type::JsMap(key, value)) => {
+                        vec![Edge::late(Node::Ty(*key)), Edge::late(Node::Ty(*value))]
                     }
-                    Some(Type::Function(_)) => vec![Node::Function],
-                    Some(Type::Unknown) => vec![Node::Erased],
+                    Some(Type::Class { name, .. }) if handles.contains(name) => {
+                        vec![Edge::early(Node::Record(*name))]
+                    }
+                    Some(Type::Function(_)) => vec![Edge::early(Node::Function)],
+                    Some(Type::Unknown) => vec![Edge::early(Node::Erased)],
                     _ => Vec::new(),
                 },
-                Node::Record(name) => record_field_types(mir, name)
-                    .into_iter()
-                    .map(Node::Ty)
-                    .collect(),
-                Node::Function => captures.clone(),
-                Node::Cell(ty) => vec![Node::Ty(ty)],
-                Node::Erased => erased_writes.clone(),
+                Node::Record(name) => record_field_edges(mir, name, &late),
+                Node::Function => captures.iter().copied().map(Edge::early).collect(),
+                Node::Cell(ty) => vec![Edge::late(Node::Ty(ty))],
+                Node::Erased => erased_writes.iter().copied().map(Edge::late).collect(),
             }
         };
         let mut graph = Self {
@@ -373,7 +416,7 @@ impl TypeGraph {
                 continue;
             }
             let next = successors(node);
-            queue.extend(next.iter().copied());
+            queue.extend(next.iter().map(|edge| edge.to));
             graph.edges.insert(node, next);
             graph.nodes.push(node);
         }
@@ -381,46 +424,77 @@ impl TypeGraph {
     }
 
     /// The direct successors of `node`.
-    fn successors(&self, node: Node) -> &[Node] {
+    fn successors(&self, node: Node) -> &[Edge] {
         self.edges.get(&node).map_or(&[], Vec::as_slice)
     }
 
-    /// The mutable nodes that lie on a cycle (Tarjan's strongly connected
-    /// components, iteratively: a type graph can be deep).
+    /// The mutable nodes that can be on a cycle of values: those of every
+    /// component that a late edge can stay inside.
     fn cyclic_mutable_nodes(&self, mir: &Mir) -> Vec<Node> {
+        let components = self.components();
+        let edges: Vec<TypeEdge> = self
+            .nodes
+            .iter()
+            .flat_map(|node| {
+                self.successors(*node)
+                    .iter()
+                    .map(move |edge| (*node, *edge))
+            })
+            .filter_map(|(from, edge)| {
+                Some(TypeEdge {
+                    from: *components.get(&from)?,
+                    to: *components.get(&edge.to)?,
+                    late: edge.late,
+                })
+            })
+            .collect();
+        let traced = traced_components(&edges);
+        self.nodes
+            .iter()
+            .copied()
+            .filter(|node| {
+                is_mutable(mir, *node)
+                    // An order that does not hold proves nothing: trace all.
+                    && traced.as_ref().is_none_or(|numbers| {
+                        components.get(node).is_none_or(|own| numbers.contains(own))
+                    })
+            })
+            .collect()
+    }
+
+    /// The strongly connected component of each node (Tarjan, iteratively: a
+    /// type graph can be deep), numbered so that no edge leads to a higher
+    /// number: a component is finished after all it leads to.
+    fn components(&self) -> HashMap<Node, usize> {
         let mut index_of: HashMap<Node, usize> = HashMap::new();
         let mut low: HashMap<Node, usize> = HashMap::new();
-        let mut on_stack: HashSet<Node> = HashSet::new();
+        let mut component_of: HashMap<Node, usize> = HashMap::new();
         let mut stack: Vec<Node> = Vec::new();
-        let mut cyclic = Vec::new();
-        let mut next_index = 0_usize;
+        let mut next_component = 0_usize;
         for root in &self.nodes {
             if index_of.contains_key(root) {
                 continue;
             }
             // (node, next successor to visit)
             let mut frames: Vec<(Node, usize)> = vec![(*root, 0)];
-            index_of.insert(*root, next_index);
-            low.insert(*root, next_index);
-            next_index = next_index.saturating_add(1);
-            stack.push(*root);
-            on_stack.insert(*root);
             while let Some((node, position)) = frames.last().copied() {
-                if let Some(next) = self.successors(node).get(position).copied() {
+                if position == 0 && !index_of.contains_key(&node) {
+                    let index = index_of.len();
+                    index_of.insert(node, index);
+                    low.insert(node, index);
+                    stack.push(node);
+                }
+                if let Some(next) = self.successors(node).get(position).map(|edge| edge.to) {
                     if let Some(frame) = frames.last_mut() {
                         frame.1 = frame.1.saturating_add(1);
                     }
                     if let Some(next_at) = index_of.get(&next).copied() {
-                        if on_stack.contains(&next) {
+                        // A visited node with no component yet is on the stack.
+                        if !component_of.contains_key(&next) {
                             let lowest = lowest_of(&low, node).min(next_at);
                             low.insert(node, lowest);
                         }
                     } else {
-                        index_of.insert(next, next_index);
-                        low.insert(next, next_index);
-                        next_index = next_index.saturating_add(1);
-                        stack.push(next);
-                        on_stack.insert(next);
                         frames.push((next, 0));
                     }
                     continue;
@@ -431,26 +505,17 @@ impl TypeGraph {
                     low.insert(parent, lowest);
                 }
                 if low.get(&node) == index_of.get(&node) {
-                    let mut component = Vec::new();
                     while let Some(member) = stack.pop() {
-                        on_stack.remove(&member);
-                        component.push(member);
+                        component_of.insert(member, next_component);
                         if member == node {
                             break;
                         }
                     }
-                    let is_cycle = component.len() > 1 || self.successors(node).contains(&node);
-                    if is_cycle && component.iter().any(|member| is_mutable(mir, *member)) {
-                        cyclic.extend(
-                            component
-                                .into_iter()
-                                .filter(|member| is_mutable(mir, *member)),
-                        );
-                    }
+                    next_component = next_component.saturating_add(1);
                 }
             }
         }
-        cyclic
+        component_of
     }
 
     /// Every node that reaches one of `targets` (the targets included).
@@ -458,7 +523,7 @@ impl TypeGraph {
         let mut predecessors: HashMap<Node, Vec<Node>> = HashMap::new();
         for node in &self.nodes {
             for next in self.successors(*node) {
-                predecessors.entry(*next).or_default().push(*node);
+                predecessors.entry(next.to).or_default().push(*node);
             }
         }
         let mut reaching: HashSet<Node> = targets.iter().copied().collect();
@@ -472,6 +537,30 @@ impl TypeGraph {
         }
         reaching
     }
+}
+
+/// One edge between the components of two types, as `Cycle` in `proofs/` has it.
+#[derive(Debug, Clone, Copy)]
+struct TypeEdge {
+    /// The component of the owner's type.
+    from: usize,
+    /// The component of the type it leads to.
+    to: usize,
+    /// Whether it can be made after something points to its owner.
+    late: bool,
+}
+
+/// The components whose types can be on a cycle of values, those a late edge
+/// stays inside; `None` when the numbers are not in the order of the edges,
+/// which leaves nothing proved (`collection` in `proofs/src/Cycle.antt`).
+fn traced_components(edges: &[TypeEdge]) -> Option<HashSet<usize>> {
+    edges.iter().all(|edge| edge.to <= edge.from).then(|| {
+        edges
+            .iter()
+            .filter(|edge| edge.late && edge.from == edge.to)
+            .map(|edge| edge.from)
+            .collect()
+    })
 }
 
 /// `node`'s low-link in Tarjan's walk (every visited node has one).
@@ -521,7 +610,7 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
     let mut stack: Vec<usize> = block
         .terminator
         .as_ref()
-        .map_or_default(successor_blocks)
+        .map_or_default(Terminator::successors)
         .into_iter()
         .filter_map(index_of)
         .collect();
@@ -538,17 +627,12 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
         stack.extend(
             next.terminator
                 .as_ref()
-                .map_or_default(successor_blocks)
+                .map_or_default(Terminator::successors)
                 .into_iter()
                 .filter_map(index_of),
         );
     }
     false
-}
-
-/// The blocks a terminator can continue to.
-fn successor_blocks(terminator: &smelt_mir::Terminator) -> Vec<smelt_mir::BlockId> {
-    crate::emitter::terminator_successors(terminator)
 }
 
 /// Whether the closure value defined into `dest` stays in `frame`
@@ -668,4 +752,65 @@ pub(crate) const RELEASE_STATEMENT: &str = "smelt_cc_release(&self.0);";
 /// The `Drop` of a root record `name` that has no other `Drop`.
 pub(crate) fn root_drop_impl(name: &str) -> String {
     format!("impl Drop for {name} {{ fn drop(&mut self) {{ {RELEASE_STATEMENT} }} }}")
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a malformed shared case fails the test"
+)]
+mod tests {
+    //! The shared cases of `proofs/src/Cycle.antt`, run on the Rust.
+
+    use std::collections::HashMap;
+
+    use super::{TypeEdge, traced_components};
+
+    /// The member `name` of `value`, read as a `T`.
+    fn member<T: serde::de::DeserializeOwned>(value: &serde_json::Value, name: &str) -> T {
+        let found = value.get(name).expect("the member is there").clone();
+        serde_json::from_value(found).expect("the member has its shape")
+    }
+
+    #[test]
+    fn the_shared_cases_hold() {
+        let text = include_str!("../../../proofs/cases/cycles.json");
+        let file: serde_json::Value = serde_json::from_str(text).expect("the cases are JSON");
+        let cases: Vec<serde_json::Value> = member(&file, "cases");
+        assert_ne!(cases, Vec::<serde_json::Value>::new());
+        for case in &cases {
+            let components: Vec<Vec<String>> = member(case, "components");
+            let number_of: HashMap<String, usize> = components
+                .into_iter()
+                .enumerate()
+                .flat_map(|(number, names)| names.into_iter().map(move |name| (name, number)))
+                .collect();
+            let component = |name: &str| *number_of.get(name).expect("a type of the case");
+            let links: Vec<(String, String, String)> = member(case, "edges");
+            let edges: Vec<TypeEdge> = links
+                .iter()
+                .map(|(from, to, when)| TypeEdge {
+                    from: component(from),
+                    to: component(to),
+                    late: match when.as_str() {
+                        "late" => true,
+                        "early" => false,
+                        other => panic!("unknown kind of edge `{other}`"),
+                    },
+                })
+                .collect();
+            let asked: String = member(case, "type");
+            let answer = traced_components(&edges).map_or("malformed", |traced| {
+                if traced.contains(&component(&asked)) {
+                    "traced"
+                } else {
+                    "plain"
+                }
+            });
+            let stated: String = member(case, "answer");
+            let name: String = member(case, "name");
+            assert_eq!(answer, stated, "case {name}");
+        }
+    }
 }

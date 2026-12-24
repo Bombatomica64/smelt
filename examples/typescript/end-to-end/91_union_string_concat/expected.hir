@@ -72,7 +72,7 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     #59: String | Float = %4
     #60: String = "x"
     #61: String = Add #59, #60
-    #62: String = %4
+    #62: String | Float = %4
     #63: String = unknown_cast #62 as String
     #64: None = @11(console_log)
     #65: None = call #64(#63)

@@ -11,9 +11,9 @@
 //! should a fact ever be wrong, the program panics; it never reads a wrong
 //! element and never reaches undefined behavior (no `get_unchecked`).
 //!
-//! Only a plain `List` base with a `FixedInt` index is rewritten; every other
-//! shape (an optional list, a typed array, a union, a `match` receiver) keeps
-//! its own total read, so the mark is ignored there.
+//! Only a plain `List` base with a `FixedInt` or constant index is rewritten;
+//! every other shape (an optional list, a typed array, a union, a `match`
+//! receiver) keeps its own total read, so the mark is ignored there.
 
 use super::*;
 use crate::rust::RustExpr;
@@ -43,11 +43,13 @@ impl FunctionEmitter<'_> {
         // The fact says that a signed index is not negative, so the cast keeps its
         // value. If the fact were wrong, a negative one would wrap past any
         // length, which `[]` refuses with a panic.
-        let index_text = match self.mir.types.get(self.operand_ty(index)?) {
-            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+        let index_ty = self.mir.types.get(self.operand_ty(index)?);
+        let index_text = match (constant_index_text(index), index_ty) {
+            (Some(text), _) => text,
+            (None, Some(Type::FixedInt(smelt_hir::IntWidth::Usize))) => {
                 self.operand_expr(index)?.delimited().to_owned()
             }
-            Some(Type::FixedInt(_)) => {
+            (None, Some(Type::FixedInt(_))) => {
                 format!("{} as usize", self.operand_expr(index)?.as_cast_operand())
             }
             _ => return Ok(None),
@@ -57,4 +59,13 @@ impl FunctionEmitter<'_> {
             list_read_expr(&base_text).postfix(format!("[{index_text}]{clone}")),
         ))
     }
+}
+
+/// The slot a constant index names, as a Rust integer literal. `None` for a
+/// constant that names no slot, and for an index that is no constant.
+pub(super) fn constant_index_text(index: &Operand) -> Option<String> {
+    let Operand::Const(constant) = index else {
+        return None;
+    };
+    constant.list_slot().map(|slot| slot.to_string())
 }

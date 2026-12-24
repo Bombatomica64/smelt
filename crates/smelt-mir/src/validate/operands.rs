@@ -90,8 +90,8 @@ pub(super) fn validate_place_exists(
 }
 
 /// A read marked [`crate::IndexBounds::ProvenInBounds`] must be one codegen can
-/// index directly: a list base and a `FixedInt` local index. Anything else
-/// means the analysis marked a shape its proof does not cover.
+/// index directly: a list base, and a `FixedInt` local or a constant that names
+/// a slot as the index. Anything else means the analysis marked a shape its proof does not cover.
 fn validate_proven_in_bounds(
     mir: &Mir,
     body: MirBody<'_>,
@@ -105,12 +105,15 @@ fn validate_proven_in_bounds(
             .and_then(|decl| mir.types.get(decl.ty))
     };
     let list_base = matches!(type_of(base), Some(smelt_hir::Type::List(_)));
-    let integer_index = index
-        .local()
-        .is_some_and(|local| matches!(type_of(local), Some(smelt_hir::Type::FixedInt(_))));
+    let integer_index = match index {
+        Operand::Const(constant) => constant.list_slot().is_some(),
+        Operand::Copy(_) | Operand::Move(_) => index
+            .local()
+            .is_some_and(|local| matches!(type_of(local), Some(smelt_hir::Type::FixedInt(_)))),
+    };
     if !(list_base && integer_index) {
         errors.push(error(format!(
-            "{:?} marks a read of {base:?} at {index:?} proven in bounds, but only a list base with a FixedInt index can be",
+            "{:?} marks a read of {base:?} at {index:?} proven in bounds, but only a list base with a FixedInt or constant index can be",
             body.owner
         )));
     }

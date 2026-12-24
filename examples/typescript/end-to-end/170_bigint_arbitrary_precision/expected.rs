@@ -230,49 +230,6 @@ fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
     smelt_string_to_number(&text.to_string_lossy())
 }
 
-/// Expand one JavaScript replacement pattern against a match (ECMA-262 `GetSubstitution`).
-fn smelt_js_substitution(replacement: &[u16], haystack: &[u16], found: ::std::ops::Range<usize>, groups: &[Option<::std::ops::Range<usize>>], named: Option<&dyn Fn(&str) -> Option<::std::ops::Range<usize>>>, out: &mut Vec<u16>) {
-    let dollar = u16::from(b'$');
-    let range_units = |range: Option<::std::ops::Range<usize>>| range.and_then(|range| haystack.get(range)).unwrap_or(&[]);
-    let mut index = 0usize;
-    while let Some(&unit) = replacement.get(index) {
-        if unit != dollar { out.push(unit); index = index.saturating_add(1); continue; }
-        let next = replacement.get(index.saturating_add(1)).and_then(|next| u8::try_from(*next).ok());
-        match next {
-            Some(b'$') => { out.push(dollar); index = index.saturating_add(2); }
-            Some(b'&') => { out.extend_from_slice(range_units(Some(found.clone()))); index = index.saturating_add(2); }
-            Some(b'`') => { out.extend_from_slice(haystack.get(..found.start).unwrap_or(&[])); index = index.saturating_add(2); }
-            Some(b'\'') => { out.extend_from_slice(haystack.get(found.end..).unwrap_or(&[])); index = index.saturating_add(2); }
-            Some(b'<') => {
-                let open = index.saturating_add(2);
-                let close = (open..replacement.len()).find(|position| replacement.get(*position) == Some(&u16::from(b'>')));
-                if let (Some(named), Some(close)) = (named, close) {
-                    let name = String::from_utf16_lossy(replacement.get(open..close).unwrap_or(&[]));
-                    out.extend_from_slice(range_units(named(&name)));
-                    index = close.saturating_add(1);
-                } else {
-                    out.push(dollar);
-                    index = index.saturating_add(1);
-                }
-            }
-            Some(digit) if digit.is_ascii_digit() => {
-                let first = usize::from(digit - b'0');
-                let second = replacement.get(index.saturating_add(2)).and_then(|next| u8::try_from(*next).ok()).filter(u8::is_ascii_digit);
-                let two_digit = second.map(|value| first.saturating_mul(10).saturating_add(usize::from(value - b'0')));
-                let total = groups.len().saturating_add(1);
-                let selected = match two_digit { Some(group) if group >= 1 && group < total => Some((group, 3usize)), _ => if first >= 1 && first < total { Some((first, 2usize)) } else { None } };
-                if let Some((group, width)) = selected {
-                    out.extend_from_slice(range_units(groups.get(group.saturating_sub(1)).cloned().flatten()));
-                    index = index.saturating_add(width);
-                } else {
-                    out.push(dollar);
-                    index = index.saturating_add(1);
-                }
-            }
-            _ => { out.push(dollar); index = index.saturating_add(1); }
-        }
-    }
-}
 /// A count or index of code units as a JavaScript number: exact, since a
 /// string's length is far below 2^53.
 #[allow(dead_code)]
@@ -371,23 +328,24 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        if pattern.is_empty() {
+            for unit in self.0 {
+                out.extend_from_slice(replacement.0);
+                out.push(*unit);
+            }
+            out.extend_from_slice(replacement.0);
+            return JsString::from(out);
+        }
+        let mut start = 0;
+        while let Some(at) = self.index_of_units(pattern, start) {
             out.extend_from_slice(&self.0[start..at]);
-            write(at, &mut out);
+            out.extend_from_slice(replacement.0);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
-    }
-
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
-        self.replace_units(pattern, all, |at, out| smelt_js_substitution(replacement.0, self.0, at..at + pattern.len(), &[], None, out))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -515,15 +473,21 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        let text = self.as_js_str();
+        let replacement = replacement.as_js_str();
+        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
+            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
+            out.extend_from_slice(&text.0[..at]);
+            out.extend_from_slice(replacement.0);
+            out.extend_from_slice(&text.0[at + pattern.len()..]);
+            JsString::from(out)
+        }))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
-    }
-
-    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        let text = self.as_js_str();
+        let replacement = replacement.as_js_str();
+        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -2128,10 +2092,10 @@ impl SmeltObject {
         self.get_key(key)
     }
     #[inline]
-    fn get_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| { self.store.borrow().get(key.units()).cloned() }) }
+    fn get_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| self.store.borrow().get(key.units()).cloned()) }
     #[allow(dead_code)]
     fn get_text(&self, key: &str) -> Option<SmeltUnknown> { self.get(key) }
-    fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { let key = key.into(); self.store.borrow_mut().insert(key, value) }
+    fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { self.store.borrow_mut().insert(key.into(), value) }
     fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| self.store.borrow_mut().remove(key.units())) }
     fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { self.store.borrow().entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
     fn keys(&self) -> Vec<JsString> { self.store.borrow().entries().iter().map(|entry| entry.key.clone()).collect() }
@@ -2966,8 +2930,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -4860,6 +4826,49 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
 
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
+/// Expand one JavaScript replacement pattern against a match (ECMA-262 `GetSubstitution`).
+fn smelt_js_regex_substitution(replacement: &[u16], haystack: &[u16], found: &regress::Match, out: &mut Vec<u16>) {
+    let dollar = u16::from(b'$');
+    let range_units = |range: Option<::std::ops::Range<usize>>| range.and_then(|range| haystack.get(range)).unwrap_or(&[]);
+    let mut index = 0usize;
+    while let Some(&unit) = replacement.get(index) {
+        if unit != dollar { out.push(unit); index = index.saturating_add(1); continue; }
+        let next = replacement.get(index.saturating_add(1)).and_then(|next| u8::try_from(*next).ok());
+        match next {
+            Some(b'$') => { out.push(dollar); index = index.saturating_add(2); }
+            Some(b'&') => { out.extend_from_slice(range_units(Some(found.range()))); index = index.saturating_add(2); }
+            Some(b'`') => { out.extend_from_slice(haystack.get(..found.start()).unwrap_or(&[])); index = index.saturating_add(2); }
+            Some(b'\'') => { out.extend_from_slice(haystack.get(found.end()..).unwrap_or(&[])); index = index.saturating_add(2); }
+            Some(b'<') => {
+                let open = index.saturating_add(2);
+                if let Some(close) = (open..replacement.len()).find(|position| replacement.get(*position) == Some(&u16::from(b'>'))) {
+                    let name = String::from_utf16_lossy(replacement.get(open..close).unwrap_or(&[]));
+                    out.extend_from_slice(range_units(found.named_group(&name)));
+                    index = close.saturating_add(1);
+                } else {
+                    out.push(dollar);
+                    index = index.saturating_add(1);
+                }
+            }
+            Some(digit) if digit.is_ascii_digit() => {
+                let first = usize::from(digit - b'0');
+                let second = replacement.get(index.saturating_add(2)).and_then(|next| u8::try_from(*next).ok()).filter(u8::is_ascii_digit);
+                let two_digit = second.map(|value| first.saturating_mul(10).saturating_add(usize::from(value - b'0')));
+                let total = found.captures.len().saturating_add(1);
+                let selected = match two_digit { Some(group) if group >= 1 && group < total => Some((group, 3usize)), _ => if first >= 1 && first < total { Some((first, 2usize)) } else { None } };
+                if let Some((group, width)) = selected {
+                    out.extend_from_slice(range_units(found.group(group)));
+                    index = index.saturating_add(width);
+                } else {
+                    out.push(dollar);
+                    index = index.saturating_add(1);
+                }
+            }
+            _ => { out.push(dollar); index = index.saturating_add(1); }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SmeltRegExp {
     id: usize,
@@ -4922,31 +4931,8 @@ impl SmeltRegExp {
         if start > units.len() { return None; }
         if self.is_unicode() { regex.find_from_utf16(units, start).next() } else { regex.find_from_ucs2(units, start).next() }
     }
-    fn find_all(&self, regex: &regress::Regex, units: &[u16], start: usize) -> Vec<regress::Match> {
-        if start > units.len() { return Vec::new(); }
-        if !self.has_flag('y') { return if self.is_unicode() { regex.find_from_utf16(units, start).collect() } else { regex.find_from_ucs2(units, start).collect() }; }
-        let (mut matches, mut next) = (Vec::new(), start);
-        while let Some(found) = self.find_from(regex, units, next).filter(|found| found.start() == next) {
-            next = if found.end() > next { found.end() } else { next.saturating_add(self.character_width(units, next)) };
-            matches.push(found);
-        }
-        matches
-    }
-    fn character_width(&self, units: &[u16], index: usize) -> usize {
-        if self.is_unicode() && JsStr::from_units(units).code_point_at(index).is_some_and(|point| point > 0xFFFF) { 2 } else { 1 }
-    }
-    fn find_next(&self, regex: &regress::Regex, units: &[u16]) -> Option<regress::Match> {
-        let stateful = self.is_stateful();
-        let start = if stateful { *self.last_index.borrow() } else { 0 };
-        let found = self.find_from(regex, units, start).filter(|found| !self.has_flag('y') || found.start() == start);
-        if stateful { *self.last_index.borrow_mut() = found.as_ref().map_or(0, regress::Match::end); }
-        found
-    }
-    fn find_replaced(&self, units: &[u16]) -> Vec<regress::Match> {
-        let regex = self.compiled();
-        if !self.has_flag('g') { return self.find_next(&regex, units).into_iter().collect(); }
-        *self.last_index.borrow_mut() = 0;
-        self.find_all(&regex, units, 0)
+    fn find_all(&self, regex: &regress::Regex, units: &[u16]) -> Vec<regress::Match> {
+        if self.is_unicode() { regex.find_from_utf16(units, 0).collect() } else { regex.find_from_ucs2(units, 0).collect() }
     }
     pub fn match_string(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
         let haystack = haystack.as_js_str();
@@ -4958,7 +4944,7 @@ impl SmeltRegExp {
         *self.last_index.borrow_mut() = 0;
         let regex = self.compiled();
         let units = haystack.units();
-        let matches = self.find_all(&regex, units, 0).into_iter().map(|found| JsString::from_units(units.get(found.range()).unwrap_or(&[]))).collect::<Vec<_>>();
+        let matches = self.find_all(&regex, units).into_iter().map(|found| JsString::from_units(units.get(found.range()).unwrap_or(&[]))).collect::<Vec<_>>();
         if matches.is_empty() { None } else { Some(matches) }
     }
     pub fn split_string(&self, haystack: impl SmeltJsText) -> Vec<JsString> {
@@ -4981,25 +4967,33 @@ impl SmeltRegExp {
         pieces.push(piece(start..units.len()));
         pieces
     }
-    pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText) -> JsString {
+    pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText, force_all: bool) -> JsString {
         let haystack = haystack.as_js_str(); let replacement = replacement.as_js_str();
         let units = haystack.units();
-        self.replace_found(units, |matched, output| {
-            let named = |name: &str| matched.named_group(name);
-            let has_names = matched.named_groups().next().is_some();
-            smelt_js_substitution(replacement.units(), units, matched.range(), &matched.captures, has_names.then_some(&named as &dyn Fn(&str) -> Option<::std::ops::Range<usize>>), output);
-        })
-    }
-    pub fn replace_with(&self, haystack: impl SmeltJsText, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
-        let haystack = haystack.as_js_str();
-        self.replace_found(haystack.units(), |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, haystack, false)).units()))
-    }
-    fn replace_found(&self, units: &[u16], mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+        let regex = self.compiled();
+        let replace_all = force_all || self.has_flag('g');
         let mut output = Vec::with_capacity(units.len());
         let mut last_end = 0usize;
-        for matched in &self.find_replaced(units) {
+        let found = if replace_all { self.find_all(&regex, units) } else { self.find_from(&regex, units, 0).into_iter().collect() };
+        for matched in &found {
             output.extend_from_slice(units.get(last_end..matched.start()).unwrap_or(&[]));
-            write(matched, &mut output);
+            smelt_js_regex_substitution(replacement.units(), units, matched, &mut output);
+            last_end = matched.end();
+        }
+        output.extend_from_slice(units.get(last_end..).unwrap_or(&[]));
+        JsString::from_units(&output)
+    }
+    pub fn replace_with(&self, haystack: impl SmeltJsText, force_all: bool, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
+        let haystack = haystack.as_js_str();
+        let units = haystack.units();
+        let regex = self.compiled();
+        let replace_all = force_all || self.has_flag('g');
+        let found = if replace_all { self.find_all(&regex, units) } else { self.find_from(&regex, units, 0).into_iter().collect() };
+        let mut output = Vec::with_capacity(units.len());
+        let mut last_end = 0usize;
+        for matched in &found {
+            output.extend_from_slice(units.get(last_end..matched.start()).unwrap_or(&[]));
+            output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, haystack, false)).units());
             last_end = matched.end();
         }
         output.extend_from_slice(units.get(last_end..).unwrap_or(&[]));
@@ -5008,18 +5002,23 @@ impl SmeltRegExp {
     pub fn exec(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
         let haystack = haystack.as_js_str();
         let units = haystack.units();
-        let found = self.find_next(&self.compiled(), units)?;
+        let regex = self.compiled();
+        let stateful = self.is_stateful();
+        let start = if stateful { *self.last_index.borrow() } else { 0 };
+        let found = self.find_from(&regex, units, start).filter(|found| !self.has_flag('y') || found.start() == start);
+        let Some(found) = found else { if stateful { *self.last_index.borrow_mut() = 0; } return None; };
+        if stateful { *self.last_index.borrow_mut() = found.end(); }
         Some(SmeltMatch::from_regress(&found, haystack, self.has_flag('d')))
     }
     pub fn match_all_indices(&self, haystack: impl SmeltJsText) -> Vec<SmeltMatch> {
         let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
+        self.find_all(&regex, haystack.units()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
     }
     pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
         let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_from(&regex, haystack.units(), 0).map(|found| found.start()).filter(|start| *start == 0 || !self.has_flag('y'))
+        self.find_from(&regex, haystack.units(), 0).map(|found| found.start())
     }
     pub fn is_match(&self, haystack: impl SmeltJsText) -> bool {
         let haystack = haystack.as_js_str();
@@ -5035,7 +5034,6 @@ impl SmeltRegExp {
 impl IntoSmeltUnknown for SmeltRegExp {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let last_index = *self.last_index.borrow() as f64;
-        
         SmeltUnknown::Object(SmeltObject::with_id(self.id, Vec::from([
         ("source".to_owned(), SmeltUnknown::String(JsString::from(&*self.source))),
         ("flags".to_owned(), SmeltUnknown::String(JsString::from(&*self.flags))),
@@ -5051,7 +5049,6 @@ impl SmeltFromUnknown for SmeltRegExp {
         match value {
             SmeltUnknown::String(source) => Self::new(source.to_string(), String::new()),
             SmeltUnknown::Object(map) => {
-                
                 let source = match map.get("source") { Some(SmeltUnknown::String(source)) => source.to_string(), _ => String::new() };
                 let flags = match map.get("flags") { Some(SmeltUnknown::String(flags)) => flags.to_string(), _ => String::new() };
                 let regexp = Self::new(source, flags);
@@ -5076,7 +5073,7 @@ pub struct SmeltMatch {
     id: usize,
     groups: ::std::rc::Rc<Vec<Option<JsString>>>,
     named: ::std::rc::Rc<::std::collections::HashMap<String, Option<JsString>>>,
-    match_index: Option<usize>,
+    match_index: usize,
     input: JsString,
     spans: Option<::std::rc::Rc<Vec<Option<(f64, f64)>>>>,
 }
@@ -5103,11 +5100,11 @@ impl SmeltMatch {
             }
             named.insert(snake, value);
         }
-        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: Some(found.start()), input: input.to_js_string(), spans }
+        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: found.start(), input: input.to_js_string(), spans }
     }
     fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
         let input = input.as_js_str();
-        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: None, input: input.to_js_string(), spans: None }
+        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: 0, input: input.to_js_string(), spans: None }
     }
     pub fn to_array_view(&self) -> SmeltList<Option<JsString>> {
         SmeltList::with_id(self.id, self.groups.as_ref().clone())
@@ -5128,7 +5125,7 @@ impl SmeltMatch {
         self.named.get(name).cloned().flatten()
     }
     pub fn index(&self) -> f64 {
-        self.match_index.map_or(0.0, smelt_units_to_number)
+        self.match_index as f64
     }
     fn input(&self) -> JsStr<'_> {
         self.input.as_js_str()
@@ -5153,9 +5150,8 @@ impl IntoSmeltUnknown for SmeltMatch {
         let elements = self.groups.iter().map(|value| value.clone().map_or(SmeltUnknown::Undefined, SmeltUnknown::String)).collect::<Vec<_>>();
         let groups = self.named.iter().map(|(name, value)| (name.clone(), value.clone().map_or(SmeltUnknown::Undefined, SmeltUnknown::String))).collect::<Vec<_>>();
         let array = SmeltArray::with_id(self.id, elements);
-        let Some(match_index) = self.match_index else { return SmeltUnknown::Array(array) };
         let groups = if self.named.is_empty() { SmeltUnknown::Undefined } else { SmeltUnknown::Object(SmeltObject::new(groups)) };
-        smelt_array_store_named_properties(&array, [("index", SmeltUnknown::Number(smelt_units_to_number(match_index))), ("input", SmeltUnknown::String(self.input)), ("groups", groups)], true);
+        smelt_array_store_named_properties(&array, [("index", SmeltUnknown::Number(self.match_index as f64)), ("input", SmeltUnknown::String(self.input)), ("groups", groups)], true);
         SmeltUnknown::Array(array)
     }
 }
@@ -5168,7 +5164,7 @@ impl SmeltFromUnknown for SmeltMatch {
             SmeltUnknown::Array(values) => {
                 let mut named = ::std::collections::HashMap::new();
                 if let Some(SmeltUnknown::Object(entries)) = values.named_property("groups") { for (name, entry) in entries.iter() { named.insert(name.to_string_lossy(), group_of(entry)); } }
-                let match_index = match values.named_property("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => Some(index as usize), _ => None };
+                let match_index = match values.named_property("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => index as usize, _ => 0 };
                 let input = match values.named_property("input") { Some(SmeltUnknown::String(input)) => input, _ => JsString::new() };
                 let id = values.id();
                 Self { id, groups: ::std::rc::Rc::new(values.into_vec().into_iter().map(group_of).collect()), named: ::std::rc::Rc::new(named), match_index, input, spans: None }
@@ -5178,7 +5174,7 @@ impl SmeltFromUnknown for SmeltMatch {
                 while let Some(entry) = map.get(&groups.len().to_string()) { groups.push(group_of(entry)); }
                 let mut named = ::std::collections::HashMap::new();
                 if let Some(SmeltUnknown::Object(entries)) = map.get("groups") { for (name, entry) in entries.iter() { named.insert(name.to_string_lossy(), group_of(entry)); } }
-                let match_index = match map.get("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => Some(index as usize), _ => None };
+                let match_index = match map.get("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => index as usize, _ => 0 };
                 let input = match map.get("input") { Some(SmeltUnknown::String(input)) => input, _ => JsString::new() };
                 Self { id: map.id, groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index, input, spans: None }
             }
@@ -5195,10 +5191,40 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         if name == "toString" { return Ok(SmeltUnknown::String(JsString::from(format!("/{}/{}", regexp.source, regexp.flags)))); }
         let haystack = smelt_erased_to_js_string(&args.into_iter().next().unwrap_or(SmeltUnknown::Undefined));
         let found = regexp.exec(&haystack);
-        let last_index = *regexp.last_index.borrow();
-        object.insert("lastIndex", SmeltUnknown::Number(smelt_units_to_number(last_index)));
+        object.insert("lastIndex", SmeltUnknown::Number(smelt_units_to_number(*regexp.last_index.borrow())));
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
+}
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
 }
 
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
@@ -5829,19 +5855,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let huge: ::num_bigint::BigInt = "9999999999999999999999".parse::<::num_bigint::BigInt>().expect("bigint literal digits");
     let _smelt_tmp_9: ::num_bigint::BigInt = &two_53 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_10: ::num_bigint::BigInt = &two_53 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { println!("{} {}n {}n {}n", JsString::from("around 2^53:"), _smelt_tmp_9, two_53.clone(), _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^53:"), _smelt_tmp_9, two_53.clone(), _smelt_tmp_10)); };
     _smelt_tmp_12 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_13 = &two_64 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { println!("{} {}n {}n {}n", JsString::from("around 2^64:"), _smelt_tmp_12, two_64.clone(), _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^64:"), _smelt_tmp_12, two_64.clone(), _smelt_tmp_13)); };
     _smelt_tmp_15 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_16 = &huge * &huge;
-    let _ = { println!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge.clone(), _smelt_tmp_15, _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge.clone(), _smelt_tmp_15, _smelt_tmp_16)); };
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items }));
     let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(_smelt_tmp_18)?;
-    let _ = { println!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19); };
+    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19)); };
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![33.0, 225.0, 158.0, 12.0, 155.0, 171.0, 35.0, 255.0, 255.0, 240.0]; smelt_list_items }));
     let _smelt_tmp_22: ::num_bigint::BigInt = as_big_int(_smelt_tmp_21)?;
-    let _ = { println!("{} {}n", JsString::from("ten bytes:"), _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("ten bytes:"), _smelt_tmp_22)); };
     _smelt_tmp_24 = -(&::num_bigint::BigInt::from(7_i64));
     let _smelt_tmp_25: ::num_bigint::BigInt = smelt_bigint_div(&_smelt_tmp_24, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_26 = -(&::num_bigint::BigInt::from(2_i64));
@@ -5850,7 +5876,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_29 = -(&::num_bigint::BigInt::from(2_i64));
     let _smelt_tmp_30: ::num_bigint::BigInt = smelt_bigint_div(&_smelt_tmp_28, &_smelt_tmp_29)?;
     let _smelt_tmp_31: ::num_bigint::BigInt = smelt_bigint_div(&huge, &two_53)?;
-    let _ = { println!("{} {}n {}n {}n {}n", JsString::from("division:"), _smelt_tmp_25, _smelt_tmp_27, _smelt_tmp_30, _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("division:"), _smelt_tmp_25, _smelt_tmp_27, _smelt_tmp_30, _smelt_tmp_31)); };
     _smelt_tmp_33 = -(&::num_bigint::BigInt::from(7_i64));
     let _smelt_tmp_34: ::num_bigint::BigInt = smelt_bigint_rem(&_smelt_tmp_33, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_35 = -(&::num_bigint::BigInt::from(2_i64));
@@ -5859,14 +5885,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_38 = -(&::num_bigint::BigInt::from(2_i64));
     let _smelt_tmp_39: ::num_bigint::BigInt = smelt_bigint_rem(&_smelt_tmp_37, &_smelt_tmp_38)?;
     let _smelt_tmp_40: ::num_bigint::BigInt = smelt_bigint_rem(&huge, &two_53)?;
-    let _ = { println!("{} {}n {}n {}n {}n", JsString::from("remainder:"), _smelt_tmp_34, _smelt_tmp_36, _smelt_tmp_39, _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("remainder:"), _smelt_tmp_34, _smelt_tmp_36, _smelt_tmp_39, _smelt_tmp_40)); };
     let _smelt_tmp_42: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(64_i64))?;
     let _smelt_tmp_43: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(73_i64))?;
     _smelt_tmp_44 = -(&::num_bigint::BigInt::from(3_i64));
     let _smelt_tmp_45: ::num_bigint::BigInt = smelt_bigint_shl(&_smelt_tmp_44, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_46 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_47: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(5_i64), &_smelt_tmp_46)?;
-    let _ = { println!("{} {}n {}n {}n {}n", JsString::from("shift left:"), _smelt_tmp_42, _smelt_tmp_43, _smelt_tmp_45, _smelt_tmp_47); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("shift left:"), _smelt_tmp_42, _smelt_tmp_43, _smelt_tmp_45, _smelt_tmp_47)); };
     _smelt_tmp_49 = -(&::num_bigint::BigInt::from(5_i64));
     let _smelt_tmp_50: ::num_bigint::BigInt = smelt_bigint_shr(&_smelt_tmp_49, &::num_bigint::BigInt::from(1_i64))?;
     let _smelt_tmp_51: ::num_bigint::BigInt = smelt_bigint_shr(&::num_bigint::BigInt::from(5_i64), &::num_bigint::BigInt::from(1_i64))?;
@@ -5875,7 +5901,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_54: ::num_bigint::BigInt = smelt_bigint_shr(&huge, &::num_bigint::BigInt::from(13_i64))?;
     _smelt_tmp_55 = -(&huge);
     let _smelt_tmp_56: ::num_bigint::BigInt = smelt_bigint_shr(&_smelt_tmp_55, &::num_bigint::BigInt::from(20_i64))?;
-    let _ = { println!("{} {}n {}n {}n {}n {}n", JsString::from("shift right:"), _smelt_tmp_50, _smelt_tmp_51, _smelt_tmp_53, _smelt_tmp_54, _smelt_tmp_56); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", JsString::from("shift right:"), _smelt_tmp_50, _smelt_tmp_51, _smelt_tmp_53, _smelt_tmp_54, _smelt_tmp_56)); };
     _smelt_tmp_58 = &huge & &::num_bigint::BigInt::from(65535_i64);
     _smelt_tmp_59 = -(&huge);
     _smelt_tmp_60 = &_smelt_tmp_59 & &::num_bigint::BigInt::from(255_i64);
@@ -5886,23 +5912,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_65 = &::num_bigint::BigInt::from(5_i64) ^ &::num_bigint::BigInt::from(-1_i64);
     _smelt_tmp_66 = -(&huge);
     _smelt_tmp_67 = &_smelt_tmp_66 ^ &::num_bigint::BigInt::from(-1_i64);
-    let _ = { println!("{} {}n {}n {}n {}n {}n {}n", JsString::from("bitwise:"), _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62, _smelt_tmp_64, _smelt_tmp_65, _smelt_tmp_67); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n {}n", JsString::from("bitwise:"), _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62, _smelt_tmp_64, _smelt_tmp_65, _smelt_tmp_67)); };
     let _smelt_tmp_69: ::num_bigint::BigInt = power(::num_bigint::BigInt::from(2_i64), ::num_bigint::BigInt::from(100_i64))?;
     _smelt_tmp_70 = -(&::num_bigint::BigInt::from(3_i64));
     let _smelt_tmp_71: ::num_bigint::BigInt = power(_smelt_tmp_70, ::num_bigint::BigInt::from(3_i64))?;
     let _smelt_tmp_72: ::num_bigint::BigInt = power(::num_bigint::BigInt::from(7_i64), ::num_bigint::BigInt::from(0_i64))?;
-    let _ = { println!("{} {}n {}n {}n", JsString::from("power:"), _smelt_tmp_69, _smelt_tmp_71, _smelt_tmp_72); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("power:"), _smelt_tmp_69, _smelt_tmp_71, _smelt_tmp_72)); };
     _smelt_tmp_74 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_75: ::num_bigint::BigInt = smelt_bigint_as_int_n(64.0, &_smelt_tmp_74)?;
     let _smelt_tmp_76: ::num_bigint::BigInt = smelt_bigint_as_int_n(8.0, &::num_bigint::BigInt::from(255_i64))?;
     let _smelt_tmp_77: ::num_bigint::BigInt = smelt_bigint_as_int_n(64.0, &huge)?;
-    let _ = { println!("{} {}n {}n {}n", JsString::from("asIntN:"), _smelt_tmp_75, _smelt_tmp_76, _smelt_tmp_77); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("asIntN:"), _smelt_tmp_75, _smelt_tmp_76, _smelt_tmp_77)); };
     _smelt_tmp_79 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_80: ::num_bigint::BigInt = smelt_bigint_as_uint_n(64.0, &_smelt_tmp_79)?;
     _smelt_tmp_81 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_82: ::num_bigint::BigInt = smelt_bigint_as_uint_n(8.0, &_smelt_tmp_81)?;
     let _smelt_tmp_83: ::num_bigint::BigInt = smelt_bigint_as_uint_n(80.0, &huge)?;
-    let _ = { println!("{} {}n {}n {}n", JsString::from("asUintN:"), _smelt_tmp_80, _smelt_tmp_82, _smelt_tmp_83); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("asUintN:"), _smelt_tmp_80, _smelt_tmp_82, _smelt_tmp_83)); };
     _smelt_tmp_85 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), 1.5), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_86 = SmeltUnion15::M1(2.0);
     _smelt_tmp_87 = { let smelt_loose_left = ::num_bigint::BigInt::from(2_i64); let smelt_loose_right = _smelt_tmp_86; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion15::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion15::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
@@ -5910,50 +5936,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_89 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(3_i64), 3.0), Some(::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal));
     _smelt_tmp_90 = matches!(smelt_bigint_compare_number(&huge, 10000000000000000000000.0), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_91 = matches!(smelt_bigint_compare_number(&huge, 10000000000000000000000.0), Some(::std::cmp::Ordering::Less));
-    let _ = { println!("{} {} {} {} {} {} {}", JsString::from("compare:"), _smelt_tmp_85, _smelt_tmp_87, _smelt_tmp_88, _smelt_tmp_89, _smelt_tmp_90, _smelt_tmp_91); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {} {}", JsString::from("compare:"), _smelt_tmp_85, _smelt_tmp_87, _smelt_tmp_88, _smelt_tmp_89, _smelt_tmp_90, _smelt_tmp_91)); };
     _smelt_tmp_93 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_94 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_95 = SmeltUnion15::M1(f64::NAN);
     _smelt_tmp_96 = { let smelt_loose_left = ::num_bigint::BigInt::from(1_i64); let smelt_loose_right = _smelt_tmp_95; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion15::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion15::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
-    let _ = { println!("{} {} {} {}", JsString::from("compare NaN:"), _smelt_tmp_93, _smelt_tmp_94, _smelt_tmp_96); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("compare NaN:"), _smelt_tmp_93, _smelt_tmp_94, _smelt_tmp_96)); };
     _smelt_tmp_98 = (&::num_bigint::BigInt::from(2_i64)) == (&::num_bigint::BigInt::from(2_i64));
     _smelt_tmp_99 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_100 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_101 = (&_smelt_tmp_99) == (&_smelt_tmp_100);
     _smelt_tmp_102 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_103 = (&huge) != (&_smelt_tmp_102);
-    let _ = { println!("{} {} {} {}", JsString::from("strict:"), _smelt_tmp_98, _smelt_tmp_101, _smelt_tmp_103); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("strict:"), _smelt_tmp_98, _smelt_tmp_101, _smelt_tmp_103)); };
     _smelt_tmp_105 = JsString::from((&huge).to_string());
     let _smelt_tmp_106: JsString = smelt_bigint_to_string_radix(&huge, 16.0).map(JsString::from).map(JsString::from)?;
     let _smelt_tmp_107: JsString = smelt_bigint_to_string_radix(&huge, 2.0).map(JsString::from).map(JsString::from)?;
     _smelt_tmp_108 = _smelt_tmp_107.len() as f64;
     _smelt_tmp_109 = -(&::num_bigint::BigInt::from(255_i64));
     let _smelt_tmp_110: JsString = smelt_bigint_to_string_radix(&_smelt_tmp_109, 16.0).map(JsString::from).map(JsString::from)?;
-    let _ = { println!("{} {} {} {} {}", JsString::from("toString:"), _smelt_tmp_105, _smelt_tmp_106, smelt_console_number(_smelt_tmp_108), _smelt_tmp_110); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("toString:"), _smelt_tmp_105, _smelt_tmp_106, smelt_console_number(_smelt_tmp_108), _smelt_tmp_110)); };
     _smelt_tmp_112 = JsString::from((&two_64).to_string());
     _smelt_tmp_113 = JsString::new() + &JsString::from((&huge).to_string());
     _smelt_tmp_114 = JsString::from("x") + &JsString::from((&::num_bigint::BigInt::from(10_i64)).to_string());
-    let _ = { println!("{} {} {} {}", JsString::from("String:"), _smelt_tmp_112, _smelt_tmp_113, _smelt_tmp_114); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("String:"), _smelt_tmp_112, _smelt_tmp_113, _smelt_tmp_114)); };
     _smelt_tmp_116 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_117 = smelt_bigint_to_number(&_smelt_tmp_116);
     _smelt_tmp_118 = smelt_bigint_to_number(&huge);
     _smelt_tmp_119 = -(&two_64);
     _smelt_tmp_120 = smelt_bigint_to_number(&_smelt_tmp_119);
-    let _ = { println!("{} {} {} {}", JsString::from("Number:"), smelt_console_number(_smelt_tmp_117), smelt_console_number(_smelt_tmp_118), smelt_console_number(_smelt_tmp_120)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("Number:"), smelt_console_number(_smelt_tmp_117), smelt_console_number(_smelt_tmp_118), smelt_console_number(_smelt_tmp_120))); };
     let _smelt_tmp_122: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("123456789012345678901234567890"))?;
     let _smelt_tmp_123: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("  -42  "))?;
     let _smelt_tmp_124: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("0x1f"))?;
     _smelt_tmp_125 = (2.0 as f64).powf(60.0 as f64);
     let _smelt_tmp_126: ::num_bigint::BigInt = smelt_bigint_from_number(_smelt_tmp_125)?;
     let _smelt_tmp_127: ::num_bigint::BigInt = (Ok::<::num_bigint::BigInt, Box<dyn ::std::error::Error>>(::num_bigint::BigInt::from(i64::from(true))))?;
-    let _ = { println!("{} {}n {}n {}n {}n {}n", JsString::from("BigInt():"), _smelt_tmp_122, _smelt_tmp_123, _smelt_tmp_124, _smelt_tmp_126, _smelt_tmp_127); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", JsString::from("BigInt():"), _smelt_tmp_122, _smelt_tmp_123, _smelt_tmp_124, _smelt_tmp_126, _smelt_tmp_127)); };
     _smelt_tmp_129 = smelt_bigint_to_number(&huge);
-    let _ = { println!("{} {} {} {}", JsString::from("typeof:"), JsString::from("bigint"), JsString::from("bigint"), JsString::from("number")); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("typeof:"), JsString::from("bigint"), JsString::from("bigint"), JsString::from("number"))); };
     let _smelt_tmp_131: SmeltList<::num_bigint::BigInt> = both(two_53.clone(), huge.clone());
     _smelt_tmp_132 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_133: Vec<::num_bigint::BigInt> = Into::<Vec<_>>::into(both(::num_bigint::BigInt::from(1_i64), _smelt_tmp_132));
     _smelt_tmp_134 = _smelt_tmp_133.len() as f64;
-    let _ = { println!("{} {} {}", JsString::from("generic:"), SmeltInspect::smelt_console_text(&_smelt_tmp_131), smelt_console_number(_smelt_tmp_134)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("generic:"), SmeltInspect::smelt_console_text(&_smelt_tmp_131), smelt_console_number(_smelt_tmp_134))); };
     counter = two_53.clone();
     { let smelt_next_value = &counter + &::num_bigint::BigInt::from(1_i64); counter = smelt_next_value; }
     { let smelt_next_value = &counter * &::num_bigint::BigInt::from(3_i64); counter = smelt_next_value; }
@@ -5962,13 +5988,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     counter = _smelt_tmp_139;
     let _smelt_tmp_140: ::num_bigint::BigInt = smelt_bigint_pow(&counter, &::num_bigint::BigInt::from(2_i64))?;
     counter = _smelt_tmp_140;
-    let _ = { println!("{} {}n", JsString::from("compound:"), counter); };
+    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("compound:"), counter)); };
     step = two_64.clone();
     { let smelt_next_value = &step + &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     { let smelt_next_value = &step + &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     { let smelt_next_value = &step - &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     _smelt_tmp_145 = &step > &two_64;
-    let _ = { println!("{} {}n {}", JsString::from("update:"), step, _smelt_tmp_145); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}", JsString::from("update:"), step, _smelt_tmp_145)); };
     keyed = SmeltJsMap::from([(two_64.clone(), JsString::from("2^64")), (huge.clone(), JsString::from("huge"))]);
     unique = SmeltJsSet::from([::num_bigint::BigInt::from(1_i64), ::num_bigint::BigInt::from(2_i64), ::num_bigint::BigInt::from(1_i64), two_64.clone(), two_64.clone()]);
     _smelt_tmp_149 = keyed.get(&two_64);
@@ -5976,7 +6002,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_151 = keyed.contains_key(&_smelt_tmp_150);
     _smelt_tmp_152 = unique.len() as f64;
     _smelt_tmp_153 = unique.contains(&two_64);
-    let _ = { println!("{} {} {} {} {}", JsString::from("collections:"), match &_smelt_tmp_149 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_151, smelt_console_number(_smelt_tmp_152), _smelt_tmp_153); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("collections:"), match &_smelt_tmp_149 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_151, smelt_console_number(_smelt_tmp_152), _smelt_tmp_153)); };
     _smelt_tmp_155 = -(&::num_bigint::BigInt::from(1_i64));
     _smelt_tmp_156 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![huge.clone(), _smelt_tmp_155.clone(), two_53.clone(), ::num_bigint::BigInt::from(0_i64)]; smelt_list_items }));
     ordered = Into::<SmeltList<_>>::into({ let mut smelt_comparator = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt| {
@@ -6001,7 +6027,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2: ::num_bigint::BigInt = &closure_arg_0 + &closure_arg_1;
     _smelt_tmp_2
     }); ordered.borrow().iter().enumerate().fold(::num_bigint::BigInt::from(0_i64), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &ordered; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
-    let _ = { println!("{} {} {}n", JsString::from("sorted:"), SmeltInspect::smelt_console_text(&ordered), _smelt_tmp_160); };
+    let _ = { smelt_console_log(format_args!("{} {} {}n", JsString::from("sorted:"), SmeltInspect::smelt_console_text(&ordered), _smelt_tmp_160)); };
     zero = ::num_bigint::BigInt::from(0_i64);
     _smelt_tmp_162 = !::num_traits::Zero::is_zero(&::num_bigint::BigInt::from(0_i64));
     _smelt_tmp_163 = -(&::num_bigint::BigInt::from(1_i64));
@@ -6010,7 +6036,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_166: JsString = if _smelt_tmp_165 { JsString::from("yes") } else { JsString::from("no") };
     _smelt_tmp_167 = (&huge) != (&::num_bigint::BigInt::from(0_i64));
     let _smelt_tmp_168: JsString = if _smelt_tmp_167 { JsString::from("yes") } else { JsString::from("no") };
-    let _ = { println!("{} {} {} {} {}", JsString::from("truthy:"), _smelt_tmp_162, _smelt_tmp_164, _smelt_tmp_166, _smelt_tmp_168); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("truthy:"), _smelt_tmp_162, _smelt_tmp_164, _smelt_tmp_166, _smelt_tmp_168)); };
     return Ok(());
 }
 

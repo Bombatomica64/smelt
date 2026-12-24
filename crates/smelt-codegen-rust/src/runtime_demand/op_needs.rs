@@ -474,6 +474,9 @@ impl RuntimeDemand {
                 self.add(Need::UriEncode);
                 self.add(Need::UriDecode);
             }
+            Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
+            Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::HostModuleCall { op, .. } => {
                 if matches!(op, smelt_hir::HostModuleOp::Path(_)) {
                     self.add(Need::NodePath);
@@ -561,6 +564,10 @@ impl RuntimeDemand {
             }
             Rvalue::PythonSequenceRead { .. } => {
                 self.add(Need::PyException);
+                self.add(Need::PyStrPositions);
+            }
+            Rvalue::PyStrSlice { .. } => {
+                self.add(Need::PyStrPositions);
             }
             Rvalue::PythonStepSlice { .. }
             | Rvalue::PythonSliceDelete { .. }
@@ -627,6 +634,7 @@ impl RuntimeDemand {
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
+            | Rvalue::IsEmpty { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericHypot { .. }
             | Rvalue::NumericPredicate { .. }
@@ -713,6 +721,8 @@ impl RuntimeDemand {
             | Rvalue::CollectionLen { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
+            | Rvalue::PyStrByteLen { .. }
+            | Rvalue::PyStrCharAt { .. }
             | Rvalue::StringJoin { .. }
             | Rvalue::FileReadText { .. }
             | Rvalue::FileWriteText { .. }

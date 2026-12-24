@@ -1540,6 +1540,38 @@ impl SmeltTextDecoder {
     pub fn decode(&self, input: &SmeltUint8Array) -> String { String::from_utf8_lossy(&input.to_bytes()).into_owned() }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 thread_local! {
@@ -1580,28 +1612,28 @@ fn main() {
     SMELT_GLOBAL_HEADERS_2.with(|_| ());
     SMELT_GLOBAL_PARAMS_3.with(|_| ());
     let _smelt_tmp_4: f64 = encoded_length(JsString::from("hello"));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_4)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
     let _smelt_tmp_6: f64 = encoded_length(JsString::from("héllo"));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     let _smelt_tmp_8: JsString = round_trip(JsString::from("round trip"));
-    let _ = { println!("{}", _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = content_type();
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = extra();
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _ = add_header();
     let _smelt_tmp_15: JsString = extra();
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     let _smelt_tmp_17: JsString = param_a();
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     let _ = append_param();
     _smelt_tmp_20 = SMELT_GLOBAL_PARAMS_3.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_21 = JsString::from(_smelt_tmp_20.to_text());
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_24 = (_smelt_tmp_23.get(&JsString::from("content-type"))).map(JsString::from);
     _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(JsString::from("none"));
-    let _ = { println!("{}", _smelt_tmp_25); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
     return;
 }
 

@@ -889,6 +889,38 @@ impl SmeltResponse {
     pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -903,14 +935,14 @@ fn main() {
     let created: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::from("Created"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hi")));
     let failed: SmeltResponse = SmeltResponse::from_parts(500.0, JsString::from("Boom"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("no")));
     let _smelt_tmp_4: JsString = describe({ let smelt_host_value = created; Init { status: Some(smelt_host_value.status()), status_text: Some(JsString::from(smelt_host_value.status_text())), ok: Some(smelt_host_value.ok()), label: None } });
-    let _ = { println!("{}", _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: JsString = describe_maybe(Some({ let smelt_host_value = failed; Init { status: Some(smelt_host_value.status()), status_text: Some(JsString::from(smelt_host_value.status_text())), ok: Some(smelt_host_value.ok()), label: None } }));
-    let _ = { println!("{}", _smelt_tmp_6); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: JsString = describe_maybe(None::<Init>);
-    let _ = { println!("{}", _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     _smelt_tmp_10 = Init { status: Some(7.0), status_text: None::<JsString>, ok: None::<bool>, label: Some(JsString::from("plain")) };
     let _smelt_tmp_11: JsString = describe(_smelt_tmp_10);
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     return;
 }
 

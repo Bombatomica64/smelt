@@ -1,0 +1,17 @@
+{ seen: true, n: 1 }
+{ a: 5 } true
+3
+{ n: 8, list: [ 7, 8 ], label: 'set' }
+8 set [ 7, 8 ]
+{ n: 8, label: 'set', list: [ 7, 8 ] }
+101
+101
+100 100
+2 undefined 3 1 undefined
+4
+{"left":{"value":11,"note":"n"},"kids":[{"value":77}]}
+2 undefined 3 1 undefined
+1
+{ value: 11, note: 'n' } { value: 77 }
+true
+2

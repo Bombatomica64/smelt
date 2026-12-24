@@ -1262,16 +1262,6 @@ fn is_typescript_declaration_path(path: &str) -> bool {
         })
 }
 
-/// How an object type literal whose properties all share one value type
-/// lowers (see `ModuleBuilder::uniform_literal_lowering`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum UniformLiteralLowering {
-    /// A dictionary of the shared value type (`Record<string, V>`).
-    Dictionary,
-    /// The literal's own record struct, as a literal of mixed value types.
-    OwnRecord,
-}
-
 /// What a [`ModuleBuilder`] is lowering, where that changes what it emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -1349,12 +1339,6 @@ struct ModuleBuilder<'ctx> {
     /// Which unannotated literal bindings of this module may lower to a
     /// record struct, from the uses of each binding.
     literal_record_uses: literal_record_uses::LiteralRecordUses,
-    /// How an object type literal whose properties share one value type
-    /// lowers (`anonymous_record_literal_type`): a dictionary of that type,
-    /// or its own record struct while a literal binding is retyped at its own
-    /// record because it lands in slots of other record types it shares with
-    /// (`checker_literal_binding_type`).
-    uniform_literal_lowering: UniformLiteralLowering,
     /// How an empty object type literal (`{}`) lowers. `NoFieldRecord` only
     /// while an unannotated literal binding is retyped from the checker
     /// (`checker_record_type`), whose respelling writes `{}` solely for an
@@ -1362,12 +1346,6 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
-    /// The span start of the object type literal being lowered as a direct
-    /// arm of a union annotation (`{ kind: "b"; msg: string } | ...`), if
-    /// any, when that union is discriminated (every object-literal arm has a
-    /// required literal-typed field). Such an arm keeps its own record even
-    /// when its fields share one value type (`anonymous_record_literal_type`).
-    union_arm_literal: Option<u32>,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1527,6 +1505,8 @@ struct ModuleBuilder<'ctx> {
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,
+    /// What the types this module declares require; see `assertion_views`.
+    required_members: assertion_views::RequiredMembers,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///
