@@ -15,7 +15,7 @@ const counter = new Counter();
 const s1 = sizedOr(undefined, counter);
 const s2 = sizedNullish(undefined, counter);
 counter.add(3);
-console.log("getter", s1.size, s2.size, s1 === counter, sizedOr({ size: 9 }, counter).size);
+console.log("getter", s1.size, s2.size, s1 === counter, s2 === counter, sizedOr({ size: 9 }, counter).size);
 
 function titledOr(t: Titled | undefined, p: Page) { return t || p; }
 function titledNullish(t: Titled | undefined, p: Page) { return t ?? p; }
@@ -31,4 +31,4 @@ const person = new Person();
 const n1 = namedOr(undefined, person); n1.name = "bob";
 console.log("method ||", person.name, n1.hello(), n1 === person);
 const n2 = namedNullish(undefined, person);
-console.log("method ??", n2.hello());
+console.log("method ??", n2.hello(), n2 === person);
