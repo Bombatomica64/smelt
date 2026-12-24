@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14661,
+      "concrete": 14662,
       "generic": 471,
-      "erased": 6287
+      "erased": 6286
     },
     "reads": {
       "concrete": 399,
@@ -8163,9 +8163,9 @@
     },
     "src/compat/util/bindAll.ts": {
       "values": {
-        "concrete": 27,
+        "concrete": 28,
         "generic": 0,
-        "erased": 10
+        "erased": 9
       },
       "reads": {
         "concrete": 1,
