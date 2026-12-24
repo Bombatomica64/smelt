@@ -876,10 +876,11 @@ pub struct SmeltFieldStore<K, V> {
     index: Option<SmeltFieldMap<u64, usize>>,
     internal: u32,
     internal_prints: u64,
+    origin: Option<Box<dyn ::std::any::Any>>,
 }
 
 impl<K, V> SmeltFieldStore<K, V> {
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0 } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0, origin: None } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     #[inline]
@@ -892,7 +893,7 @@ impl<K, V> SmeltFieldStore<K, V> {
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0 } }
+    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0, origin: None } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
@@ -955,10 +956,50 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     }
 }
 
+/// A snapshot an erased view builds the first time its store is read.
+struct SmeltPendingFill<K, V> {
+    build: Box<dyn FnOnce() -> Vec<(K, V)>>,
+    insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>),
+}
+
+/// The `RefCell` around a field store, building a pending snapshot on first use.
+pub struct SmeltStoreCell<K, V> {
+    cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
+    pending: ::std::cell::Cell<Option<SmeltPendingFill<K, V>>>,
+}
+
+#[allow(dead_code)]
+impl<K, V> SmeltStoreCell<K, V> {
+    #[inline]
+    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None) } }
+    fn lazy(store: SmeltFieldStore<K, V>, build: Box<dyn FnOnce() -> Vec<(K, V)>>, insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>)) -> Self {
+        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert })) }
+    }
+    #[inline]
+    fn materialize(&self) {
+        if let Some(fill) = self.pending.take() {
+            let entries = (fill.build)();
+            (fill.insert)(&mut self.cell.borrow_mut(), entries);
+        }
+    }
+    #[inline]
+    fn borrow(&self) -> ::std::cell::Ref<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow() }
+    #[inline]
+    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow_mut() }
+    #[inline]
+    fn origin(&self) -> ::std::cell::Ref<'_, Option<Box<dyn ::std::any::Any>>> { ::std::cell::Ref::map(self.cell.borrow(), |store| &store.origin) }
+    #[inline]
+    fn origin_mut(&self) -> ::std::cell::RefMut<'_, Option<Box<dyn ::std::any::Any>>> { ::std::cell::RefMut::map(self.cell.borrow_mut(), |store| &mut store.origin) }
+}
+
+impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltStoreCell<K, V> {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.borrow().fmt(formatter) }
+}
+
 #[derive(Debug)]
 pub struct SmeltRecord<K, V> {
     id: usize,
-    store: ::std::rc::Rc<::std::cell::RefCell<SmeltFieldStore<K, V>>>,
+    store: ::std::rc::Rc<SmeltStoreCell<K, V>>,
 }
 
 impl<K, V> Clone for SmeltRecord<K, V> {
@@ -1012,8 +1053,8 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     fn smelt_key_at(&self, index: usize) -> Option<K> where V: Clone { self.smelt_entry_at(index).map(|(key, _)| key) }
     #[allow(dead_code)]
     fn smelt_value_at(&self, index: usize) -> Option<V> where V: Clone { self.smelt_entry_at(index).map(|(_, value)| value) }
-    fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) } }
-    fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) }; record.extend(iter); record }
+    fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
+    fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) }; record.extend(iter); record }
     fn len(&self) -> usize { self.store.borrow().len() }
     fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { self.store.borrow().contains_key(key) }
     fn insert(&self, key: K, value: V) -> Option<V> { self.store.borrow_mut().insert(key, value) }
@@ -1102,13 +1143,69 @@ impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self
 
 // @smelt:prelude-end — generated program below
 
+#[allow(dead_code)]
+struct SmeltRecordafe31d233aec0610(::std::rc::Rc<::std::cell::RefCell<SmeltRecordafe31d233aec0610Inner>>);
+#[derive(Debug, Default)]
+#[allow(dead_code)]
+struct SmeltRecordafe31d233aec0610Inner {
+    field: f64,
+}
+impl Clone for SmeltRecordafe31d233aec0610 {
+    fn clone(&self) -> Self {
+        SmeltRecordafe31d233aec0610(::std::rc::Rc::clone(&self.0))
+    }
+}
+impl PartialEq for SmeltRecordafe31d233aec0610 {
+    fn eq(&self, other: &Self) -> bool {
+        ::std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Default for SmeltRecordafe31d233aec0610 {
+    fn default() -> Self {
+        SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner::default())))
+    }
+}
+impl ::std::fmt::Debug for SmeltRecordafe31d233aec0610 {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+    }
+}
+
+#[allow(dead_code)]
+struct SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc<::std::cell::RefCell<SmeltRecord4c1fc0a993eec0c2Inner>>);
+#[derive(Debug, Default)]
+#[allow(dead_code)]
+struct SmeltRecord4c1fc0a993eec0c2Inner {
+    field: Option<f64>,
+}
+impl Clone for SmeltRecord4c1fc0a993eec0c2 {
+    fn clone(&self) -> Self {
+        SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::clone(&self.0))
+    }
+}
+impl PartialEq for SmeltRecord4c1fc0a993eec0c2 {
+    fn eq(&self, other: &Self) -> bool {
+        ::std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Default for SmeltRecord4c1fc0a993eec0c2 {
+    fn default() -> Self {
+        SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4c1fc0a993eec0c2Inner::default())))
+    }
+}
+impl ::std::fmt::Debug for SmeltRecord4c1fc0a993eec0c2 {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Leaf {
     tag: JsString,
 }
 
 fn main() {
-    let mut holder: SmeltRecord<JsString, f64>;
+    let mut holder: SmeltRecordafe31d233aec0610;
     let field_value: f64;
     let mut numbers: SmeltRecord<JsString, f64>;
     let element_value: f64;
@@ -1116,7 +1213,7 @@ fn main() {
     let mut __smelt_logical_7: f64;
     let __smelt_logical_value_8: f64;
     let or_local: f64;
-    let mut falsy_holder: SmeltRecord<JsString, f64>;
+    let mut falsy_holder: SmeltRecordafe31d233aec0610;
     let mut __smelt_logical_11: f64;
     let __smelt_logical_value_12: f64;
     let or_field: f64;
@@ -1135,7 +1232,7 @@ fn main() {
     let __smelt_logical_value_26: f64;
     let mut absent_local: Option<f64>;
     let __smelt_logical_value_28: f64;
-    let mut optional: SmeltRecord<JsString, Option<f64>>;
+    let mut optional: SmeltRecord4c1fc0a993eec0c2;
     let __smelt_logical_value_30: f64;
     let mut truthy: f64;
     let __smelt_logical_value_32: f64;
@@ -1230,13 +1327,13 @@ fn main() {
     let _smelt_tmp_36: JsString = JsString::from(smelt_number_to_string(local));
     let _smelt_tmp_37: JsString = _smelt_tmp_35 + &_smelt_tmp_36;
     let _ = { println!("{}", _smelt_tmp_37); };
-    holder = SmeltRecord::from([(JsString::from("field"), 0.0)]);
-    holder.insert(JsString::from("field"), 5.0);
+    holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner { field: 0.0 })));
+    holder.0.borrow_mut().field = 5.0;
     field_value = 5.0;
     _smelt_tmp_40 = JsString::from(smelt_number_to_string(field_value));
     _smelt_tmp_41 = JsString::from("field: ") + &_smelt_tmp_40;
     _smelt_tmp_42 = _smelt_tmp_41 + &JsString::from(" ");
-    _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.get(&JsString::from("field")).expect("missing field")));
+    _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.0.borrow().field.clone()));
     _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
     let _ = { println!("{}", _smelt_tmp_44); };
     numbers = SmeltRecord::from([]);
@@ -1274,25 +1371,25 @@ fn main() {
     _smelt_tmp_66 = JsString::from(smelt_number_to_string(falsy_local));
     _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
     let _ = { println!("{}", _smelt_tmp_67); };
-    falsy_holder = SmeltRecord::from([(JsString::from("field"), 0.0)]);
+    falsy_holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner { field: 0.0 })));
     __smelt_logical_11 = smelt_number_hole();
-    _smelt_tmp_70 = falsy_holder.get(&JsString::from("field")).expect("missing field") != 0.0;
-    _smelt_tmp_71 = falsy_holder.get(&JsString::from("field")).expect("missing field").is_nan();
+    _smelt_tmp_70 = falsy_holder.0.borrow().field.clone() != 0.0;
+    _smelt_tmp_71 = falsy_holder.0.borrow().field.clone().is_nan();
     _smelt_tmp_72 = !(_smelt_tmp_71);
     _smelt_tmp_73 = _smelt_tmp_70 && _smelt_tmp_72;
     _smelt_tmp_74 = !(_smelt_tmp_73);
     if _smelt_tmp_74 {
     __smelt_logical_value_12 = 7.0;
-    falsy_holder.insert(JsString::from("field"), __smelt_logical_value_12);
+    falsy_holder.0.borrow_mut().field = __smelt_logical_value_12;
     __smelt_logical_11 = __smelt_logical_value_12;
     } else {
-    __smelt_logical_11 = falsy_holder.get(&JsString::from("field")).expect("missing field");
+    __smelt_logical_11 = falsy_holder.0.borrow().field.clone();
     }
     or_field = __smelt_logical_11;
     _smelt_tmp_75 = JsString::from(smelt_number_to_string(or_field));
     _smelt_tmp_76 = JsString::from("or field: ") + &_smelt_tmp_75;
     _smelt_tmp_77 = _smelt_tmp_76 + &JsString::from(" ");
-    _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.get(&JsString::from("field")).expect("missing field")));
+    _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.0.borrow().field.clone()));
     _smelt_tmp_79 = _smelt_tmp_77 + &_smelt_tmp_78;
     let _ = { println!("{}", _smelt_tmp_79); };
     leaves = SmeltRecord::from([]);
@@ -1379,13 +1476,13 @@ fn main() {
     _smelt_tmp_127 = JsString::from(absent_local.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_128 = JsString::from("nullish local: ") + &_smelt_tmp_127;
     let _ = { println!("{}", _smelt_tmp_128); };
-    optional = SmeltRecord::from([]);
-    _smelt_tmp_131 = optional.get(&JsString::from("field")).flatten().is_none();
+    optional = SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4c1fc0a993eec0c2Inner { field: None::<f64> })));
+    _smelt_tmp_131 = optional.0.borrow().field.clone().is_none();
     if _smelt_tmp_131 {
     __smelt_logical_value_30 = 4.0;
-    optional.insert(JsString::from("field"), Some(__smelt_logical_value_30));
+    optional.0.borrow_mut().field = Some(__smelt_logical_value_30);
     }
-    _smelt_tmp_132 = JsString::from(optional.get(&JsString::from("field")).flatten().clone().map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
+    _smelt_tmp_132 = JsString::from(optional.0.borrow().field.clone().map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_133 = JsString::from("nullish field: ") + &_smelt_tmp_132;
     let _ = { println!("{}", _smelt_tmp_133); };
     truthy = 1.0;

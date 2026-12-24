@@ -897,10 +897,22 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.http_property_read(member, body)? {
             return Ok(expr);
         }
-        // A member of `(erased as { .. })` is the erased value's own: the record
-        // view would drop every inherited member of a read, and a write would
-        // land in the view. See `lowering::asserted_member_read`.
-        if let Some(expr) = self.asserted_erased_member_read(member, body)? {
+        // A read through `(erased as { .. })` is a read off the erased value:
+        // the record view would drop every inherited member. See
+        // `lowering::asserted_member_read`.
+        let asserted = if is_assignment_target {
+            self.asserted_erased_member_target(member, body)?
+        } else if !absent_list_field_is_undefined {
+            // A callee: the method runs with the object as its `this`, which
+            // the converted object's bound slot supplies.
+            None
+        } else {
+            self.asserted_erased_member_read(member, body)?
+        };
+        if let Some(expr) = asserted {
+            return Ok(expr);
+        }
+        if !is_assignment_target && let Some(expr) = self.asserted_host_member_read(member, body)? {
             return Ok(expr);
         }
         // `args.length` on a tuple rest with optional elements counts the

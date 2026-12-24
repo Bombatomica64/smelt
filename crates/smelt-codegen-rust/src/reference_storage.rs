@@ -495,6 +495,21 @@ pub(crate) fn emit_reference_record_storage(
                 needs_unknown,
             )?);
         }
+        for side in context
+            .structural_views()
+            .static_sides_of(mir, *declared_name)
+        {
+            let (statics, erased) = FunctionEmitter::static_side(mir, context, side.0)?;
+            writer.line(crate::structural_views::static_side_text(
+                mir,
+                context,
+                side,
+                *declared_name,
+                (fields, &field_types),
+                &statics,
+                needs_unknown.then_some(erased.as_str()),
+            )?);
+        }
         if wrapped_view {
             writer.line(crate::view_retarget::items_text(
                 mir,
@@ -703,7 +718,9 @@ pub(crate) fn emit_reference_record_storage(
         );
     }
 
-    if needs_unknown && context.is_map_viewed_class(*declared_name) {
+    if needs_unknown
+        && (context.is_map_viewed_class(*declared_name) || context.is_live_record(*declared_name))
+    {
         let host = mir
             .functions
             .first()
@@ -718,16 +735,6 @@ pub(crate) fn emit_reference_record_storage(
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
-        let host = mir
-            .functions
-            .first()
-            .ok_or_else(|| EmitError::new("a live record needs a function to render in"))?;
-        let host_emitter = FunctionEmitter::new(mir, context, host)?;
-        writer.line(
-            host_emitter
-                .live_object_impl_text(*declared_name, name)?
-                .trim_end(),
-        );
         let live_view = "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))";
         if view_target {
             // The handle may hold another record's cell, which erases as that

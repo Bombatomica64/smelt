@@ -365,6 +365,13 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// A list converted to a slot whose elements are the same objects at
+    /// another record type (a `{ a: number }[]` at `Record<string, number>[]`),
+    /// linked to it rather than copied (`into_linked_list`,
+    /// `crate::list_links::shares_elements`).
+    RecordListLinks,
+    /// The link itself, whatever the two element types (`smelt_list_sync`).
+    LinkedLists,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,
@@ -601,8 +608,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
         Need::ListLinks,
-        &[Need::LiveArrays, Need::Unknown, Need::PanicRaise],
+        &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
     ),
+    // The two element types are a live record and its dictionary view.
+    (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (Need::LinkedLists, &[Need::SmeltList, Need::PanicRaise]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -1077,10 +1087,17 @@ impl RuntimeDemand {
         // A record built from a typed dictionary adopts it as a live view
         // (`crate::dict_adoption::RecordFlows::adopters`), which the live-view
         // runtime does, over the erased carrier and JavaScript strings.
+        // A record a list or tuple hands to a dictionary slot crosses through
+        // its erasure as one handed on its own does.
+        let flows = crate::dict_adoption::record_flows(mir);
         if demand.has(Need::JsString)
-            && !crate::dict_adoption::record_flows(mir).adopters.is_empty()
+            && !(flows.adopters.is_empty() && flows.read_as_dictionaries.is_empty())
         {
             demand.add(Need::Unknown);
+        }
+        // A list of one at a slot of the other is the same array there.
+        if flows.links_lists {
+            demand.add(Need::RecordListLinks);
         }
         // A deep `==` over reference records reads them through their views
         // (`classify::deep_compares_a_reference_shape`), which only a program
@@ -1794,6 +1811,18 @@ impl RuntimeDemand {
             && operand_is_erased_local(mir, locals, target)
         {
             self.add(Need::UnknownAssign);
+        }
+        // `Object.assign(dictionary, source)` reads the keys of a source that
+        // is no dictionary through its erased object form
+        // (`map::dict_assign_expr`).
+        if let Rvalue::DictAssign { sources, .. } = value
+            && sources
+                .iter()
+                .filter_map(Operand::local)
+                .filter_map(|local| locals.get(usize::try_from(local.0).ok()?))
+                .any(|decl| !matches!(mir.types.get(decl.ty), Some(Type::Dict(..))))
+        {
+            self.add(Need::Unknown);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.

@@ -140,6 +140,7 @@ impl ModuleBuilder<'_> {
         let mut args = Vec::new();
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
+            let value = self.inspected_value(body, value);
             // An absent `null` prints as `null`. Only where printing the
             // value's string conversion is printing the value itself: a
             // top-level string prints raw, and a boolean prints its word

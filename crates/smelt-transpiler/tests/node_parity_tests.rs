@@ -3771,7 +3771,7 @@ fn erased_dict_identity() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
     for typed in [
-        "fn smelt_global_init__scores__0() -> SmeltRecord<JsString, f64> {",
+        "static SMELT_GLOBAL_SCORES_0: ::std::cell::RefCell<SmeltRecord<JsString, f64>>",
         "names: SmeltRecord<JsString, JsString>",
         "flags: SmeltRecord<JsString, bool>",
         ".into_live_smelt_unknown_with(",
@@ -4370,6 +4370,28 @@ fn list_ascending_fill() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// The fields of the struct the local `name` is declared at, one per line.
+fn struct_fields_of<'a>(program: &'a str, name: &str) -> TestResult<&'a str> {
+    let declared = [format!("let {name}: "), format!("let mut {name}: ")];
+    let ty = program
+        .lines()
+        .find_map(|line| {
+            declared
+                .iter()
+                .find_map(|prefix| line.trim_start().strip_prefix(prefix))
+        })
+        .and_then(|rest| rest.split([';', ' ']).next())
+        .ok_or_else(|| format!("no local `{name}` in the generated program"))?;
+    [
+        format!("struct {ty}Inner {{\n"),
+        format!("struct {ty} {{\n"),
+    ]
+    .iter()
+    .find_map(|head| program.split_once(head)?.1.split("\n}\n").next())
+    .map(str::trim)
+    .ok_or_else(|| format!("`{name}: {ty}` is not a struct").into())
 }
 
 /// The body of the generated function `name`, up to its closing brace.
@@ -5239,14 +5261,17 @@ fn function_length_optional_params() -> TestResult {
         "fn f(a: f64, b: Option<f64>) -> f64",
         "fn g(a: f64, b: Option<f64>, c: Option<f64>) -> f64",
         "fn apply(fn_: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>) -> f64",
-        "let obj: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>>",
     ] {
         ensure(
             program.contains(signature),
             format!("missing `{signature}`:\n{program}"),
         )?;
     }
-    Ok(())
+    ensure_eq(
+        &struct_fields_of(&program, "obj")?,
+        &"meth: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>,",
+        "the field of `obj`",
+    )
 }
 
 /// An `async` method read as a value (`api.load.bind(api)`, `{ run:
@@ -5356,17 +5381,15 @@ fn rest_signature_callables() -> TestResult {
 /// bounded by `Partial<T>` over an array is an array, arms that differ only by
 /// the mapped type collapse, and a predicate union with a `Partial<T>` arm
 /// answers every `typeof` branch. Type preservation, on the same source: the
-/// call that fixes `T` through `Pick<T, K>` still returns a record.
+/// call that fixes `T` through `Pick<T, K>` returns the picked fields.
 #[test]
 fn mapped_type_params() -> TestResult {
     let program = verified_program("mapped_type_params", &[])?;
-    ensure(
-        program
-            .lines()
-            .any(|line| line.trim_start().starts_with("let picked: SmeltRecord")),
-        format!("`picked` is not a record:\n{program}"),
-    )?;
-    Ok(())
+    ensure_eq(
+        &struct_fields_of(&program, "picked")?,
+        &"y: f64,",
+        "the fields of `picked`",
+    )
 }
 
 /// Reads of a module binding that is `undefined` for a while and that Smelt
@@ -5619,7 +5642,6 @@ fn rest_signature_slots() -> TestResult {
     let program = verified_program("rest_signature_slots", &[])?;
     for spelling in [
         "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
-        "let opt: SmeltRecord<JsString, Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>>;",
         "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
     ] {
         ensure(
@@ -5627,6 +5649,11 @@ fn rest_signature_slots() -> TestResult {
             format!("missing `{spelling}`:\n{program}"),
         )?;
     }
+    ensure_eq(
+        &struct_fields_of(&program, "opt")?,
+        &"fn_: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>,",
+        "the field of `opt`",
+    )?;
     // The module's slots hold the value as it is; the one adapter left is
     // `localTable`'s, whose arrow is a local of its own signature.
     ensure(
@@ -5716,21 +5743,21 @@ fn promise_continuation_join() -> TestResult {
 /// { version: number } = Config`, a two-field type, an `unknown` cast to a
 /// `Record`) reads the class's static fields, as the same value passed to an
 /// interface-typed parameter already did; a plain object of that type is the
-/// near-miss. Type preservation, on the same source: the locals keep their
-/// typed `SmeltRecord<JsString, f64>` storage.
+/// near-miss. Type preservation, on the same source: the locals are structs
+/// whose fields have the declared types.
 #[test]
 fn class_value_as_object_type() -> TestResult {
     let program = verified_program("class_value_as_object_type", &[])?;
-    for expected in [
-        "let ref_: SmeltRecord<JsString, f64>",
-        "let sides: SmeltRecord<JsString, f64>",
-    ] {
-        ensure(
-            program.contains(expected),
-            format!("missing `{expected}`:\n{program}"),
-        )?;
-    }
-    Ok(())
+    ensure_eq(
+        &struct_fields_of(&program, "ref_")?,
+        &"version: f64,",
+        "the fields of `ref_`",
+    )?;
+    ensure_eq(
+        &struct_fields_of(&program, "sides")?,
+        &"left: f64,\n    right: f64,",
+        "the fields of `sides`",
+    )
 }
 
 /// A class evaluated once per loop iteration whose members read and write a
@@ -6089,29 +6116,31 @@ fn optional_union_arm_narrowing() -> TestResult {
     )
 }
 
-/// A class value stored where a dictionary-shaped object type is expected
+/// A class value stored where an object type is expected
 /// (`const o: { version: number } = Config`) is the class, as in JavaScript:
 /// a later `Config.version = 9` reads back through `o`, `o.version = 11`
 /// writes the class's static, and `Object.keys`, a spread and `for...in`
-/// list the static fields only, inherited ones readable by key
-/// (`SmeltClassStatics`). A static method through an interface or a
-/// `Record` cast keeps working; a plain object at the same type is the
-/// near-miss. Type preservation, on the same source: the dictionaries keep
-/// typed `SmeltRecord<JsString, f64>` storage.
+/// list the static fields only. A class evaluated per call shares the statics
+/// of its own evaluation. A static method through an interface or a `Record`
+/// cast keeps working; a plain object at the same type is the near-miss. Type
+/// preservation, on the same source: the views are structs of `f64` fields.
 #[test]
 fn class_value_shares_statics() -> TestResult {
     let program = verified_program("class_value_shares_statics", &[])?;
-    for expected in [
-        "let mut o: SmeltRecord<JsString, f64>",
-        "let mut s: SmeltRecord<JsString, f64>",
-        "smelt_class_statics_view(",
-    ] {
-        ensure(
-            program.contains(expected),
-            format!("missing `{expected}`:\n{program}"),
-        )?;
-    }
-    Ok(())
+    ensure_eq(
+        &struct_fields_of(&program, "o")?,
+        &"version: f64,",
+        "the fields of `o`",
+    )?;
+    ensure_eq(
+        &struct_fields_of(&program, "s")?,
+        &"version: f64,\n    extra: f64,",
+        "the fields of `s`",
+    )?;
+    ensure(
+        program.contains("impl SmeltRecord") && program.contains(" for ConfigSmeltStaticSide {"),
+        "`o` views the statics of `Config`",
+    )
 }
 
 /// A class in a `for (let ..)` body that reads the head binding, in a body

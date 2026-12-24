@@ -399,7 +399,7 @@ impl FunctionEmitter<'_> {
             _ => (dest_ty, false),
         };
 
-        let callee_text = self.operand_expr(callee)?;
+        let callee_text = self.optional_callee_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
         let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
             let raw_call = if unwrap_errors {

@@ -654,6 +654,7 @@ impl ModuleBuilder<'_> {
                         record_ty = Some(final_source_ty);
                     } else if self.object_spread_source_needs_unknown_record(final_source_ty) {
                         erased_spread_requires_unknown_record = true;
+                        source = self.inspected_value(body, source);
                     }
                     sources.push(source);
                 }
@@ -793,6 +794,16 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let field_ty = field_ty.ok()?;
+        // A union with an arm that is erased, or that lacks the property, says
+        // nothing of it: the property has its own type.
+        let types = &self.ctx.krate.types;
+        let erased = |ty: smelt_hir::TypeId| types.get(ty) == Some(&Type::Unknown);
+        let answers_erased = erased(field_ty)
+            || matches!(types.get(field_ty), Some(Type::Union(arms)) if arms.iter().any(|arm| erased(*arm)));
+        if answers_erased && matches!(types.get(hint), Some(Type::Union(_))) {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly
@@ -1297,8 +1308,12 @@ impl ModuleBuilder<'_> {
     /// `hasMany`). HIR stores literal-typed fields as their primitive, so the
     /// literal values come from the interface's recorded
     /// [`smelt_hir::FieldDecodeFacts`]. A hand port builds the matching
-    /// variant directly; anything other than exactly one fitting arm declines
-    /// and keeps the record path.
+    /// variant directly. A literal that is a value of several arms (`{}` for
+    /// `{ width?: W } | { height?: H }`) is built as the arm declaring the most
+    /// properties, the first of them on a tie: every arm describes it. A
+    /// literal is no instance of a class whose members it has too: beside `A`,
+    /// `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`. No fitting arm
+    /// declines and keeps the record path.
     fn contextual_union_record_literal_member(
         &mut self,
         members: &[smelt_hir::TypeId],
@@ -1319,7 +1334,8 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
-        let mut fitting = Vec::new();
+        let mut fitting: Option<(usize, smelt_hir::TypeId)> = None;
+        let mut classes = Vec::new();
         for member in &flat {
             if !matches!(self.ctx.krate.types.get(*member), Some(Type::Class { .. })) {
                 continue;
@@ -1328,22 +1344,31 @@ impl ModuleBuilder<'_> {
                 && self.record_literal_keys_declared(*member, entries, body)
                 && let Some(fit) = self.contextual_record_literal_member(*member, entries, body)
             {
-                fitting.push(fit);
+                if matches!(self.ctx.krate.types.get(fit), Some(Type::Class { name, .. })
+                    if self.is_program_class(*name))
+                {
+                    classes.push(fit);
+                    continue;
+                }
+                let declared = self.record_property_count(*member);
+                if fitting.is_none_or(|(most, _)| declared > most) {
+                    fitting = Some((declared, fit));
+                }
             }
         }
-        // A literal is no instance of a class whose members it has too: beside
-        // `A`, `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`.
-        let records: Vec<_> = fitting
-            .iter()
-            .copied()
-            .filter(|fit| {
-                !matches!(self.ctx.krate.types.get(*fit), Some(Type::Class { name, .. })
-                    if self.is_program_class(*name))
-            })
-            .collect();
-        match (records.as_slice(), fitting.as_slice()) {
-            ([single], _) | ([], [single]) => Some(*single),
+        fitting.map(|(_, fit)| fit).or(match classes.as_slice() {
+            [class] => Some(*class),
             _ => None,
+        })
+    }
+
+    /// How many properties the interface `member` declares itself.
+    fn record_property_count(&self, member: smelt_hir::TypeId) -> usize {
+        match self.ctx.krate.types.get(member) {
+            Some(Type::Class { name, .. }) => self
+                .find_interface(*name)
+                .map_or(0, |interface| interface.fields.len()),
+            _ => 0,
         }
     }
 
@@ -1573,8 +1598,37 @@ impl ModuleBuilder<'_> {
         if self.function_value_adapts_generator_to(actual, expected) {
             return true;
         }
-        self.contextual_record_literal_fields(actual).is_some()
-            && self.contextual_record_literal_fields(expected).is_some()
+        self.is_record_beside_dictionary(actual, expected)
+            || self.contextual_record_literal_fields(actual).is_some()
+                && self.contextual_record_literal_fields(expected).is_some()
+    }
+
+    /// Whether a value of one of the two types is the same object at the
+    /// other: a record and a dictionary that holds each of its fields
+    /// (`{ a: number }` and `Record<string, number>`), or lists of them, which
+    /// the backend views as one list (`list_links::shares_elements`).
+    fn is_record_beside_dictionary(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, key, value) = match (types.get(actual), types.get(expected)) {
+            (Some(Type::List(actual)), Some(Type::List(expected))) => {
+                return self.is_record_beside_dictionary(*actual, *expected);
+            }
+            (Some(Type::Class { .. }), Some(Type::Dict(key, value))) => (actual, key, value),
+            (Some(Type::Dict(key, value)), Some(Type::Class { .. })) => (expected, key, value),
+            _ => return false,
+        };
+        matches!(types.get(*key), Some(Type::String))
+            && self
+                .contextual_record_literal_fields(record)
+                .is_some_and(|fields| {
+                    fields.iter().all(|field| {
+                        field.ty == *value || matches!(types.get(*value), Some(Type::Unknown))
+                    })
+                })
     }
 
     /// Collect fields that direct record-literal emission must initialize.

@@ -48,6 +48,7 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         if let Some(path) = self.namespace_class_path(target) {
             let class = self.resolve_type_reference_symbol(&path);
@@ -468,6 +469,7 @@ impl ModuleBuilder<'_> {
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
             self.keyed_read_as_lookup(value, body);
+            let value = self.inspected_value(body, value);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
             if matches!(
@@ -553,6 +555,7 @@ impl ModuleBuilder<'_> {
         };
         let value = self.expression(&unary.argument, body)?;
         self.keyed_read_as_lookup(value, body);
+        let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // A `null` (or a `T | null` holding it) is an `"object"`: the absent
@@ -989,7 +992,7 @@ impl ModuleBuilder<'_> {
             {
                 *erased
             }
-            _ => value,
+            _ => self.inspected_value(body, value),
         };
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // An optional whose type admits only `null` is never `undefined`, so a
@@ -1224,6 +1227,12 @@ impl ModuleBuilder<'_> {
             // declarations/containers whose storage type requires `never`
             // remain rejected by their declaration and literal checks.
             return self.expression(expression, body);
+        }
+        // A literal without a property the type requires is no such record yet
+        // (`lowering::assertion_views`): it stays the object it is, and the
+        // slot it fills decides whether it needs the missing property.
+        if self.is_incomplete_literal(expression, asserted) {
+            return self.expression(peel(expression, Wrappers::Casts), body);
         }
         let asserted = slot
             .filter(|slot| {
