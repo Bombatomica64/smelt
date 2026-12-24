@@ -46,8 +46,8 @@ enum SmeltSlotPlaces<T> {
 /// apart for one word.
 #[derive(Clone)]
 struct SmeltMovedSlots<T> {
-    //~ The values while some slot is a hole; empty when there is none, and
-    //~ then `SmeltSlots::values` holds them. The last slot is never a hole.
+    //~ The values while some slot is a hole, `SmeltSlots::values` being empty
+    //~ then; empty when there is none. The last slot is never a hole.
     holed: Vec<Option<T>>,
     //~ How many slots of `holed` hold a value.
     live: usize,
@@ -159,17 +159,22 @@ impl<T> SmeltSlots<T> {
     #[inline]
     fn holed_mut(&mut self) -> Option<&mut SmeltMovedSlots<T>> { match &mut self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => Some(moved), _ => None } }
     //~ How many values are held.
+    //~
+    //~ Here and below, `values` holding anything says that no slot is a hole,
+    //~ so the common case looks at nothing else.
     #[inline]
-    fn len(&self) -> usize { self.holed().map_or(self.values.len(), |moved| moved.live) }
+    fn len(&self) -> usize { match self.values.len() { 0 => self.holed().map_or(0, |moved| moved.live), held => held } }
     #[inline]
     fn is_empty(&self) -> bool { self.len() == 0 }
     //~ How many slots there are, holes included: the slot `push` fills next.
     #[inline]
-    fn slot_count(&self) -> usize { self.holed().map_or(self.values.len(), |moved| moved.holed.len()) }
+    fn slot_count(&self) -> usize { match self.values.len() { 0 => self.holed().map_or(0, |moved| moved.holed.len()), held => held } }
     #[inline]
-    fn get(&self, slot: usize) -> Option<&T> { match self.holed() { None => self.values.get(slot), Some(moved) => moved.holed.get(slot)?.as_ref() } }
+    fn get(&self, slot: usize) -> Option<&T> { match self.values.get(slot) { None => self.holed_value(slot), value => value } }
+    #[cold]
+    fn holed_value(&self, slot: usize) -> Option<&T> { self.holed()?.holed.get(slot)?.as_ref() }
     #[inline]
-    fn get_mut(&mut self, slot: usize) -> Option<&mut T> { match &mut self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.get_mut(slot)?.as_mut(), _ => self.values.get_mut(slot) } }
+    fn get_mut(&mut self, slot: usize) -> Option<&mut T> { if self.values.is_empty() { self.holed_mut()?.holed.get_mut(slot)?.as_mut() } else { self.values.get_mut(slot) } }
     fn last_value(&self) -> Option<&T> { self.get(self.slot_count().checked_sub(1)?) }
     //~ The values in order. Without a hole the second half is empty, and with
     //~ one the first is.
@@ -179,9 +184,11 @@ impl<T> SmeltSlots<T> {
         let holed = match &mut self.places { SmeltSlotPlaces::Far(moved) => Some(moved.holed.iter_mut().flatten()), SmeltSlotPlaces::Near { .. } => None };
         self.values.iter_mut().chain(holed.into_iter().flatten())
     }
+    //~ `read` of every value, in order.
+    fn collect_with<R>(&self, read: impl FnMut(&T) -> R) -> Vec<R> { match self.holed() { None => self.values.iter().map(read).collect(), Some(moved) => moved.holed.iter().flatten().map(read).collect() } }
     //~ The slot of the first value `matches` accepts.
     #[inline]
-    fn find_slot(&self, mut matches: impl FnMut(&T) -> bool) -> Option<usize> { match self.holed() { None => self.values.iter().position(matches), Some(moved) => moved.holed.iter().position(|value| value.as_ref().is_some_and(&mut matches)) } }
+    fn find_slot(&self, mut matches: impl FnMut(&T) -> bool) -> Option<usize> { match self.values.iter().position(&mut matches) { None if self.values.is_empty() => self.holed()?.holed.iter().position(|value| value.as_ref().is_some_and(&mut matches)), found => found } }
     fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
     fn into_vec(self) -> Vec<T> { match self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
 
@@ -257,25 +264,28 @@ impl<T> SmeltSlots<T> {
     //~ values, read again at every step.
     #[inline]
     fn end(&self) -> usize { self.places.end(self.values.len()) }
-    //~ The position of the first value at or after `from`, else `end()`.
+    //~ The position of the first value at or after `from`, else `end()`. A loop
+    //~ asks from the position after one that held a value, so never past `end()`.
     #[inline]
     fn next_position(&self, from: usize) -> usize {
         match &self.places {
-            SmeltSlotPlaces::Near { first, kept: 0 } => from.max(*first).min(first + self.values.len()),
+            SmeltSlotPlaces::Near { first, kept: 0 } => from.max(*first),
             SmeltSlotPlaces::Near { first, kept } => {
                 let from = from.saturating_sub(*first).min(smelt_top_slot(*kept));
                 first + from + (kept >> from).trailing_zeros() as usize
             }
-            SmeltSlotPlaces::Far(moved) => {
-                let count = self.slot_count();
-                let mut slot = moved.slot(from, count);
-                if !moved.holed.is_empty() {
-                    slot = slot.max(moved.leading);
-                    while moved.holed.get(slot).is_some_and(Option::is_none) { slot += 1; }
-                }
-                if slot < count { moved.position(slot) } else { moved.end }
-            }
+            SmeltSlotPlaces::Far(moved) => self.next_far_position(moved, from),
         }
+    }
+    #[cold]
+    fn next_far_position(&self, moved: &SmeltMovedSlots<T>, from: usize) -> usize {
+        let count = self.slot_count();
+        let mut slot = moved.slot(from, count);
+        if !moved.holed.is_empty() {
+            slot = slot.max(moved.leading);
+            while moved.holed.get(slot).is_some_and(Option::is_none) { slot += 1; }
+        }
+        if slot < count { moved.position(slot) } else { moved.end }
     }
     //~ The value at a position `next_position` answered.
     #[inline]
@@ -283,9 +293,11 @@ impl<T> SmeltSlots<T> {
         match &self.places {
             SmeltSlotPlaces::Near { first, kept: 0 } => self.values.get(position.checked_sub(*first)?),
             SmeltSlotPlaces::Near { first, kept } => self.values.get((kept & !(u64::MAX << position.checked_sub(*first).filter(|bit| *bit < 64)?)).count_ones() as usize),
-            SmeltSlotPlaces::Far(moved) => self.get(moved.slot(position, self.slot_count())),
+            SmeltSlotPlaces::Far(moved) => self.far_value(moved, position),
         }
     }
+    #[cold]
+    fn far_value(&self, moved: &SmeltMovedSlots<T>, position: usize) -> Option<&T> { self.get(moved.slot(position, self.slot_count())) }
 }
 
 impl<T> Default for SmeltSlots<T> { fn default() -> Self { Self::new() } }

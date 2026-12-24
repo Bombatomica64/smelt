@@ -151,14 +151,19 @@ impl<K, V> SmeltJsMap<K, V> {
     //~ the key, value or entry at a position that answered. All are read live,
     //~ and a position outlives any removal (`SmeltSlots`).
     #[allow(dead_code)]
+    #[inline]
     fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.

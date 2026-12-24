@@ -67,7 +67,7 @@ impl FunctionEmitter<'_> {
         // JS `Set.prototype.has` semantics — rather than `HashSet`'s structural
         // `Eq`.
         Ok({
-            let receiver = self.operand_expr(set)?;
+            let receiver = self.operand_borrow_expr(set)?;
             receiver.postfix(format!(
                 ".contains({})",
                 self.shared_reference_argument_expr(item, item_ty)?

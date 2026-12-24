@@ -292,12 +292,16 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, f
 impl<T> SmeltJsSet<T> {
     //~ The positions of the members, read live (see `SmeltJsMap::smelt_end`).
     #[allow(dead_code)]
+    #[inline]
     fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
     #[allow(dead_code)]
+    #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     //~ Build an empty set that keeps a caller-supplied JavaScript object identity.
