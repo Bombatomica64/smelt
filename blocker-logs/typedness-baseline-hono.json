@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13652,
+      "concrete": 13655,
       "generic": 315,
-      "erased": 4013
+      "erased": 4010
     },
     "reads": {
-      "concrete": 2173,
+      "concrete": 2176,
       "generic": 115,
-      "erased": 690
+      "erased": 687
     },
     "calls": {
-      "concrete": 2065,
+      "concrete": 2066,
       "generic": 19,
-      "erased": 1493
+      "erased": 1492
     }
   },
   "test_files": [
@@ -183,19 +183,19 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 260,
+        "concrete": 263,
         "generic": 51,
-        "erased": 102
+        "erased": 99
       },
       "reads": {
-        "concrete": 59,
+        "concrete": 62,
         "generic": 7,
-        "erased": 62
+        "erased": 59
       },
       "calls": {
-        "concrete": 35,
+        "concrete": 36,
         "generic": 7,
-        "erased": 18
+        "erased": 17
       }
     },
     "src/hono.ts": {

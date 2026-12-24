@@ -5849,7 +5849,6 @@ fn main() {
     full.0.borrow_mut().params = _smelt_tmp_37;
     _smelt_tmp_38 = full.0.borrow().params.clone();
     _smelt_tmp_38.insert(JsString::from("k"), JsString::from("v"));
-    full.0.borrow_mut().params = _smelt_tmp_38;
     _smelt_tmp_39 = full.0.borrow().params.clone().get(&JsString::from("k"));
     let _ = { println!("{} {} {}", full.0.borrow().handler.clone(), smelt_console_number(full.0.borrow().score.clone()), match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return;
@@ -5867,7 +5866,6 @@ impl Table {
     let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: handler, score: score })));
     let _smelt_tmp_6: SmeltRecord<JsString, HandlerSet> = SmeltRecord::from([(method, _smelt_tmp_5)]);
     let _smelt_tmp_7: f64 = { let smelt_push_item = _smelt_tmp_6; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
-    self.0.borrow_mut().methods = Into::<SmeltList<_>>::into(_smelt_tmp_4);
     return;
     }
     fn lookup(&self, method: JsString) -> SmeltList<JsString> {

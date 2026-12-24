@@ -85,6 +85,35 @@ fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
     )
 }
 
+/// Rule: object literals written directly as the arguments of one call are held
+/// at one type for its one `T`, the elements of an array argument included.
+///
+/// Behaviour, against Node: the lists hold what the calls put in them. Type
+/// preservation: no call of `put` erases its arguments.
+#[test]
+fn the_literals_of_one_call_share_its_type_parameter() -> TestResult {
+    let program = verified_program("literals_at_one_type_parameter", &[])?;
+    ensure(
+        !program.contains("put(&mut smelt_mut_arg_0"),
+        "`put` takes each list as it is",
+    )
+}
+
+/// Rule: a generic record at other type arguments than it was made at, which no
+/// converting view reaches (one of its properties is a function over a type
+/// parameter), has its fields converted.
+///
+/// Behaviour, against Node: the kept record answers as the one it was made
+/// from. Type preservation: the list holds `Matcher`s, not erased values.
+#[test]
+fn a_record_is_kept_at_other_type_arguments() -> TestResult {
+    let program = verified_program("record_at_other_arguments", &[])?;
+    ensure(
+        program.contains("let mut some: Vec<Matcher<"),
+        "the kept records stay typed",
+    )
+}
+
 /// The one place this differs from Node: a read at the property's own type
 /// throws a catchable `TypeError`, where JavaScript hands the string on as the
 /// `number` the type says it is.

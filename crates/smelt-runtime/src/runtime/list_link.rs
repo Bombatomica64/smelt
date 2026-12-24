@@ -279,21 +279,33 @@ type SmeltListConvert<S, D> = ::std::rc::Rc<dyn Fn(S) -> Result<D, SmeltPanic>>;
 //~ How a step that converts elements is run (`smelt_list_typed_step`).
 type SmeltListRun = fn(&dyn Fn() -> SmeltListStep) -> SmeltListStep;
 
+//~ What a step does once `target` holds the elements it took: `(taken, source, from, index)`,
+//~ where `taken[from..]` and `taken[index]` are the ones it converted.
+type SmeltListSettled<S, D> = ::std::rc::Rc<dyn Fn(&[D], &::std::cell::RefCell<Vec<S>>, usize, usize)>;
+
 /// The steps that carry `source`'s elements into `target`: `source`'s `mirror`
 /// and `target`'s `pull`.
-fn smelt_list_steps<S: Clone + 'static, D: 'static>(source: &::std::rc::Rc<::std::cell::RefCell<Vec<S>>>, target: &::std::rc::Rc<::std::cell::RefCell<Vec<D>>>, convert: SmeltListConvert<S, D>, run: SmeltListRun) -> (::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>, ::std::rc::Rc<dyn Fn() -> SmeltListStep>) {
+fn smelt_list_steps<S: Clone + 'static, D: 'static>(source: &::std::rc::Rc<::std::cell::RefCell<Vec<S>>>, target: &::std::rc::Rc<::std::cell::RefCell<Vec<D>>>, convert: SmeltListConvert<S, D>, settled: SmeltListSettled<S, D>, run: SmeltListRun) -> (::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>, ::std::rc::Rc<dyn Fn() -> SmeltListStep>) {
     let (source_weak, target_weak) = (::std::rc::Rc::downgrade(source), ::std::rc::Rc::downgrade(target));
-    let mirror = { let (source_weak, target_weak, convert) = (source_weak.clone(), target_weak.clone(), ::std::rc::Rc::clone(&convert)); move |index: usize| {
+    let mirror = { let (source_weak, target_weak, convert, settled) = (source_weak.clone(), target_weak.clone(), ::std::rc::Rc::clone(&convert), ::std::rc::Rc::clone(&settled)); move |index: usize| {
         let (Some(source), Some(target)) = (source_weak.upgrade(), target_weak.upgrade()) else { return SmeltListStep::Gone };
-        run(&|| { let (Ok(source), Ok(mut target)) = (source.try_borrow(), target.try_borrow_mut()) else { return SmeltListStep::Busy }; smelt_list_mirror_into(&source, &mut target, index, &*convert) })
+        run(&|| {
+            let (Ok(items), Ok(mut target)) = (source.try_borrow(), target.try_borrow_mut()) else { return SmeltListStep::Busy };
+            let held = target.len();
+            let step = smelt_list_mirror_into(&items, &mut target, index, &*convert);
+            drop(items);
+            if matches!(step, SmeltListStep::Done) { settled(&target, &source, held, index); }
+            step
+        })
     } };
     let pull = move || {
         let (Some(source), Some(target)) = (source_weak.upgrade(), target_weak.upgrade()) else { return SmeltListStep::Gone };
         run(&|| {
-            let Ok(source) = source.try_borrow() else { return SmeltListStep::Busy };
-            let mut values = Vec::with_capacity(source.len());
-            for value in source.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
-            let Ok(replaced) = target.try_borrow_mut().map(|mut target| ::std::mem::replace(&mut *target, values)) else { return SmeltListStep::Busy };
+            let Ok(items) = source.try_borrow() else { return SmeltListStep::Busy };
+            let mut values = Vec::with_capacity(items.len());
+            for value in items.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+            drop(items);
+            let Ok(replaced) = target.try_borrow_mut().map(|mut target| { settled(&values, &source, 0, 0); ::std::mem::replace(&mut *target, values) }) else { return SmeltListStep::Busy };
             drop(replaced);
             SmeltListStep::Done
         })
@@ -309,15 +321,16 @@ fn smelt_list_view<T: 'static>(links: &SmeltListLinkTable, address: usize, from:
 impl<S: Clone + 'static> SmeltList<S> {
     //~ This list at the element type `D`: the view the array already has at it,
     //~ or a new one linked to this list (see `smelt_list_sync`). `forward` and
-    //~ `back` convert one element each way; `run_back` runs a step of `back`.
-    fn linked_view<D: Clone + 'static>(self, forward: SmeltListConvert<S, D>, back: SmeltListConvert<D, S>, run_back: SmeltListRun) -> SmeltList<D> {
+    //~ `back` convert one element each way; `run_back` runs a step of `back`,
+    //~ and `settled` ends it.
+    fn linked_view<D: Clone + 'static>(self, forward: SmeltListConvert<S, D>, back: SmeltListConvert<D, S>, settled: SmeltListSettled<D, S>, run_back: SmeltListRun) -> SmeltList<D> {
         let own = self.storage();
         let address = smelt_list_address(&own);
         if let Some(existing) = SMELT_LIST_LINKS.with(|links| smelt_list_view(&links.borrow(), address, None)) { return SmeltList::with_storage(self.id(), existing); }
         let view = ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new()));
         let view_address = smelt_list_address(&view);
-        let (own_mirror, view_pull) = smelt_list_steps(&own, &view, forward, |step| step());
-        let (view_mirror, own_pull) = smelt_list_steps(&view, &own, back, run_back);
+        let (own_mirror, view_pull) = smelt_list_steps(&own, &view, forward, ::std::rc::Rc::new(|_, _, _, _| {}), |step| step());
+        let (view_mirror, own_pull) = smelt_list_steps(&view, &own, back, settled, run_back);
         match view_pull() { SmeltListStep::Foreign(error) => smelt_list_throw(error), SmeltListStep::Done | SmeltListStep::Busy | SmeltListStep::Gone => {} }
         let (own_any, view_any): (::std::rc::Rc<dyn ::std::any::Any>, ::std::rc::Rc<dyn ::std::any::Any>) = (::std::rc::Rc::clone(&own) as _, ::std::rc::Rc::clone(&view) as _);
         let state = ::std::rc::Rc::new(::std::cell::Cell::new(0));
@@ -345,7 +358,7 @@ impl<S: Clone + 'static> SmeltList<S> {
         let own: ::std::rc::Rc<dyn ::std::any::Any> = self.storage();
         match own.downcast() {
             Ok(same) => SmeltList::with_storage(self.id(), same),
-            Err(_) => self.linked_view(::std::rc::Rc::new(move |value| Ok(forward(value))), ::std::rc::Rc::new(move |value| Ok(back(value))), |step| step()),
+            Err(_) => self.linked_view(::std::rc::Rc::new(move |value| Ok(forward(value))), ::std::rc::Rc::new(move |value| Ok(back(value))), ::std::rc::Rc::new(|_, _, _, _| {}), |step| step()),
         }
     }
 }
@@ -391,11 +404,36 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     fn into_linked_unknown_list(self, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<SmeltUnknown> {
         let erase = ::std::rc::Rc::new(erase);
         let forward = { let erase = ::std::rc::Rc::clone(&erase); move |value| Ok(smelt_list_slot_unknown(value, &*erase)) };
+        let adopt = { let erase = ::std::rc::Rc::clone(&erase); move |typed: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize| smelt_list_adopt_slots(typed, erased, from, index, &*erase) };
         //~ Only a `number` has a value for a hole (`smelt_list_hole`).
         let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
         //~ One erased element at the typed element type, or the error when it does not round-trip.
         let narrow = move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } };
-        self.linked_view(::std::rc::Rc::new(forward), ::std::rc::Rc::new(narrow), |step| smelt_list_typed_step(step))
+        self.linked_view(::std::rc::Rc::new(forward), ::std::rc::Rc::new(narrow), ::std::rc::Rc::new(adopt), |step| smelt_list_typed_step(step))
+    }
+}
+
+/// `array` as a `SmeltList<T>`, when `T` is the erased value itself: the two
+/// hold the same elements, so the list shares the array's buffer.
+fn smelt_shared_list<T: 'static>(array: &SmeltArray) -> Option<SmeltList<T>> {
+    if ::std::any::TypeId::of::<T>() != ::std::any::TypeId::of::<SmeltUnknown>() { return None; }
+    (&SmeltList::<SmeltUnknown>::with_storage(array.id(), array.storage()) as &dyn ::std::any::Any).downcast_ref::<SmeltList<T>>().cloned()
+}
+
+/// Whether `array` is a view of a typed list, so a write through either is one write.
+fn smelt_array_is_view(array: &SmeltArray) -> bool {
+    /*@if live_arrays*/if array.live_view().is_some() { return true; } /*@end*/SMELT_LIST_LINKS.with(|links| links.borrow().contains_key(&(::std::rc::Rc::as_ptr(&array.values).cast::<()>() as usize)))
+}
+
+/// Make each array in `erased[from..]` and at `index` the view of the typed list
+/// `typed` now holds for it: converting an array code outside put there
+/// (`(rows as unknown[]).push([3, 4])`) made a list with a buffer of its own.
+/// A step is asked for by any use of either list, so `erased` may be under a read:
+/// then its arrays stay as they are, and hold what they held.
+fn smelt_list_adopt_slots<T: Clone + 'static>(typed: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize, erase: &impl Fn(T) -> SmeltUnknown) {
+    let Ok(mut slots) = erased.try_borrow_mut() else { return };
+    for at in (from..typed.len()).chain((index < from).then_some(index)) {
+        if let (Some(value), Some(slot)) = (typed.get(at), slots.get_mut(at)) && matches!(slot, SmeltUnknown::Array(_)) && let view @ SmeltUnknown::Array(_) = erase(value.clone()) && matches!(&view, SmeltUnknown::Array(array) if smelt_array_is_view(array)) { *slot = view; }
     }
 }
 

@@ -847,6 +847,10 @@ impl ModuleBuilder<'_> {
     /// treats the literal as an object of any keys (`pick`, `clone`, `blank`),
     /// and may answer one that lacks some, which a dictionary holds and a
     /// struct of required fields does not.
+    ///
+    /// An array of such objects at a `T[]` is of the same kind when the
+    /// signature takes a `T` itself as well (`put<T>(items: T[], x: T)`): the
+    /// call has one `T`, so its literals have one representation.
     fn literal_value_stands_alone(
         &mut self,
         argument: &ArgumentUse,
@@ -857,6 +861,14 @@ impl ModuleBuilder<'_> {
         };
         let one_value_type = self
             .checker_record_type(argument.value_start, argument.value_end)
+            .map(|held| match self.ctx.krate.types.get(held) {
+                Some(Type::List(item)) => *item,
+                Some(Type::Tuple(items)) => match items.split_first() {
+                    Some((first, rest)) if rest.iter().all(|item| item == first) => *first,
+                    _ => held,
+                },
+                _ => held,
+            })
             .is_some_and(|record| {
                 self.contextual_record_literal_fields(record)
                     .is_some_and(|fields| fields.is_empty())
@@ -864,12 +876,31 @@ impl ModuleBuilder<'_> {
             });
         one_value_type
             && signatures.iter().all(|signature| {
-                let Some(TsTypeKind::TypeParameter { name, .. }) =
-                    signature_parameter(facts, signature, argument.index)
+                let kind_at = |index| {
+                    signature_parameter(facts, signature, index)
                         .and_then(|slot| facts.types.get(slot))
                         .map(|ty| &ty.kind)
-                else {
-                    return false;
+                };
+                let name = match kind_at(argument.index) {
+                    Some(TsTypeKind::TypeParameter { name, .. }) => name,
+                    Some(TsTypeKind::Array { element, .. }) => {
+                        let Some(TsTypeKind::TypeParameter { name, .. }) =
+                            facts.types.get(*element).map(|ty| &ty.kind)
+                        else {
+                            return false;
+                        };
+                        let taken_itself = (0..signature.parameters.len()).any(|index| {
+                            matches!(
+                                kind_at(index),
+                                Some(TsTypeKind::TypeParameter { name: other, .. }) if other == name
+                            )
+                        });
+                        if !taken_itself {
+                            return false;
+                        }
+                        name
+                    }
+                    _ => return false,
                 };
                 let mut walked = HashSet::new();
                 !signature

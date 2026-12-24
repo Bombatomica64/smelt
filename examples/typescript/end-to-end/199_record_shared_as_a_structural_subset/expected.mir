@@ -32,12 +32,11 @@ fn main_ (FuncId(2)) -> None
     %9 temp: None
     %10 temp: SmeltRecord4accbc50f2f669fd
     %11 temp: Float
-    %12 temp: SmeltRecord4accbc50f2f669fd
-    %13 temp: None
-    %14 temp: Point
-    %15 temp: None
-    %16 temp: SmeltRecord4accbc50f2f669fd
-    %17 temp: None
+    %12 temp: None
+    %13 temp: Point
+    %14 temp: None
+    %15 temp: SmeltRecord4accbc50f2f669fd
+    %16 temp: None
   bb0:
     %0 = {"x": 1.0, "y": 2.0}
     %4 = call fn0(copy %0) -> bb1
@@ -56,14 +55,13 @@ fn main_ (FuncId(2)) -> None
     %10 = global_get #0
     %11 = copy %10.field1 + 2.0
     %10.field1 = move %11
-    %12 = global_set #0 = move %10
-    %13 = call @console_log(copy %0.field1) -> bb6
+    %12 = call @console_log(copy %0.field1) -> bb6
   bb6:
     %2 = {"x": 100.0, "y": 0.0}
-    %15 = call fn0(copy %2) -> bb7
+    %14 = call fn0(copy %2) -> bb7
   bb7:
-    %16 = global_get #0
-    %17 = call @console_log(copy %2.field1, copy %0.field1, copy %16.field1) -> bb8
+    %15 = global_get #0
+    %16 = call @console_log(copy %2.field1, copy %0.field1, copy %15.field1) -> bb8
   bb8:
     return undefined
 

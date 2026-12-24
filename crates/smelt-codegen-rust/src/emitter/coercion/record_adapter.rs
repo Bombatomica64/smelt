@@ -69,8 +69,12 @@ impl FunctionEmitter<'_> {
         // target's reference-class type, cloning the handle is the correct
         // adaptation: it shares the same underlying cell, matching JavaScript
         // reference identity. (Cross-type adaptation into a reference class is
-        // not modeled here and falls through to `None`.)
+        // not modeled here and falls through to `None`.) A record at other type
+        // arguments than its cell has is another Rust type, so its handle
+        // cannot be the target's: with no converting view of it either (a
+        // callable over a type parameter has none), the fields are converted.
         if self.is_reference_class_type(target)
+            && (binds || !self.is_record_at_other_arguments(source, target, &spelled)?)
             && matches!(
                 (self.mir.types.get(source), self.mir.types.get(target)),
                 (Some(Type::Class { name: src_name, .. }), Some(Type::Class { name: tgt_name, .. })) if src_name == tgt_name
@@ -91,6 +95,37 @@ impl FunctionEmitter<'_> {
             return Ok(Some(view));
         }
         Ok(None)
+    }
+
+    /// Whether `source` and `target` are one object type at type arguments that
+    /// are two Rust types, `spelled` being the type parameters they may name.
+    fn is_record_at_other_arguments(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<bool, EmitError> {
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(false);
+        };
+        if from != to || args.is_empty() || self.mir.has_class(*from) {
+            return Ok(false);
+        }
+        let text = |ty| {
+            Self::type_text_for_with_scoped_type_params(
+                self.mir,
+                self.context,
+                ty,
+                &TypeSubstitution::lexical(spelled),
+            )
+        };
+        let (held, wanted) = (text(source)?, text(target)?);
+        Ok(held != wanted
+            && ![&held, &wanted]
+                .into_iter()
+                .any(|text| crate::class_widening::renders_placeholder(text)))
     }
 
     /// Emits a field-wise adapter between structurally compatible record types.
