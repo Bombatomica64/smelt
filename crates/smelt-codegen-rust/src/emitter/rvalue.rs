@@ -951,6 +951,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),
                     ),
                     *count,
+                    None,
                 );
                 // Taken in place into an erased local, the items are an erased
                 // array (same identity as the list just built).

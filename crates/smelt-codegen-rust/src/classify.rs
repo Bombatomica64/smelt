@@ -1526,6 +1526,49 @@ pub(crate) fn for_each_operand_flow(
     }
 }
 
+/// Call `flow(source, slot)` for every value a body hands to a slot, and every
+/// value it asserts to another type, where one of the two may be erased:
+/// `source` is `None` for a member or element of an erased value (`erased`).
+pub(crate) fn for_each_erased_flow(
+    mir: &Mir,
+    erased: &impl Fn(smelt_hir::TypeId) -> bool,
+    mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
+) {
+    for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
+    let functions = mir
+        .functions
+        .iter()
+        .map(|body| (&body.locals, &body.blocks, body.return_ty));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|body| (&body.locals, &body.blocks, body.return_ty));
+    for (locals, blocks, return_ty) in functions.chain(closures) {
+        let member_of_erased = |operand: &Operand| {
+            matches!(
+                operand,
+                Operand::Copy(Place::Field { base, .. } | Place::Index { base, .. })
+                | Operand::Move(Place::Field { base, .. } | Place::Index { base, .. })
+                    if declared_local_type(locals, *base).is_some_and(erased)
+            )
+        };
+        for_each_operand_flow(mir, (locals, blocks), return_ty, true, |operand, slot, _| {
+            if member_of_erased(operand) {
+                flow(None, slot);
+            }
+        });
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            if let Statement::Assign {
+                value: Rvalue::UnknownCast { target, .. },
+                ..
+            } = statement
+            {
+                flow(None, *target);
+            }
+        }
+    }
+}
+
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
 /// [`for_each_value_flow_into_parts`] (`parts` on).
 fn scan_value_flows(

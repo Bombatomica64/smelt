@@ -378,7 +378,7 @@ return { let smelt_l: SmeltList<_> = values.clone().into(); smelt_l.into_linked_
 /// A typed list passed to a generic that keeps `T` erased is linked, not
 /// copied: by value (the callee keeps it), through the `&mut` adapter (no
 /// write-back, the callee writes the caller's array), and handed back typed
-/// through the link (`smelt_narrow_linked_list`). Requirement
+/// through the link (`smelt_typed_array_list`). Requirement
 /// (`crate::list_links`, "Erased generics"): the caller's list keeps its
 /// element type, and the callee its erased `T[]`.
 #[test]
@@ -405,7 +405,7 @@ export function main(): number {
         "fn keep(items: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>",
         "fn grow(mut items: &mut SmeltList<SmeltUnknown>, extra: SmeltUnknown)",
         "smelt_l.into_linked_unknown_list(\"number\", |smelt_value| SmeltUnknown::Number(smelt_value as f64))",
-        "smelt_narrow_linked_list(",
+        "smelt_typed_array_list(",
         "fn smelt_list_sync<T>",
     ] {
         assert!(
@@ -440,7 +440,7 @@ export function main(): number {
         "smelt_list_sync",
         ".push_item(",
         "into_linked_",
-        "smelt_narrow_linked_list",
+        "smelt_typed_array_list",
         "SmeltListLinkEnd",
     ] {
         assert!(

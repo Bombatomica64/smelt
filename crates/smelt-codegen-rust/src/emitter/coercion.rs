@@ -29,7 +29,7 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
-pub(in crate::emitter) use extract::erased_to_bounded_list_expr;
+pub(in crate::emitter) use extract::{ErasedArrayLink, erased_to_bounded_list_expr};
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
 use smelt_hir::FunctionType;
 
@@ -1077,13 +1077,14 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)"))))
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
                     &RustExpr::path("smelt_ch"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                 ))
             }
             Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
@@ -1093,6 +1094,7 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
                     &RustExpr::chain("smelt_ch.to_string()"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                 ))
             }
             Some(Type::List(item)) => {
@@ -1114,7 +1116,7 @@ impl FunctionEmitter<'_> {
                         scope,
                     )?,
                 };
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.erased_array_link(*item, scope)?.as_ref()));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {

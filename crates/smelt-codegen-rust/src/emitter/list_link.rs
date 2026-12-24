@@ -58,17 +58,48 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(source_item)
     }
 
-    /// Whether a list of type `source`, rendered in the emitted item's own
-    /// scope, converted to a list of `target_item`s is narrowed back through
-    /// its link (`smelt_narrow_linked_list`): the program carries
-    /// links, `source`'s element renders erased, and the target element is one
-    /// a link carries. An erased list that no typed list is linked to converts
-    /// element by element, as it always did.
-    pub(super) fn narrows_list_through_link(&self, source: TypeId, target_item: TypeId) -> bool {
-        self.context.demand().has(Need::ListLinks)
-            && self.links_element(target_item)
-            && self.list_items_are_erased(source, &self.render_scope())
-            && self.list_erases_live(target_item)
+    /// How an erased array is read at the element type `item` as the same
+    /// array (`crate::list_links`, "Erased arrays read at a type"): the program
+    /// carries links and `item` is one a link carries. `None` copies.
+    pub(super) fn erased_array_link(
+        &self,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
+        if !self.context.demand().has(Need::ListLinks)
+            || !self.links_element(item)
+            || !self.list_erases_live(item)
+        {
+            return Ok(None);
+        }
+        Ok(Some(coercion::ErasedArrayLink {
+            expected: self.js_type_name(item),
+            erase: self.list_element_at(item, self.type_id(Type::Unknown)?, scope)?,
+        }))
+    }
+
+    /// The erased-element list `list`, of type `source` in the emitted item's
+    /// own scope, at the element type `target_item`, whose items `item` (an
+    /// expression of `smelt_value`) converts. `None` when no link carries it.
+    pub(super) fn narrowed_erased_list(
+        &self,
+        list: &RustExpr,
+        (source, target_item): (TypeId, TypeId),
+        item: &RustExpr,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.list_items_are_erased(source, &self.render_scope()) {
+            return Ok(None);
+        }
+        Ok(self.erased_array_link(target_item, scope)?.map(|link| {
+            RustExpr::atom(link.list_expr(
+                &format!(
+                    "&SmeltArray::from(Into::<SmeltList<SmeltUnknown>>::into({}))",
+                    list.delimited()
+                ),
+                item.as_str(),
+            ))
+        }))
     }
 
     /// The list `list` of `source_item`s at a list slot of `target_item`s,

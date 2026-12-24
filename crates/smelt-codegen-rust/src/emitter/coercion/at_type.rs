@@ -629,8 +629,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(*source_item, target, scope) {
                 return Ok(self.linked_list(&op, *source_item, &value_text));
             }
-            if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
+            if let Some(linked) = self.narrowed_erased_list(
+                &op,
+                (self.operand_ty(operand)?, *target_item),
+                &value_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) =
                 self.linked_record_list(&op, (*source_item, *target_item), &value_text)?
@@ -1004,11 +1009,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(source_item, target, scope) {
                 return Ok(self.linked_list(&smelt_owned_value, source_item, &element_text));
             }
-            if self.narrows_list_through_link(source, target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(
-                    &smelt_owned_value,
-                    &element_text,
-                ));
+            if let Some(linked) = self.narrowed_erased_list(
+                &smelt_owned_value,
+                (source, target_item),
+                &element_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) = self.linked_record_list(
                 &smelt_owned_value,
