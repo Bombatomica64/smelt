@@ -1,6 +1,8 @@
 //! Type-level declarations: type aliases, interfaces, type namespaces and the
 //! structural members they share.
 
+use std::collections::HashMap;
+
 use crate::SmeltError;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::state::interface_registry::LoweredInterface;
@@ -266,6 +268,7 @@ impl ModuleBuilder<'_> {
         let mut declared = StructuralMembers::default();
 
         let mut heritage_refs = Vec::new();
+        let mut slots = HashMap::new();
         let result = (|| {
             for heritage in &interface.extends {
                 let (parent_name, parent_args) = self.interface_heritage(heritage)?;
@@ -292,7 +295,7 @@ impl ModuleBuilder<'_> {
                 // Parents whose members contradict each other are an interface
                 // still: its own declarations settle them.
                 let span = self.span(heritage.span.start, heritage.span.end);
-                self.inherit_members(&mut declared, parent_name, &parent_args, span)?;
+                self.inherit_members((&mut declared, &mut slots), parent_name, &parent_args, span)?;
             }
 
             self.lower_structural_members(&interface.body.body, &mut declared)

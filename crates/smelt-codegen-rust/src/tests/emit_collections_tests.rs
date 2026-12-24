@@ -494,7 +494,7 @@ fn ambient_binding_reads_the_global_object_member() {
         r"
 type A = { locale?: unknown };
 type B = { weekStartsOn?: number };
-type DefaultOptions = A & B;
+type DefaultOptions = A & B & Record<string, unknown>;
 
 declare const defaultOptions: DefaultOptions;
 
@@ -1236,7 +1236,7 @@ fn erased_object_field_list_alias_push_still_converts_concrete_elements() {
     // `SmeltUnknown`, never on a library or a spelling.
     let source = source_for(
         r"
-type Holder = { items: string[] } & { other: unknown };
+type Holder = { items: string[] } & Record<string, unknown>;
 function record(holder: Holder, value: string): void {
   const items = holder.items;
   items.push(value);

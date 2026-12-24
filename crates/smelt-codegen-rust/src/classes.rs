@@ -1040,6 +1040,12 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     fields
 }
 
+/// The field `name` of [`effective_interface_fields`], without the others: a
+/// literal asks for each of its properties.
+pub(crate) fn interface_field(interface: &MirInterface, name: Symbol) -> Option<&MirField> {
+    interface.fields.iter().rfind(|field| field.name == name)
+}
+
 /// The name of the copy of the ancestor method `function` that a `super` call
 /// reaches on a subclass, whose own method of that name is the override.
 ///

@@ -34,6 +34,7 @@
 //! named by its declaration (`crate::recursive_aliases`).
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use oxc::ast::ast::{TSIntersectionType, TSType};
@@ -241,12 +242,13 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<StructuralMembers>, SmeltError> {
         let span = self.span(0, 0);
         let mut members = StructuralMembers::default();
+        let mut slots = HashMap::new();
         for record in records {
             let Some(Type::Class { name, args }) = self.ctx.krate.types.get(*record).cloned()
             else {
                 continue;
             };
-            if !self.inherit_members(&mut members, name, &args, span)? {
+            if !self.inherit_members((&mut members, &mut slots), name, &args, span)? {
                 return Ok(None);
             }
         }
@@ -257,10 +259,11 @@ impl ModuleBuilder<'_> {
     /// parameters bound to `args`: what `extends` does, and an intersection.
     ///
     /// A member there already keeps its place and takes the intersection of both
-    /// types. `false` when that leaves the whole object no value.
+    /// types. `slots` has the place of each: a search per member makes a long
+    /// `extends` chain cubic. `false` when that leaves the whole object no value.
     pub(in crate::lowering) fn inherit_members(
         &mut self,
-        members: &mut StructuralMembers,
+        (members, slots): (&mut StructuralMembers, &mut HashMap<Symbol, usize>),
         parent: Symbol,
         args: &[TypeId],
         span: Span,
@@ -271,15 +274,12 @@ impl ModuleBuilder<'_> {
         let substitutions = self.type_argument_substitution(&interface.type_params, args, span)?;
         let mut is_possible = true;
         // The members that are in the result as this parent declares them.
-        let mut kept = Vec::new();
+        let mut kept = HashSet::new();
         for field in self.substituted_fields(&interface.fields, &substitutions) {
             let facts = decode_facts_of(&interface.decode_facts, field.name);
-            let Some(known) = members
-                .fields
-                .iter()
-                .position(|known| known.name == field.name)
-            else {
-                kept.push(field.name);
+            let Some(known) = slots.get(&field.name).copied() else {
+                kept.insert(field.name);
+                slots.insert(field.name, members.fields.len());
                 members.decode_facts.extend(facts.cloned());
                 members.fields.push(field);
                 continue;
@@ -291,7 +291,7 @@ impl ModuleBuilder<'_> {
             let shared = self.shared_property((&before, facts_before.as_ref()), (&field, facts))?;
             is_possible &= !shared.is_impossible;
             if shared.ty == field.ty {
-                kept.push(field.name);
+                kept.insert(field.name);
             }
             if shared.ty != before.ty {
                 members.methods.retain(|method| method.name != field.name);

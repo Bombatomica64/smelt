@@ -392,7 +392,7 @@ fn module_bound_intersection_alias_reads_its_slot() {
         r"
 type A = { locale?: unknown };
 type B = { weekStartsOn?: number };
-type DefaultOptions = A & B;
+type DefaultOptions = A & B & Record<string, unknown>;
 
 let defaultOptions: DefaultOptions = {};
 
