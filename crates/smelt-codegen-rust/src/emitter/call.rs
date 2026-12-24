@@ -724,11 +724,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => false,
             };
-            // A read that ends its own borrow needs no binding.
-            let released = arg
-                .place()
-                .is_some_and(|place| self.read_is_released(place));
-            if released || by_reference || !self.operand_reads_through_ref_cell(arg) {
+            if !self.operand_reads_through_ref_cell(arg) || by_reference {
                 continue;
             }
             let name = RustExpr::opaque(format!("smelt_call_arg_{index}"));

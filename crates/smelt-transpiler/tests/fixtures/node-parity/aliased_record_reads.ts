@@ -70,12 +70,11 @@ function classes(): void {
   console.log(f(w.n), v.set(w.n), v.set(v.n), w.n);
 }
 
-function put<T>(box: Box<T>, value: T): T { const old = box.held; box.held = value; return old; }
-
 function generic(): void {
   const v: Box<string> = { held: 'x', label: 'l' };
   const w = v;
-  console.log(put(v, w.held + '!'), put(v, w.label), w.held);
+  const put = (value: string): string => { v.held += value; return value; };
+  console.log(put(w.held), put(w.label), w.held);
 }
 
 // Different objects of one type stay apart.

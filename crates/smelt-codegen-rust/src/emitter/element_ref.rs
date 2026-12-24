@@ -64,13 +64,23 @@ use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
 use smelt_mir::list_borrow::ElementBorrow;
 
+/// What an emitter is rendering.
+#[derive(Clone, Copy, Default)]
+pub(super) enum RenderedStatement {
+    /// Nothing, or something between two statements.
+    #[default]
+    None,
+    /// The statement or terminator that defines this local, if it defines one.
+    Defining(Option<LocalId>),
+}
+
 /// Puts back the statement being rendered when dropped
 /// ([`FunctionEmitter::enter_statement`]).
 pub(super) struct StatementGuard<'a> {
     /// The emitter's record of it.
-    cell: &'a std::cell::Cell<Option<Option<LocalId>>>,
+    cell: &'a std::cell::Cell<RenderedStatement>,
     /// What it held before.
-    previous: Option<Option<LocalId>>,
+    previous: RenderedStatement,
 }
 
 impl Drop for StatementGuard<'_> {
@@ -145,8 +155,8 @@ impl FunctionEmitter<'_> {
     /// is dropped; see [`Self::read_is_released`].
     pub(super) fn enter_statement(&self, dest: Option<LocalId>) -> StatementGuard<'_> {
         StatementGuard {
-            previous: self.statement_dest.replace(Some(dest)),
-            cell: &self.statement_dest,
+            previous: self.statement.replace(RenderedStatement::Defining(dest)),
+            cell: &self.statement,
         }
     }
 
@@ -158,7 +168,9 @@ impl FunctionEmitter<'_> {
         let Place::Field { base, field } = place else {
             return false;
         };
-        let (Some(body), Some(dest)) = (self.list_body, self.statement_dest.get()) else {
+        let (Some(body), RenderedStatement::Defining(dest)) =
+            (self.list_body, self.statement.get())
+        else {
             return false;
         };
         self.context
@@ -168,11 +180,11 @@ impl FunctionEmitter<'_> {
             && self.place_is_reference_class_field(place)
     }
 
-    /// `read`, a field read of an object that may be stored into, scoped as
-    /// [`Self::released_element_read`] scopes an element read.
+    /// `read`, a field read of an object that may be stored into, scoped so
+    /// the guard ends with the block.
     pub(super) fn released_field_read(read: &RustExpr) -> RustExpr {
-        RustExpr::atom(format!(
-            "({{ let smelt_field = {}; smelt_field }})",
+        RustExpr::loose(format!(
+            "{{ let smelt_field = {}; smelt_field }}",
             read.delimited()
         ))
     }

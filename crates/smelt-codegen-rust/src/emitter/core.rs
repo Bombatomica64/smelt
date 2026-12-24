@@ -80,7 +80,7 @@ impl<'mir> FunctionEmitter<'mir> {
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
-            statement_dest: std::cell::Cell::new(None),
+            statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),

@@ -2244,9 +2244,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
-    /// What the statement being rendered defines, `None` between statements;
-    /// see [`Self::read_is_released`].
-    statement_dest: std::cell::Cell<Option<Option<LocalId>>>,
+    /// The statement being rendered; see [`Self::read_is_released`].
+    statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).

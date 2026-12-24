@@ -1178,7 +1178,7 @@ console.log(new Tally().twice());
     assert_eq!(
         rust_items(&source, &["fn twice"]),
         r"fn twice(&self) -> f64 {
-let _ = { let smelt_call_arg_0 = self.0.borrow().total.clone(); self.bump(smelt_call_arg_0) };
+let _ = self.bump({ let smelt_field = self.0.borrow().total.clone(); smelt_field });
 return self.0.borrow().total.clone();
 }"
     );
@@ -1941,7 +1941,7 @@ let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("!");
 _smelt_tmp_1
 });
 self.0.borrow_mut().pick = _smelt_tmp_2.clone();
-let _smelt_tmp_3: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(value.clone()) };
+let _smelt_tmp_3: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(value.clone());
 let _smelt_tmp_4: JsString = self.other(value);
 _smelt_tmp_5 = _smelt_tmp_3 + &_smelt_tmp_4;
 return Ok(_smelt_tmp_5);
