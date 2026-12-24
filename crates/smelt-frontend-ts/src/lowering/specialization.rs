@@ -1166,3 +1166,15 @@ pub(in crate::lowering) enum StaticWriteTarget {
         ty: smelt_hir::TypeId,
     },
 }
+
+impl StaticWriteTarget {
+    /// The type of the value the target holds.
+    pub(in crate::lowering) const fn ty(&self) -> smelt_hir::TypeId {
+        match self {
+            Self::Global { ty, .. }
+            | Self::Inherited { ty, .. }
+            | Self::Accessor { ty, .. }
+            | Self::Receiver { ty, .. } => *ty,
+        }
+    }
+}

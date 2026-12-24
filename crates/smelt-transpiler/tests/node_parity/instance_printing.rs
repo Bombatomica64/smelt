@@ -51,3 +51,10 @@ fn getter_printing() -> TestResult {
         format!("the computed property lost its type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a property with a getter, a setter or both prints
+/// as `[Getter]`, `[Setter]` or `[Getter/Setter]`.
+#[test]
+fn printed_accessors() -> TestResult {
+    verified_program("printed_accessors", &[]).map(drop)
+}

@@ -9,6 +9,7 @@ use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::speculation::SpeculationMark;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
+use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternShape};
 use crate::lowering::{
     Argument, ArrayExpressionElement, AssignmentTarget, BinaryOperator, BindingPattern, Body,
     CaptureMode, ChainElement, ClosureCapture, Expr, ExprKind, Expression, ForStatementInit,
@@ -1912,7 +1913,52 @@ impl ModuleBuilder<'_> {
             AssignmentTarget::PrivateFieldExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
             }
-            _ => {}
+            _ => {
+                if let Some(pattern) = DestructuringPattern::assigned(target) {
+                    self.collect_pattern_capture_names(pattern, param_names, captures);
+                }
+            }
+        }
+    }
+
+    /// Collect captured locals a destructuring assignment writes, and those its
+    /// keys and defaults read.
+    fn collect_pattern_capture_names(
+        &self,
+        pattern: DestructuringPattern<'_, '_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        match pattern.shape() {
+            PatternShape::Name(_) => {}
+            PatternShape::Place(place) => {
+                self.collect_assignment_target_capture_names(place, param_names, captures);
+            }
+            PatternShape::Object { properties, rest } => {
+                for property in &properties {
+                    if property.computed
+                        && let Some(key) = property.key.as_expression()
+                    {
+                        self.collect_expression_capture_names(key, param_names, captures);
+                    }
+                    self.collect_pattern_capture_names(property.value, param_names, captures);
+                }
+                if let Some(remaining) = &rest {
+                    self.collect_pattern_capture_names(remaining.argument, param_names, captures);
+                }
+            }
+            PatternShape::Array { elements, rest } => {
+                for element in elements.into_iter().flatten() {
+                    self.collect_pattern_capture_names(element, param_names, captures);
+                }
+                if let Some(remaining) = &rest {
+                    self.collect_pattern_capture_names(remaining.argument, param_names, captures);
+                }
+            }
+            PatternShape::Default { left, right } => {
+                self.collect_pattern_capture_names(left, param_names, captures);
+                self.collect_expression_capture_names(right, param_names, captures);
+            }
         }
     }
 
@@ -1959,12 +2005,18 @@ impl ModuleBuilder<'_> {
             }
             Statement::ForOfStatement(statement) => {
                 self.collect_expression_capture_names(&statement.right, param_names, captures);
+                if let Some(target) = statement.left.as_assignment_target() {
+                    self.collect_assignment_target_capture_names(target, param_names, captures);
+                }
                 let mut local_names = param_names.clone();
                 Self::collect_for_left_binding_names(&statement.left, &mut local_names);
                 self.collect_statement_capture_names(&statement.body, &local_names, captures);
             }
             Statement::ForInStatement(statement) => {
                 self.collect_expression_capture_names(&statement.right, param_names, captures);
+                if let Some(target) = statement.left.as_assignment_target() {
+                    self.collect_assignment_target_capture_names(target, param_names, captures);
+                }
                 let mut local_names = param_names.clone();
                 Self::collect_for_left_binding_names(&statement.left, &mut local_names);
                 self.collect_statement_capture_names(&statement.body, &local_names, captures);

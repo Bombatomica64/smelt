@@ -1,6 +1,6 @@
 //! `async` functions: what they await and what their promise settles with.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: `await p`, and `return p` from an `async` function,
@@ -74,4 +74,34 @@ fn awaited_absences() -> TestResult {
         program.contains(": JsNull = "),
         format!("an awaited `null` keeps its type:\n{program}"),
     )
+}
+
+/// Behaviour, against Node: `for await` over an async generator, a class with an
+/// async iterator, and lists and sets of promises; leaving the loop early closes
+/// the generator, and a rejected item reaches the `catch` around the loop.
+#[test]
+fn async_iteration() -> TestResult {
+    verified_program("async_iteration", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `c ? value : promise`, `c && promise` and
+/// `promise ?? value` settle with either arm, returned or awaited. Such a
+/// function did not compile.
+///
+/// Type preservation, on the same source: the settled arms keep their type.
+#[test]
+fn promise_arms() -> TestResult {
+    let program = verified_program("promise_arms", &[])?;
+    let nested = generated_fn(&program, "nested")?;
+    ensure(
+        nested.contains("Result<f64,") && !nested.contains("SmeltUnknown"),
+        format!("the arms keep their type:\n{nested}"),
+    )
+}
+
+/// Behaviour, against Node: an imported module may start a promise at its top
+/// level without waiting for it. It was refused as a module that awaits.
+#[test]
+fn start_up_promises() -> TestResult {
+    verified_program("start_up_promises", &["other.ts"]).map(drop)
 }

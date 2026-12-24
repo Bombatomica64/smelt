@@ -804,7 +804,7 @@ impl ModuleBuilder<'_> {
         if self.try_lower_negative_bracket_write_statement(assign, body, block)? {
             return Ok(());
         }
-        if self.array_destructuring_assignment_statement(assign, body, block)? {
+        if self.destructuring_assignment_statement(assign, body, block)? {
             return Ok(());
         }
         let (target, value) = self.assignment_parts(assign, body)?;
