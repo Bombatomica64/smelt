@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: f, ref: scratch/erased-cycles }
+          - { who: g, ref: scratch/optional-identity }
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/erased-cycles
+          ref: scratch/optional-identity
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -51,8 +51,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: f, set: erased, shard: 0, of: 1 }
-          - { who: f, set: joins, shard: 0, of: 1 }
+          - { who: g, set: fx, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
