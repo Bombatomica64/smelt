@@ -734,8 +734,8 @@ fn settle_generic_edges(
 ///   that the target's widens;
 /// - each record they are seen as, where `b` may be written, declares no `b`, or
 ///   one that widens to the target's or is widened by it;
-/// - none of these is an `untyped` record (`crate::untyped_records`), whose
-///   objects may have a `b` of any type.
+/// - none of these is an untyped record (`crate::untyped_records`), whose objects
+///   may have a `b` of any type.
 ///
 /// Every edge is judged against all of `edges`. Removing one only takes objects
 /// and types away from the others, so the answer for those that stay holds and
@@ -743,7 +743,6 @@ fn settle_generic_edges(
 fn absent_edges_refused(
     mir: &Mir,
     edges: &BTreeSet<(usize, usize)>,
-    untyped: &HashSet<Symbol>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
 ) -> BTreeSet<(usize, usize)> {
     let mut sources: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -755,6 +754,8 @@ fn absent_edges_refused(
     let records = |found: BTreeSet<usize>| found.into_iter().filter_map(name_at).collect();
     // By the source of an edge: what its objects are built as, and seen as.
     let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
+    // Found when a conversion asks: most programs have none that does.
+    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::untyped_records(mir));
     let mut refused = BTreeSet::new();
     for edge in edges {
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
@@ -885,7 +886,6 @@ impl StructuralViews {
         for refused in absent_edges_refused(
             mir,
             &edges.union(&generic_edges).copied().collect(),
-            &crate::untyped_records::untyped_records(mir),
             &name_at,
         ) {
             trace_refused(mir, name_at(refused.0), name_at(refused.1));

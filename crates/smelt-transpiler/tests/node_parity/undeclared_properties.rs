@@ -16,7 +16,7 @@ fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
     for (record, fields) in [
         ("Bare", "a: f64"),
         ("Six", "n: f64"),
-        ("Sized", "size: f64"),
+        ("Sized_", "size: f64"),
     ] {
         ensure(
             program.contains(&format!("struct {record}Inner {{\n    {fields},\n}}")),
