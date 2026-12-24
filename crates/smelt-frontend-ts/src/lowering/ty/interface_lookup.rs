@@ -527,6 +527,7 @@ impl ModuleBuilder<'_> {
                     || self.classes.declared_in_module(text)
                     || self.current_class.as_deref() == Some(text)
                     || self.interfaces.contains(text)
+                    || self.interfaces.resolves_locally(text, name)
             })
     }
 

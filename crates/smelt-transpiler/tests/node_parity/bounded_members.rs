@@ -8,8 +8,8 @@ use crate::verified_program;
 /// member is the object's own property, in a read, a write and a destructuring;
 /// when it is a union of collections, it is the element count.
 ///
-/// Type preservation: a parameter bounded by collections still counts without
-/// a property read.
+/// Type preservation: a parameter bounded by collections still counts
+/// elements.
 #[test]
 fn a_union_of_objects_answers_its_property() -> TestResult {
     let generated = verified_program("bounded_member_read", &[])?;
@@ -18,7 +18,7 @@ fn a_union_of_objects_answers_its_property() -> TestResult {
         .nth(1)
         .and_then(|rest| rest.split("\n}").next());
     ensure(
-        counted.is_some_and(|body| !body.contains("smelt_get_unknown_field")),
+        counted.is_some_and(|body| body.contains("smelt_length_receiver")),
         format!("the size of a collection became a property read:\n{generated}"),
     )
 }
