@@ -1322,11 +1322,17 @@ pub(crate) fn for_each_function_value_argument(
             match callee {
                 smelt_mir::Callee::Indirect(function) => call(function, args),
                 smelt_mir::Callee::Op(operation, _) => {
-                    if let Rvalue::ClosureCall { callee, args } = &**operation {
-                        call(callee, args);
+                    if let Rvalue::ClosureCall {
+                        callee: function,
+                        args: given,
+                    } = &**operation
+                    {
+                        call(function, given);
                     }
                 }
-                _ => {}
+                smelt_mir::Callee::Static(..)
+                | smelt_mir::Callee::Builtin(_)
+                | smelt_mir::Callee::BaseInit(_) => {}
             }
         }
     }
@@ -1367,15 +1373,19 @@ fn held_type(mir: &Mir, holder: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> 
     }
 }
 
-/// Call `hand(operand, slot, owner)` for every operand the operation `value`
+/// Call `hand(operand, slot, owner)` for every operand `operation`
 /// puts into a slot, `dest` being the type its result is stored at.
 ///
 /// An operation whose operand is a whole container of what it puts (`l.push(...xs)`,
 /// `[...xs, ...ys]`) hands that container to the type of the one it lands in.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an operation that is not here stores none of its operands"
+)]
 fn for_each_stored_operand(
     mir: &Mir,
     locals: &[smelt_mir::LocalDecl],
-    value: &Rvalue,
+    operation: &Rvalue,
     dest: Option<smelt_hir::TypeId>,
     hand: &mut impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
 ) {
@@ -1384,7 +1394,7 @@ fn for_each_stored_operand(
     let held = |into: &Operand| {
         container_type(mir, locals, into).and_then(|holder| held_type(mir, holder))
     };
-    match value {
+    match operation {
         Rvalue::Struct { class, fields } => {
             for (field, operand) in fields {
                 if let Some(slot) = record_field_type(mir, *class, *field) {

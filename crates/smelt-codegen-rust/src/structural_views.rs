@@ -843,7 +843,7 @@ fn absent_edges_refused(
     // By the source of an edge: what its objects are built as, and seen as.
     let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
     // Found when a conversion asks: most programs have none that does.
-    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::untyped_records(mir));
+    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
     let mut refused = BTreeSet::new();
     for edge in edges {
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {

@@ -39,7 +39,7 @@ use crate::classify::{
 
 /// The record types of `mir` whose objects may have properties besides those they
 /// declare; see the module docs.
-pub(crate) fn untyped_records(mir: &Mir) -> HashSet<Symbol> {
+pub(crate) fn of(mir: &Mir) -> HashSet<Symbol> {
     let mut scan = Scan {
         mir,
         held: HashMap::new(),
@@ -77,6 +77,10 @@ enum Taken {
 }
 
 /// What `value` takes of each object it does not hand on.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an operation that is not here hands on the whole object"
+)]
 fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
     match value {
         Rvalue::DictContainsKey { dict, .. }
@@ -196,7 +200,7 @@ impl Scan<'_> {
                 let cast_for = statement
                     .value()
                     .filter(|value| matches!(value, Rvalue::Use(_) | Rvalue::UnknownCast { .. }))
-                    .and(statement.defs())
+                    .and_then(|_| statement.defs())
                     .and_then(|dest| temporaries.taken.get(&dest));
                 if cast_for == Some(&Taken::Reading) {
                     continue;
@@ -256,7 +260,7 @@ impl Scan<'_> {
                 };
                 match (literal, slot) {
                     (Some(entries), Some(slot)) if self.declares_all(slot, entries) => {
-                        stored.extend(entries.iter().map(|(_, value)| value));
+                        stored.extend(entries.iter().map(|(_, held)| held));
                         types.extend(self.literal_slots(slot));
                     }
                     _ => types.extend(read),
@@ -455,6 +459,10 @@ impl Scan<'_> {
     }
 
     /// [`Held`] of `ty`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a type that is not here holds what its children hold"
+    )]
     fn held(&mut self, ty: TypeId) -> &Held {
         let mir = self.mir;
         self.held.entry(ty).or_insert_with(|| {
@@ -488,8 +496,7 @@ impl Scan<'_> {
     fn operand_type(&self, locals: &[LocalDecl], operand: &Operand) -> Vec<TypeId> {
         operand
             .place()
-            .map(|place| self.place_type(locals, place))
-            .unwrap_or_default()
+            .map_or_default(|place| self.place_type(locals, place))
     }
 
     /// The type of the value at `place`; for a projection this does not know, the
@@ -504,13 +511,15 @@ impl Scan<'_> {
             Place::Index { base: local, .. } => {
                 base(*local).map_or_default(|ty| self.projected(ty, None))
             }
-            Place::Global { base, projection } => {
-                self.global_type(*base)
-                    .map_or_default(|ty| match projection {
-                        GlobalProjection::Field(field) => self.projected(ty, Some(*field)),
-                        GlobalProjection::Index { .. } => self.projected(ty, None),
-                    })
-            }
+            Place::Global {
+                base: global,
+                projection,
+            } => self
+                .global_type(*global)
+                .map_or_default(|ty| match projection {
+                    GlobalProjection::Field(field) => self.projected(ty, Some(*field)),
+                    GlobalProjection::Index { .. } => self.projected(ty, None),
+                }),
         }
     }
 
@@ -545,7 +554,7 @@ impl Scan<'_> {
     /// The declared type of the module-level binding `global`.
     fn global_type(&self, global: u32) -> Option<TypeId> {
         let index = usize::try_from(global).ok()?;
-        self.mir.globals.get(index).map(|global| global.ty)
+        self.mir.globals.get(index).map(|found| found.ty)
     }
 }
 

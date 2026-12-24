@@ -173,6 +173,28 @@ fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: an erased object read at a type parameter is the one
+/// object the call's record is, with a property typed only `undefined` or `null`
+/// that holds a number, with a function nobody typed, and when it is a record of
+/// another type already.
+///
+/// Type preservation, on the same source: each record stores what it declares.
+#[test]
+fn a_record_from_any_at_a_type_parameter() -> TestResult {
+    let program = verified_program("record_from_any_at_a_type_parameter", &[])?;
+    for fields in [
+        "struct CutInner {\n    a: f64,\n    gone: Option<()>,\n}",
+        "struct EmptyInner {\n    a: f64,\n    gone: JsNull,\n}",
+        "struct PlainInner {\n    size: f64,\n}",
+    ] {
+        ensure(
+            program.contains(fields),
+            format!("the program lacks\n{fields}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: `==` between an object that may be `null` and one
 /// that may be `undefined` holds when both are absent, `===` does not; two
 /// present ones are equal when they are one object. Classes, lists, functions,
