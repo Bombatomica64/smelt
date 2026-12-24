@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod absent_callees;
+mod absent_instances;
 mod absent_members;
 mod absent_object_parameters;
 mod absent_values;
@@ -20,13 +21,16 @@ mod coalesced_fallbacks;
 mod const_objects;
 mod control_flow;
 mod destination_instances;
+mod dictionary_copies;
 mod erased_reads;
 mod function_keys;
+mod function_lengths;
 mod function_unions;
 mod generic_union_arguments;
 mod generic_union_containers;
 mod generic_value_text;
 mod in_bounds_reads;
+mod instance_forms;
 mod instance_printing;
 mod int32_slots;
 mod json_records;
@@ -43,6 +47,7 @@ mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod record_key_spelling;
 mod refused_writes;
 mod regexp_patterns;
 mod repeated_container_arguments;

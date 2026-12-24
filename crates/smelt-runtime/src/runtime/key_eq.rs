@@ -44,6 +44,14 @@ impl SmeltJsKeyEq for f64 { /*@if unknown*/fn js_integer_key(&self) -> Option<i3
 //~ a concrete `SmeltRecord` resolve `SmeltJsKeyEq` without erasing to
 //~ `SmeltUnknown`.
 impl<K, V> SmeltJsKeyEq for SmeltRecord<K, V> { fn same_js_key(&self, other: &Self) -> bool { self.id == other.id } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
+// @smelt:if optional_keys
+//~ A key that may be absent: an absence is one key, whatever the type of the
+//~ present ones.
+impl<T: SmeltJsKeyEq> SmeltJsKeyEq for Option<T> {
+    fn same_js_key(&self, other: &Self) -> bool { match (self, other) { (Some(left), Some(right)) => left.same_js_key(right), (None, None) => true, _ => false } }
+    fn js_key_hash(&self) -> Option<u64> { self.as_ref().map_or_else(|| Some(smelt_js_hash_one(&0_u8)), SmeltJsKeyEq::js_key_hash) }
+}
+// @smelt:end
 // @smelt:if function_identity
 //~ A typed function (`Rc<dyn Fn(..)>`) used as a collection key is the
 //~ JavaScript function it denotes: an adapter of it (a throwing closure
@@ -128,4 +136,31 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 // without ever building a typed list.
 // @smelt:item impl_SmeltJsKeyEq_for_SmeltList when unknown & smelt_list
 impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
+// @smelt:item-end
+
+// A Python tuple that is no `SmeltRecord` key (it holds a `float`, a union or an
+// `Any`) keys a `SmeltJsMap` by the rule it is a set member by.
+// @smelt:item impl_SmeltJsKeyEq_for_tuples when unknown & js_keyed & py_tuple_keys
+macro_rules! smelt_tuple_js_key {
+    ($($name:ident),+) => {
+        impl<$($name: IntoSmeltUnknown + Clone),+> SmeltJsKeyEq for ($($name,)+) {
+            fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+            fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+        }
+    };
+}
+smelt_tuple_js_key!(A);
+smelt_tuple_js_key!(A, B);
+// @smelt:if wide_tuple
+smelt_tuple_js_key!(A, B, C);
+smelt_tuple_js_key!(A, B, C, D);
+smelt_tuple_js_key!(A, B, C, D, E);
+smelt_tuple_js_key!(A, B, C, D, E, F);
+smelt_tuple_js_key!(A, B, C, D, E, F, G);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K, L);
+// @smelt:end
 // @smelt:item-end
