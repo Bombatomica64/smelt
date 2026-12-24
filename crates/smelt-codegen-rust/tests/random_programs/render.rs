@@ -830,8 +830,8 @@ impl Renderer {
                         Writers::Anyone => true,
                         Writers::Closures => *index < self.frame.outer,
                     }
-                    // See `crate::known::PARAMETER_WRITTEN_IN_BLOCK`.
-                    && !(var.parameter && *index >= self.frame.outer && self.frame.blocks > 0)
+                    // See `crate::known::PARAMETER_IN_CELL`.
+                    && (!var.parameter || (*index >= self.frame.outer && self.frame.blocks == 0))
             })
             .map(|(index, _)| index)
             .collect();

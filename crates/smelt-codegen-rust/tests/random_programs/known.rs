@@ -23,7 +23,7 @@ pub(crate) const FAULTS: [&Fault; 12] = [
     &LOOP_TEST_CALLS,
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
-    &PARAMETER_WRITTEN_IN_BLOCK,
+    &PARAMETER_IN_CELL,
     &FIELD_FROM_ALIAS,
     &CAPTURED_RECORD_ENTRY,
 ];
@@ -119,8 +119,9 @@ pub(crate) const FINALLY_RETURNS: Fault = Fault {
               g();",
 };
 
-/// A closure that changes its parameter in a block, with a closure reading it.
-pub(crate) const PARAMETER_WRITTEN_IN_BLOCK: Fault = Fault {
+/// A closure whose parameter is assigned in a block or by a closure inside, with
+/// another closure reading it.
+pub(crate) const PARAMETER_IN_CELL: Fault = Fault {
     what: "a closure inside one that assigns its parameter in a branch reads the argument",
     program: "function g(): void {\n\
               const f = (a: number): number => {\n\
