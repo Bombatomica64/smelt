@@ -275,10 +275,13 @@ impl FunctionEmitter<'_> {
     /// tuple. The keyed collections say more than their type
     /// ([`Self::keyed_collection_instance_of_expr`]).
     fn storage_class(&self, value_ty: TypeId) -> Option<smelt_stdlib::InstanceOfRule> {
-        match self.mir.types.get(value_ty)? {
-            Type::Future(_) => Some(smelt_stdlib::InstanceOfRule::Promise),
-            Type::List(_) | Type::Tuple(_) => Some(smelt_stdlib::InstanceOfRule::Array),
-            _ => None,
+        let held = self.mir.types.get(value_ty)?;
+        if matches!(held, Type::Future(_)) {
+            Some(smelt_stdlib::InstanceOfRule::Promise)
+        } else if matches!(held, Type::List(_) | Type::Tuple(_)) {
+            Some(smelt_stdlib::InstanceOfRule::Array)
+        } else {
+            None
         }
     }
 
