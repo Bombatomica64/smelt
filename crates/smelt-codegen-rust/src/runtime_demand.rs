@@ -66,6 +66,8 @@ declare_needs! {
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
+    /// A `Map` whose key may be absent (`Map<Row | undefined, string>`).
+    OptionalKeys,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
@@ -483,6 +485,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::SmeltList, &[Need::ObjectIds]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
@@ -1407,6 +1410,11 @@ impl RuntimeDemand {
             self.add(Need::NestedAbsence);
         }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
+            if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
+                && matches!(mir.types.get(*key), Some(Type::Optional(..)))
+            {
+                self.add(Need::OptionalKeys);
+            }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
                 // entries without interning `Unknown`. A deferred `T[K]` the
@@ -2165,6 +2173,17 @@ impl RuntimeDemand {
         else {
             return;
         };
+        let local_ty = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
+            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+        {
+            return;
+        }
         let typed = |operand: &Operand| match operand {
             Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
