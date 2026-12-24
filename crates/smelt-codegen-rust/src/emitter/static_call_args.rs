@@ -400,6 +400,7 @@ impl FunctionEmitter<'_> {
         // erased carrier at each of the callee's parameters.
         if callee_bindings.is_none()
             && source_ty != target_ty
+            && self.mentions_own_type_params(function, target_ty)
             && self.enters_generic_union(target_ty, source_ty, &Self::erased_bindings(function))
         {
             return Ok(StaticArgumentKind::GenericUnion {
@@ -413,6 +414,13 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::ErasedFunctionDefault { target_ty });
         }
         Ok(StaticArgumentKind::Coerced { target_ty })
+    }
+
+    /// Whether `ty`, written in `function`'s signature, names a type parameter
+    /// of its own.
+    fn mentions_own_type_params(&self, function: &MirFunction, ty: TypeId) -> bool {
+        let own = function.type_params.iter().map(|param| param.name);
+        self.type_mentions_any(ty, &own.collect())
     }
 
     /// The bindings of a call that pins none of `function`'s type parameters.
@@ -466,8 +474,7 @@ impl FunctionEmitter<'_> {
                 self.value_at_type(arg, *ty)?
             }
             StaticArgumentKind::GenericUnion { declared_ty } => {
-                let source_ty = self.operand_ty(arg)?;
-                let value = self.value_at_type(arg, source_ty)?;
+                let (value, source_ty) = self.union_argument_value(arg, *declared_ty)?;
                 let erased = Self::erased_bindings(function);
                 let bindings = callee_bindings.unwrap_or(&erased);
                 self.generic_union_argument_expr(&value, source_ty, *declared_ty, bindings)?

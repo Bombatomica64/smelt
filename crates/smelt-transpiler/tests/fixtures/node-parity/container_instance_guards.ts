@@ -73,3 +73,46 @@ function joined(o: string | readonly string[]): string {
   return typeof o === "object" ? "list" : o;
 }
 console.log(joined("a"), joined(["b", "c"]));
+
+// `tsc` keeps the containers no write reaches on the failed side, as it does `readonly` arrays.
+interface Held { v: number }
+function maps(o: ReadonlyMap<string, number> | Held): string {
+  if (o instanceof Map) { return "map" + o.size; }
+  return "size" in o ? "ro" + o.size : "box" + o.v;
+}
+console.log(maps(new Map([["a", 1]])), maps({ v: 3 }));
+function sets(o: ReadonlySet<number> | Held): string {
+  if (!(o instanceof Set)) { return "has" in o ? "ro" + o.size : "box" + o.v; }
+  return "set" + o.size;
+}
+console.log(sets(new Set([1])), sets({ v: 4 }));
+function weak(o: WeakMap<Held, number> | Held): string {
+  if (o instanceof Map) { return "map"; }
+  return "has" in o ? "weak" : "box" + o.v;
+}
+console.log(weak(new WeakMap()), weak({ v: 5 }));
+
+// A parameter named after a container is not the host's.
+class Other { v = 6; }
+function shadowed(o: Map<string, number> | Held, Map: typeof Other): string {
+  if (o instanceof Map) { return "other"; }
+  return "v" in o ? "held" + o.v : "map";
+}
+console.log(shadowed(new Map([["a", 1]]), Other), shadowed({ v: 7 }, Other));
+
+// A test before it rules out the absent values.
+type Rule = string[] | { key: string } | string | null | undefined;
+function rule(c: Rule): string {
+  if (c !== null && typeof c === "object") { return Array.isArray(c) ? "list" + c.length : "key " + c.key; }
+  return String(c);
+}
+console.log(rule(["a"]), rule({ key: "k" }), rule("s"), rule(null), rule(undefined));
+
+// `T` stays on the failed side of an array test, and `typeof` still tells what it holds.
+function picked<T>(items: readonly T[], choice: T | [number] | string): string {
+  if (typeof choice === "string") { return "name " + choice; }
+  const rest = choice;
+  if (Array.isArray(rest)) { return "index " + String(items[rest[0]]); }
+  return "item " + typeof rest;
+}
+console.log(picked([5, 6], "n"), picked([5, 6], [1]), picked<number>([5, 6], 7), picked<boolean>([true], false));

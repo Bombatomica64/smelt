@@ -41,6 +41,27 @@ impl FunctionEmitter<'_> {
             .is_some_and(|parameter| self.argument_enters(&parameter, actual))
     }
 
+    /// The argument `operand` for the generic union `declared`, and its type. An
+    /// element read (`f(items[i])`) for a parameter that may be absent is an
+    /// optional: the element may be missing.
+    pub(super) fn union_argument_value(
+        &self,
+        operand: &Operand,
+        declared: TypeId,
+    ) -> Result<(RustExpr, TypeId), EmitError> {
+        let source = self.operand_ty(operand)?;
+        let optional = |ty| matches!(self.mir.types.get(ty), Some(Type::Optional(..)));
+        if optional(declared)
+            && !optional(source)
+            && let Some(read) = self.optional_element_read_expr(operand, source)?
+        {
+            let absence = smelt_hir::Absence::Undefined;
+            let read_ty = self.mir.types.intern_late(Type::Optional(source, absence));
+            return Ok((read, read_ty));
+        }
+        Ok((self.value_at_type(operand, source)?, source))
+    }
+
     /// `value`, an argument of type `actual`, as the parameter `declared`, a
     /// generic union of the callee at `bindings`. `None` when it does not enter
     /// one ([`Self::enters_generic_union`]).

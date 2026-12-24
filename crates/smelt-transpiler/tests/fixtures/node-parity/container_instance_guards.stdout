@@ -6,3 +6,9 @@ box 8 map2 w
 list1 text2 null undefined
 map2 AB null
 a b+c
+map1 box3
+set1 box4
+weak box5
+map held7
+list1 key k s null undefined
+name n index 6 item number item boolean

@@ -45,10 +45,7 @@ impl ModuleBuilder<'_> {
         let ty = self
             .narrowed_type(name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        if !self.array_test_excludes_arrays(argument.span, ty) {
-            return None;
-        }
-        let narrowed = self.without_instance_arms(ty, "Array")?;
+        let narrowed = self.without_instance_arms(ty, "Array", argument.span)?;
         Some((name.to_owned(), narrowed))
     }
 

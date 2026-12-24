@@ -142,7 +142,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether every value of the union arm `member` is an instance of `class_name`:
     /// an instance of the class itself, or a typed container of the builtin it
-    /// names, unless the program declares its own class of that name.
+    /// names, unless the name is a source binding there.
     fn is_instance_arm(&self, member: &Type, class_name: &str) -> bool {
         if let Type::Class { name, .. } = member {
             return self.ctx.krate.symbols.get(*name) == Some(class_name);
@@ -156,7 +156,7 @@ impl ModuleBuilder<'_> {
         } else {
             return false;
         };
-        class_name == builtin && !self.source_shadows_global(class_name)
+        self.names_host(class_name, builtin)
     }
 
     /// Filter a union through a structural flow fact.
@@ -204,80 +204,144 @@ impl ModuleBuilder<'_> {
         let ty = self
             .narrowed_type(local_name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        if class.name == "Array" && !self.array_test_excludes_arrays(identifier.span, ty) {
-            return None;
-        }
-        let narrowed = self.without_instance_arms(ty, class.name.as_str())?;
+        let narrowed = self.without_instance_arms(ty, class.name.as_str(), identifier.span)?;
         Some((local_name.to_owned(), narrowed))
     }
 
-    /// Whether a failed array test on the reference at `span`, a local of type
-    /// `ty`, leaves none of its array arms, as `tsc` decides it.
+    /// The container arms (`Map`, `Set`, `Array`) a failed test for `class_name`
+    /// on the reference at `span` rules out, as `tsc` decides it.
     ///
-    /// Both array tests prove `any[]`, which a `readonly T[]` or an
-    /// `ArrayLike<T>` is not: `tsc` keeps those arms on the failed side, and an
-    /// `ArrayLike` that is no array does get there. Each is a list here, so the
-    /// checker's type tells them from the arrays that leave.
-    pub(in crate::lowering) fn array_test_excludes_arrays(
-        &self,
+    /// The test proves a mutable container. `ReadonlyMap`, `WeakMap`,
+    /// `readonly T[]` and `ArrayLike<T>` have the same type here as the
+    /// container they resemble, but `tsc` keeps them on the failed side. So an
+    /// arm leaves only when every member of the checker's union that has its
+    /// type is the mutable container.
+    fn containers_ruled_out(
+        &mut self,
         span: oxc::span::Span,
-        ty: smelt_hir::TypeId,
-    ) -> bool {
+        class_name: &str,
+    ) -> Vec<smelt_hir::TypeId> {
         let Some(facts) = self.ts_facts else {
-            return false;
+            return Vec::new();
         };
         let tested = facts
             .type_id_at(&self.path, span.start, span.end)
             .and_then(|id| facts.types.get(id));
         let Some(TsTypeKind::Union { members, .. }) = tested.map(|held| &held.kind) else {
-            return false;
+            return Vec::new();
         };
-        let arrays = members
-            .iter()
-            .filter_map(
-                |member| match facts.types.get(*member).map(|held| &held.kind) {
-                    Some(
-                        TsTypeKind::Array { readonly, .. } | TsTypeKind::Tuple { readonly, .. },
-                    ) => Some(*readonly),
-                    _ => None,
-                },
-            )
-            .collect::<Vec<_>>();
-        let union_ty = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty) else {
-            return false;
-        };
-        let lists = arms
-            .iter()
-            .filter(|arm| {
-                matches!(
-                    self.ctx.krate.types.get(**arm),
-                    Some(Type::List(_) | Type::Tuple(_))
-                )
-            })
-            .count();
-        lists <= arrays.len() && !arrays.contains(&true)
+        let mut leaving = Vec::new();
+        let mut staying = Vec::new();
+        for member in members {
+            let Some(held) = facts.types.get(*member) else {
+                return Vec::new();
+            };
+            let mutable = match &held.kind {
+                TsTypeKind::Array { readonly, .. } | TsTypeKind::Tuple { readonly, .. } => {
+                    class_name == "Array" && !readonly
+                }
+                TsTypeKind::Named { symbol, .. } => symbol.name == class_name,
+                _ => continue,
+            };
+            match self.checker_type_spelled(*member) {
+                Some(ty) if mutable => leaving.push(ty),
+                Some(ty) => staying.push(ty),
+                None if mutable => {}
+                None => return Vec::new(),
+            }
+        }
+        leaving.retain(|ty| !staying.contains(ty));
+        leaving
     }
 
-    /// `ty`, a union or an optional one, without the arms that are instances of
-    /// `class_name`: what a failed test for it leaves. `None` when that proves
-    /// nothing a reader can use.
+    /// Whether the reference at `span` may be `undefined`, and `null`, after the
+    /// tests around it: `c !== null && typeof c === "object" && !Array.isArray(c)`
+    /// has ruled out both. Either is possible where the checker's type is unknown.
+    fn absences_at(&self, span: oxc::span::Span) -> (bool, bool) {
+        let Some(facts) = self.ts_facts else {
+            return (true, true);
+        };
+        let kind = |id| facts.types.get(id).map(|held| &held.kind);
+        let Some(held) = facts
+            .type_id_at(&self.path, span.start, span.end)
+            .and_then(kind)
+        else {
+            return (true, true);
+        };
+        let members = match held {
+            TsTypeKind::Union { members, .. } => {
+                members.iter().filter_map(|id| kind(*id)).collect()
+            }
+            _ => vec![held],
+        };
+        // A type parameter or an unevaluated type may hold either.
+        let open = members.iter().any(|member| {
+            matches!(
+                member,
+                TsTypeKind::Any
+                    | TsTypeKind::Unknown
+                    | TsTypeKind::Union { .. }
+                    | TsTypeKind::Intersection(_)
+                    | TsTypeKind::TypeParameter { .. }
+                    | TsTypeKind::Deferred(_)
+                    | TsTypeKind::Truncated
+            )
+        });
+        (
+            open || members
+                .iter()
+                .any(|member| matches!(member, TsTypeKind::Undefined | TsTypeKind::Void)),
+            open || members.contains(&&TsTypeKind::Null),
+        )
+    }
+
+    /// `ty`, a union or an optional one, without the arms a failed test for
+    /// `class_name` on the reference at `span` rules out. `None` when that
+    /// proves nothing a reader can use.
     pub(in crate::lowering) fn without_instance_arms(
         &mut self,
         ty: smelt_hir::TypeId,
         class_name: &str,
+        span: oxc::span::Span,
     ) -> Option<smelt_hir::TypeId> {
         let (union_ty, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty) else {
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty).cloned() else {
             return None;
         };
-        let arm_count = arms.len();
-        let retained = self
-            .filtered_union_members(union_ty, |member| !self.is_instance_arm(member, class_name))?;
+        let is_instance = arms
+            .iter()
+            .map(|arm| {
+                let member = self.ctx.krate.types.get(*arm);
+                (
+                    member.is_some_and(|member| self.is_instance_arm(member, class_name)),
+                    matches!(member, Some(Type::Class { .. })),
+                )
+            })
+            .collect::<Vec<_>>();
+        let ruled_out = if is_instance.contains(&(true, false)) {
+            self.containers_ruled_out(span, class_name)
+        } else {
+            Vec::new()
+        };
+        let (admits_undefined, admits_null) = self.absences_at(span);
+        let retained = arms
+            .iter()
+            .zip(&is_instance)
+            .filter(|(arm, (instance, class))| !instance || (!class && !ruled_out.contains(arm)))
+            .filter(|(arm, _)| match self.ctx.krate.types.get(**arm) {
+                Some(Type::None(smelt_hir::Absence::Undefined)) => admits_undefined,
+                Some(Type::None(smelt_hir::Absence::Null)) => admits_null,
+                _ => true,
+            })
+            .map(|(arm, _)| *arm)
+            .collect::<Vec<_>>();
+        if retained.is_empty() {
+            return None;
+        }
         // Narrowing to an erased remainder proves nothing a reader can use and
         // only copies the value into an erased local, so it declines.
-        if retained.len() == arm_count
+        if retained.len() == arms.len()
             || retained
                 .iter()
                 .any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Unknown)))
@@ -288,8 +352,8 @@ impl ModuleBuilder<'_> {
         Some(smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             narrowed,
-            undefined,
-            null,
+            undefined && admits_undefined,
+            null && admits_null,
         ))
     }
 

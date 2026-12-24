@@ -42,3 +42,9 @@ fn a_truthy_literal_tells_the_arms_apart() -> TestResult {
 fn a_container_test_narrows_both_branches() -> TestResult {
     verify_node_parity("container_instance_guards")
 }
+
+/// A read through a union whose arms store `null` and `undefined` tells which it is.
+#[test]
+fn a_union_field_keeps_both_absences() -> TestResult {
+    verify_node_parity("absent_union_fields")
+}
