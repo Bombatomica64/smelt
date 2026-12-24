@@ -23,6 +23,7 @@ mod function_unions;
 mod generic_union_containers;
 mod generic_value_text;
 mod instance_printing;
+mod int32_slots;
 mod json_records;
 mod keyof_records;
 mod list_identity;

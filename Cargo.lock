@@ -3149,6 +3149,7 @@ dependencies = [
  "indexmap",
  "oxc",
  "pico-args",
+ "serde_json",
  "smelt-hir",
  "smelt-specialize",
  "smelt-stdlib",

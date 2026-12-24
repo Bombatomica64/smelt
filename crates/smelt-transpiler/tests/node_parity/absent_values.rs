@@ -28,49 +28,59 @@ fn absent_primitive_conversions() -> TestResult {
     verified_program("absent_primitive_conversions", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Behaviour, against Node: `a ?? b` where `b` may be absent too. The result is
+/// `null` or `undefined` as `b` is, a chain goes on to its next fallback, and a
+/// fallback is evaluated only when it is needed. A `T | null | undefined`
+/// fallback used to lose its `null`, and `a ?? b ?? c` threw, even with `a`
+/// present.
+#[test]
+fn absent_fallbacks() -> TestResult {
+    verified_program("absent_fallbacks", &[]).map(|_| ())
+}
+
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_all() -> TestResult {
     verified_program("coalesce_forms_all", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_record() -> TestResult {
     verified_program("coalesce_forms_record", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_string() -> TestResult {
     verified_program("coalesce_forms_string", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_number() -> TestResult {
     verified_program("coalesce_forms_number", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_bool() -> TestResult {
     verified_program("coalesce_forms_bool", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_list() -> TestResult {
     verified_program("coalesce_forms_list", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_union() -> TestResult {
     verified_program("coalesce_forms_union", &[]).map(|_| ())
 }
 
-/// Scratch: what main prints.
+/// Scratch: the forms of `??`.
 #[test]
 fn coalesce_forms_class() -> TestResult {
     verified_program("coalesce_forms_class", &[]).map(|_| ())
