@@ -85,7 +85,11 @@ fn the_name_of_a_computed_value_stays() {
         module_values("function read(): number { return 1; }\nconst unusedResult = read();");
     assert!(called.iter().any(name), "{called:?}");
     let aliased = module_values("const xs = [1]; const ys = xs; console.log(xs);");
-    assert!(!aliased.iter().any(name), "{aliased:?}");
+    assert_eq!(
+        aliased.iter().filter(|value| name(value)).count(),
+        1,
+        "`xs` alone: {aliased:?}"
+    );
 }
 
 /// A local that a call also writes keeps its first assignment, which declares

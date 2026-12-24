@@ -341,6 +341,7 @@ console.log(value);
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("done"), SmeltUnknown::Bool(false)), (JsString::from("name"), SmeltUnknown::String("skip".into()))]);
+let _ = { println!("{}", SmeltInspect::smelt_console_text(&value)); };
 return;
 }"#
     );
