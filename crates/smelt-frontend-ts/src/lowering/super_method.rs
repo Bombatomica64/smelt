@@ -111,8 +111,13 @@ impl ModuleBuilder<'_> {
             span,
         });
         let own_ty = Self::expr_ty(body, this);
-        let member = self.intern_source_name(name);
-        Ok(Some(self.super_at_this_type(answer, own_ty, member, body)))
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            answer,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The member `name` of the nearest ancestor of the class `own` that
@@ -250,8 +255,13 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         });
-        let member = self.intern_source_name(name);
-        Ok(Some(self.super_at_this_type(read, own_ty, member, body)))
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            read,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The base class `object` names when it is `super` in a static member:
@@ -326,7 +336,7 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
-        let return_ty = self.substitute_type_params(function.return_ty, at_base);
+        let base_return_ty = self.substitute_type_params(function.return_ty, at_base);
         let callee = inner.push_expr(Expr {
             kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: self.item_expr_type(item, span)?,
@@ -334,7 +344,7 @@ impl ModuleBuilder<'_> {
         });
         let call = inner.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
-            ty: return_ty,
+            ty: base_return_ty,
             span,
         });
         let call = self.super_at_this_type(call, this_ty, function.name, &mut inner);

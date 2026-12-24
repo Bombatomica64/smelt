@@ -341,7 +341,7 @@ impl ModuleBuilder<'_> {
             for guard in refused_guards {
                 if values
                     .iter()
-                    .any(|(ruled, _)| self.guard_covers(ruled, &guard))
+                    .any(|(other, _)| self.guard_covers(other, &guard))
                 {
                     let refused = self.refused_arm(place, held, expected, operation, body);
                     values.push((guard, refused));

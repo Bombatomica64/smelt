@@ -1114,7 +1114,7 @@ impl FunctionEmitter<'_> {
                 let names = self.callee_class_type_param_names(call.function);
                 bind_class_type_params(self.mir, &names, instance, self)
             }
-            _ => return Ok(own),
+            HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => return Ok(own),
         };
         Ok(
             crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)

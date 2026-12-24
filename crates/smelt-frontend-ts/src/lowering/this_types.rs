@@ -86,7 +86,7 @@ impl ModuleBuilder<'_> {
                     && *name == this.class
                     && args.len() == this.params.len()
                     && args.iter().zip(this.params.iter()).all(|(arg, param)| {
-                        matches!(types.get(*arg), Some(Type::TypeParam { name }) if name == param)
+                        matches!(types.get(*arg), Some(Type::TypeParam { name: own }) if own == param)
                     })
             }
             _ => false,
@@ -252,10 +252,9 @@ impl ModuleBuilder<'_> {
         member: Symbol,
         body: &mut Body,
     ) -> ExprId {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(own) else {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(own) else {
             return value;
         };
-        let name = *name;
         let base = self.base_at(name, &HashMap::new());
         let Some((base, args)) = base else {
             return value;
