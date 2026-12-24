@@ -142,14 +142,14 @@ fn optional_collection_keys() -> TestResult {
 
 /// Behaviour, against Node: `==` between an object that may be `null` and one
 /// that may be `undefined` holds when both are absent, `===` does not; two
-/// present ones are equal when they are one object, a function's record
-/// included.
+/// present ones are equal when they are one object. Classes, lists, functions,
+/// unions, maps and type parameters.
 ///
 /// Type preservation, on the same source: no side is erased to be compared.
 #[test]
 fn loose_absent_objects() -> TestResult {
     let program = verified_program("loose_absent_objects", &[])?;
-    for name in ["classes", "lists", "functions", "records", "maps"] {
+    for name in ["classes", "lists", "functions", "maps"] {
         let text = generated_fn(&program, name)?;
         ensure(
             !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
@@ -157,4 +157,17 @@ fn loose_absent_objects() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: the record a function was made into is loosely equal
+/// to that function, to nothing else with its members, and to `undefined` when
+/// it is `null`. Type preservation: neither side is erased to be compared.
+#[test]
+fn function_records_loosely_absent() -> TestResult {
+    let program = verified_program("function_records_loosely_absent", &[])?;
+    let text = generated_fn(&program, "records")?;
+    ensure(
+        !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+        format!("`records` erases a side to compare it:\n{text}"),
+    )
 }
