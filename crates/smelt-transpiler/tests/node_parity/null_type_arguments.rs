@@ -108,11 +108,15 @@ fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
 #[test]
 fn a_function_that_answers_null_keeps_its_item_type() -> TestResult {
     let program = verified_program("null_from_generic_bodies", &[])?;
-    for name in ["draw", "find", "either"] {
+    for (name, signature) in [
+        ("draw", "(items: SmeltList<T>) -> Option<T> {"),
+        ("find", "(items: SmeltList<T>, test: &F0) -> Option<T> {"),
+        ("either", "(a: Option<T>, b: T) -> T {"),
+    ] {
         let declared = declarations(&program, name);
         ensure_eq(&declared.len(), &1, "declarations of one generic function")?;
         ensure(
-            declared.iter().all(|line| !line.contains("SmeltUnknown")),
+            declared.iter().all(|line| line.ends_with(signature)),
             format!("`{name}` erases its item: {declared:?}"),
         )?;
     }

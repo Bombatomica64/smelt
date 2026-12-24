@@ -559,8 +559,8 @@ fn mut_list_argument_binds_the_other_arguments() -> TestResult {
 ///   receiver's type arguments (`validate` takes `f64` there);
 /// - `every<T>` reads `record[key]` at its lifted `T`, whose miss is the
 ///   generic's default, not the erased `undefined`;
-/// - `draw<T>` returns `null` at `T | null`, which only the erased carrier
-///   keeps apart from `undefined`, so it stays erased;
+/// - `draw<T>` returns `null` at `T | null`, which is an `Option<T>`: the
+///   caller says which absence its `None` is, so it keeps its `T`;
 /// - `orFallback<T>` asks `data ?? fallback` of a bare `T`, which inspects
 ///   it, so it stays erased;
 /// - `first in RULES` probes a module record with an `unknown` key, which
@@ -629,8 +629,8 @@ fn library_gate_shapes_agree_with_node() -> TestResult {
         "`every` keeps its `T` through the record read",
     )?;
     ensure(
-        all.contains("fn draw(array: SmeltList<SmeltUnknown>) -> Option<SmeltUnknown>"),
-        "`draw` returns `null` at `T | null`, so it stays erased",
+        all.contains("fn draw<T: ") && all.contains("(array: SmeltList<T>) -> Option<T>"),
+        "`draw` returns `null` at `T | null`, so it keeps its `T`",
     )?;
     ensure(
         all.contains("fn or_fallback(data: SmeltUnknown, fallback: SmeltUnknown)"),
