@@ -883,7 +883,7 @@ impl ModuleBuilder<'_> {
 
     /// Convert an iterable spread operand into the list value required by list concatenation.
     pub(in crate::lowering) fn list_expr_from_spread_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: oxc::span::Span,
@@ -936,7 +936,7 @@ impl ModuleBuilder<'_> {
             })),
             Some(Type::Generator {
                 is_async: false, ..
-            }) => Ok(Self::generator_items_expr(
+            }) => Ok(self.generator_items_expr(
                 value,
                 list_ty,
                 self.span(span.start, span.end),

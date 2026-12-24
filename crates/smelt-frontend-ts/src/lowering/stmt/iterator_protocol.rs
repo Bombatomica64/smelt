@@ -1056,7 +1056,7 @@ impl ModuleBuilder<'_> {
                 ty: items_ty,
                 span,
             }),
-            None => Self::generator_items_expr(generator, items_ty, span, body),
+            None => self.generator_items_expr(generator, items_ty, span, body),
         })
     }
 
@@ -1164,7 +1164,7 @@ impl ModuleBuilder<'_> {
                     return Ok(value);
                 }
                 let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                Ok(Self::generator_items_expr(generator, items_ty, span, body))
+                Ok(self.generator_items_expr(generator, items_ty, span, body))
             }
             _ => Ok(value),
         }

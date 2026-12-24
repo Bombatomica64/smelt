@@ -172,7 +172,7 @@ impl ModuleBuilder<'_> {
                 ..
             }) => {
                 let ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                Self::generator_items_expr(source, ty, span, body)
+                self.generator_items_expr(source, ty, span, body)
             }
             Some(Type::Set(item_ty)) => {
                 let ty = self.ctx.krate.types.intern(Type::List(item_ty));
@@ -295,6 +295,7 @@ impl ModuleBuilder<'_> {
     /// the prelude's `SmeltGenerator::collect_yields`, so the items keep their
     /// static `Y` and never cross the erased iterator protocol.
     pub(in crate::lowering) fn generator_items_expr(
+        &mut self,
         generator: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: Span,
@@ -327,11 +328,7 @@ impl ModuleBuilder<'_> {
                     dict: collection,
                 }
             };
-            return body.push_expr(Expr {
-                kind,
-                ty: list_ty,
-                span,
-            });
+            return self.projected_items_expr(kind, generator, list_ty, span, body);
         }
         // So is an array's (`Array.from(xs.keys())`). The elements themselves
         // are copied: the result is an array of its own. A list no one else
@@ -339,7 +336,10 @@ impl ModuleBuilder<'_> {
         if let Some(ExprKind::ListIterator { op, list }) =
             body.expr_at(generator).map(|expr| expr.kind.clone())
         {
-            if op == ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
+            if op == ListProjectionOp::Values
+                && Self::is_fresh_snapshot(list, body)
+                && Self::expr_ty(body, list) == list_ty
+            {
                 return list;
             }
             let kind = match op {
@@ -348,15 +348,46 @@ impl ModuleBuilder<'_> {
                     ExprKind::ListProjection { op, list }
                 }
             };
-            return body.push_expr(Expr {
-                kind,
-                ty: list_ty,
-                span,
-            });
+            return self.projected_items_expr(kind, generator, list_ty, span, body);
         }
         let builtin = Self::builtin_iterator(generator, body);
         body.push_expr(Expr {
             kind: ExprKind::GeneratorCollect { generator, builtin },
+            ty: list_ty,
+            span,
+        })
+    }
+
+    /// `kind`, the projection of a collection that draining the iterator
+    /// `generator` is, as a list of type `list_ty`: made at the iterator's own
+    /// item type and converted where the list is a wider one
+    /// (`[...xs.keys(), ...fractions]`), as a spread list is.
+    fn projected_items_expr(
+        &mut self,
+        kind: ExprKind,
+        generator: smelt_hir::ExprId,
+        list_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let own_ty = self
+            .sync_generator_list_ty(Self::expr_ty(body, generator))
+            .unwrap_or(list_ty);
+        let items = body.push_expr(Expr {
+            kind,
+            ty: own_ty,
+            span,
+        });
+        if own_ty == list_ty {
+            return items;
+        }
+        let right = body.push_expr(Expr {
+            kind: ExprKind::ListLit(Vec::new()),
+            ty: list_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::ListConcat { left: items, right },
             ty: list_ty,
             span,
         })
