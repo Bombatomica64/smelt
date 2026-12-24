@@ -240,13 +240,23 @@ impl FlowGraph {
 /// The blocks control can enter from `block`: a `yield`'s handler and `finally`
 /// ([`crate::definite_assignment::yield_edges`]), then the terminator's.
 pub(crate) fn successors_with_yields(block: &BasicBlock) -> Vec<BlockId> {
-    let yields = block
-        .statements
-        .iter()
-        .flat_map(crate::definite_assignment::yield_edges)
-        .map(|(target, _)| target);
-    let ends = block.terminator.iter().flat_map(Terminator::successors);
-    yields.chain(ends).collect()
+    // After every optimization pass this runs on every block, and few hold a
+    // `yield`: the terminator's own list is the answer for the others.
+    let ends = block
+        .terminator
+        .as_ref()
+        .map_or_default(Terminator::successors);
+    let mut yields = Vec::new();
+    for statement in &block.statements {
+        for (target, _) in crate::definite_assignment::yield_edges(statement) {
+            yields.push(target);
+        }
+    }
+    if yields.is_empty() {
+        return ends;
+    }
+    yields.extend(ends);
+    yields
 }
 
 /// The blocks of `blocks` whose terminator can continue to `target`.
