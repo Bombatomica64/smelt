@@ -52,6 +52,38 @@ fn a_list_of_another_element_type_pays_nothing() {
     assert_eq!(loop_text, function(&linked, "sums"));
 }
 
+/// Cost requirement: the runtime asks whether a list is linked only at the
+/// element types some list is linked at, so any other list is read as in a
+/// program without links. A type parameter may stand for any type, and so may
+/// an element of an erased view.
+#[test]
+fn only_the_linked_element_types_ask_for_their_group() {
+    let test = |program: &str| {
+        let source = source_for(&format!("{DECLARATIONS}\n{program}"));
+        let start = source
+            .find("fn smelt_list_may_link<T: 'static>() -> bool {")
+            .unwrap_or_else(|| panic!("no `smelt_list_may_link` in:\n{source}"));
+        source[start..]
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let typed = test("export function use(xs: Dog[]): void { add(xs); }");
+    for linked in ["TypeId::of::<Animal>()", "TypeId::of::<Dog>()"] {
+        assert!(typed.contains(linked), "{typed}");
+    }
+    assert!(!typed.contains("f64"), "{typed}");
+    let generic = test(
+        "export function grow<T>(xs: T[], x: T | null): void { const wide: (T | null)[] = xs; wide.push(x); }",
+    );
+    assert!(generic.ends_with("{ true }"), "{generic}");
+    let erased = test(
+        "export function use(xs: Dog[], ns: number[]): void { add(xs); (ns as unknown[]).push(1); }",
+    );
+    assert!(erased.ends_with("{ true }"), "{erased}");
+}
+
 /// No link where nobody could tell: the callee only reads the list, or the list
 /// was built on the spot.
 #[test]

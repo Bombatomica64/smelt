@@ -105,6 +105,9 @@ pub(crate) struct MintedItems {
     /// ([`crate::runtime_demand::EMITTED_NEEDS`]), closed; the crate builder
     /// settles the prelude with them once the last body is written.
     pub(crate) emitted_needs: ::std::cell::Cell<crate::runtime_demand::RuntimeDemand>,
+    /// The Rust element types the written program links two typed lists at,
+    /// each with whether it names a type parameter (`smelt_list_may_link`).
+    pub(crate) linked_elements: RefCell<std::collections::BTreeMap<String, bool>>,
 }
 
 /// What [`MintedItems`] held at one point, cheaply: the keys of each table,
@@ -129,6 +132,8 @@ pub(super) struct MintedMark {
     backend_erasures: usize,
     /// `emitted_needs`.
     emitted_needs: crate::runtime_demand::RuntimeDemand,
+    /// Keys of `linked_elements`.
+    linked_elements: Vec<String>,
 }
 
 /// Removes every entry of `table` whose key `kept` does not hold.
@@ -154,6 +159,7 @@ impl MintedItems {
             console_inspect_used,
             backend_erasures,
             emitted_needs,
+            linked_elements,
         } = self;
         MintedMark {
             function_item_accessors: function_item_accessors.borrow().keys().copied().collect(),
@@ -173,6 +179,7 @@ impl MintedItems {
             console_inspect_used: console_inspect_used.get(),
             backend_erasures: backend_erasures.borrow().len(),
             emitted_needs: emitted_needs.get(),
+            linked_elements: linked_elements.borrow().keys().cloned().collect(),
         }
     }
 
@@ -194,6 +201,7 @@ impl MintedItems {
             console_inspect_used,
             backend_erasures,
             emitted_needs,
+            linked_elements,
         } = self;
         retain_keys(function_item_accessors, &mark.function_item_accessors);
         retain_keys(
@@ -212,6 +220,7 @@ impl MintedItems {
             .borrow_mut()
             .truncate(mark.backend_erasures);
         emitted_needs.set(mark.emitted_needs);
+        retain_keys(linked_elements, &mark.linked_elements);
     }
 
     /// Put back the state in `saved`.
@@ -229,6 +238,7 @@ impl MintedItems {
             console_inspect_used,
             backend_erasures,
             emitted_needs,
+            linked_elements,
         } = saved;
         self.function_item_accessors
             .replace(function_item_accessors.into_inner());
@@ -245,6 +255,7 @@ impl MintedItems {
             .set(console_inspect_used.into_inner());
         self.backend_erasures.replace(backend_erasures.into_inner());
         self.emitted_needs.set(emitted_needs.into_inner());
+        self.linked_elements.replace(linked_elements.into_inner());
     }
 }
 

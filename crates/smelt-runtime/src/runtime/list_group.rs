@@ -525,7 +525,7 @@ fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltL
     let _ = smelt_list_refusing(&own);
     let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
     let (group, at) = smelt_list_group_of(&own);
-    smelt_list_join(&group, SmeltListView::new(&values, at));
+    smelt_list_join(&group, &values, at);
     group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, true, move |value| Ok(to(value)), |_, _, _, _| {}), smelt_list_edge(&values, &own, true, back, adopt)]);
     group.settle_holds();
     SmeltList::with_storage(id, values)
@@ -538,7 +538,7 @@ fn smelt_list_group_of<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::R
     if let Some((group, view)) = smelt_list_entry(address) { return (group, view.at.get()); }
     let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
     smelt_list_sweep_links();
-    smelt_list_join(&group, SmeltListView::new(values, 0));
+    smelt_list_join(&group, values, 0);
     (group, 0)
 }
 
@@ -557,12 +557,22 @@ fn smelt_list_bridge_adopting<A: Clone + 'static, C: Clone + 'static, L>(list: &
     group.settle_holds();
 }
 
-/// Add `view` to `group`.
-fn smelt_list_join(group: &::std::rc::Rc<SmeltListGroup>, view: SmeltListView) {
+/// Add the view `values`, up to date with the write `at`, to `group`.
+fn smelt_list_join<T: Clone + 'static>(group: &::std::rc::Rc<SmeltListGroup>, values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) {
+    assert!(smelt_list_may_link::<T>(), "a list is linked at an element type its uses do not ask for");
+    let view = SmeltListView::new(values, at);
     let view = ::std::rc::Rc::new(view);
     group.views.borrow_mut().push(::std::rc::Rc::clone(&view));
     SMELT_LIST_LINKS.with(|links| links.borrow_mut().insert(view.address, (::std::rc::Rc::clone(group), view)));
 }
+// @smelt:item-end
+
+// @smelt:item smelt_list_may_link when list_groups & list_links
+/// Whether some list of `T`s may be linked to one of another element type: any
+/// may, in a program that also links lists of erased elements. A program that
+/// links typed lists only answers it by element type.
+#[inline]
+const fn smelt_list_may_link<T: 'static>() -> bool { true }
 // @smelt:item-end
 
 // @smelt:item smelt_narrow_linked_list when unknown & list_links
@@ -658,7 +668,7 @@ fn smelt_list_narrowed_with<T: SmeltFromUnknown + Clone + 'static>(list: impl In
     let holds = typed.values.borrow().iter().zip(&whole).all(|(held, value)| smelt_live_same_content(&erase(held.clone()), value, 0));
     if !holds { return typed; }
     let (group, at) = smelt_list_group_of(&list.values);
-    smelt_list_join(&group, SmeltListView::new(&typed.values, at));
+    smelt_list_join(&group, &typed.values, at);
     group.edges.borrow_mut().extend([smelt_list_edge(&typed.values, &list.values, true, move |value| Ok(erase(value)), |_, _, _, _| {}), smelt_list_edge(&list.values, &typed.values, true, back, adopt)]);
     group.settle_holds();
     typed

@@ -56,6 +56,10 @@ impl FunctionEmitter<'_> {
             )),
             (Crossing::Linked, Some(back)) => {
                 self.context.note_emitted_need(Need::ListGroups);
+                for (item, text) in [(source_item, &from), (target_item, &to)] {
+                    let generic = self.mentions_type_param(item);
+                    self.context.note_linked_element(text.as_str(), generic);
+                }
                 let linked = RustExpr::chain(format!(
                     "smelt_list_link::<{from}, {to}>({list}.into(), |smelt_value| {element}, |smelt_value| {back})",
                     list = list.tight(),
@@ -298,6 +302,13 @@ impl FunctionEmitter<'_> {
             self.context.note_emitted_need(Need::ListGroups);
         }
         Ok(grouped)
+    }
+
+    /// Whether `item` mentions a type parameter.
+    fn mentions_type_param(&self, item: TypeId) -> bool {
+        let mut params = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, item, &mut params);
+        !params.is_empty()
     }
 
     /// Whether `item` mentions a type parameter `scope` spells.

@@ -83,18 +83,18 @@ impl<T> SmeltList<T> {
     fn id(&self) -> usize { self.id }
     //~ Borrow the backing storage for reading. The guard lives to the end of the
     //~ enclosing statement; never pair it with `borrow_mut` in one expression.
-    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow() }
+    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, false); } /*@end*/self.values.borrow() }
     //~ Borrow the backing storage for writing, through the shared cell — so this
     //~ takes `&self`, and every other handle on the array observes the write.
-    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { /*@if list_groups*/smelt_list_sync(&self.values, true);/*@end*/self.values.borrow_mut() }
+    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, true); } /*@end*/self.values.borrow_mut() }
     //~ The element at `index` looked at in place, or `missing()` past the end.
     //~ The list stays borrowed while the reference lives, exactly as long as the
     //~ copying read `borrow().get(index).cloned()` keeps it borrowed.
-    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> /*@if list_groups*/where T: 'static /*@end*/{ ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     //~ Element count, taking its own short-lived borrow.
-    fn len(&self) -> usize { /*@if list_groups*/if let Some(count) = smelt_list_count(&self.values) { return count; } /*@end*/self.values.borrow().len() }
+    fn len(&self) -> usize /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() && let Some(count) = smelt_list_count(&self.values) { return count; } /*@end*/self.values.borrow().len() }
     //~ Whether the array holds no elements.
-    fn is_empty(&self) -> bool { /*@if list_groups*/if let Some(count) = smelt_list_count(&self.values) { return count == 0; } /*@end*/self.values.borrow().is_empty() }
+    fn is_empty(&self) -> bool /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() && let Some(count) = smelt_list_count(&self.values) { return count == 0; } /*@end*/self.values.borrow().is_empty() }
     //~ Replace every element in place, so aliases observe the new contents.
     fn replace_all(&self, values: Vec<T>) { /*@if list_groups*/smelt_list_sync(&self.values, true);/*@end*/*self.values.borrow_mut() = values; }
 }

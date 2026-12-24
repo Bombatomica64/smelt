@@ -115,6 +115,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SMELT_LIVE_HOOK"),
     Entry::Item("SmeltLiveList"),
     Entry::Item("smelt_list_sync"),
+    Entry::Item("smelt_list_may_link"),
     Entry::Item("smelt_narrow_linked_list"),
     Entry::Item("smelt_list_check"),
     Entry::Item("impl_SmeltRecord_K_V"),

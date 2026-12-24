@@ -893,6 +893,38 @@ impl EmitContext {
         needs.set(needs.get().with_need(need));
     }
 
+    /// Record that the program being written links lists of `element`s with
+    /// lists of another typed element; `generic`: it names a type parameter.
+    pub(crate) fn note_linked_element(&self, element: &str, generic: bool) {
+        self.minted
+            .linked_elements
+            .borrow_mut()
+            .insert(element.to_owned(), generic);
+    }
+
+    /// `smelt_list_may_link` of a program whose links are all between typed
+    /// lists: only a list of one of those element types asks for its group, and
+    /// the compiler drops the question for every other. A type parameter may
+    /// stand for any type.
+    pub(crate) fn linked_elements_test(&self) -> String {
+        let elements = self.minted.linked_elements.borrow();
+        let test = if elements.values().any(|generic| *generic) {
+            "true".to_owned()
+        } else {
+            let types = elements
+                .keys()
+                .map(|element| format!("::std::any::TypeId::of::<{element}>()"))
+                .collect::<Vec<_>>();
+            format!(
+                "[{}].contains(&::std::any::TypeId::of::<T>())",
+                types.join(", ")
+            )
+        };
+        format!(
+            "/// Whether some list of `T`s may be linked to one of another element type.\n#[inline]\nfn smelt_list_may_link<T: 'static>() -> bool {{ {test} }}\n"
+        )
+    }
+
     /// Print one place a list takes to a slot of another element type, on
     /// stderr, when `SMELT_LIST_LINK_TRACE` is set. A body may be rendered more
     /// than once, so count distinct lines.
