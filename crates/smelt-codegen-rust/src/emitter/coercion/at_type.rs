@@ -1640,6 +1640,18 @@ impl FunctionEmitter<'_> {
                 )
             })?;
             let target_text = self.collected_container_type(target, scope)?;
+            if matches!(source_ty, Type::Dict(..))
+                && let Some(kept) =
+                    self.kept_entry_at(*source_key, *source_value, *target_value, scope)?
+            {
+                return Ok(RustExpr::opaque(format!(
+                    "{value_text}.smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {mapped_value_text}, Err(smelt_stray) => {kept} }})).collect::<{target_text}>()",
+                    value_text = value_text.tight(),
+                    key_text = key_text.delimited(),
+                    mapped_value_text = mapped_value_text.delimited(),
+                    kept = kept.delimited()
+                )));
+            }
             return Ok(RustExpr::opaque(format!(
                 "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
                 value_text = value_text.tight(),
