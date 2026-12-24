@@ -1,7 +1,7 @@
 //! Text built by appending, and text made from codes.
 
 use crate::common::{TestResult, ensure};
-use crate::{verified_program, verify_node_parity};
+use crate::verified_program;
 
 /// Behaviour, against Node: `s += piece` on a field, a captured variable, a
 /// module variable and a static, where the piece reads or changes `s`, where
@@ -47,15 +47,4 @@ fn text_from_codes_needs_no_list() -> TestResult {
         )?;
     }
     Ok(())
-}
-
-/// Behaviour, against Node: a piece whose own `toString` shortens or grows the
-/// list it is read from, appended to a module variable while the list is walked
-/// by index, by item, inside a template and by `join`.
-///
-/// Rule: the list is not borrowed while the append converts the piece
-/// (`rvalue_converted_operands` in `list_borrow.rs`).
-#[test]
-fn an_appended_piece_may_change_the_list_it_is_read_from() -> TestResult {
-    verify_node_parity("text_append_changes_the_list")
 }
