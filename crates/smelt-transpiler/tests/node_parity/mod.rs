@@ -14,6 +14,7 @@ mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;
 mod changed_lists;
+mod coalesced_fallbacks;
 mod const_objects;
 mod control_flow;
 mod destination_instances;
