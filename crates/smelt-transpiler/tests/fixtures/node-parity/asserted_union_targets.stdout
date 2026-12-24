@@ -4,3 +4,8 @@
 71 string
 142 number
 3n
+s!?
+1,2!?
+3,t!?
+/ab/g!?
+[object Promise]!?
