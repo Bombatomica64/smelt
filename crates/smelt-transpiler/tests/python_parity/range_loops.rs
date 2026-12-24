@@ -15,3 +15,10 @@ fn range_loops() -> TestResult {
         "`for i in range(n)` should count, not build the list of its elements",
     )
 }
+
+/// The start, stop and step are read once: the body writes the field, nested
+/// field, module variable, list element or dict value each came from.
+#[test]
+fn range_bound_places() -> TestResult {
+    verified_program("range_bound_places").map(|_sources| ())
+}

@@ -100,10 +100,12 @@ impl LoweringCtx<'_> {
         let int = |value: i64| Operand::Const(Constant::PyInt(value.to_string()));
         let int_ty = self.hir_expr(range.start)?.ty;
         // The source's order of evaluation, each value held for the whole loop.
+        // Whatever reads a place is held, a field, an element or a global as much
+        // as a name: the body may write any of them.
         let mut held = Vec::new();
         for bound in [range.start, range.stop, range.step] {
             let value = self.lower_expr(bound)?;
-            held.push(if value.local().is_some() {
+            held.push(if value.place().is_some() {
                 self.assign_temp(int_ty, span, Rvalue::Use(value))?
             } else {
                 value
@@ -114,7 +116,7 @@ impl LoweringCtx<'_> {
         };
         // An `int` slot can hold a `bool`, and a range counts from its number:
         // adding zero gives it, where a copy would print `True`.
-        let start = if bound_start.local().is_some() {
+        let start = if bound_start.place().is_some() {
             self.assign_temp(
                 int_ty,
                 span,
