@@ -178,4 +178,5 @@ function noted<T>(tag: string, value: T): T {
   return value;
 }
 console.log(noted("a", null) ?? noted("b", false), noted("c", undefined) ?? noted("d", null) ?? noted("e", 1));
-console.log(null ?? noted("f", "kept"), ran.join(""));
+const nothing = null;
+console.log(nothing ?? noted("f", "kept"), ran.join(""));
