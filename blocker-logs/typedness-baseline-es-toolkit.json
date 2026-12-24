@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14652,
+      "concrete": 14638,
       "generic": 471,
       "erased": 6313
     },
@@ -1669,7 +1669,7 @@
     },
     "src/array/pull.ts": {
       "values": {
-        "concrete": 16,
+        "concrete": 14,
         "generic": 0,
         "erased": 3
       },
@@ -1771,7 +1771,7 @@
     },
     "src/array/remove.ts": {
       "values": {
-        "concrete": 18,
+        "concrete": 16,
         "generic": 4,
         "erased": 0
       },
@@ -4474,7 +4474,7 @@
     },
     "src/compat/array/pullAllBy.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 9,
         "generic": 0,
         "erased": 13
       },
@@ -4491,7 +4491,7 @@
     },
     "src/compat/array/pullAllWith.ts": {
       "values": {
-        "concrete": 28,
+        "concrete": 26,
         "generic": 0,
         "erased": 20
       },
@@ -5273,7 +5273,7 @@
     },
     "src/compat/function/bind.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 14,
         "generic": 0,
         "erased": 17
       },
@@ -5290,7 +5290,7 @@
     },
     "src/compat/function/bindKey.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 14,
         "generic": 2,
         "erased": 15
       },
@@ -5307,7 +5307,7 @@
     },
     "src/compat/function/curry.ts": {
       "values": {
-        "concrete": 46,
+        "concrete": 45,
         "generic": 0,
         "erased": 35
       },
@@ -5324,7 +5324,7 @@
     },
     "src/compat/function/curryRight.ts": {
       "values": {
-        "concrete": 53,
+        "concrete": 51,
         "generic": 0,
         "erased": 38
       },
@@ -11920,7 +11920,7 @@
     },
     "src/promise/semaphore.ts": {
       "values": {
-        "concrete": 19,
+        "concrete": 18,
         "generic": 0,
         "erased": 2
       },

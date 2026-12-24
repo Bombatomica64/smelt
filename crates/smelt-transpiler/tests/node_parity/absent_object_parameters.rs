@@ -38,3 +38,12 @@ fn absent_object_parameters() -> TestResult {
         format!("a parameter only checked values reach is optional:\n{checked}"),
     )
 }
+
+/// Behaviour, against Node: a write into an absent parameter throws after its
+/// key and its value have run, `+=` before, and the object written is the one
+/// the parameter held first, also when the value replaces the parameter.
+#[test]
+fn absent_object_writes() -> TestResult {
+    verified_program("absent_object_writes", &[])?;
+    Ok(())
+}
