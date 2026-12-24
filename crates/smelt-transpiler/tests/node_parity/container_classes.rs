@@ -48,3 +48,9 @@ fn a_set_in_a_field_is_written_in_place() -> TestResult {
 fn a_value_tested_against_both_absences_is_present() -> TestResult {
     verify_node_parity("loops_over_optional_iterables")
 }
+
+/// A method of a generic class calls or keeps the callback it is given.
+#[test]
+fn a_generic_class_takes_a_callback_of_its_parameter() -> TestResult {
+    verify_node_parity("callbacks_of_generic_classes")
+}

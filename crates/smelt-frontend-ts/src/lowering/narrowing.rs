@@ -160,8 +160,9 @@ impl ModuleBuilder<'_> {
         let (admits_undefined, admits_null) = self.admitted_absences(known);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
             // `x !== undefined && x !== null`: each test leaves the absence the
-            // other rules out.
-            return if self.optional_receiver_inner_type(known) == base {
+            // other rules out. An erased value holds its own absence.
+            let erased = matches!(self.ctx.krate.types.get(base), Some(Type::Unknown));
+            return if !erased && self.optional_receiver_inner_type(known) == base {
                 smelt_hir::type_normalize::rebuild_optional(
                     &mut self.ctx.krate.types,
                     base,

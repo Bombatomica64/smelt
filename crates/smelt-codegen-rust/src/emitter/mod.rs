@@ -750,7 +750,7 @@ impl EmitContext {
             }
         }
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
-        let owned_callback_params = compute_owned_callback_params(mir, &demand)?;
+        let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
         crate::stray_storage::trace(mir, &structural_views, &strays);
@@ -1462,8 +1462,19 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 fn compute_owned_callback_params(
     mir: &Mir,
     demand: &RuntimeDemand,
+    widened_classes: &HashSet<Symbol>,
 ) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
+    // A method of a widened class hands its arguments to the instantiation a
+    // view looks at, and a callback crosses there as an owned erased value.
+    let forwards_to_a_view = |function: &MirFunction| {
+        let HirOrigin::ClassMethod { class, .. } = function.origin else {
+            return false;
+        };
+        widened_classes
+            .iter()
+            .any(|widened| crate::classes::is_self_or_ancestor(mir, class, *widened))
+    };
     let bound_targets_are_read =
         demand.has(Need::FunctionLengths) || demand.has(Need::FunctionNames);
     for function in &mir.functions {
@@ -1491,6 +1502,7 @@ fn compute_owned_callback_params(
             // the call: a callback (an `Iterable<T>`'s thunk among them) is
             // held, not borrowed.
             if function.is_generator
+                || forwards_to_a_view(function)
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
                 || callback_param_reads_own_property(function, *param)
