@@ -1326,7 +1326,7 @@ impl FunctionEmitter<'_> {
         if self.mir.types.get(target).is_some_and(Type::is_text)
             && matches!(
                 self.mir.types.get(source),
-                Some(Type::Bool | Type::Int | Type::Float)
+                Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
             )
         {
             if self.mir.types.get(target) == Some(&Type::String) {

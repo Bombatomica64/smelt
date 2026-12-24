@@ -132,7 +132,13 @@ fn writes_json_in(
         return false;
     }
     match mir.types.get(ty) {
-        Some(Type::Bool | Type::Float | Type::String | Type::Unknown) => true,
+        Some(
+            Type::Bool
+            | Type::Float
+            | Type::FixedInt(smelt_hir::IntWidth::I32)
+            | Type::String
+            | Type::Unknown,
+        ) => true,
         // A type parameter is written by whatever it is bound to, through the
         // trait bound every generated parameter carries. Only the called-with
         // value may be one: a generic record keeps its erasure.
