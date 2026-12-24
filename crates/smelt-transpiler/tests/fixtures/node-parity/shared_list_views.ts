@@ -142,3 +142,17 @@ const given: number[] = [];
 plain(given);
 repeated(handed);
 console.log("handed on", given.join(), names(handed), handed[4].tricks);
+
+// A generic callee's `(T | U)[]`, used at the types of the call.
+function filled<T, U>(xs: readonly T[], value: U, start: number, end: number): Array<T | U> {
+  const out: Array<T | U> = xs.slice();
+  for (let i = start; i < end; i++) out[i] = value;
+  return out;
+}
+function starred(): void {
+  const starred = filled([1, 2, 3, 4], "*", 1, 3);
+  const wider: (number | string | boolean)[] = starred;
+  wider.push(true);
+  console.log("starred", starred.length, wider.join());
+}
+starred();

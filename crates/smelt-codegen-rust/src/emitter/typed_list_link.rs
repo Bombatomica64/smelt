@@ -311,6 +311,13 @@ impl FunctionEmitter<'_> {
         !params.is_empty()
     }
 
+    /// Whether `item` mentions a type parameter `scope` does not spell.
+    fn mentions_unspelled_type_param(&self, item: TypeId, scope: &RenderScope) -> bool {
+        let mut params = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, item, &mut params);
+        params.iter().any(|name| !scope.spells(*name))
+    }
+
     /// Whether `item` mentions a type parameter `scope` spells.
     fn mentions_spelled_type_param(&self, item: TypeId, scope: &RenderScope) -> bool {
         match self.mir.types.get(item) {
@@ -325,8 +332,16 @@ impl FunctionEmitter<'_> {
     /// `smelt_value`, an element of type `to`, back at the type `from`, as the
     /// `Result` a link asks for. `None` when either direction would lose part
     /// of an element: a link rebuilds a buffer whole after a bulk write, so it
-    /// may carry only conversions that are each other's inverse.
+    /// may carry only conversions that are each other's inverse. `None` too for
+    /// the `(T | U)[]` a callee answers, whose element type only Rust's
+    /// inference knows here: a link has to spell both.
     fn linked_way_back(&self, from: TypeId, to: TypeId) -> Result<Option<Way>, EmitError> {
+        let own = self.render_scope();
+        if self.mentions_unspelled_type_param(from, &own)
+            || self.mentions_unspelled_type_param(to, &own)
+        {
+            return Ok(None);
+        }
         let value = RustExpr::path("smelt_value");
         if self.way_across(&value, from, to)?.is_none() {
             return Ok(None);
