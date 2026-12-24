@@ -49,12 +49,50 @@ fn proven_reads_under_writes() -> TestResult {
 /// another name or through a second function, and an index read follows both in
 /// the callback and after the method.
 ///
-/// The marks are those of the reads that stand right behind their guard. A mark
-/// on one behind the write would panic when the program runs.
+/// The marks are those of the reads that stand right behind their guard; a mark
+/// on one behind the write would panic when the program runs. `for_each_direct`
+/// has its callback inlined, so it also counts the callback's guarded read and
+/// the read of the element the callback is given. The closures listed are the
+/// callbacks that read by index. `untouched` keeps both reads: its list is out
+/// of the callback's reach.
 #[test]
 fn proven_reads_under_callbacks() -> TestResult {
-    let _ = verified_program("proven_reads_under_callbacks", &[])?;
-    ensure_marks("proven_reads_under_callbacks", &[("fn filter_direct", 1)])
+    verified_program("proven_reads_under_callbacks", &[])?;
+    ensure_marks(
+        "proven_reads_under_callbacks",
+        &[
+            ("fn filter_direct", 1),
+            ("fn some_direct", 1),
+            ("fn find_direct", 1),
+            ("fn for_each_direct", 3),
+            ("fn map_direct", 1),
+            ("fn filter_alias", 1),
+            ("fn some_alias", 1),
+            ("fn find_alias", 1),
+            ("fn for_each_alias", 1),
+            ("fn map_alias", 1),
+            ("fn filter_callee", 1),
+            ("fn some_callee", 1),
+            ("fn find_callee", 1),
+            ("fn for_each_callee", 1),
+            ("fn map_callee", 1),
+            ("fn own_list", 1),
+            ("fn two_names", 1),
+            ("fn given_callback", 1),
+            ("fn third_parameter", 1),
+            ("fn beside_argument", 1),
+            ("fn untouched", 2),
+            ("closure ClosureId(0)", 1),
+            ("closure ClosureId(1)", 1),
+            ("closure ClosureId(2)", 1),
+            ("closure ClosureId(3)", 1),
+            ("closure ClosureId(4)", 1),
+            ("closure ClosureId(7)", 1),
+            ("closure ClosureId(10)", 1),
+            ("closure ClosureId(11)", 1),
+            ("closure ClosureId(13)", 1),
+        ],
+    )
 }
 
 /// Checks how many reads of each body of a fixture are proven in bounds. A body
