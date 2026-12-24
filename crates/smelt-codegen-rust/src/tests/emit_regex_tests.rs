@@ -277,7 +277,7 @@ return;
 
 /// `matchAll` yields concrete `SmeltMatch` values and the erasure adapter is not emitted.
 #[test]
-fn emits_string_match_all_as_indexed_regexp_iteration() {
+fn emits_string_match_all_as_a_typed_iterator() {
     let source = source_for(
         r#"
 const pattern = /,|\./gu;
@@ -291,21 +291,22 @@ for (const { index } of matches) {
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let mut __smelt_for_item: SmeltMatch;
 let mut index: f64;
-let mut _smelt_tmp_7: usize;
-let mut _smelt_tmp_8: bool;
+let mut _smelt_tmp_9: bool;
+let mut _smelt_tmp_10: bool;
+let mut _smelt_tmp_11: SmeltMatch;
 let pattern: SmeltRegExp = SmeltRegExp::new(JsString::from(",|\\."), JsString::from("gu"));
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a,b.c")));
-let mut _smelt_tmp_6: usize = 0;
+let _smelt_tmp_6: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a,b.c")));
+let matches: SmeltGenerator<SmeltMatch, (), ()> = smelt_live_iterator({ let smelt_source = _smelt_tmp_6.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) });
+let mut __smelt_generator_step: SmeltGeneratorResult<SmeltMatch, ()> = matches.resume(SmeltGeneratorCommand::Next(None));
 loop {
-_smelt_tmp_7 = matches.len();
-_smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
-if !(_smelt_tmp_8) { break; }
-__smelt_for_item = matches.borrow()[_smelt_tmp_6].clone();
-index = __smelt_for_item.index();
+_smelt_tmp_9 = matches!(__smelt_generator_step, SmeltGeneratorResult::Complete(_));
+_smelt_tmp_10 = !(_smelt_tmp_9);
+if !(_smelt_tmp_10) { break; }
+_smelt_tmp_11 = match __smelt_generator_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => SmeltMatch::default() };
+index = _smelt_tmp_11.index();
 let _ = { smelt_console_log(format_args!("{}", smelt_console_number(index))); };
-_smelt_tmp_6 = _smelt_tmp_6 + 1;
+__smelt_generator_step = matches.resume(SmeltGeneratorCommand::Next(None));
 }
 return;
 }"#
@@ -375,20 +376,21 @@ let mut letter: Option<JsString>;
 let mut digit: Option<JsString>;
 let mut full: Option<JsString>;
 let mut first: Option<JsString>;
-let mut _smelt_tmp_11: usize;
-let mut _smelt_tmp_12: bool;
-let mut _smelt_tmp_14: SmeltMatch;
+let mut _smelt_tmp_14: bool;
+let mut _smelt_tmp_15: bool;
+let mut _smelt_tmp_18: SmeltMatch;
 let pattern: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<letter>[a-z])(\\d)?"), JsString::from("g"));
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b")));
-let mut _smelt_tmp_10: usize = 0;
+let _smelt_tmp_11: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b")));
+let matches: SmeltGenerator<SmeltMatch, (), ()> = smelt_live_iterator({ let smelt_source = _smelt_tmp_11.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) });
+let mut __smelt_generator_step: SmeltGeneratorResult<SmeltMatch, ()> = matches.resume(SmeltGeneratorCommand::Next(None));
 loop {
-_smelt_tmp_11 = matches.len();
-_smelt_tmp_12 = _smelt_tmp_10 < _smelt_tmp_11;
-if !(_smelt_tmp_12) { break; }
-found = matches.borrow()[_smelt_tmp_10].clone();
+_smelt_tmp_14 = matches!(__smelt_generator_step, SmeltGeneratorResult::Complete(_));
+_smelt_tmp_15 = !(_smelt_tmp_14);
+if !(_smelt_tmp_15) { break; }
+found = match __smelt_generator_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => SmeltMatch::default() };
 whole = found.clone().group_owned(0.0 as usize);
-_smelt_tmp_14 = found.clone();
-letter = _smelt_tmp_14.named_group_owned("letter").clone();
+_smelt_tmp_18 = found.clone();
+letter = _smelt_tmp_18.named_group_owned("letter").clone();
 digit = found.clone().group_owned(2.0 as usize);
 full = found.clone().group_owned(0.0 as usize);
 first = found.clone().group_owned(1.0 as usize);
@@ -399,7 +401,7 @@ let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) =
 let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", smelt_console_number(found.index()))); };
 let _ = { smelt_console_log(format_args!("{}", found.input_owned().clone())); };
-_smelt_tmp_10 = _smelt_tmp_10 + 1;
+__smelt_generator_step = matches.resume(SmeltGeneratorCommand::Next(None));
 }
 return;
 }"#

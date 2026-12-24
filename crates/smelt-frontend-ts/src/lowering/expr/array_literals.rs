@@ -648,6 +648,16 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(&spread.argument, body)?;
+        self.iterated_argument_value(value, spread.span, body)
+    }
+
+    /// [`Self::spread_argument_value`] for an already lowered `value`.
+    pub(in crate::lowering) fn iterated_argument_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(
@@ -662,7 +672,7 @@ impl ModuleBuilder<'_> {
         }
         let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
-        self.list_expr_from_spread_value(value, list_ty, spread.span, body)
+        self.list_expr_from_spread_value(value, list_ty, span, body)
     }
 
     /// Lower `...items` in a call that adds elements to a list of `list_ty`

@@ -23,4 +23,5 @@ true
 9 true
 9 -2
 2: 1,2 3: 0,1,2 2: 7,0
+keys: number,number set: string,number
 1,2,3 Hi

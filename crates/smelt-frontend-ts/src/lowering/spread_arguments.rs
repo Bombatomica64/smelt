@@ -787,6 +787,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expression, body)?;
+        let value = self.iterated_argument_value(value, span, body)?;
         Ok(self.rest_spread_list_value(value, rest_ty, span, body))
     }
 

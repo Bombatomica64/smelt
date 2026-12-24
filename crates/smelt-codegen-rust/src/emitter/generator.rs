@@ -350,16 +350,18 @@ impl FunctionEmitter<'_> {
                 self.type_id(Type::List(yield_ty))?,
             ))
         };
-        let (answer, answer_ty) = match step {
-            Rvalue::GeneratorTake { count, .. } => list(format!(".take_yields({count})"))?,
-            Rvalue::GeneratorNext { value, kind, .. } => (
+        let (answer, answer_ty) = if let Rvalue::GeneratorNext { value, kind, .. } = step {
+            (
                 self.generator_next_expr(generator, value.as_ref(), *kind, &receiver, "resume")?,
                 self.type_id(Type::GeneratorResult {
                     yield_ty,
                     return_ty,
                 })?,
-            ),
-            _ => list(".collect_yields()".to_owned())?,
+            )
+        } else if let Rvalue::GeneratorTake { count, .. } = step {
+            list(format!(".take_yields({count})"))?
+        } else {
+            list(".collect_yields()".to_owned())?
         };
         self.rendered_at_type(&answer, answer_ty, dest_ty, &self.render_scope())
     }
