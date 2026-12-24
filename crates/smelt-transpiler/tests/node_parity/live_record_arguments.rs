@@ -133,7 +133,7 @@ fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
     ] {
         ensure(
             program.contains(part),
-            &format!("the kept records stay typed: {part}"),
+            format!("the kept records stay typed: {part}"),
         )?;
     }
     Ok(())
