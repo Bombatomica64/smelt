@@ -53,15 +53,16 @@ Such a store keeps every length known, so reads after it are marked too.
    `Array(n)` has the length `n`; where a negative `n` does not throw, only if `n >= 0` is known.
    Any other definition forgets the variable.
 3. **Kill rules (whitelist).** A statement is neutral only if it is a copy, a constant, an operator or
-   primitive cast on primitive operands, a `len`, a fresh list literal, or an element read of a list.
+   primitive cast on primitive operands, a rounded number, a `len`, a fresh list literal, or an element read of a list.
    Everything else forgets the length of every list that is not *confined* and of every list it
-   names: a call, an await, a callback, a field read (it may be a getter), a store that
+   is given (`xs[i]` gives the element, not `xs`): a call, an await, a callback, a field read (it may be a getter), a store that
    is not proven in bounds (at the end or past it, it grows the list), `xs.length = n` (it may cut or grow it), and any future `Rvalue` variant. A
-   confined list (`list_escape`: one name for its whole lifetime, no handle leaving the frame) can
-   only change length through a statement naming it. An alias `const ys = xs` makes both non-confined.
+   confined list (`list_escape`: one name, and no handle leaves the frame before a move of that name,
+   its last use, such as `return xs`) can only change length through a statement naming it. An alias `const ys = xs` makes both non-confined.
    A store asks whether its index is in bounds after what its value does (`xs[i] = xs.pop()`), as
    JavaScript finds the slot last. If it is, it writes in place and no list changes length.
-4. **Flags.** `if (a && b)` computes a flag in one of two blocks and tests it in a third. An edge into a
+4. **Flags.** `ok = a && b; if (ok)` says both `a` and `b` where `ok` holds, and `a || b` says neither where it
+   does not. `if (a && b)` computes a flag in one of two blocks and tests it in a third. An edge into a
    block that only tests such a flag leads on to the side the flag selects, so what `a` and `b` say is
    kept. A flag that a closure captures is no guard: any call may set it.
 5. **Merges and loops.** A merge keeps what every incoming state gives. A loop head keeps the facts of
