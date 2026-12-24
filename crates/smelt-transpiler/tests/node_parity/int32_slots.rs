@@ -158,7 +158,8 @@ fn an_erased_value_that_is_no_int32_throws() -> TestResult {
 
 /// Behaviour, against Node: a record with an `int32` rebuilt from an erased
 /// value by its own conversion. The conversion left the `int32` out, so in
-/// `store.push(a).push(b)` the second record arrived with `0`.
+/// `store.push(a).push(b)` the second record arrived with `0`. A method taking an
+/// `int32` could not be called on an erased receiver at all.
 #[test]
 fn int32_rebuilt_records() -> TestResult {
     verify_node_parity("int32_rebuilt_records")

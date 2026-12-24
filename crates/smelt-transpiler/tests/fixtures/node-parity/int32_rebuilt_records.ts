@@ -32,3 +32,11 @@ notes.all([{ column: 1 }]).all([{ column: 2 }, { column: 3 }]);
 console.log(notes.lines.join("|"));
 const c: Cursor = { column: 9 };
 console.log(same(c).column / 2, last([c, { column: 11 }]).column / 2);
+
+// An `int32` argument of a method called on an erased receiver.
+class Sum {
+  total: number = 0;
+  add(n: int32): this { this.total += n; return this; }
+  maybe(n?: int32): this { this.total += n ?? 100; return this; }
+}
+console.log(new Sum().add(5).add(2).maybe(3).maybe().total);
