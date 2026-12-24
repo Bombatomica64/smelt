@@ -58,9 +58,7 @@ impl LateWrites {
         for (index, body) in bodies(mir).enumerate() {
             for block in body.blocks {
                 for statement in &block.statements {
-                    late.statement(mir, body, statement, |base| {
-                        shared.reaches(index, base)
-                    });
+                    late.statement(mir, body, statement, |base| shared.reaches(index, base));
                 }
                 if let Some(Terminator::Call {
                     callee: Callee::Op(op, _),

@@ -7,6 +7,7 @@
 mod bool_in_an_int;
 mod container_text;
 mod dynamic_values;
+mod early_references;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;

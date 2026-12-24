@@ -1,7 +1,7 @@
 //! Emission tests for the cycle plan (`crate::cycle_collection`): which
 //! programs carry the cycle collector, and which values it traces.
 
-use super::source_for;
+use super::{source_for, source_for_py};
 
 /// A program with no possible reference cycle carries no collector at all:
 /// its output is what it was before the collector existed.
@@ -66,10 +66,65 @@ fn a_reference_stored_later_is_traced() {
         "const view: any = a; view.peer = b;",
         "interface Linked { peer: Linked | null; size: number } const view: Linked = a; view.peer = b;",
         "const store = (x: Peer, y: Peer): void => { x.peer = y; }; store(a, b);",
+        "class Other { peer: Peer | null = null; other = 1; } function put(x: Peer | Other): void { x.peer = b; } put(a);",
+        "function put(x: { peer: Peer | null }): void { x.peer = b; } put(a);",
+        "const pair: [Peer, Peer] = [a, b]; pair[0].peer = b;",
+        "class Hold { static only: Peer = a; } Hold.only.peer = b;",
+        "a.peer ??= b;",
+        "for (a.peer of [b]) { a.bump(); }",
     ] {
         let source = source_for(&format!(
             "{class}{write}\nconsole.log(a.size, b.peer === a);"
         ));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{write}` is not traced:\n{source}"
+        );
+    }
+}
+
+/// A record literal is private until it is used: a field added before that is
+/// early, one added after is not.
+#[test]
+fn a_record_literal_is_traced_only_when_written_after_it_is_shared() {
+    let program = |body: &str| {
+        source_for(&format!(
+            "interface Item {{ next: Item | null; size: number }}\nfunction make(next: Item | null): Item {{ {body} }}\nlet head: Item | null = null;\nfor (let i = 0; i < 3; i++) head = make(head);\nif (head) {{ head.size = 7; console.log(head.size, head.next === head); }}"
+        ))
+    };
+    let early =
+        program("const item: Item = { next: null, size: 0 }; item.next = next; return item;");
+    assert!(!early.contains("SmeltCcTrace"), "{early}");
+    for body in [
+        "const item: Item = { next: null, size: 0 }; const kept = [item]; item.next = kept[0]; return item;",
+        "const item: Item = { next: null, size: 0 }; const get = (): Item => item; item.next = get(); return item;",
+        "const item: Item = { next: null, size: 0 }; if (next) next.next = item; return item;",
+        "const item: Item = { next: null, size: 0 }; const same = item; item.next = same; return item;",
+    ] {
+        let source = program(body);
+        assert!(
+            source.contains("impl SmeltCcTrace for ItemInner"),
+            "`{body}` is not traced:\n{source}"
+        );
+    }
+}
+
+/// The same rule reads Python classes: `__init__` stores early, an attribute
+/// assigned elsewhere is late, and so is one `__init__` assigns after it has
+/// stored `self` or through a base's `__init__` that has.
+#[test]
+fn python_attributes_follow_the_same_rule() {
+    let class = "class Peer:\n    def __init__(self, peer: \"Peer | None\") -> None:\n        self.peer = peer\n        self.size = 0\n    def bump(self) -> None:\n        self.size += 1\n";
+    let rest = "a = Peer(None)\nb = Peer(a)\na.bump()\n";
+    let early = source_for_py(&format!("{class}{rest}print(a.size, b.peer is a)\n"));
+    assert!(!early.contains("SmeltCcTrace"), "{early}");
+    for write in [
+        "a.peer = b\n",
+        "def store(x: Peer, y: Peer) -> None:\n    x.peer = y\nstore(a, b)\n",
+        "a.peer, b.peer = b, a\n",
+        "class Named(Peer):\n    pass\nc = Named(None)\nc.peer = c\n",
+    ] {
+        let source = source_for_py(&format!("{class}{rest}{write}print(a.size, b.peer is a)\n"));
         assert!(
             source.contains("impl SmeltCcTrace for PeerInner"),
             "`{write}` is not traced:\n{source}"

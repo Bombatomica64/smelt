@@ -15,6 +15,7 @@ mod call_attribution;
 mod const_objects;
 mod control_flow;
 mod destination_instances;
+mod early_references;
 mod erased_reads;
 mod function_keys;
 mod function_unions;
