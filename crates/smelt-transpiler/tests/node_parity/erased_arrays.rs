@@ -16,7 +16,7 @@ fn an_array_read_from_an_erased_object_is_the_same_array() -> TestResult {
 
 /// Behaviour, against Node: the same for elements of every kind. An element
 /// that is not of the asserted type stays what it is until typed code writes
-/// its place, an object the write did not move stays itself, and an array
+/// its place, an object stays itself wherever `sort` or `splice` moves it, and an array
 /// typed code created as `number[]` holds a `null` written through a
 /// `(number | null)[]`.
 #[test]

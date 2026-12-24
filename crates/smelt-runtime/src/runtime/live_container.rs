@@ -294,6 +294,24 @@ fn smelt_live_same_content(left: &SmeltUnknown, right: &SmeltUnknown, depth: usi
     }
 }
 
+// @smelt:if list_links
+/// A hash two values of the same content share (`smelt_live_same_content`).
+fn smelt_live_content_hash(value: &SmeltUnknown, depth: usize) -> u64 {
+    use ::std::hash::{Hash, Hasher};
+    let mut hasher = ::std::collections::hash_map::DefaultHasher::new();
+    match value {
+        SmeltUnknown::Number(number) => if number.is_nan() { 0_u8.hash(&mut hasher) } else { number.to_bits().hash(&mut hasher) },
+        SmeltUnknown::Bool(value) => value.hash(&mut hasher),
+        SmeltUnknown::String(text) => text.hash(&mut hasher),
+        SmeltUnknown::Array(array) => array.len().hash(&mut hasher),
+        //~ Own keys have no order there, so their hashes are summed. Two levels tell rows apart.
+        SmeltUnknown::Object(object) if depth < 2 => object.iter().filter(|(key, _)| !smelt_live_member_key(key)).map(|(key, value)| { let mut entry = ::std::collections::hash_map::DefaultHasher::new(); key.to_string_lossy().hash(&mut entry); smelt_live_content_hash(&value, depth + 1).hash(&mut entry); entry.finish() }).fold(0_u64, u64::wrapping_add).hash(&mut hasher),
+        _ => {}
+    }
+    hasher.finish()
+}
+// @smelt:end
+
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ Erase this list to a LIVE view: the erased array whose elements are this list's.
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }

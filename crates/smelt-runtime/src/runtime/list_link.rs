@@ -464,22 +464,36 @@ fn smelt_erased_link<T: Clone + 'static>(convert: impl Fn(SmeltUnknown) -> T + C
 /// wherever it moved to, and a value that only reads as the element
 /// (`through` is a value read at the typed element and erased again).
 //~
-//~ A record stored by value has no identity of its own, and each erasure of it
-//~ is a new object. Such an element is the object of the same content at its
-//~ place, counted from either end: a write at one end moves no other element.
-//~ One that moved past others (`sort`, `reverse`) is a new object.
+//~ A record stored by value has no identity of its own: each erasure of it is a
+//~ new object. Such an element is an object of `before` with its content that no
+//~ other element is: the one at its place, counted from either end, else the
+//~ first left. The same finds a value the element type cannot hold. Values
+//~ that read alike are the only ones it can confuse.
 fn smelt_list_keep_slots(taken: &mut [SmeltUnknown], before: &[SmeltUnknown], through: &dyn Fn(SmeltUnknown) -> SmeltUnknown) {
     let identity = |value: &SmeltUnknown| match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None };
-    let objects = before.iter().filter_map(|value| Some((identity(value)?, value))).collect::<::std::collections::HashMap<_, _>>();
-    let reads_as = |value: &SmeltUnknown, slot: &SmeltUnknown| smelt_live_same_content(&through(value.clone()), slot, 0);
-    let length = taken.len();
+    let objects = before.iter().enumerate().filter_map(|(index, value)| Some((identity(value)?, index))).collect::<::std::collections::HashMap<_, _>>();
+    let read = before.iter().map(|value| through(value.clone())).collect::<Vec<_>>();
+    let all_read_as_themselves = before.iter().zip(&read).all(|(value, read)| identity(value).is_some() || smelt_live_same_content(value, read, 0));
+    let (length, mut left, mut moved) = (taken.len(), ::std::vec![true; before.len()], Vec::new());
+    let mut keep = |slot: &mut SmeltUnknown, at: Option<usize>| {
+        let Some(((value, reads), free)) = at.and_then(|at| before.get(at).zip(read.get(at)).zip(left.get_mut(at))) else { return false };
+        let kept = *free && smelt_live_same_content(reads, slot, 0);
+        if kept { *slot = value.clone(); *free = false; }
+        kept
+    };
     for (index, slot) in taken.iter_mut().enumerate() {
-        let at_end = index.checked_add(before.len()).and_then(|end| end.checked_sub(length));
-        let kept = match identity(slot).and_then(|id| objects.get(&id).copied()) {
-            Some(value) => Some(value).filter(|value| smelt_live_same_content(value, slot, 0)),
-            None => before.get(index).filter(|value| reads_as(value, slot)).or_else(|| before.get(at_end?).filter(|value| identity(value).is_some() && reads_as(value, slot))),
-        };
-        if let Some(value) = kept { *slot = value.clone(); }
+        let id = identity(slot);
+        if id.is_none() && all_read_as_themselves { continue; }
+        if let Some(at) = id.and_then(|id| objects.get(&id)) { let _ = keep(slot, Some(*at)); continue; }
+        let from_end = index.checked_add(before.len()).and_then(|end| end.checked_sub(length));
+        if !keep(slot, Some(index)) && !keep(slot, from_end) { moved.push(slot); }
+    }
+    if moved.is_empty() { return; }
+    let mut places = ::std::collections::HashMap::<u64, ::std::collections::VecDeque<usize>>::new();
+    for (index, value) in read.iter().enumerate() { places.entry(smelt_live_content_hash(value, 0)).or_default().push_back(index); }
+    for slot in moved {
+        let Some(places) = places.get_mut(&smelt_live_content_hash(slot, 0)) else { continue };
+        while let Some(at) = places.pop_front() { if keep(slot, Some(at)) { break; } }
     }
 }
 

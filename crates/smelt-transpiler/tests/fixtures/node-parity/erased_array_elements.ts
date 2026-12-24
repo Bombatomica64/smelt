@@ -31,8 +31,11 @@ run("optional", () => { const o: any = {}; const l: number[] | undefined = o.xs;
 run("optional-there", () => { const o: any = { xs: [1] }; const l: number[] | undefined = o.xs; l?.push(2); show("optional-there", o); });
 run("union-list", () => { const o: any = { xs: [1] }; const l: number[] | string = o.xs; if (typeof l !== "string") l.push(2); show("union-list", o); });
 run("readonly", () => { const o: any = { xs: [1] }; const l: readonly number[] = o.xs; o.xs.push(2); show("readonly", l); });
-// A value of another type stays in the array until typed code writes its slot.
+// A value of another type stays in the array until typed code writes its slot; moved objects stay themselves.
 run("foreign-kept", () => { const o: any = { xs: [3, "a", 1] }; const l: number[] = o.xs; l.push(5); show("foreign-kept", o); l[0] = 9; show("foreign-kept", o); l.pop(); show("foreign-kept", o); });
+run("moved", () => { const o: any = { rows: [{ n: 1 }, { n: 2 }] }; const first = o.rows[0]; const l: { n: number }[] = o.rows; l.reverse(); show("moved", o.rows[1] === first); first.n = 7; show("moved", o); });
 run("unmoved", () => { const o: any = { rows: [{ n: 1 }, { n: 2 }, { n: 3 }] }; const kept = o.rows[1]; const l: { n: number }[] = o.rows; l.pop(); show("unmoved", o.rows[1] === kept); l.shift(); show("unmoved", o.rows[0] === kept); l.unshift({ n: 4 }); l.splice(2, 0, { n: 5 }); show("unmoved", o.rows[1] === kept); kept.n = 7; show("unmoved", o, l); });
 run("two-kinds", () => { const xs = [1]; const o: any = { xs }; const l: (number | null)[] = o.xs; l.push(null, 4); show("two-kinds", o, l, o.xs === xs); });
 run("grid", () => { const rows = [[1], [2]]; const o: any = { rows }; o.rows[0].push(5); const l: number[] = o.rows[1]; l.push(6); show("grid", rows, o); });
+run("sorted", () => { const o: any = { rows: [{ n: 3, s: "c" }, { n: 1, s: "a" }, { n: 2, s: "b" }] }; const [c, a, b] = o.rows; const l: { n: number; s: string }[] = o.rows; l.sort((p, q) => p.n - q.n); show("sorted", o.rows[0] === a, o.rows[1] === b, o.rows[2] === c); l[0] = { n: 9, s: "z" }; show("sorted", o.rows[0] === a, o); });
+run("foreign-moved", () => { const o: any = { xs: [3, "a", 1] }; const l: number[] = o.xs; l.shift(); show("foreign-moved", o); l.reverse(); show("foreign-moved", o); });
