@@ -13,13 +13,17 @@ use crate::verified_program;
 #[test]
 fn regexp_or_text_patterns() -> TestResult {
     let program = verified_program("regexp_or_text_patterns", &[])?;
-    for name in ["splits", "replaces", "first"] {
+    for (name, arm) in [
+        ("splits", "::M0(smelt_regexp)"),
+        ("replaces", "::M0(smelt_regexp)"),
+        ("first", "if let Some(smelt_regexp) = &"),
+    ] {
         let body = program
             .split_once(&format!("fn {name}("))
             .and_then(|(_, rest)| rest.split_once("\n}\n"))
             .map_or("", |(body, _)| body);
         ensure(
-            body.contains("(smelt_regexp) = &") && !body.contains("SmeltUnknown"),
+            body.contains(arm) && !body.contains("SmeltUnknown"),
             format!("`{name}` does not match its pattern's own arms:\n{body}"),
         )?;
     }

@@ -73,8 +73,8 @@ impl FunctionEmitter<'_> {
     ///
     /// `by_regexp` reads the expression as [`HELD_REGEXP`]. A declared union or
     /// optional is tested by a Rust pattern on its own arms; only an erased
-    /// value is asked for the marker its `RegExp` carries, and only in a
-    /// program that has a `RegExp` at all.
+    /// value is asked at run time (`smelt_held_regexp`), and only in a program
+    /// that has a `RegExp` at all.
     fn by_held_regexp(
         &self,
         pattern: &Operand,
@@ -97,17 +97,15 @@ impl FunctionEmitter<'_> {
         if !self.renders_erased(value_ty)? || !self.context.demand().has(Need::DepRegress) {
             return Ok(by_text);
         }
-        let object = "smelt_pattern @ SmeltUnknown::Object(smelt_object)";
-        let arm = if optional {
-            format!("Some({object})")
+        let held = if optional {
+            format!("{}.as_ref().and_then(smelt_held_regexp)", place.tight())
         } else {
-            object.to_owned()
+            format!("smelt_held_regexp(&{})", place.tight())
         };
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "(match &{place} {{ {arm} if smelt_object.contains_key(\"__smelt_regexp\") => {{ let {HELD_REGEXP} = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(smelt_pattern.clone()); {by_regexp} }}, _ => {{ {by_text} }} }})",
-            place = place.tight(),
+        Ok(RustExpr::atom(format!(
+            "(if let Some({HELD_REGEXP}) = {held} {{ {by_regexp} }} else {{ {by_text} }})",
             by_text = by_text.delimited()
-        ))))
+        )))
     }
 
     /// The text of a pattern that holds no `RegExp`.
