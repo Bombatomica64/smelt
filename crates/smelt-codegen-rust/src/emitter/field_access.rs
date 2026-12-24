@@ -411,7 +411,7 @@ impl FunctionEmitter<'_> {
             .map(|(index, param)| {
                 let param_ty = self.function_local_decl(function, *param)?.ty;
                 // `function.rest` counts the receiver, the argument list does not.
-                if function.rest == Some(index + 1)
+                if function.rest == index.checked_add(1)
                     && let Some(Type::List(item_ty)) = self.mir.types.get(param_ty)
                 {
                     return self
