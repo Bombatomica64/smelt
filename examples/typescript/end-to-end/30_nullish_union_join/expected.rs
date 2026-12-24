@@ -4346,6 +4346,9 @@ pub trait IntoSmeltUnknown {
         smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
     }
     fn smelt_integer_key(&self) -> Option<i32> { None }
+    fn smelt_is_nullish(&self) -> bool where Self: Clone + Sized {
+        matches!(self.clone().into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)
+    }
 }
 
 impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } }
@@ -4354,6 +4357,7 @@ impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn smelt_integer_key(&self) -> Option<i32> {
@@ -4522,10 +4526,11 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+    fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
 }
 
 impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Vec<T> {
