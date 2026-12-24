@@ -158,14 +158,18 @@ fn member_body(
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
-        // The getter runs on a copy of the slot, so it may borrow the instance.
-        let run = if accessor { ".get()" } else { "" };
-        if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
-            format!("(*self.0.{getter}()).clone(){run}")
+        let slot = if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
+            format!("(*self.0.{getter}())")
         } else if reference {
-            format!("self.0.borrow().{name}.clone(){run}")
+            format!("self.0.borrow().{name}")
         } else {
-            format!("self.{name}.clone(){run}")
+            format!("self.{name}")
+        };
+        // The getter runs on a copy of the slot, so it may borrow the instance.
+        if accessor {
+            crate::accessor_prelude::read_shared_expr(&RustExpr::path(slot)).into_string()
+        } else {
+            format!("{slot}.clone()")
         }
     };
     let (args, trait_throws) = match &member.kind {

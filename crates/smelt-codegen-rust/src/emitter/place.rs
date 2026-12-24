@@ -115,7 +115,35 @@ impl<'mir> FunctionEmitter<'mir> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
         let base_text = self.local_value(base)?;
         let propagate = self.function.can_throw;
-        self.descriptor_getter_on(&base_text, base_ty, field, propagate)
+        let Some(read) = self.descriptor_getter_on(&base_text, base_ty, field, propagate)? else {
+            return Ok(None);
+        };
+        // An override may answer a narrower type (`string` for `string |
+        // undefined`) than the one the copied body reads the property at.
+        let read_at = self.getter_read_ty(self.local_decl(base)?.ty, field);
+        match (self.entered_getter_ty(base, base_ty, field), read_at) {
+            (Some(answered), Some(read_at)) if answered != read_at => self
+                .rendered_at_type(&read, answered, read_at, &self.render_scope())
+                .map(Some),
+            _ => Ok(Some(read)),
+        }
+    }
+
+    /// The type answered by the getter that a read of `field` enters on
+    /// `base`, the receiver of a body copied into a subclass: the subclass's
+    /// own getter where it has one. `None` on any other local.
+    fn entered_getter_ty(&self, base: LocalId, base_ty: TypeId, field: Symbol) -> Option<TypeId> {
+        let class = self.copied_receiver_class(base)?;
+        let (_, descriptor) = self.descriptor_for_field(base_ty, field)?;
+        let HirOrigin::ClassMethod { method, .. } = self.function_by_id(descriptor.getter?)?.origin
+        else {
+            return None;
+        };
+        let entered = self.function_by_id(crate::class_polymorphism::implementing_method(
+            self.mir, class, method,
+        )?)?;
+        let class_ty = crate::classes::class_self_type(self.mir, class)?;
+        Some(self.source_method_substituted_ty(class_ty, entered, entered.return_ty))
     }
 
     /// [`Self::descriptor_getter_expr`] on the receiver `base_text` of class
@@ -339,21 +367,16 @@ impl<'mir> FunctionEmitter<'mir> {
     /// based at `base`.
     ///
     /// That is `base`'s declared type, except for the receiver of an
-    /// inherited method copy: MIR types it at the DECLARING base, but in the
+    /// inherited method copy, also as a closure in it captures it: MIR types it at the DECLARING base, but in the
     /// copy it is the class whose `impl` receives it, and JavaScript resolves
     /// `this.x` on that class first. So when that class has its own accessor
     /// for `field` (an override, or a statics frame's inherited-static
     /// accessor), the copy calls it rather than reading the base's storage.
     fn descriptor_receiver_ty(&self, base: LocalId, field: Symbol) -> Result<TypeId, EmitError> {
         let declared = self.local_decl(base)?.ty;
-        let Some(owner) = self.role.inherited_impl_owner() else {
+        let Some(owner) = self.copied_receiver_class(base) else {
             return Ok(declared);
         };
-        if self.function.params.first() != Some(&base)
-            || !matches!(self.function.origin, HirOrigin::ClassMethod { .. })
-        {
-            return Ok(declared);
-        }
         let Some(owner_ty) = crate::classes::class_self_type(self.mir, owner) else {
             return Ok(declared);
         };
@@ -1747,7 +1770,9 @@ impl FunctionEmitter<'_> {
             // An accessor field runs its getter (`crate::accessor_prelude`).
             let read =
                 if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    format!("{place}.get()")
+                    crate::accessor_prelude::read_shared_expr(&RustExpr::path(place.to_string()))
+                        .tight()
+                        .to_string()
                 } else {
                     format!("{place}.clone()")
                 };
@@ -1892,7 +1917,11 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field answers the function its getter returns.
             if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(if self.is_reference_class_type(base_ty) {
+                    crate::accessor_prelude::read_shared_expr(&read)
+                } else {
+                    crate::accessor_prelude::read_expr(&read)
+                });
             }
             return Ok(read.cloned_value());
         }
@@ -1959,7 +1988,7 @@ impl FunctionEmitter<'_> {
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
             if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }

@@ -461,10 +461,7 @@ impl FunctionEmitter<'_> {
             };
             let coerced_call =
                 self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-            let map_expr = callee_text.postfix(format!(
-                ".clone().map(|smelt_function| {coerced_call})",
-                coerced_call = coerced_call.delimited()
-            ));
+            let map_expr = self.present_callee_call_expr(callee, &callee_text, &coerced_call);
             // `o.m?.()` is still a member call: the present function runs
             // with `o` as its `this`.
             if dest_is_optional {

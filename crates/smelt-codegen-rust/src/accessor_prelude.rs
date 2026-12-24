@@ -95,7 +95,40 @@ pub(crate) fn write_statement(place: &str, value: &RustExpr, refused: &str) -> S
     )
 }
 
+/// The accessor of a field of type `ty` that no literal writes: it answers
+/// `value`, and an optional field (`x?: T`) whose value is `None` is a key the
+/// record does not have, as an `Option` field's `None` is.
+pub(crate) fn stored_expr(mir: &Mir, ty: TypeId, value: &RustExpr) -> RustExpr {
+    if holds_undefined(mir, ty) {
+        RustExpr::atom(format!(
+            "{ACCESSOR_TYPE}::from_option({value})",
+            value = value.delimited()
+        ))
+    } else {
+        constant_expr(value)
+    }
+}
+
+/// Whether an accessor of a field of type `ty` tells an absent key from one
+/// holding `undefined` (`SmeltAccessor::is_present`).
+pub(crate) fn holds_undefined(mir: &Mir, ty: TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+    )
+}
+
 /// Reads an accessor field: runs the getter.
 pub(crate) fn read_expr(field_text: &RustExpr) -> RustExpr {
     field_text.postfix(".get()")
+}
+
+/// Reads the accessor field `slot` of a record behind a shared cell: the
+/// accessor is copied out first, so no borrow of the record is held while its
+/// getter runs, which may write the record.
+pub(crate) fn read_shared_expr(slot: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "{{ let smelt_accessor = {slot}; smelt_accessor.get() }}",
+        slot = slot.cloned_value().delimited()
+    ))
 }

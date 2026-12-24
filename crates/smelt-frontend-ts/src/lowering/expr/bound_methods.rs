@@ -25,6 +25,11 @@
 //! form no `Rc` cycle, and a method copied out of its field pins the record
 //! (`smelt_pin_receiver`) so it keeps the object it was built with.
 //!
+//! An accessor of the literal is bound the same way: its getter and its setter
+//! are stored into the accessor field (`Crate::accessor_fields`) once the
+//! record exists. A getter that reads no `this` and has no setter beside it
+//! needs no record and is built in place.
+//!
 //! # Requirements
 //!
 //! - **Behavior**: a call of the method through its record (`c.inc()`, also
@@ -40,8 +45,8 @@
 //!   are deferred, and creating a function runs no source code.
 
 use crate::lowering::{Body, Expr, ExprKind, ModuleBuilder, SmeltError, Stmt, Type};
-use oxc::ast::ast::{Function, ObjectProperty, PropertyKey};
-use smelt_hir::{ExprId, LocalDecl, Pattern, TypeId};
+use oxc::ast::ast::{Function, ObjectProperty, PropertyKey, PropertyKind};
+use smelt_hir::{ExprId, FunctionType, LocalDecl, Pattern, TypeId};
 
 /// A method of a literal under construction whose body reads its own `this`,
 /// lowered once the record it binds to exists.
@@ -56,6 +61,9 @@ pub(in crate::lowering) struct DeferredMethod<'r, 'a> {
     pub(in crate::lowering) field: String,
     /// The field's function type, the method's contextual type.
     pub(in crate::lowering) field_ty: TypeId,
+    /// The contextual type of the method when the literal is built as
+    /// something other than the record.
+    pub(in crate::lowering) unbound_ty: Option<TypeId>,
 }
 
 impl ModuleBuilder<'_> {
@@ -88,12 +96,72 @@ impl ModuleBuilder<'_> {
             PropertyKey::StringLiteral(literal) => literal.value.as_str()?.to_owned(),
             _ => return None,
         };
-        let field_ty = self.object_property_value_hint(property, object_hint)?;
+        let declared_ty = self.object_property_value_hint(property, object_hint)?;
+        // An optional method (`rename?(to: string): void`) the literal writes
+        // is a function.
+        let field_ty = match self.ctx.krate.types.get(declared_ty) {
+            Some(Type::Optional(present, _)) => *present,
+            _ => declared_ty,
+        };
         matches!(self.ctx.krate.types.get(field_ty), Some(Type::Function(_))).then_some((
             function.as_ref(),
             field,
             field_ty,
         ))
+    }
+
+    /// The function type of the accessor `property` (a `get` or a `set`) and
+    /// the name of the record field it answers, when the literal is built under
+    /// the record type `object_hint` and the accessor has to know its record:
+    /// it reads its own `this`, or `paired` says the property has both
+    /// functions ([module docs](self)).
+    pub(in crate::lowering) fn bound_accessor_field<'r, 'a>(
+        &mut self,
+        property: &'r ObjectProperty<'a>,
+        object_hint: Option<TypeId>,
+        paired: bool,
+    ) -> Option<(&'r Function<'a>, String, TypeId)> {
+        let oxc::ast::ast::Expression::FunctionExpression(function) = &property.value else {
+            return None;
+        };
+        if property.computed
+            || !(paired || crate::lowering::own_this::function_reads_own_this(function))
+        {
+            return None;
+        }
+        // At a union slot the literal is one of its records.
+        let record_slot = match self.ctx.krate.types.get(object_hint?) {
+            Some(Type::Class { .. }) => true,
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Class { .. }))),
+            _ => false,
+        };
+        if !record_slot {
+            return None;
+        }
+        let field = property.key.static_name()?.into_cow_str()?.into_owned();
+        let value_ty = self.object_property_value_hint(property, object_hint)?;
+        let (params, return_ty) = if property.kind == PropertyKind::Get {
+            (Vec::new(), value_ty)
+        } else {
+            let nothing = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::None(smelt_hir::Absence::Undefined));
+            (vec![value_ty], nothing)
+        };
+        let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params,
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: false,
+        }));
+        Some((function.as_ref(), field, function_ty))
     }
 
     /// The placeholder a bound method's field holds until the method is

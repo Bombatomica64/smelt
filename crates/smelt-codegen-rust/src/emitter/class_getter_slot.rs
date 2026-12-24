@@ -18,11 +18,11 @@ impl FunctionEmitter<'_> {
     pub(super) fn accessor_storage(
         &self,
         record: smelt_hir::Symbol,
-        field: smelt_hir::Symbol,
+        field: &MirField,
         value: RustExpr,
     ) -> RustExpr {
-        if crate::accessor_prelude::is_accessor_field(self.mir, record, field) {
-            crate::accessor_prelude::constant_expr(&value)
+        if crate::accessor_prelude::is_accessor_field(self.mir, record, field.name) {
+            crate::accessor_prelude::stored_expr(self.mir, field.ty, &value)
         } else {
             value
         }

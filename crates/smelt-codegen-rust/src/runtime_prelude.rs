@@ -497,6 +497,8 @@ pub(crate) fn emit_runtime_prelude(
             needs_unknown,
             demand.has(Need::ErasedFunction),
             context.weak_receivers().has_emitter_fields(),
+            demand.has(Need::Accessors),
+            demand.has(Need::Presence),
         );
     }
     Ok((writer.finish(), needs_unknown))

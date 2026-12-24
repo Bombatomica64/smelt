@@ -230,7 +230,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 &place,
                 key,
                 field.ty,
-                presence,
+                crate::emitter::record_coercion::CallbackStorage::of(mir, Some(class), field.name),
             );
             assigns.extend(restore.finish().lines().map(str::to_owned));
             if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(

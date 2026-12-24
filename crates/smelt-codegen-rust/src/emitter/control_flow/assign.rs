@@ -231,6 +231,41 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The statement that gives the accessor field at `place`, of type
+    /// `field_ty`, the getter or the setter `value` of the literal its record
+    /// was built from (`smelt-frontend-ts` `lowering::expr::bound_methods`).
+    /// `None` when `value` is a value of the field.
+    fn accessor_definition(
+        &self,
+        place: &Place,
+        field_ty: TypeId,
+        value: &Rvalue,
+    ) -> Result<Option<String>, EmitError> {
+        let Rvalue::Use(function) = value else {
+            return Ok(None);
+        };
+        let function_ty = self.operand_ty(function)?;
+        let Some(Type::Function(signature)) = self.mir.types.get(function_ty) else {
+            return Ok(None);
+        };
+        let define = match signature.params.as_slice() {
+            _ if function_ty == field_ty => return Ok(None),
+            [] if signature.return_ty == field_ty => "define_getter",
+            [written]
+                if *written == field_ty
+                    && matches!(self.mir.types.get(signature.return_ty), Some(Type::None(_))) =>
+            {
+                "define_setter"
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(format!(
+            "    {target}.{define}({function});\n",
+            target = self.assignment_place_target(place)?.text().tight(),
+            function = self.operand_expr(function)?.delimited()
+        )))
+    }
+
     /// Answers whether the statement is complete; `false` hands it to the shared tail of
     /// [`Self::emit_assign_place_statement`].
     fn emit_field_write(
@@ -312,6 +347,10 @@ impl FunctionEmitter<'_> {
         if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
             let place = Place::Field { base, field };
             let field_ty = self.place_ty(&place)?;
+            if let Some(defined) = self.accessor_definition(&place, field_ty, value)? {
+                out.push_str(&defined);
+                return Ok(true);
+            }
             let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;
             // MIR stores a changed copy of a plain Rust value back
             // (`shared_storage`), which JavaScript does not: such a store of a

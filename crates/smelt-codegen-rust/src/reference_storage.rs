@@ -224,7 +224,11 @@ pub(crate) fn emit_reference_record_storage(
             .map(|field| {
                 (
                     context.names().field(mir, field.name).into_string(),
-                    emitter::weak_receiver::closure_slot(mir, field.ty).unwrap_or(""),
+                    if crate::accessor_prelude::is_accessor_field(mir, *declared_name, field.name) {
+                        ""
+                    } else {
+                        emitter::weak_receiver::closure_slot(mir, field.ty).unwrap_or("")
+                    },
                 )
             })
             .collect::<Vec<_>>();
@@ -1069,9 +1073,32 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     fn_writer.line(format!(
                         "let __smelt_own = ::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
                     ));
-                    fn_writer.line("let __smelt_inner = __smelt_own.borrow();");
+                }
+                let cell_borrow = if strays && view_accessors.is_some() {
+                    Some("__smelt_own.borrow()")
                 } else if view_accessors.is_none() {
-                    fn_writer.line("let __smelt_inner = self.0.borrow();");
+                    Some("self.0.borrow()")
+                } else {
+                    None
+                };
+                let is_accessor = |field: &smelt_mir::MirField| {
+                    declared_record(mir, name).is_some_and(|record| {
+                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
+                    })
+                };
+                // A getter may write the record, so nothing borrows the cell
+                // while the fields of a record that has one are read: each
+                // read ends its own borrow.
+                let runs_getter = fields
+                    .iter()
+                    .any(|field| field.visibility.is_own_property() && is_accessor(field));
+                let hold_cell = cell_borrow.map(|borrow| format!("let __smelt_inner = {borrow};"));
+                let guard = match (cell_borrow, runs_getter) {
+                    (Some(borrow), true) => borrow,
+                    _ => "__smelt_inner",
+                };
+                if !runs_getter && let Some(hold) = &hold_cell {
+                    fn_writer.line(hold);
                 }
                 let own_accessors = view_accessors.filter(|_| !strays);
                 fn_writer.line(
@@ -1104,7 +1131,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             mir,
                             context,
                             class,
-                            "__smelt_inner",
+                            guard,
                             field.name,
                             false,
                         ),
@@ -1112,16 +1139,21 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     let presence = declared_record(mir, name).is_some_and(|record| {
                         crate::presence_storage::is_presence_field(mir, record, field.name)
                     });
-                    let accessor = declared_record(mir, name).is_some_and(|record| {
-                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
-                    });
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
-                    } else if accessor {
+                    } else if is_accessor(field) {
                         // An accessor field runs its getter now (`crate::accessor_prelude`).
-                        crate::accessor_prelude::read_expr(&RustExpr::path(place))
+                        crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
                     } else {
                         RustExpr::path(place).cloned_value()
+                    };
+                    let read = if runs_getter {
+                        RustExpr::atom(format!(
+                            "{{ let smelt_read = {}; smelt_read }}",
+                            read.delimited()
+                        ))
+                    } else {
+                        read
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
@@ -1144,6 +1176,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     fn_writer.line(format!("({key:?}.to_owned(), {value}),"));
                 }
                 fn_writer.line("]);");
+                if runs_getter && let Some(hold) = &hold_cell {
+                    fn_writer.line(hold);
+                }
                 for slot in inherited_statics {
                     let key = mir.names.get(slot.name).or_else(|| mir.symbols.get(slot.name)).unwrap_or("field");
                     let own = context.names().field(mir, slot.own).into_string();
@@ -1163,11 +1198,13 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // has no key at all, which `Object.keys`, `in` and spread observe.
                 let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
                 for field in fields {
-                    // A field stored with its presence drops its key exactly
+                    // A field stored with its presence, or as an accessor, drops its key exactly
                     // when the record lacks it.
                     if field.visibility.is_own_property()
                         && declared.is_some_and(|interface| {
                             crate::presence_storage::is_presence_field(mir, interface.name, field.name)
+                                || is_accessor(field)
+                                    && crate::accessor_prelude::holds_undefined(mir, field.ty)
                         })
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");

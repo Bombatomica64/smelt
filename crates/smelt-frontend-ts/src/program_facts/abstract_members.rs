@@ -212,14 +212,20 @@ impl<'a> Rewriter<'_, 'a> {
                 format!("{{ {text} }}")
             }
         };
+        // A name that is no identifier has only the bracket form.
+        let field = if oxc::syntax::identifier::is_identifier_name(&property.name) {
+            format!("this.{}", property.name)
+        } else {
+            format!("this[{key}]")
+        };
         let mut text = format!(
             "{modifier}class C {{ {modifier}get {key}(): undefined | undefined{}",
-            body(format!("return this[{key}];"))
+            body(format!("return {field};"))
         );
         if !property.readonly {
             text.push_str(&format!(
                 " {modifier}set {key}(value: undefined | undefined){}",
-                body(format!("this[{key}] = value;"))
+                body(format!("{field} = value;"))
             ));
         }
         text.push('}');

@@ -455,7 +455,7 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
 impl<T: SmeltInspect> SmeltAccessor<T> {
     fn smelt_inspect_with(&self, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
         match self {
-            Self::Value(value) => inspect(value, ctx, depth),
+            Self::Value(value) | Self::Absent(value) => inspect(value, ctx, depth),
             Self::Getter(_) => "[Getter]".to_owned(),
             Self::Property(..) => "[Getter/Setter]".to_owned(),
         }

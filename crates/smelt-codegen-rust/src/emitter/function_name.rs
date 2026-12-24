@@ -371,7 +371,7 @@ impl FunctionEmitter<'_> {
                 None if matches!(field_ty, Some(Type::Optional(..))) => {
                     let default = self.default_value(field.ty)?;
                     if accessor {
-                        crate::accessor_prelude::constant_expr(&default)
+                        crate::accessor_prelude::stored_expr(self.mir, field.ty, &default)
                     } else {
                         default
                     }
