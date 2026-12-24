@@ -814,6 +814,8 @@ fn settle_generic_edges(
 ///
 /// - each record they are built as fits the target: it declares no `b`, or one
 ///   that the target's widens;
+/// - no class is seen as one of those records and lacks a static `b`: the view of a
+///   static side has no object to keep the property beside;
 /// - each record they are seen as, where `b` may be written, declares no `b`, or
 ///   one that widens to the target's or is widened by it.
 ///
@@ -836,6 +838,8 @@ fn absent_edges_refused(
         sources.entry(*to).or_default().push(*from);
         targets.entry(*from).or_default().push(*to);
     }
+    let mut statics: Vec<(Symbol, Symbol)> = Vec::new();
+    for_each_static_side_view(mir, |class, shape| statics.push((class, shape)));
     let records = |found: BTreeSet<usize>| found.into_iter().filter_map(name_at).collect();
     // By the source of an edge: what its objects are built as, and seen as.
     let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
@@ -865,7 +869,11 @@ fn absent_edges_refused(
                 })
             })
         };
-        if built.iter().any(|own| *own != to && !shares(mir, *own, to))
+        let class_lacks = statics
+            .iter()
+            .any(|(class, shape)| built.contains(shape) && !static_side_shares(mir, *class, to));
+        if class_lacks
+            || built.iter().any(|own| *own != to && !shares(mir, *own, to))
             || seen.iter().any(|other| !fits(*other))
         {
             refused.insert(*edge);

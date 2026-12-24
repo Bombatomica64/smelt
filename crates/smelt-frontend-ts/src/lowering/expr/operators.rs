@@ -5,8 +5,8 @@ use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
 use crate::lowering::{
-    BinOp, BinaryOperator, Body, ChainElement, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
-    PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
+    BinOp, BinaryOperator, Body, ChainElement, Expr, ExprKind, Expression, Item, Literal,
+    ModuleBuilder, PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
 };
 use crate::module_graph::runs_code;
 use oxc::span::GetSpan;
