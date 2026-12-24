@@ -962,10 +962,11 @@ impl FunctionEmitter<'_> {
             Some(Type::String) => Ok(Some(
                 list_text.postfix(".sort_by(|left, right| left.cmp(right))"),
             )),
-            Some(Type::Bool | Type::Int | Type::Float | Type::PyStr) => Ok(Some(
-                list_text
-                    .postfix(".sort_by(|left, right| left.to_string().cmp(&right.to_string()))"),
-            )),
+            Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float | Type::PyStr) => {
+                Ok(Some(list_text.postfix(
+                    ".sort_by(|left, right| left.to_string().cmp(&right.to_string()))",
+                )))
+            }
             Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name) => {
                 Ok(None)
             }

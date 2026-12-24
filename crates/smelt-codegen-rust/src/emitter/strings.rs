@@ -1596,7 +1596,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _))
                 if matches!(
                     self.mir.types.get(*inner),
-                    Some(Type::Bool | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
                 ) =>
             {
                 Ok({

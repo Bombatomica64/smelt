@@ -9,6 +9,11 @@
 //! `optional_scalar_equality`, `optional_reference_equality`). Type
 //! preservation: neither side is erased, a union compares arm by arm.
 //!
+//! Objects of two types (a record and a class instance it was not built from)
+//! compare by identity too, each read at its own type: neither is rebuilt as
+//! the other. A record that names what it was built from has its own rule
+//! (`emitter::function_identity_eq`).
+//!
 //! `==` between objects of which one may be `null` and the other `undefined`:
 //! `loose_absent_objects`.
 //!
@@ -121,6 +126,15 @@ impl FunctionEmitter<'_> {
         {
             // An `unknown`, or another union, may hold any value of the other side.
             return self.erased_strict_equality(lhs, rhs, negated).map(Some);
+        } else if strict && self.is_object_pair(left_base, right_base) {
+            if self.renders_erased(left_base)? || self.renders_erased(right_base)? {
+                return self.erased_strict_equality(lhs, rhs, negated).map(Some);
+            }
+            let sides = [(lhs, left_base, left), (rhs, right_base, right)];
+            let equality = self.object_pair_equality(left_base, right_base);
+            return self
+                .sides_equality(sides, &equality, true, negated)
+                .map(Some);
         } else {
             return Ok(None);
         };
@@ -139,6 +153,49 @@ impl FunctionEmitter<'_> {
             // values compare, as two present ones do.
             return self.erased_strict_equality(lhs, rhs, negated).map(Some);
         };
+        let sides = [(lhs, base, left), (rhs, base, right)];
+        self.sides_equality(sides, &equality, strict, negated)
+            .map(Some)
+    }
+
+    /// Whether values of these two types, when present, are objects compared by
+    /// which object they are; two functions compare by their own rule.
+    fn is_object_pair(&self, left: TypeId, right: TypeId) -> bool {
+        let is_function = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        self.is_reference_type(left)
+            && self.is_reference_type(right)
+            && !(is_function(left) && is_function(right))
+    }
+
+    /// How a present value of type `left` compares with one of type `right`, two
+    /// types of objects: by identity, each read at its own type. Types whose
+    /// values have no identity to read never hold one object.
+    fn object_pair_equality(&self, left: TypeId, right: TypeId) -> PresentEquality {
+        let test = match (
+            self.identity_against(&RustExpr::path(LEFT), left, right),
+            self.identity_against(&RustExpr::path(RIGHT), right, left),
+        ) {
+            (Some(one), Some(other)) => format!(
+                "{} == {}",
+                one.as_binary_operand(),
+                other.as_binary_operand()
+            ),
+            _ => "false".to_owned(),
+        };
+        PresentEquality::Arms(vec![(LEFT.to_owned(), RIGHT.to_owned(), test)])
+    }
+
+    /// The equality, or its negation, of two sides: each an operand with the
+    /// type it has when present and the absences it may have. Two present values
+    /// compare by `equality`.
+    fn sides_equality(
+        &self,
+        [lhs, rhs]: [(&Operand, TypeId, Absences); 2],
+        equality: &PresentEquality,
+        strict: bool,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let (left, right) = (lhs.2, rhs.2);
         // Both sides take one spelling: `Option<Option<T>>`, whose `None` is
         // `undefined` and `Some(None)` is `null`, when `===` has to tell the two
         // apart, else `Option<T>`.
@@ -146,28 +203,29 @@ impl FunctionEmitter<'_> {
             && (left == BOTH
                 || right == BOTH
                 || (left != right && left != PRESENT && right != PRESENT));
-        let side = |operand: &Operand, held: Absences| -> Result<RustExpr, EmitError> {
-            if held == PRESENT {
-                let present = self.value_at_type(operand, base)?;
-                let value = present.delimited();
-                return Ok(RustExpr::chain(if apart {
-                    format!("Some(Some({value}))")
-                } else {
-                    format!("Some({value})")
-                }));
-            }
-            let value = self.operand_value_place_expr(operand)?;
-            Ok(match (apart, held) {
-                (true, (true, false)) => value.cloned_value().postfix(".map(Some)"),
-                (true, (false, true)) => {
-                    RustExpr::chain(format!("Some({})", value.cloned_value().delimited()))
+        let side =
+            |(operand, base, held): (&Operand, TypeId, Absences)| -> Result<RustExpr, EmitError> {
+                if held == PRESENT {
+                    let present = self.value_at_type(operand, base)?;
+                    let value = present.delimited();
+                    return Ok(RustExpr::chain(if apart {
+                        format!("Some(Some({value}))")
+                    } else {
+                        format!("Some({value})")
+                    }));
                 }
-                (false, (true, true)) => value.cloned_value().postfix(".flatten()"),
-                _ => value,
-            })
-        };
-        let (left_text, right_text) = (side(lhs, left)?, side(rhs, right)?);
-        Ok(Some(match equality {
+                let value = self.operand_value_place_expr(operand)?;
+                Ok(match (apart, held) {
+                    (true, (true, false)) => value.cloned_value().postfix(".map(Some)"),
+                    (true, (false, true)) => {
+                        RustExpr::chain(format!("Some({})", value.cloned_value().delimited()))
+                    }
+                    (false, (true, true)) => value.cloned_value().postfix(".flatten()"),
+                    _ => value,
+                })
+            };
+        let (left_text, right_text) = (side(lhs)?, side(rhs)?);
+        Ok(match equality {
             PresentEquality::Native => {
                 let sign = if negated { "!=" } else { "==" };
                 RustExpr::loose(format!(
@@ -181,11 +239,11 @@ impl FunctionEmitter<'_> {
                 RustExpr::atom(Self::optional_match(
                     &format!("&{}", left_text.tight()),
                     &format!("&{}", right_text.tight()),
-                    &arms,
+                    arms,
                     apart,
                 )),
             ),
-        }))
+        })
     }
 
     /// `lhs == rhs`, or its negation, over two objects that may be absent and

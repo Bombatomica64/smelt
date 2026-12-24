@@ -1189,7 +1189,7 @@ impl ModuleBuilder<'_> {
             && !elements.iter().all(|element| {
                 matches!(
                     self.ctx.krate.types.get(*element),
-                    Some(Type::Bool | Type::String | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::String | Type::Int | Type::FixedInt(_) | Type::Float)
                 )
             })
         {
@@ -1252,6 +1252,7 @@ impl ModuleBuilder<'_> {
                 Type::Bool
                 | Type::String
                 | Type::Int
+                | Type::FixedInt(_)
                 | Type::Float
                 | Type::Unknown
                 | Type::TypeParam { .. }

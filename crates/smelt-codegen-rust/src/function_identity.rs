@@ -190,7 +190,8 @@ fn instance_token_records(mir: &Mir) -> HashSet<Symbol> {
 }
 
 /// Record `dest_ty`'s record when `operand` holds a function value and the
-/// record is one a function converts into.
+/// record is one a function converts into, either of them through optional
+/// layers.
 fn note(
     mir: &Mir,
     found: &mut HashSet<Symbol>,
@@ -198,14 +199,15 @@ fn note(
     operand: &Operand,
     dest_ty: TypeId,
 ) {
-    let Some(Type::Class { name, args }) = mir.types.get(dest_ty) else {
+    let present = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let Some(Type::Class { name, args }) = mir.types.get(present(dest_ty)) else {
         return;
     };
     if !args.is_empty() || found.contains(name) {
         return;
     }
     let holds_function = operand_ty(mir, locals, operand)
-        .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))));
+        .is_some_and(|ty| matches!(mir.types.get(present(ty)), Some(Type::Function(_))));
     if holds_function && is_function_shaped_record(mir, *name) {
         found.insert(*name);
     }

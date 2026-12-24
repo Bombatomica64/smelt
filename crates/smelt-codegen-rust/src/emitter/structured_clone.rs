@@ -341,7 +341,12 @@ impl FunctionEmitter<'_> {
         let rendered =
             || -> Result<String, EmitError> { Ok(self.lexical_rust_type(ty, false)?.to_string()) };
         Ok(match found {
-            Type::Float | Type::Int | Type::Bool | Type::String | Type::None(_) => true,
+            Type::Float
+            | Type::Int
+            | Type::FixedInt(smelt_hir::IntWidth::I32)
+            | Type::Bool
+            | Type::String
+            | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.
             Type::Unknown => self
