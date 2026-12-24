@@ -104,6 +104,14 @@ impl FunctionEmitter<'_> {
                             erased_item = erased_item.delimited()
                         ),
                     )
+                } else if self.keeps_identity_at(inner, item_ty) {
+                    let seen = self.rendered_at_type(
+                        &RustExpr::path("smelt_needle").cloned_value(),
+                        inner,
+                        item_ty,
+                        &self.render_scope(),
+                    )?;
+                    format!("*smelt_item == {}", seen.as_binary_operand())
                 } else {
                     return Ok(RustExpr::path("false"));
                 };
@@ -129,9 +137,10 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
                 ))));
             }
-            // A record handed in as another record type its object is seen at
-            // (`crate::structural_views`) is searched for as that object.
-            if self.sees_in_place(needle_ty, item_ty) {
+            // A record handed in as another record type its object is seen at,
+            // or an instance whose interface record names it, is searched for
+            // as that object.
+            if self.keeps_identity_at(needle_ty, item_ty) {
                 let needle = self.rendered_at_type(
                     &self.operand_expr(item)?,
                     needle_ty,

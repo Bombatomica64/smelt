@@ -1930,13 +1930,22 @@ impl FunctionEmitter<'_> {
     /// object id, which is the dictionary's space; any other pair by
     /// [`Self::reference_identity_expr`].
     fn identity_against(&self, text: &RustExpr, ty: TypeId, other: TypeId) -> Option<RustExpr> {
-        let is_record = matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name));
+        let record = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => Some(*name),
+            _ => None,
+        };
         let against_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
-        if is_record && against_dictionary && self.context.demand().has(Need::Unknown) {
-            return Some(RustExpr::atom(format!(
-                "smelt_reference_object_identity(&({text}).0)",
-                text = text.delimited()
-            )));
+        if let Some(name) = record
+            && against_dictionary
+            && self.context.demand().has(Need::Unknown)
+        {
+            return Some(RustExpr::atom(
+                crate::function_identity::reference_object_id(
+                    self.context,
+                    name,
+                    &format!("({})", text.delimited()),
+                ),
+            ));
         }
         self.reference_identity_expr(text, ty)
     }

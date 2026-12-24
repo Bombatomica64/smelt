@@ -29,10 +29,14 @@ impl FunctionEmitter<'_> {
                 "smelt_unknown_integrity_id(&{text})",
                 text = text.tight()
             )),
-            Some(Type::Class { .. }) if self.is_reference_class_type(ty) => {
+            Some(Type::Class { name, .. }) if self.is_reference_class_type(ty) => {
                 RustExpr::chain(format!(
-                    "Some(smelt_reference_object_identity(&{text}.0))",
-                    text = text.tight()
+                    "Some({})",
+                    crate::function_identity::reference_object_id(
+                        self.context,
+                        *name,
+                        &text.tight()
+                    )
                 ))
             }
             // A typed dictionary of an object literal (`{ n: 1 }` read as a
