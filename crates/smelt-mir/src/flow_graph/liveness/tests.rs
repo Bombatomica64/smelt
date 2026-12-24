@@ -4,10 +4,10 @@ use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use smelt_hir::{FileId, Span};
 
-use super::{Liveness, Point};
+use super::{Leaves, Liveness, Point};
 use crate::definite_assignment::yield_edges;
 use crate::{
-    BasicBlock, BlockId, Edge, ExceptionHandler, GeneratorCleanup, LocalId, Operand, Place, Rvalue,
+    BasicBlock, BlockId, ExceptionHandler, GeneratorCleanup, LocalId, Operand, Place, Rvalue,
     Statement, Terminator,
 };
 
@@ -111,7 +111,7 @@ fn read_from(
     blocks: &[BasicBlock],
     (start, index): (usize, usize),
     local: LocalId,
-    leaves: fn(&Statement) -> Vec<Edge>,
+    leaves: Leaves,
 ) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut pending = vec![(start, index)];

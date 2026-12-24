@@ -15,13 +15,16 @@ use crate::{BasicBlock, BlockId, Edge, LocalId, Rvalue, Statement, Terminator};
 #[cfg(test)]
 mod tests;
 
+/// The ways out of a block that a statement of it has.
+type Leaves = fn(&Statement) -> Vec<Edge>;
+
 /// The locals live on entry to every block of a body.
 #[derive(Debug)]
 pub struct Liveness {
     /// What is live on entry, by block position.
     entries: Vec<LocalSet>,
-    /// The ways out of a block that a statement of it has.
-    leaves: fn(&Statement) -> Vec<Edge>,
+    /// Which edges of the statements it follows.
+    leaves: Leaves,
 }
 
 /// One way out of a block.
@@ -70,11 +73,7 @@ impl Liveness {
 
     /// The fixpoint along the edges of the terminators and those `leaves` gives
     /// a statement.
-    fn along(
-        blocks: &[BasicBlock],
-        local_count: usize,
-        leaves: fn(&Statement) -> Vec<Edge>,
-    ) -> Self {
+    fn along(blocks: &[BasicBlock], local_count: usize, leaves: Leaves) -> Self {
         let mut entries = Vec::with_capacity(blocks.len());
         let mut exits = Vec::with_capacity(blocks.len());
         for block in blocks {
@@ -163,11 +162,7 @@ impl Liveness {
 
 /// The locals `block` reads before it writes them, and its ways out: its
 /// terminator's and those `leaves` gives its statements.
-fn summary(
-    block: &BasicBlock,
-    local_count: usize,
-    leaves: fn(&Statement) -> Vec<Edge>,
-) -> (LocalSet, Vec<Exit>) {
+fn summary(block: &BasicBlock, local_count: usize, leaves: Leaves) -> (LocalSet, Vec<Exit>) {
     let mut read_first = LocalSet::with_room(local_count);
     let mut written = LocalSet::with_room(local_count);
     let mut exits = Vec::new();
