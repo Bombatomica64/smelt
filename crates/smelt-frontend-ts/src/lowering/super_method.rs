@@ -105,14 +105,14 @@ impl ModuleBuilder<'_> {
                 None => self.argument(argument, body)?,
             });
         }
-        let called = body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
             span,
         });
         let own_ty = Self::expr_ty(body, this);
         let member = self.intern_source_name(name);
-        Ok(Some(self.super_at_this_type(called, own_ty, member, body)))
+        Ok(Some(self.super_at_this_type(answer, own_ty, member, body)))
     }
 
     /// The member `name` of the nearest ancestor of the class `own` that
