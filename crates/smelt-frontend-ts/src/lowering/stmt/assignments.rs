@@ -1178,8 +1178,8 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span,
         });
-        let value = self.evaluated_in_place(body, span, [let_stmt, assign_stmt], result);
-        Ok(self.checker_narrowed_read(update.span, None, value, body))
+        let answered = self.evaluated_in_place(body, span, [let_stmt, assign_stmt], result);
+        Ok(self.checker_narrowed_read(update.span, None, answered, body))
     }
 
     /// `statements` then `value`, as one expression evaluated where it stands.

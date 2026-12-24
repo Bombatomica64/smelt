@@ -406,17 +406,14 @@ impl FunctionEmitter<'_> {
         let Some(local) = args.get(index).and_then(named) else {
             return Ok(None);
         };
-        let repeated = args
-            .iter()
-            .enumerate()
-            .any(|(other, arg)| other != index && named(arg) == Some(local));
+        let mentions = args.iter().filter(|arg| named(arg) == Some(local)).count();
         let place = Place::Local(local);
         let ty = self.place_ty(&place)?;
         let shared = matches!(
             self.mir.types.get(ty),
             Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _))
         ) && !self.local_is_vec_list(local);
-        if !repeated
+        if mentions < 2
             || !shared
             || ty != target
             || !self.argument_renders_alike_across_call(ty, target, callee_emission_scope)?

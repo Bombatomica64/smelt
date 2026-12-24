@@ -38,6 +38,10 @@ pub(in crate::lowering) enum PlaceOperator {
 }
 
 /// An operator over the arms of a union.
+#[expect(
+    variant_size_differences,
+    reason = "a small `Copy` value, passed on and never stored"
+)]
 #[derive(Clone, Copy)]
 enum ArmOperation {
     /// `held op right`.
@@ -286,17 +290,7 @@ impl ModuleBuilder<'_> {
             let refused = self.refused_arm(place, held, operation, body);
             values.push((ArmGuard::None, refused));
         }
-        let first = values
-            .first()
-            .map(|(_, value)| Self::expr_ty(body, *value))?;
-        let settled = values
-            .iter()
-            .all(|(_, value)| Self::expr_ty(body, *value) == first);
-        let result = if settled {
-            first
-        } else {
-            peel_optional(&self.ctx.krate.types, place.declared).0
-        };
+        let result = self.joined_type(place, &values, body)?;
         self.union_arm_chain(held, values, result, at, body)
     }
 
@@ -334,7 +328,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<ExprId> {
         let result = match operation {
             ArmOperation::Compound(op, right) => {
-                self.arm_operation(op, value, right, place.span, body)?
+                self.arm_operation(place, op, value, right, body)?
             }
             ArmOperation::Step(op) => {
                 let number = self.numeric_arm(value, place.span, body)?;
@@ -343,10 +337,13 @@ impl ModuleBuilder<'_> {
             // Read, not stored: any number will do.
             ArmOperation::Numeric => return self.numeric_arm(value, place.span, body),
         };
-        place
-            .arms
-            .contains(&Self::expr_ty(body, result))
+        self.place_takes(place, Self::expr_ty(body, result))
             .then_some(result)
+    }
+
+    /// Whether `place` stores a value of type `ty`: one of its arms, or any.
+    fn place_takes(&self, place: &UnionPlace, ty: TypeId) -> bool {
+        place.arms.contains(&ty) || peel_optional(&self.ctx.krate.types, place.declared).0 == ty
     }
 
     /// `left op right` as JavaScript computes it for operands of these two
@@ -354,12 +351,17 @@ impl ModuleBuilder<'_> {
     /// other operator converts both sides to numbers.
     fn arm_operation(
         &mut self,
+        place: &UnionPlace,
         op: PlaceOperator,
         left: ExprId,
         right: ExprId,
-        span: SourceSpan,
         body: &mut Body,
     ) -> Option<ExprId> {
+        let span = place.span;
+        let joins = op == PlaceOperator::Binary(BinOp::Add) && self.is_text_operand(left, body);
+        if !joins && self.arms_of(Self::expr_ty(body, right)).len() > 1 {
+            return self.by_right_arm(place, op, left, right, body);
+        }
         if op == PlaceOperator::Binary(BinOp::Add)
             && [left, right]
                 .into_iter()
@@ -376,6 +378,55 @@ impl ModuleBuilder<'_> {
         let throws =
             bigints[0] != bigints[1] || (bigints[0] && op == PlaceOperator::Binary(BinOp::UShr));
         (!throws).then(|| self.operator_value(op, lhs, rhs, span, body))
+    }
+
+    /// [`Self::arm_operation`] for a `right` that is a union itself: by the arm
+    /// it holds. `None` when one of its arms has no rule.
+    fn by_right_arm(
+        &mut self,
+        place: &UnionPlace,
+        op: PlaceOperator,
+        left: ExprId,
+        right: ExprId,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let right_ty = Self::expr_ty(body, right);
+        let (_, undefined, null) = peel_optional(&self.ctx.krate.types, right_ty);
+        if undefined || null {
+            return None;
+        }
+        let at = self.span(place.span.start, place.span.end);
+        let mut values = Vec::new();
+        for arm in self.arms_of(right_ty) {
+            let projected = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: right },
+                ty: arm,
+                span: at,
+            });
+            let value = self.arm_operation(place, op, left, projected, body)?;
+            if !self.place_takes(place, Self::expr_ty(body, value)) {
+                return None;
+            }
+            values.push((self.union_arm_guard(arm), value));
+        }
+        let result = self.joined_type(place, &values, body)?;
+        self.union_arm_chain(right, values, result, at, body)
+    }
+
+    /// The type of a chain of `values`: their one type, else that of `place`.
+    fn joined_type(
+        &self,
+        place: &UnionPlace,
+        values: &[(ArmGuard, ExprId)],
+        body: &Body,
+    ) -> Option<TypeId> {
+        let mut types = values.iter().map(|(_, value)| Self::expr_ty(body, *value));
+        let first = types.next()?;
+        Some(if types.all(|ty| ty == first) {
+            first
+        } else {
+            peel_optional(&self.ctx.krate.types, place.declared).0
+        })
     }
 
     /// `value` as JavaScript's `ToNumeric` gives it: a bigint stays one, and
@@ -428,6 +479,8 @@ impl ModuleBuilder<'_> {
                 | Type::None(_)
                 | Type::List(_),
             ) => true,
+            // A union of primitives converts arm by arm where it is written.
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_primitive(*arm)),
             Some(Type::Class { .. }) => {
                 let value_of = self.intern_source_name("valueOf");
                 self.type_is_known_date_value(ty)

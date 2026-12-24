@@ -167,3 +167,18 @@ function big(o: { v: bigint | number }): bigint | number {
   return o.v;
 }
 console.log(big({ v: 1n }), big({ v: 1 }));
+
+// A right side that is a union itself, beside either member of the place.
+function joined(o: { v: U }, b: { v: U }, next: U, by: U): string {
+  if (typeof o.v === "string") {
+    b.v = next;
+    o.v += by;
+  }
+  return typeof o.v + " " + o.v;
+}
+for (const next of ["y", 4]) {
+  for (const by of ["z", 5]) {
+    const cell: { v: U } = { v: "x" };
+    console.log(joined(cell, cell, next, by), joined({ v: "x" }, { v: "x" }, next, by));
+  }
+}
