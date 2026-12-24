@@ -204,6 +204,7 @@ fn new (FuncId(8)) -> App
     %9 = copy %7 < move %8
     switch move %9 ? bb2 : bb4
   bb2:
+    storage_live %2
     %2 = copy %1[copy %7]!inb
     %10 = closure ClosureId(4) [copy %0, copy %2]
     %0[copy %2] = move %10

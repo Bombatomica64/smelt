@@ -1,0 +1,149 @@
+-- When a closure may copy the variable it captures. After the closure is made, the body goes on through
+-- its blocks; each step assigns the variable, starts a new one of the same name (a declaration in a
+-- loop), or does neither. A start gives the variable a cell of its own, and the closure keeps the cell
+-- it captured. A copy is right when that cell does not change for as long as the body runs.
+--
+-- `BlockSteps` in capture_paths.rs is one block, `reassigned_after` is the walk. How the visited blocks
+-- were found does not matter: `settled` checks them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.Bool use eqb
+from native.Int use ℤ
+from smelt.Calls use At, here, there
+from smelt.Closure use State
+from smelt.Forget use set, set_other
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub data Step : Type 0 where
+  assign : Step
+  start : Step
+  other : Step
+
+-- the steps of a block, and the blocks that may run after it
+abbrev pub Block : Type 0
+Block = List Step × List ℕ
+
+-- the body runs on from the steps left of a block and the blocks after it, with the variable in cell c;
+-- the last state is the one a call of the closure finds
+pub data Run (p : List Block) : List Step → List ℕ → ℕ → State → State → Type 0 where
+  stop : {rest : List Step} {next : List ℕ} {c : ℕ} {σ : State} → Run p rest next c σ σ
+  assigns : {rest : List Step} {next : List ℕ} {c : ℕ} {σ τ : State} (v : ℤ)
+      → Run p rest next c (set σ c v) τ → Run p (assign ∷ rest) next c σ τ
+  starts : {rest : List Step} {next : List ℕ} {c : ℕ} {σ τ : State} (d : ℕ) → c < d
+      → Run p rest next d σ τ → Run p (start ∷ rest) next c σ τ
+  passes : {rest : List Step} {next : List ℕ} {c : ℕ} {σ τ : State}
+      → Run p rest next c σ τ → Run p (other ∷ rest) next c σ τ
+  follows : {next : List ℕ} {c i b : ℕ} {σ τ : State} {block : Block}
+      → At 0 i next b → At 0 b p block → Run p block.0 block.1 c σ τ → Run p [] next c σ τ
+
+-- the blocks that are visited, by rounds
+unfoldable pub member : ℕ → List ℕ → Bool
+member k [] = false
+member k (b ∷ bs) = eqb b k || member k bs
+
+-- the blocks that run next while the variable is still the captured one
+unfoldable pub leads : List Step → List ℕ → ℕ → Bool
+leads [] next k = member k next
+leads (assign ∷ rest) next k = false
+leads (start ∷ rest) next k = false
+leads (other ∷ rest) next k = leads rest next k
+
+unfoldable pub onward : (ℕ → Bool) → ℕ → List Block → ℕ → Bool
+onward s n [] k = false
+onward s n (b ∷ bs) k = (s n && leads b.0 b.1 k) || onward s (suc n) bs k
+
+unfoldable pub visited : ℕ → List Block → List Step → List ℕ → ℕ → Bool
+visited zero p rest next k = leads rest next k
+visited (suc n) p rest next k = visited n p rest next k || onward (visited n p rest next) 0 p k
+
+-- does the variable start anew, or go on to a visited block, before it is assigned?
+unfoldable pub all_in : (ℕ → Bool) → List ℕ → Bool
+all_in s [] = true
+all_in s (b ∷ bs) = s b && all_in s bs
+
+unfoldable pub quiet : (ℕ → Bool) → List Step → List ℕ → Bool
+quiet s [] next = all_in s next
+quiet s (assign ∷ rest) next = false
+quiet s (start ∷ rest) next = true
+quiet s (other ∷ rest) next = quiet s rest next
+
+unfoldable pub settled : (ℕ → Bool) → ℕ → List Block → Bool
+settled s n [] = true
+settled s n (b ∷ bs) = (not (s n) || quiet s b.0 b.1) && settled s (suc n) bs
+
+pub data Capture : Type 0 where
+  copied : Capture  -- the closure may hold the value the variable has now
+  shared : Capture  -- the closure and the body share a cell
+
+unfoldable pub capture : ℕ → List Block → List Step → List ℕ → Capture
+capture n p rest next =
+    cond (quiet (visited n p rest next) rest next && settled (visited n p rest next) 0 p) copied shared
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+in_visited : (s : ℕ → Bool) (n i b : ℕ) (next : List ℕ) → all_in s next ≡ true → At n i next b → s b ≡ true
+unfolding all_in
+in_visited s n i b [] e t = elim t [ ]
+in_visited s n i b (x ∷ xs) e here = (both (s x) (all_in s xs) e).0
+in_visited s n i b (x ∷ xs) e (there t) = in_visited s (suc n) i b xs (both (s x) (all_in s xs) e).1 t
+
+block_quiet : (s : ℕ → Bool) (n i : ℕ) (b : Block) (p : List Block)
+    → settled s n p ≡ true → At n i p b → s i ≡ true → quiet s b.0 b.1 ≡ true
+unfolding settled
+block_quiet s n i b [] e t h = elim t [ ]
+block_quiet s n i b (x ∷ xs) e here h =
+    implied (s n) (quiet s x.0 x.1) (both (not (s n) || quiet s x.0 x.1) (settled s (suc n) xs) e).0 h
+block_quiet s n i b (x ∷ xs) e (there t) h =
+    block_quiet s (suc n) i b xs (both (not (s n) || quiet s x.0 x.1) (settled s (suc n) xs) e).1 t h
+
+-- once the variable has started anew, nothing the body does reaches the older cell
+pub older_kept : (p : List Block) (rest : List Step) (next : List ℕ) (a c : ℕ) (σ τ : State)
+    → a < c → Run p rest next c σ τ → τ a ≡ σ a
+older_kept p rest next a c σ τ l stop = refl
+older_kept p (assign ∷ rest) next a c σ τ l (assigns v r) =
+    older_kept p rest next a c (set σ c v) τ l r ∙ set_other σ c v a (λ e. grind_qf (l, e))
+older_kept p (start ∷ rest) next a c σ τ l (starts d m r) =
+    older_kept p rest next a d σ τ (grind_qf (l, m)) r
+older_kept p (other ∷ rest) next a c σ τ l (passes r) = older_kept p rest next a c σ τ l r
+older_kept p [] next a c σ τ l (follows {block = block} t u r) =
+    older_kept p block.0 block.1 a c σ τ l r
+
+-- a cell that the visited blocks leave alone holds the captured value whenever the closure is called
+pub quiet_kept : (s : ℕ → Bool) (p : List Block) → settled s 0 p ≡ true
+    → (rest : List Step) (next : List ℕ) (c : ℕ) (σ τ : State)
+    → quiet s rest next ≡ true → Run p rest next c σ τ → τ c ≡ σ c
+unfolding quiet
+quiet_kept s p g rest next c σ τ q stop = refl
+quiet_kept s p g (assign ∷ rest) next c σ τ q (assigns v r) = absurd (grind_qf q)
+quiet_kept s p g (start ∷ rest) next c σ τ q (starts d m r) = older_kept p rest next c d σ τ m r
+quiet_kept s p g (other ∷ rest) next c σ τ q (passes r) = quiet_kept s p g rest next c σ τ q r
+quiet_kept s p g [] next c σ τ q (follows {i = i} {b = b} {block = block} t u r) =
+    quiet_kept s p g block.0 block.1 c σ τ
+      (block_quiet s 0 b block p g u (in_visited s 0 i b next q t)) r
+
+pub copied_sound : (n : ℕ) (p : List Block) (rest : List Step) (next : List ℕ)
+    → capture n p rest next ≡ copied
+    → (c : ℕ) (σ τ : State) → Run p rest next c σ τ → τ c ≡ σ c
+unfolding capture
+copied_sound n p rest next e c σ τ r =
+    go (quiet (visited n p rest next) rest next && settled (visited n p rest next) 0 p) refl e
+  where
+    go : (b : Bool)
+        → (quiet (visited n p rest next) rest next && settled (visited n p rest next) 0 p) ≡ b
+        → cond b copied shared ≡ copied → τ c ≡ σ c
+    go false h k = absurd (grind_qf k)
+    go true h k =
+        let q = both (quiet (visited n p rest next) rest next) (settled (visited n p rest next) 0 p) h in
+        quiet_kept (visited n p rest next) p q.1 rest next c σ τ q.0 r
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding member leads onward visited all_in quiet settled capture
+runs = tt

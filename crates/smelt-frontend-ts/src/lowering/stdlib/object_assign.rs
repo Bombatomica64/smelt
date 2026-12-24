@@ -7,8 +7,8 @@ use crate::lowering::{ModuleBuilder, SmeltError};
 use oxc::ast::ast::{Argument, CallExpression, Expression, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, Span, Stmt,
-    Type,
+    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, RecordMerge,
+    Span, Stmt, Type,
 };
 
 /// Static properties and runtime-spread record sources produced when lowering
@@ -83,7 +83,11 @@ impl ModuleBuilder<'_> {
                 sources.push(self.argument(source_arg, body)?);
             }
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: unknown_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -104,7 +108,11 @@ impl ModuleBuilder<'_> {
                 sources.push(self.argument(source_arg, body)?);
             }
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: unknown_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -211,7 +219,11 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(target_ty), Some(Type::Dict(_, _)))
         {
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: target_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -255,7 +267,11 @@ impl ModuleBuilder<'_> {
         }
 
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty: record_ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -483,6 +499,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::DictAssign {
                 target: erased_target,
                 sources,
+                merge: RecordMerge::Assign,
             },
             ty: unknown_ty,
             span,
@@ -679,7 +696,11 @@ impl ModuleBuilder<'_> {
         // not a new erasure: the target already renders as the erased carrier
         let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -725,7 +746,11 @@ impl ModuleBuilder<'_> {
             sources.push(self.argument(source_arg, body)?);
         }
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty: unknown_ty,
             span: self.span(call.span.start, call.span.end),
         })))

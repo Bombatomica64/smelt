@@ -13,6 +13,7 @@ import check_proofs
 
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
 CALLS = {"name": "a", "functions": [[{"call": [1, [1, 0]]}, "closure"], [{"write": 0}]], "ask": 1, "answer": "writes"}
+CAPTURES = {"name": "a", "blocks": [[["other"], [1]], [["start", "assign"], []]], "answer": "copied"}
 INT32 = {"name": "a", "op": "add", "left": [0, 1], "right": None, "result": None}
 NARROWING = {"name": "a", "test": ["&&", ["<", "i", 5], ["!", [">", None, "n"]]], "taken": True, "local": "n",
              "range": [-1, 2]}
@@ -73,14 +74,14 @@ class Render(unittest.TestCase):
                      NARROWING | {"test": ["<", "i"]}, NARROWING | {"test": ["~", True]},
                      NARROWING | {"before": {"i": None}}, COUNTER | {"up": 1}, COUNTER | {"left": None}):
             with self.subTest(case), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(), [INTERVAL], [CALLS], [case])
+                check_proofs.render(zones(), [INTERVAL], [CALLS], [CAPTURES], [case])
 
     def test_a_case_outside_the_format_is_refused(self):
         for change in ({"fact": []}, {"answer": "maybe"}, {"query": ["i", "len", 0.5]}, {"query": ["i", "len", True]},
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL], [CALLS], [INT32])
+                check_proofs.render(zones(zone(**change)), [INTERVAL], [CALLS], [CAPTURES], [INT32])
 
     def test_a_call_passes_position_0_on(self):
         self.assertEqual(
@@ -92,19 +93,32 @@ class Render(unittest.TestCase):
         for change in ({"answer": "maybe"}, {"functions": [[{"call": [2, [1, 0]]}]]},
                        {"functions": [[{"call": [0, [1]]}]]}, {"functions": [[{"wait": 1}]]}, {"lists": 2}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(), [INTERVAL], [{**CALLS, **change}], [INT32])
+                check_proofs.render(zones(), [INTERVAL], [{**CALLS, **change}], [CAPTURES], [INT32])
+
+    def test_a_captures_case_starts_at_block_0(self):
+        self.assertEqual(
+            check_proofs.render_captures(CAPTURES),
+            "capture 3 [ ([ other ], [ 1 ]), ([ start, Captures.assign ], []) ] [ other ] [ 1 ] ≡ copied")
+
+    def test_a_captures_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"blocks": [[["wait"], []]]}, {"blocks": [[[], [1]]]},
+                       {"blocks": [[[]]]}, {"ask": 0}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [CALLS], [{**CAPTURES, **change}], [INT32])
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL], [CALLS], [INT32])
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], [CALLS], [CAPTURES], [INT32])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL], [CALLS], [INT32])
+            check_proofs.render([zone()], [INTERVAL], [CALLS], [CAPTURES], [INT32])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [], [CALLS], [INT32])
+            check_proofs.render(zones(), [], [CALLS], [CAPTURES], [INT32])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [INTERVAL], [], [INT32])
+            check_proofs.render(zones(), [INTERVAL], [], [CAPTURES], [INT32])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [INTERVAL], [CALLS], [])
+            check_proofs.render(zones(), [INTERVAL], [CALLS], [], [INT32])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [CALLS], [CAPTURES], [])
 
 
 class Verdict(unittest.TestCase):
