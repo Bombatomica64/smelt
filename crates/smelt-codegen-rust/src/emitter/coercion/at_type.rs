@@ -364,7 +364,7 @@ impl FunctionEmitter<'_> {
         // A property that holds an erased value may hold an absence as its tag.
         // One whose type is the slot's own payload, stored typed, is present.
         if let Some(Type::Optional(slot, _)) = self.mir.types.get(target)
-            && !(self.operand_ty(operand)? == *slot && !self.is_carrier_payload(*slot, scope))
+            && (self.operand_ty(operand)? != *slot || self.is_carrier_payload(*slot, scope))
             && matches!(
                 operand,
                 Operand::Copy(Place::Field { .. }) | Operand::Move(Place::Field { .. })

@@ -1269,6 +1269,16 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
+        let own_params = function
+            .type_params
+            .iter()
+            .map(|type_param| type_param.name)
+            .filter(|name| !class_params.contains(name))
+            .collect::<HashSet<_>>();
+        // The receiver says nothing about a parameter of the method's own.
+        if self.type_mentions_any(function.return_ty, &own_params) {
+            return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
+        }
         // `T | null` at `T = string | undefined` is a type the program may not
         // spell anywhere.
         Ok(crate::generic_bindings::substituted_type_id_interning(
