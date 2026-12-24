@@ -1242,7 +1242,7 @@ impl ModuleBuilder<'_> {
                 // first: `log(null) ?? 1`.
                 let span = self.span(logical.span.start, logical.span.end);
                 return self.lower_in_place(body, span, |this, body| {
-                    this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(optional));
+                    this.push_stmt_to_sink(body, Stmt::Expr(optional));
                     this.expression(&logical.right, body)
                 });
             }
