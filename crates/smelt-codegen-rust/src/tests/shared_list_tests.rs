@@ -1,0 +1,82 @@
+//! Which lists of a program pay for one array being seen at two element types
+//! (`crate::list_links`), read from the generated text. What the links do is
+//! pinned by the parity fixtures of `smelt-transpiler`.
+
+use super::source_for;
+
+/// Two classes and a loop over a `number[]` beside them.
+const DECLARATIONS: &str = r"
+class Animal { name = 'a'; }
+class Dog extends Animal { tricks = 1; }
+function add(xs: Animal[]): void { xs.push(new Animal()); }
+export function sums(xs: number[], n: number): number {
+  let total = 0;
+  for (let i = 0; i < xs.length; i++) { total += xs[i]; }
+  xs[0] = total;
+  xs.push(n);
+  xs.pop();
+  xs.length = n;
+  try { total += xs[1]; } catch { total = 0; }
+  return total;
+}
+";
+
+/// The generated function named `name` of `source`.
+fn function<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source.find(&format!("fn {name}("))
+        .unwrap_or_else(|| panic!("no `{name}` in:\n{source}"));
+    let rest = &source[start..];
+    let end = rest.find("\n}\n").unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// Cost requirement: a link is paid for by element type. A `number[]` loop in a
+/// program that links only `Dog[]` to `Animal[]` is the text it is in a program
+/// that links nothing.
+#[test]
+fn a_list_of_another_element_type_pays_nothing() {
+    let plain = source_for(&format!(
+        "{DECLARATIONS}\nexport function use(xs: Animal[]): void {{ add(xs); }}"
+    ));
+    let linked = source_for(&format!(
+        "{DECLARATIONS}\nexport function use(xs: Dog[]): void {{ add(xs); }}"
+    ));
+    assert!(!plain.contains("smelt_list_link"), "{plain}");
+    assert!(linked.contains("smelt_list_link::<Dog, Animal>"), "{linked}");
+    let loop_text = function(&plain, "sums");
+    assert!(loop_text.contains("xs"), "no `sums` in:\n{plain}");
+    assert_eq!(loop_text, function(&linked, "sums"));
+}
+
+/// No link where nobody could tell: the callee only reads the list, or the list
+/// was built on the spot.
+#[test]
+fn a_list_only_read_or_moved_is_not_linked() {
+    let source = source_for(
+        r"
+class Animal { name = 'a'; }
+class Dog extends Animal { tricks = 1; }
+function first(xs: Animal[]): string { return xs[0].name; }
+function made(): Animal[] { const dogs: Dog[] = [new Dog()]; return dogs; }
+export function main(dogs: Dog[]): string { return first(dogs) + made()[0].name; }
+",
+    );
+    assert!(!source.contains("smelt_list_link"), "{source}");
+}
+
+/// A callee that writes the list gets a view of it, however it is reached.
+#[test]
+fn a_list_somebody_else_writes_is_linked() {
+    let source = source_for(
+        r"
+class Animal { name = 'a'; }
+class Dog extends Animal { tricks = 1; }
+export function main(dogs: Dog[]): number {
+  const add = (xs: Animal[]): void => { xs.push(new Animal()); };
+  add(dogs);
+  return dogs.length;
+}
+",
+    );
+    assert!(source.contains("smelt_list_link::<Dog, Animal>"), "{source}");
+}

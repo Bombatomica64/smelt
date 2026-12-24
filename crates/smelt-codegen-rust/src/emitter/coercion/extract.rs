@@ -656,7 +656,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
             Some((expected, erase)) => format!(
                 "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {narrowed} }}",
                 narrowed = crate::list_links::narrowed_list_expr(
-                    &RustExpr::path("smelt_values"),
+                    &RustExpr::chain("smelt_array_list(smelt_values)"),
                     expected,
                     &RustExpr::atom(item.to_owned()),
                     erase,

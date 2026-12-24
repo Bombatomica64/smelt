@@ -212,7 +212,7 @@ impl FunctionEmitter<'_> {
                             access.read
                         )));
                     }
-                    MutListArgKind::UnionInjected => {
+                    MutListArgKind::TypedElement => {
                         let arg_item = self.list_element_ty(place_ty)?;
                         let target_item = self.list_element_ty(target_ty)?;
                         // A shared list is linked (`crate::list_links`): the
@@ -449,8 +449,9 @@ impl FunctionEmitter<'_> {
         if self
             .concrete_union_members(*target_item)
             .is_some_and(|members| members.contains(arg_item))
+            || !self.local_is_vec_list(local) && self.list_fits(arg_ty, target_ty)?
         {
-            return Ok(Some((place, MutListArgKind::UnionInjected)));
+            return Ok(Some((place, MutListArgKind::TypedElement)));
         }
         Ok(None)
     }
@@ -573,12 +574,13 @@ enum MutListArgKind {
     /// erased `SmeltUnknown` monomorphization). `&mut` invariance rules out a
     /// direct reborrow, so each element is converted on the way in and back out.
     Erased,
-    /// The callee's element is a concrete generated UNION the caller's element
-    /// injects into (`&mut SmeltList<SmeltUnion>` — `(string | Promise<string>)[]`
-    /// — receiving a `string[]`, Hono's `escapeToBuffer(str, buf)`). Each element
-    /// is injected on the way in and projected back to the caller's element on
-    /// the way out, so the callee's writes reach the caller's list.
-    UnionInjected,
+    /// The callee's element is another concrete type the caller's converts to
+    /// and back: a generated union it injects into (`(string |
+    /// Promise<string>)[]` receiving a `string[]`, Hono's `escapeToBuffer(str,
+    /// buf)`), a base class. The callee gets a view of the caller's array
+    /// (`crate::list_links`); a plain `Vec`, which has none, gets a converted
+    /// copy that is written back.
+    TypedElement,
 }
 
 /// How a mutable-list argument's caller-side place is spelled in Rust.

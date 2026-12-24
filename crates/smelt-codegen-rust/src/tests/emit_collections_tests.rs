@@ -439,7 +439,7 @@ export function main(): number {
         ".push_item(",
         "into_linked_",
         "smelt_narrow_linked_list",
-        "SmeltListLinkEnd",
+        "SmeltListGroup",
     ] {
         assert!(
             !source.contains(absent),

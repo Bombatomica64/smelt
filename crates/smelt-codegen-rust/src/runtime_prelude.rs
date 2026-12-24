@@ -278,8 +278,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::LiveArrays)
                 && demand.has(Need::Unknown),
         ),
-        // The views of one array at several element types.
-        "list_groups" => Some(demand.has(Need::ListGroups)),
+        // The views of one array at several element types. The emitter links
+        // only lists the scan already found shared.
+        "list_groups" => Some(demand.has(Need::ListGroups) && demand.has(Need::SmeltList)),
         "write_through" => Some(facts.erased_view_write_through && facts.reference_classes),
         // A live record's map-shaped views read and write the record itself
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).

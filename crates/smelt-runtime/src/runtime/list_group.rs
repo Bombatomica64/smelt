@@ -450,9 +450,12 @@ fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, t
 /// read (`smelt_list_edge`).
 fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static, adopt: impl Fn(&[S], &::std::cell::RefCell<Vec<T>>, usize, usize) + 'static) -> SmeltList<T> {
     let id = list.id();
-    let own = list.storage();
+    let own = ::std::rc::Rc::clone(&list.values);
     let address = smelt_list_address(&own);
     if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
+    // A list left behind by a value it cannot hold gives what it has, and its
+    // new view is as far behind: the first use of that one decides.
+    let _ = smelt_list_refusing(&own);
     let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
     let (group, at) = smelt_list_group_of(&own);
     smelt_list_join(&group, SmeltListView::new(&values, at));
@@ -542,6 +545,9 @@ fn smelt_shared_list<T: 'static>(array: &SmeltArray) -> Option<SmeltList<T>> {
     if ::std::any::TypeId::of::<T>() != ::std::any::TypeId::of::<SmeltUnknown>() { return None; }
     (&SmeltList::<SmeltUnknown>::with_storage(array.id(), array.storage()) as &dyn ::std::any::Any).downcast_ref::<SmeltList<T>>().cloned()
 }
+
+/// `array` as an erased-element list: the same array.
+fn smelt_array_list(array: SmeltArray) -> SmeltList<SmeltUnknown> { let (id, values) = (array.id(), array.storage()); drop(array); SmeltList::with_storage(id, values) }
 
 /// Whether `array` is a view of a typed list, so a write through either is one write.
 fn smelt_array_is_view(array: &SmeltArray) -> bool {

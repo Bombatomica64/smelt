@@ -37,6 +37,7 @@ mod overloaded_callables;
 mod parameter_defaults;
 mod refused_writes;
 mod selected_callbacks;
+mod shared_lists;
 mod stated_type_arguments;
 mod subclass_slots;
 mod union_arms;

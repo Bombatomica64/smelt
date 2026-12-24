@@ -15,6 +15,7 @@ mod literal_types;
 mod loops;
 mod method_arguments;
 mod operand_order;
+mod shared_lists;
 mod subclass_slots;
 mod type_parameter_text;
 mod union_type_arguments;
