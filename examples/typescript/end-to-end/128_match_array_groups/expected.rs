@@ -5351,7 +5351,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_26 = _smelt_tmp_24.len();
     _smelt_tmp_27 = _smelt_tmp_25 < _smelt_tmp_26;
     if !(_smelt_tmp_27) { break; }
-    group = _smelt_tmp_24.borrow().get(_smelt_tmp_25).cloned().unwrap_or_else(|| None::<JsString>);
+    group = _smelt_tmp_24.borrow()[_smelt_tmp_25].clone();
     _smelt_tmp_28 = group.is_none();
     if _smelt_tmp_28 {
     _smelt_tmp_29 = JsString::from("undefined");

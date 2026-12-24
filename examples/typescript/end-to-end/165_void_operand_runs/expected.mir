@@ -61,7 +61,7 @@ async fn main (FuncId(2)) -> None throws
     %10 = copy %8 < move %9
     switch move %10 ? bb5 : bb7
   bb5:
-    %1 = copy %7[copy %8]
+    %1 = copy %7[copy %8]!inb
     %11 = call fn1(move %1) -> bb8
   bb6:
     %8 = copy %8 + 1

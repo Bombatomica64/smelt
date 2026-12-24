@@ -138,7 +138,7 @@ fn counts (FuncId(10)) -> Dict<PropKey, Float>
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %4]
+    %2 = copy %0[copy %4]!inb
     %7 = len copy %2
     %1[copy %2] = move %7
     goto bb3

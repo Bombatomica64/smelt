@@ -125,7 +125,7 @@ fn main (FuncId(4)) -> None
     %20 = copy %18 < move %19
     switch move %20 ? bb2 : bb4
   bb2:
-    %3 = copy %2[copy %18]
+    %3 = copy %2[copy %18]!inb
     %21 = "xs[" + copy %3
     %22 = move %21 + "] = "
     %23 = call fn0(copy %0, copy %3) -> bb5
@@ -196,7 +196,7 @@ fn main (FuncId(4)) -> None
     %55 = copy %53 < move %54
     switch move %55 ? bb23 : bb25
   bb23:
-    %7 = copy %2[copy %53]
+    %7 = copy %2[copy %53]!inb
     %8 = copy %0[copy %7]
     %56 = copy %8 != undefined
     switch move %56 ? bb26 : bb27

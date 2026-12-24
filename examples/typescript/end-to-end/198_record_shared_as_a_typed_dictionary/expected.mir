@@ -21,7 +21,7 @@ fn double (FuncId(0)) -> None
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %1 = copy %2[copy %3]
+    %1 = copy %2[copy %3]!inb
     %6 = copy %0?.[copy %1]
     %7 = primitive_cast_js_number move %6
     %8 = move %7 * 2.0

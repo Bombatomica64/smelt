@@ -5839,7 +5839,7 @@ pub(crate) fn longest(record: SmeltRecord<JsString, JsString>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_3[_smelt_tmp_4].clone();
     _smelt_tmp_7 = record.get(&key).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'length')"));
     _smelt_tmp_8 = _smelt_tmp_7.len() as f64;
     best = smelt_math_max(best, _smelt_tmp_8);
