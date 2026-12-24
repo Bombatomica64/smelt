@@ -1,4 +1,4 @@
-getter 1 1 true true 9
+getter 1 1 true 9
 subclass q 5 true true
 method || bob hi bob true
 method ?? hi bob

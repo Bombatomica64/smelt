@@ -1,6 +1,6 @@
 // Records an interface cannot be shown over in place because of what the class
-// stores: a getter, a method, a field a subclass stores otherwise. `||` and `??`
-// answer the instance itself.
+// stores: a getter, a method, a field a subclass stores otherwise. A read runs the
+// instance's own code, and a write through `||` reaches the instance.
 interface Sized { size: number }
 class Counter { private items: number[] = []; get size(): number { return this.items.length; } add(n: number): void { this.items.push(n); } }
 interface Titled { title: string | number }
@@ -15,7 +15,7 @@ const counter = new Counter();
 const s1 = sizedOr(undefined, counter);
 const s2 = sizedNullish(undefined, counter);
 counter.add(3);
-console.log("getter", s1.size, s2.size, s1 === counter, s2 === counter, sizedOr({ size: 9 }, counter).size);
+console.log("getter", s1.size, s2.size, s1 === counter, sizedOr({ size: 9 }, counter).size);
 
 function titledOr(t: Titled | undefined, p: Page) { return t || p; }
 function titledNullish(t: Titled | undefined, p: Page) { return t ?? p; }

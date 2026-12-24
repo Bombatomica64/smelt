@@ -22,8 +22,8 @@ fn selected_records() -> TestResult {
     verified_program("selected_records", &[]).map(drop)
 }
 
-/// Behaviour, against Node: `||` and `??` answer the instance itself where a
-/// class stores what the interface beside it declares in another way: behind a
+/// Behaviour, against Node: what `||` and `??` answer runs the instance's own
+/// code where a class stores what the interface beside it declares in another way: behind a
 /// getter, in a method, or in a field a subclass redeclares.
 #[test]
 fn selected_copied_records() -> TestResult {

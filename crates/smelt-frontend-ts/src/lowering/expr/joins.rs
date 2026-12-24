@@ -189,14 +189,15 @@ impl ModuleBuilder<'_> {
 
     /// The type of `left || right` where `left`, once truthy, is a `present`
     /// and both are objects: `present` where it holds the fallback as it is,
-    /// else the union. `None` when one of them has no Rust type of its own.
+    /// else the union. `None` when one of them has no Rust type of its own, or
+    /// the two have no union ([`Self::adapts`]).
     pub(in crate::lowering) fn object_join(
         &mut self,
         present: TypeId,
         fallback: TypeId,
     ) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, fallback).0;
-        if !self.are_records(present, base) {
+        if !self.are_records(present, base) || self.adapts(present, base) {
             return None;
         }
         Some(if self.is_other_kind(present, base) {
@@ -451,11 +452,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether an instance of the class `value` enters the interface `slot`
-    /// through an adapter: the interface declares a method, which the
-    /// instance's own answers on the instance itself, and `===` tells the two
-    /// are one. A plain property beside the method is copied, so this is not
-    /// [`Self::holds_record`]; the union of the two would have no way back to
-    /// a slot of the interface.
+    /// through an adapter: a method or a getter of the class answers a member
+    /// the interface declares, on the instance itself. A plain property beside
+    /// it is copied, so this is not [`Self::holds_record`].
+    ///
+    /// These pairs have no union: codegen reads neither a getter nor a method
+    /// through one, and a union does not enter a slot of the interface.
     fn adapts(&mut self, slot: TypeId, value: TypeId) -> bool {
         let types = &self.ctx.krate.types;
         let (Some(Type::Class { name, args }), Some(held)) =
@@ -480,14 +482,21 @@ impl ModuleBuilder<'_> {
         }
         let slot_ancestors = self.record_ancestors(name, args, Heritage::Declared);
         let wanted = self.members_of(slot_ancestors);
-        if !wanted.iter().any(|member| member.ty.is_none()) {
+        let ancestors = self.record_ancestors(class, class_args, Heritage::Declared);
+        let extends_slot = ancestors.iter().any(|(ancestor, _)| *ancestor == name);
+        let own = self.members_of(ancestors);
+        let answered = |member: &RecordMember| {
+            member.behavior
+                || own
+                    .iter()
+                    .any(|found| found.behavior && found.name == member.name)
+        };
+        if !wanted.iter().any(answered) {
             return false;
         }
-        let ancestors = self.record_ancestors(class, class_args, Heritage::Declared);
-        if ancestors.iter().any(|(ancestor, _)| *ancestor == name) {
+        if extends_slot {
             return true;
         }
-        let own = self.members_of(ancestors);
         wanted.iter().all(|member| {
             own.iter()
                 .find(|candidate| candidate.name == member.name)
@@ -568,6 +577,7 @@ impl ModuleBuilder<'_> {
                     name: accessor.name,
                     ty: Some(accessor.read_ty),
                     optional: false,
+                    behavior: true,
                 }));
                 own.extend(
                     class
@@ -718,6 +728,8 @@ struct RecordMember {
     ty: Option<TypeId>,
     /// Whether an object of the type may lack it.
     optional: bool,
+    /// Whether code answers it: a method or an accessor, not a stored field.
+    behavior: bool,
 }
 
 impl RecordMember {
@@ -727,6 +739,7 @@ impl RecordMember {
             name: field.name,
             ty: Some(field.ty),
             optional: field.optional,
+            behavior: false,
         }
     }
 
@@ -736,6 +749,7 @@ impl RecordMember {
             name,
             ty: None,
             optional: false,
+            behavior: true,
         }
     }
 }
