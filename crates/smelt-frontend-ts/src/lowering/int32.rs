@@ -1011,14 +1011,6 @@ impl ModuleBuilder<'_> {
             && Records::of(&self.ctx.krate).holds(types, ty)
     }
 
-    /// Whether `value` reaches an int32 and a `slot` holds it as it is, the
-    /// int32 as a number.
-    pub(in crate::lowering) fn int32_seen_as_number(&self, slot: TypeId, value: TypeId) -> bool {
-        let types = &self.ctx.krate.types;
-        (int32_slot(types, value).is_some() || self.reaches_int32(value))
-            && Records::of(&self.ctx.krate).holds_as_is(types, slot, value, &mut HashSet::new())
-    }
-
     /// The type of an expression that answers a record seen as `view`
     /// ([`Self::int32_narrower_than`]) or a value of type `other`: `view` with
     /// the absences of `other` added.

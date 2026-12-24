@@ -108,3 +108,49 @@ console.log("absent ||", show(gone(undefined)), show(gone(undefined, null)), gon
 console.log("absent ||", show(goneNull(null)), show(goneNull(null, null)), goneNull(null, m) === m, goneNull(count, m) === count);
 console.log("absent ||", show(goneIf(undefined, false)), show(goneIf(undefined, false, null)), goneIf(undefined, false, m) === m, goneIf(undefined, true) === count, goneIf(m, true) === m);
 console.log("absent ??", show(goneNullish(null)), show(goneNullish(null, null)), goneNullish(null, count) === count, goneNullish(count) === count);
+
+// Records of which one cannot be shown at the other's type without a copy: the
+// result is still the object itself, and a write through it reaches it.
+interface Point { x: number; y?: number }
+interface Label { x: number; name: string }
+interface Mixed { x: number | string; m: string }
+interface Mixeder { x: number | string | boolean }
+class Box<T> { x = 1; constructor(public value: T) {} }
+class Plain { x = 1; name = "plain"; }
+interface Plains { x: number }
+function pointOr(p: Point | null, n: Label): Point | Label { return p || n; }
+function pointNullish(p: Point | null, n: Label): Point | Label { return p ?? n; }
+function pointIf(p: Point, n: Label, k: boolean): Point | Label { return k ? p : n; }
+function pointMaybe(p: Point | undefined, n: Label | null) { return p ?? n; }
+const label: Label = { x: 7, name: "nn" };
+const l1 = pointOr(null, label); l1.x += 1;
+const l2 = pointNullish(null, label); l2.x += 1;
+const l3 = pointIf({ x: 0 }, label, false); l3.x += 1;
+const l4 = pointMaybe(undefined, label); if (l4) l4.x += 1;
+console.log("missing optional", label.x, JSON.stringify([l1, l2, l3, l4]), l1 === label, l2 === label, l3 === label, l4 === label, "name" in l1, "y" in l2);
+const point: Point = { x: 1 };
+const l5 = pointOr(point, label); l5.x += 1;
+const l6 = pointNullish(point, label); l6.x += 1;
+console.log("missing optional", point.x, label.x, JSON.stringify([l5, l6]), l5 === point, l6 === point, show(pointMaybe(undefined, null)));
+
+function wideOr(p: Mixeder | undefined, n: Mixed) { return p || n; }
+function wideNullish(p: Mixeder | undefined, n: Mixed) { return p ?? n; }
+const mixed: Mixed = { x: 1, m: "m" };
+const w1 = wideOr(undefined, mixed); w1.x = "s";
+console.log("other representation", mixed.x, JSON.stringify(w1), w1 === mixed);
+const w2 = wideNullish(undefined, mixed); w2.x = 5;
+console.log("other representation", mixed.x, JSON.stringify(w2), w2 === mixed);
+
+function boxOr(p: Plains | undefined, n: Box<string>) { return p || n; }
+function boxNullish(p: Plains | undefined, n: Box<string>) { return p ?? n; }
+const box = new Box("v");
+const b1 = boxOr(undefined, box); b1.x += 1;
+const b2 = boxNullish(undefined, box); b2.x += 1;
+console.log("generic class", box.x, JSON.stringify([b1, b2]), b1 === box, b2 === box);
+
+function plainOr(p: Plains | undefined, n: Plain) { return p || n; }
+function plainNullish(p: Plains | undefined, n: Plain) { return p ?? n; }
+const plain = new Plain();
+const p1 = plainOr(undefined, plain); p1.x += 1;
+const p2 = plainNullish(undefined, plain); p2.x += 1;
+console.log("class", plain.x, JSON.stringify([p1, p2]), p1 === plain, p2 === plain);

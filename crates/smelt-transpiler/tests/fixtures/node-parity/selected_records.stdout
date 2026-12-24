@@ -24,3 +24,9 @@ absent || undefined null true true
 absent || undefined null true true
 absent || undefined null true true true
 absent ?? undefined null true true
+missing optional 11 [{"x":11,"name":"nn"},{"x":11,"name":"nn"},{"x":11,"name":"nn"},{"x":11,"name":"nn"}] true true true true true false
+missing optional 3 11 [{"x":3},{"x":3}] true true null
+other representation s {"x":"s","m":"m"} true
+other representation 5 {"x":5,"m":"m"} true
+generic class 3 [{"value":"v","x":3},{"value":"v","x":3}] true true
+class 3 [{"x":3,"name":"plain"},{"x":3,"name":"plain"}] true true

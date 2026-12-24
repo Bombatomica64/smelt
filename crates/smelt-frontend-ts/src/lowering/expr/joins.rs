@@ -13,10 +13,13 @@ use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{Body, Expr, ExprKind, Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
+use smelt_hir::record_views::{holds_callable, seen_in_place};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
-    Absence, ExprId, Field, FunctionOwner, InterfaceHeritage, Item, Symbol, TypeId, TypeParamDef,
+    Absence, CLASS_INDEX_STORE_FIELD, ExprId, Field, FunctionOwner, InterfaceHeritage, Item,
+    Symbol, TypeId, TypeParamDef,
 };
+use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
@@ -118,7 +121,7 @@ impl ModuleBuilder<'_> {
         logical: &LogicalExpression<'_>,
     ) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, fallback).0;
-        if base == present || !self.is_other_kind(present, base) {
+        if base == present || !self.is_other_kind(present, base) || self.adapts(present, base) {
             return None;
         }
         // The checker reduces `Point ?? Named` to one of the two by their
@@ -160,7 +163,8 @@ impl ModuleBuilder<'_> {
         }
         let held = base == present
             || self.numeric_type_compatible(present, base)
-            || self.are_records(present, base) && self.holds_record(present, base);
+            || self.are_records(present, base)
+                && (self.holds_record(present, base) || self.adapts(present, base));
         held.then(|| rebuild_optional(&mut self.ctx.krate.types, present, undefined, null))
     }
 
@@ -265,12 +269,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether every object of type `value` is a `slot` as it is, two types
-    /// [`Self::are_records`] accepts: nothing is converted, added or dropped.
+    /// [`Self::are_records`] accepts: the generated code shows the one object at
+    /// the other type, where elsewhere it would build a new one.
     ///
-    /// An interface holds what has each of its members at the member's own
-    /// type, or an int32 where the member is a number; one it declares optional
-    /// may be missing. A class holds its own
-    /// instances and those of the classes that extend it.
+    /// A class holds its own instances and those of the classes that extend it.
+    /// An interface holds what [`seen_in_place`] says, the test codegen plans
+    /// its views by.
     fn holds_record(&mut self, slot: TypeId, value: TypeId) -> bool {
         if slot == value {
             return true;
@@ -289,28 +293,208 @@ impl ModuleBuilder<'_> {
                 if name == held {
                     return args == held_args;
                 }
-                let ancestors = self.record_ancestors(held, held_args);
-                if ancestors.iter().any(|(ancestor, _)| *ancestor == name) {
-                    return true;
-                }
                 if self.find_class(name).is_some() {
-                    return false;
+                    return self
+                        .record_ancestors(held, held_args, Heritage::Stored)
+                        .contains(&(name, args));
                 }
-                let ancestors_of_slot = self.record_ancestors(name, args);
-                let wanted = self.members_of(ancestors_of_slot);
-                let own = self.members_of(ancestors);
-                !wanted.is_empty()
-                    && wanted.iter().all(|member| {
-                        own.iter()
-                            .find(|candidate| candidate.name == member.name)
-                            .map_or(member.optional, |found| self.holds_member(member, found))
-                    })
+                self.shows_as(held, held_args, name, args)
             }
             _ => false,
         }
     }
 
-    /// Whether the member `wanted` of a record holds what `found` stores.
+    /// Whether an object of the declared type `value` is seen in place as the
+    /// interface `slot`, each at its type arguments.
+    fn shows_as(
+        &mut self,
+        value: Symbol,
+        value_args: Vec<TypeId>,
+        slot: Symbol,
+        slot_args: Vec<TypeId>,
+    ) -> bool {
+        let Some(wanted) = self.declared_fields(slot, slot_args) else {
+            return false;
+        };
+        // A callable of a generic record keeps the parameter passing its
+        // declaration gave it, which is another Rust type at the arguments.
+        if wanted.iter().any(|field| field.respelled) {
+            return false;
+        }
+        let Some(own) = self.stored_fields(value, value_args) else {
+            return false;
+        };
+        let stored_at = |fields: &[DeclaredField], name: Symbol| {
+            fields
+                .iter()
+                .find(|field| field.name == name)
+                .map(|field| field.ty)
+        };
+        // An instance of the class may be one of a class that extends it.
+        for class in self.classes_extending(value) {
+            let as_stored = self.stored_fields(class, Vec::new()).is_some_and(|fields| {
+                wanted
+                    .iter()
+                    .all(|field| stored_at(&fields, field.name) == stored_at(&own, field.name))
+            });
+            if !as_stored {
+                return false;
+            }
+        }
+        seen_in_place(
+            &self.ctx.krate.types,
+            wanted
+                .iter()
+                .map(|field| (stored_at(&own, field.name), field.ty)),
+        )
+    }
+
+    /// The classes lowered so far that extend the class `base`, however far.
+    fn classes_extending(&mut self, base: Symbol) -> Vec<Symbol> {
+        let classes: Vec<Symbol> = self
+            .ctx
+            .krate
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Class(class) if class.base.is_some() && class.name != base => {
+                    Some(class.name)
+                }
+                _ => None,
+            })
+            .collect();
+        classes
+            .into_iter()
+            .filter(|class| {
+                self.record_ancestors(*class, Vec::new(), Heritage::Stored)
+                    .iter()
+                    .any(|(ancestor, _)| *ancestor == base)
+            })
+            .collect()
+    }
+
+    /// The properties the interface `name` declares at type arguments `args`, a
+    /// method among them. `None` for one that is called or indexed, which no
+    /// object of another type is in place.
+    fn declared_fields(&mut self, name: Symbol, args: Vec<TypeId>) -> Option<Vec<DeclaredField>> {
+        let mut found: Vec<DeclaredField> = Vec::new();
+        for (record, record_args) in self.record_ancestors(name, args, Heritage::Declared) {
+            let interface = self.find_interface(record)?;
+            let declared: Vec<(Symbol, TypeId)> = interface
+                .fields
+                .iter()
+                .map(|field| (field.name, field.ty))
+                .collect();
+            let arguments = type_arguments(&interface.type_params, &record_args);
+            for (field, declared_ty) in declared {
+                let spelling = self.ctx.krate.symbols.get(field);
+                if spelling
+                    .is_some_and(|text| [SMELT_CALL, CLASS_INDEX_STORE_FIELD].contains(&text))
+                {
+                    return None;
+                }
+                if found.iter().any(|known| known.name == field) {
+                    continue;
+                }
+                let ty = self.substitute_type_params(declared_ty, &arguments);
+                found.push(DeclaredField {
+                    name: field,
+                    ty,
+                    respelled: ty != declared_ty && holds_callable(&self.ctx.krate.types, ty),
+                });
+            }
+        }
+        Some(found)
+    }
+
+    /// The properties an object of the declared type `name` stores: what an
+    /// interface declares, and the data fields of a class, not its methods and
+    /// accessors. `None` for an object whose storage cannot be shown at another
+    /// type: an instance of a generic class, or one called or indexed.
+    fn stored_fields(&mut self, name: Symbol, args: Vec<TypeId>) -> Option<Vec<DeclaredField>> {
+        if self.find_class(name).is_none() {
+            return self.declared_fields(name, args);
+        }
+        let chain = self.record_ancestors(name, args, Heritage::Stored);
+        let behavior: Vec<Symbol> = self
+            .members_of(chain.clone())
+            .iter()
+            .filter(|member| member.ty.is_none())
+            .map(|member| member.name)
+            .collect();
+        let mut found: Vec<DeclaredField> = Vec::new();
+        for (level, _) in chain {
+            let class = self.find_class(level)?;
+            if !class.type_params.is_empty() || class.statics_of.is_some() {
+                return None;
+            }
+            for field in &class.fields {
+                if self.ctx.krate.symbols.get(field.name) == Some(CLASS_INDEX_STORE_FIELD) {
+                    return None;
+                }
+                let accessor = class
+                    .descriptors
+                    .iter()
+                    .any(|accessor| accessor.name == field.name && !accessor.data_descriptor);
+                if field.visibility.is_own_property()
+                    && !accessor
+                    && !behavior.contains(&field.name)
+                    && !found.iter().any(|known| known.name == field.name)
+                {
+                    found.push(DeclaredField {
+                        name: field.name,
+                        ty: field.ty,
+                        respelled: false,
+                    });
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// Whether an instance of the class `value` enters the interface `slot`
+    /// through an adapter: the interface declares a method, which the
+    /// instance's own answers on the instance itself, and `===` tells the two
+    /// are one. A plain property beside the method is copied, so this is not
+    /// [`Self::holds_record`]; the union of the two would have no way back to
+    /// a slot of the interface.
+    fn adapts(&mut self, slot: TypeId, value: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (Some(Type::Class { name, args }), Some(held)) =
+            (types.get(slot).cloned(), types.get(value).cloned())
+        else {
+            return false;
+        };
+        let (class, class_args) = match held {
+            Type::Union(arms) => {
+                return arms
+                    .iter()
+                    .all(|arm| self.holds_record(slot, *arm) || self.adapts(slot, *arm));
+            }
+            Type::Class { name, args } => (name, args),
+            _ => return false,
+        };
+        if self.find_class(name).is_some() || self.find_class(class).is_none() {
+            return false;
+        }
+        let slot_ancestors = self.record_ancestors(name, args, Heritage::Declared);
+        let wanted = self.members_of(slot_ancestors);
+        if !wanted.iter().any(|member| member.ty.is_none()) {
+            return false;
+        }
+        let ancestors = self.record_ancestors(class, class_args, Heritage::Declared);
+        if ancestors.iter().any(|(ancestor, _)| *ancestor == name) {
+            return true;
+        }
+        let own = self.members_of(ancestors);
+        wanted.iter().all(|member| {
+            own.iter()
+                .find(|candidate| candidate.name == member.name)
+                .map_or(member.optional, |found| self.holds_member(member, found))
+        })
+    }
+
+    /// Whether the member `wanted` of an interface takes `found` of a class.
     fn holds_member(&self, wanted: &RecordMember, found: &RecordMember) -> bool {
         let (Some(slot), Some(value)) = (wanted.ty, found.ty) else {
             // A method takes a method, or a field holding a function.
@@ -320,19 +504,24 @@ impl ModuleBuilder<'_> {
         match (types.get(slot), types.get(value)) {
             _ if slot == value => true,
             (Some(Type::Unknown), _) => true,
-            (Some(Type::Optional(item, _)), _) if *item == value => true,
-            (Some(Type::Union(arms)), _) if arms.contains(&value) => true,
+            (Some(Type::Optional(item, _)), _) => *item == value,
+            (Some(Type::Union(arms)), _) => arms.contains(&value),
             // A function is called through the slot's signature, not copied.
             (Some(Type::Function(_)), Some(Type::Function(_))) => {
                 self.type_assignable_to(value, slot)
             }
-            _ => self.int32_seen_as_number(slot, value),
+            _ => false,
         }
     }
 
     /// The declared type named `name` at type arguments `args`, and every one
-    /// it extends or implements, each at its own arguments.
-    fn record_ancestors(&mut self, name: Symbol, args: Vec<TypeId>) -> Vec<(Symbol, Vec<TypeId>)> {
+    /// it takes its members from as `heritage` says, each at its own arguments.
+    fn record_ancestors(
+        &mut self,
+        name: Symbol,
+        args: Vec<TypeId>,
+        heritage: Heritage,
+    ) -> Vec<(Symbol, Vec<TypeId>)> {
         let mut found = vec![(name, args)];
         let mut next = 0;
         while let Some((current, given)) = found.get(next).cloned() {
@@ -342,10 +531,12 @@ impl ModuleBuilder<'_> {
             if let Some(class) = self.find_class(current) {
                 params.clone_from(&class.type_params);
                 parents.extend(class.base.map(|base| (base, class.base_args.clone())));
-                parents.extend(class.implements.iter().map(heritage));
+                if heritage == Heritage::Declared {
+                    parents.extend(class.implements.iter().map(parent_type));
+                }
             } else if let Some(interface) = self.find_interface(current) {
                 params.clone_from(&interface.type_params);
-                parents.extend(interface.extends.iter().map(heritage));
+                parents.extend(interface.extends.iter().map(parent_type));
             }
             let arguments = type_arguments(&params, &given);
             for (parent, parent_args) in parents {
@@ -448,7 +639,7 @@ impl ModuleBuilder<'_> {
         if !self.declared_class_type(ty) || self.interfaces.index_value(name).is_some() {
             return true;
         }
-        let records = self.record_ancestors(name, args);
+        let records = self.record_ancestors(name, args, Heritage::Declared);
         let members = self.members_of(records);
         object.properties.iter().all(|property| {
             let ObjectPropertyKind::ObjectProperty(property) = property else {
@@ -499,6 +690,25 @@ impl ModuleBuilder<'_> {
     }
 }
 
+/// Which declared types a type takes its members from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heritage {
+    /// Those it extends or implements.
+    Declared,
+    /// Those whose storage its objects have: the classes a class extends.
+    Stored,
+}
+
+/// A property of a declared type.
+struct DeclaredField {
+    /// Its name.
+    name: Symbol,
+    /// Its type, at the type arguments of the record.
+    ty: TypeId,
+    /// Whether it holds a callable that the type arguments change.
+    respelled: bool,
+}
+
 /// A member of a declared type.
 struct RecordMember {
     /// Its name.
@@ -530,7 +740,7 @@ impl RecordMember {
 }
 
 /// The parent a declared type names, with the arguments it gives it.
-fn heritage(parent: &InterfaceHeritage) -> (Symbol, Vec<TypeId>) {
+fn parent_type(parent: &InterfaceHeritage) -> (Symbol, Vec<TypeId>) {
     (parent.parent, parent.args.clone())
 }
 
