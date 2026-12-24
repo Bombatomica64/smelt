@@ -34,29 +34,22 @@ impl ModuleBuilder<'_> {
             return Ok(selected);
         }
         let value = self.expression(&binary.left, body)?;
-        self.instanceof_test(value, binary.left.span(), &binary.right, binary.span, body)
+        self.instanceof_test(value, &binary.right, binary.span, body)
     }
 
     /// Build the `instanceof` predicate of an already lowered `value`.
     ///
     /// Shared by the source operator and `expect(value).toBeInstanceOf(Ctor)`.
-    /// `value_span` locates the value and `span` the whole test.
+    /// `span` locates the whole test.
     pub(in crate::lowering) fn instanceof_test(
         &mut self,
         value: smelt_hir::ExprId,
-        value_span: oxc::span::Span,
         target: &Expression<'_>,
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = Self::expr_ty(body, value);
         if let Some(path) = self.namespace_class_path(target) {
-            if !self.instanceof_supported_left_operand(value_ty) {
-                return Err(SmeltError::unsupported(
-                    self.span(value_span.start, value_span.end),
-                    "TypeScript instanceof requires a concrete class-typed left operand",
-                ));
-            }
             let class = self.resolve_type_reference_symbol(&path);
             let ty = self.ctx.krate.types.intern(Type::Bool);
             return Ok(body.push_expr(Expr {
@@ -102,6 +95,22 @@ impl ModuleBuilder<'_> {
             }));
         };
         let class_text = class_ident.name.as_str();
+        // Every object and function has `Object` at the root of its prototype
+        // chain, every function `Function` too: the value's kind answers, for a
+        // value of any type.
+        if self.names_host(class_text, "Object") || self.names_host(class_text, "Function") {
+            let class = self.resolve_type_reference_symbol(class_text);
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::InstanceOf {
+                    value,
+                    class,
+                    rebound: false,
+                },
+                ty,
+                span: self.span(span.start, span.end),
+            }));
+        }
         // `x instanceof Uint8Array` (any typed-array view) resolves through the
         // view's registry marker, like every other byte-backed host object, so
         // this needs no fold of its own and falls through to the `InstanceOf`
@@ -155,12 +164,6 @@ impl ModuleBuilder<'_> {
             return Ok(self.settled_test(value, false, span, body));
         }
         let builtin_target = Self::instanceof_builtin_target(class_text);
-        if !self.instanceof_supported_left_operand(value_ty) {
-            return Err(SmeltError::unsupported(
-                self.span(value_span.start, value_span.end),
-                "TypeScript instanceof requires a concrete class-typed left operand",
-            ));
-        }
         if !builtin_target
             // Module class names are collected before any class body is
             // lowered. A class currently under construction is therefore a
@@ -233,6 +236,9 @@ impl ModuleBuilder<'_> {
                     ty,
                     span: self.span(span.start, span.end),
                 }));
+            }
+            if smelt_stdlib::is_global_class_without_instances(class_text) {
+                return Ok(self.settled_test(value, false, span, body));
             }
             return Err(SmeltError::for_unresolved_name(
                 self.span(class_ident.span.start, class_ident.span.end),
@@ -366,46 +372,6 @@ impl ModuleBuilder<'_> {
     /// Return true when `instanceof` can be emitted as a concrete HIR class check.
     pub(super) fn instanceof_concrete_class(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
-    }
-
-    /// Return true when an `instanceof` left operand can participate in a lowered guard.
-    pub(super) fn instanceof_supported_left_operand(&self, ty: smelt_hir::TypeId) -> bool {
-        match self
-            .ctx
-            .krate
-            .types
-            .get(self.type_param_constraint_or_self(ty))
-        {
-            Some(
-                Type::Class { .. }
-                | Type::Unknown
-                | Type::TypeParam { .. }
-                | Type::Mapped(_)
-                | Type::Future(_)
-                | Type::Float
-                | Type::Int
-                | Type::String
-                | Type::Bool
-                | Type::None(_)
-                // A plain object/record value (`transform(obj): Record<…>`)
-                // carries no nominal class identity in Smelt's record model, so
-                // `value instanceof UserClass` resolves through the concrete
-                // `InstanceOf` codegen to `false` instead of aborting the build
-                // (records are never instances of a user-declared class here).
-                // A source `Map` (`JsMap`) is likewise a supported operand: it is
-                // `instanceof Map` and `false` for any other class. A source `Set`
-                // is analogously `instanceof Set` and `false` for any other class.
-                | Type::Dict(..)
-                | Type::JsMap(..)
-                | Type::Set(..),
-            ) => true,
-            Some(Type::Union(items)) => items
-                .iter()
-                .copied()
-                .any(|item| self.instanceof_supported_left_operand(item)),
-            Some(Type::Optional(item, _)) => self.instanceof_supported_left_operand(*item),
-            _ => false,
-        }
     }
 
     /// Lower `typeof value === "kind"` checks using known HIR types when possible.

@@ -342,6 +342,8 @@ declare_needs! {
     Construct,
     /// `instanceof` through a function value.
     InstanceOfValue,
+    /// `x instanceof Object` on an erased value (`smelt_instance_of_object`).
+    InstanceOfObject,
     /// A reassigned host global.
     HostOverride,
     /// Host values retained in the erased record's origin slot.
@@ -1717,6 +1719,13 @@ impl RuntimeDemand {
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
+        }
+        // A type settles `x instanceof Object` for every value but an erased one.
+        if let Rvalue::InstanceOf { class, .. } = value
+            && !mir.has_class(*class)
+            && mir.symbols.get(*class) == Some("Object")
+        {
+            self.add(Need::InstanceOfObject);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
