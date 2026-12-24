@@ -75,6 +75,13 @@ impl FunctionEmitter<'_> {
         {
             return false;
         }
+        // `a = [9]; a.push(1)`: the parameter names another container from there
+        // on, and the caller's keeps its elements. A `&mut` can be neither
+        // re-bound to the new one nor written through; a handle of its own can,
+        // and its writes before the assignment still reach the caller.
+        if self.parameter_is_reassigned_container(function, local) {
+            return false;
+        }
         let key = (std::ptr::from_ref(function).addr(), local);
         if seen.contains(&key) {
             return false;
@@ -193,6 +200,33 @@ impl FunctionEmitter<'_> {
         });
         seen.pop();
         needs_reference
+    }
+
+    /// Whether `function` assigns its parameter `local`, a container that is a
+    /// shared handle, as a whole.
+    fn parameter_is_reassigned_container(&self, function: &MirFunction, local: LocalId) -> bool {
+        self.function_local_decl(function, local).is_ok_and(|decl| {
+            matches!(
+                self.mir.types.get(decl.ty),
+                Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _))
+            )
+        }) && function.blocks.iter().any(|block| {
+            let by_call = matches!(
+                &block.terminator,
+                Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. }) if *dest == local
+            );
+            by_call
+                || block.statements.iter().any(|statement| match statement {
+                    Statement::Assign { dest, .. }
+                    | Statement::AssignPlace {
+                        place: Place::Local(dest),
+                        ..
+                    } => *dest == local,
+                    Statement::AssignPlace { .. }
+                    | Statement::DictEntryUpdate { .. }
+                    | Statement::StorageLive(_) => false,
+                })
+        })
     }
 
     /// Return whether an rvalue forwards a parameter into a mutable callback slot.
