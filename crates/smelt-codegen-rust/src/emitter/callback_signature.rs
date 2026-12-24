@@ -141,6 +141,13 @@ impl FunctionEmitter<'_> {
         else {
             return false;
         };
+        // The instance a base initializer copy builds is the derived class,
+        // though MIR types it at the base that declares the constructor.
+        if let Some(receiver) = self.role.base_initializer()
+            && receiver.receivers.contains(base)
+        {
+            return self.nested_slot_level(receiver.owner, *field).is_some();
+        }
         self.local_decl(*base).is_ok_and(|decl| {
             matches!(
                 self.mir.types.get(decl.ty),

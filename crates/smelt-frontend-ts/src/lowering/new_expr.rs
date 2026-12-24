@@ -819,7 +819,7 @@ impl ModuleBuilder<'_> {
             .get(&declared)
             .cloned()
             .unwrap_or_default();
-        let Some(params) = self.ctx.class_constructor_params.get(&declared).cloned() else {
+        let Some(params) = self.known_constructor_params(declared, 0) else {
             return Ok((
                 Vec::new(),
                 if type_params.len() == explicit.len() {

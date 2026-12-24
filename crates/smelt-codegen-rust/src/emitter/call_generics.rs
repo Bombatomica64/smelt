@@ -203,28 +203,41 @@ impl FunctionEmitter<'_> {
         ordered: &[Symbol],
         instance: TypeId,
         target_ty: TypeId,
-        mut bindings: CalleeTypeParamBindings,
+        bindings: CalleeTypeParamBindings,
     ) -> Option<TypeId> {
         if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
             return None;
         }
-        let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
-            return None;
-        };
-        let spelled = self.current_function_type_params();
-        for (name, arg) in ordered.iter().zip(args) {
-            if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
-                bindings.state(*name, *arg);
-            }
-        }
-        bindings
+        let spelled = self.with_the_callers_generics(ordered, instance, bindings);
+        spelled
             .all_concrete()
             .then(|| {
                 crate::generic_bindings::substituted_type_id_interning(
-                    self.mir, target_ty, &bindings,
+                    self.mir, target_ty, &spelled,
                 )
             })
             .flatten()
+    }
+
+    /// `bindings`, of the class parameters `ordered` at `instance`, with each
+    /// argument the caller spells with its own type parameters stated as well:
+    /// inside `impl<K, V> Defaults<K, V>` a `Registry<K, V>` is held at that
+    /// `K` and `V`.
+    fn with_the_callers_generics(
+        &self,
+        ordered: &[Symbol],
+        instance: TypeId,
+        mut bindings: CalleeTypeParamBindings,
+    ) -> CalleeTypeParamBindings {
+        if let Some(Type::Class { args, .. }) = self.mir.types.get(instance) {
+            let spelled = self.current_function_type_params();
+            for (name, arg) in ordered.iter().zip(args) {
+                if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
+                    bindings.state(*name, *arg);
+                }
+            }
+        }
+        bindings
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -1430,7 +1443,11 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
+        let bindings = self.with_the_callers_generics(
+            &ordered,
+            receiver_ty,
+            bind_class_type_params(self.mir, &ordered, receiver_ty, self),
+        );
         if !bindings.all_concrete() {
             return Ok(None);
         }

@@ -1260,12 +1260,15 @@ impl FunctionEmitter<'_> {
         if let Some(absence) = self.mir.types.get(source).and_then(Type::bare_absence) {
             return self.absent_value_at(target, absence);
         }
+        // What an optional slot holds decides: a function in a
+        // `(() => void) | null | undefined` slot is present in every layer.
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, target);
         if matches!(self.mir.types.get(source), Some(Type::Function(_)))
             && !matches!(
-                self.mir.types.get(target),
+                self.mir.types.get(payload),
                 Some(Type::Function(_) | Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
             )
-            && !self.is_erased_class_type(target)
+            && !self.is_erased_class_type(payload)
         {
             if let Some(record) = self.function_record_expr(None, source, target)? {
                 return Ok(record);

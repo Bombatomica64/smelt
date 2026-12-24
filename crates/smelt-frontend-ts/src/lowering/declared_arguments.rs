@@ -17,10 +17,22 @@ impl ModuleBuilder<'_> {
     /// The parameters of the constructor of `class`, after the `hidden` leading
     /// ones no source argument binds. Empty for a class nothing is known of.
     pub(in crate::lowering) fn constructor_params(
-        &self,
+        &mut self,
         class: Symbol,
         hidden: usize,
     ) -> DeclaredParams {
+        self.known_constructor_params(class, hidden)
+            .unwrap_or_default()
+    }
+
+    /// [`Self::constructor_params`], or `None` for a class nothing is known of.
+    ///
+    /// A class that declares no constructor takes what its base takes.
+    pub(in crate::lowering) fn known_constructor_params(
+        &mut self,
+        class: Symbol,
+        hidden: usize,
+    ) -> Option<DeclaredParams> {
         let declared = self
             .class_by_symbol(class)
             .and_then(|found| found.constructor)
@@ -36,9 +48,16 @@ impl ModuleBuilder<'_> {
                 }),
                 _ => None,
             });
-        declared
-            .or_else(|| self.ctx.class_constructor_params.get(&class).cloned())
-            .unwrap_or_default()
+        if let Some(params) =
+            declared.or_else(|| self.ctx.class_constructor_params.get(&class).cloned())
+        {
+            return Some(params);
+        }
+        if self.class_by_symbol(class).is_some() {
+            return None;
+        }
+        let (base, base_args) = self.ctx.class_bases.get(&class).cloned()?;
+        (base != class).then(|| self.base_constructor_params(base, &base_args, hidden))
     }
 
     /// Lower the source `arguments` of a call to a callee with `params`, one

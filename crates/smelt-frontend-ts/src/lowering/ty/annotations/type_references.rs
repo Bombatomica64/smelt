@@ -443,6 +443,12 @@ impl ModuleBuilder<'_> {
                     next_ty,
                 }))
             }
+            // What the built-in collections' `keys()`, `values()` and
+            // `entries()` answer: an iterator that returns `undefined`.
+            ("MapIterator" | "SetIterator" | "ArrayIterator" | "StringIterator", [yielded]) => {
+                let yield_ty = self.ts_type_to_hir(yielded)?;
+                Ok(self.collection_iterator_type(yield_ty))
+            }
             // A step of that protocol, `{ value: T, done: false }` or
             // `{ value: R, done: true }`: the step type `next()` answers
             // (`SmeltGeneratorResult<T, R>`), whichever iterator produced it.

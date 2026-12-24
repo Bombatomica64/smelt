@@ -25,9 +25,10 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
     Body, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, DictProjectionOp, Expr, ExprId,
-    ExprKind, FunctionType, LocalDecl, Param, Span, Type, TypeId,
+    ExprKind, FunctionType, Literal, LocalDecl, Param, Span, Type, TypeId,
 };
 
 impl ModuleBuilder<'_> {
@@ -45,14 +46,11 @@ impl ModuleBuilder<'_> {
         hint: Option<TypeId>,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
-        if let Some(hint) = hint
-            && self.iterable_thunk_iterator(hint).is_some()
+        let present_hint = hint.map(|slot| self.optional_receiver_inner_type(slot));
+        if let Some(thunk) = present_hint
+            && self.iterable_thunk_iterator(thunk).is_some()
         {
-            let span = Self::body_expr_span(body, value);
-            let value = self
-                .erased_protocol_object(value, span, body)
-                .unwrap_or(value);
-            return Ok(self.iterable_at_slot(value, hint, body)?.unwrap_or(value));
+            return self.iterable_at_optional_slot(value, thunk, body);
         }
         if let Some(hint) = hint
             && let Some(adapted) = self.callback_iterable_at_slot(value, hint, body)?
@@ -60,6 +58,86 @@ impl ModuleBuilder<'_> {
             return Ok(adapted);
         }
         self.iterator_value_at_slot(value, hint, body)
+    }
+
+    /// `value` in a slot of the iterable type `thunk`, or in an optional one
+    /// (`entries?: Iterable<T> | null`): a present value converts
+    /// ([`Self::iterable_at_slot`]), an absent one stays the absence it is.
+    ///
+    /// # Errors
+    /// As [`Self::iterable_at_slot`].
+    fn iterable_at_optional_slot(
+        &mut self,
+        value: ExprId,
+        thunk: TypeId,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        let span = Self::body_expr_span(body, value);
+        let value_ty = Self::expr_ty(body, value);
+        let (present_ty, undefined, null) = peel_optional(&self.ctx.krate.types, value_ty);
+        if self
+            .ctx
+            .krate
+            .types
+            .get(present_ty)
+            .is_some_and(Type::is_bare_absent)
+            || present_ty == thunk
+        {
+            return Ok(value);
+        }
+        if present_ty == value_ty {
+            let object = self
+                .erased_protocol_object(value, span, body)
+                .unwrap_or(value);
+            return Ok(self.iterable_at_slot(object, thunk, body)?.unwrap_or(value));
+        }
+        let present = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: present_ty,
+            span,
+        });
+        let Some(converted) = self.iterable_at_slot(present, thunk, body)? else {
+            return Ok(value);
+        };
+        let converted_ty = Self::expr_ty(body, converted);
+        let result_ty = rebuild_optional(&mut self.ctx.krate.types, converted_ty, undefined, null);
+        let source_span = oxc::span::Span::new(span.start, span.end);
+        let absent = |this: &mut Self, literal, ty: Type, arena: &mut Body| {
+            let absent_ty = this.ctx.krate.types.intern(ty);
+            arena.push_expr(Expr {
+                kind: ExprKind::Literal(literal),
+                ty: absent_ty,
+                span,
+            })
+        };
+        let nothing = if null {
+            absent(self, Literal::None, Type::NULL, body)
+        } else {
+            absent(self, Literal::Undefined, Type::UNDEFINED, body)
+        };
+        let missing = if null && undefined {
+            // Which absence it is stays observable (`entries === null`).
+            let is_null = self.comparison_expr(
+                smelt_hir::BinOp::JsStrictEq,
+                value,
+                nothing,
+                source_span,
+                body,
+            );
+            let not_given = absent(self, Literal::Undefined, Type::UNDEFINED, body);
+            body.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond: is_null,
+                    then_expr: nothing,
+                    else_expr: not_given,
+                },
+                ty: result_ty,
+                span,
+            })
+        } else {
+            nothing
+        };
+        Ok(self.where_present(value, converted, (missing, result_ty), source_span, body))
     }
 
     /// A function `value` for a slot typed `(..) => Iterable<T>` (`hint`)
@@ -271,15 +349,12 @@ impl ModuleBuilder<'_> {
     /// `T` (`[["a", 1]]` as `[string, number][]`) before
     /// [`Self::iterable_at_slot`] converts it; `hint` itself otherwise.
     pub(in crate::lowering) fn iterable_shape_hint(&mut self, hint: TypeId) -> TypeId {
-        match self
-            .iterable_thunk_iterator(hint)
-            .map(|iterator| self.ctx.krate.types.get(iterator).cloned())
-        {
-            Some(Some(Type::Generator { yield_ty, .. })) => {
-                self.ctx.krate.types.intern(Type::List(yield_ty))
-            }
-            _ => hint,
+        let (present, undefined, null) = peel_optional(&self.ctx.krate.types, hint);
+        let list = self.iterable_member_as_array(present);
+        if list == present {
+            return hint;
         }
+        rebuild_optional(&mut self.ctx.krate.types, list, undefined, null)
     }
 
     /// A fresh iterator over `value`, as its `[Symbol.iterator]()` answers it:

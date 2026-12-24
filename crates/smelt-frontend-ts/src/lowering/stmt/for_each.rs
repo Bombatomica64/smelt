@@ -354,8 +354,16 @@ impl ModuleBuilder<'_> {
         {
             return Ok(false);
         }
+        // A receiver whose own type declares `forEach` is a user method call.
+        let method = self.intern_source_name("forEach");
+        if self.receiver_statically_declares_method(&member.object, "forEach", body) {
+            return Ok(false);
+        }
         let mut iter = self.expression(&member.object, body)?;
         let iter_ty = Self::expr_ty(body, iter);
+        if self.receiver_declares_method(self.optional_receiver_inner_type(iter_ty), method) {
+            return Ok(false);
+        }
         if let Some(entry) = self.walked_entry_types(iter_ty) {
             self.collection_for_each(call, arrow, iter, entry, body, block)?;
             return Ok(true);

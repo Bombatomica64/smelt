@@ -138,6 +138,20 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The set `set` names, as a place `operation` writes to: a local, or a
+    /// place rooted in one (`this.seen.add(v)`), whose stored set changes.
+    fn mutated_set_place(&self, set: &Operand, operation: &str) -> Result<RustExpr, EmitError> {
+        match set {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.local_mut_value(*local)
+            }
+            Operand::Copy(place) | Operand::Move(place) => self.assignment_place_expr(place),
+            Operand::Const(_) => Err(EmitError::new(format!(
+                "{operation} receiver must be a place operand"
+            ))),
+        }
+    }
+
     /// Converts a set insertion operation to Rust text.
     pub(super) fn set_add_expr(
         &self,
@@ -146,12 +160,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let set_ty = self.operand_ty(set)?;
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
-            return Err(EmitError::new(
-                "set add receiver must be a mutable local for now",
-            ));
-        };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.mutated_set_place(set, "set add")?;
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set add receiver must be a set"));
         };
@@ -169,7 +178,7 @@ impl FunctionEmitter<'_> {
         } else if dest_ty == set_ty {
             Ok(RustExpr::atom(format!(
                 "{{ {set_text}.insert({item_text}); {set_text_owned} }}",
-                set_text_owned = set_text.cloned_value().tight(),
+                set_text_owned = self.operand_expr(set)?.cloned_value().tight(),
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
             )))
@@ -192,12 +201,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set remove receiver must be a set"));
         };
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
-            return Err(EmitError::new(
-                "set remove receiver must be a mutable local for now",
-            ));
-        };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.mutated_set_place(set, "set remove")?;
         // Coerce the removed item to the set's element type so removing a
         // concrete value (e.g. a `number`) from an erased `Set<unknown>` erases
         // the key the same way `set_add_expr` erases inserted items; the set

@@ -35,8 +35,8 @@ use smelt_mir::{
 };
 
 use crate::{
-    EmitError, bound_traits::BoundTraitPlan, classes::type_param_in_dict_key, generic_bindings,
-    generic_elision::TypeParamElision, id_index, missing_elements::MissingElements,
+    EmitError, bound_traits::BoundTraitPlan, generic_bindings, generic_elision::TypeParamElision,
+    id_index, missing_elements::MissingElements,
 };
 
 /// What the lifting asks of the whole program, each computed on first ask.
@@ -1169,7 +1169,7 @@ pub(crate) fn type_params_stay_opaque(
 /// A `SmeltJsMap`/`SmeltRecord` key is compared through the erased JavaScript
 /// key-equality projection, which needs `SmeltJsKeyEq` — a trait a bare `T` does
 /// not carry, and which generated unions do not implement. The generic bounds
-/// cannot support it, and [`class_type_param_used_as_map_key`] applies the same rule to a class's
+/// cannot support it, and [`crate::map_key_params`] applies the same rule to a class's
 /// fields; free functions had no equivalent, which is how es-toolkit's `keyBy`
 /// lifted a key-position parameter and failed at its call sites with
 /// "the trait bound `SmeltUnion480: SmeltJsKeyEq` is not satisfied".
@@ -1180,7 +1180,7 @@ pub(crate) fn type_param_used_as_map_key(mir: &Mir, function: &MirFunction, name
     function
         .locals
         .iter()
-        .any(|local| type_param_in_dict_key(mir, local.ty, name))
+        .any(|local| crate::map_key_params::type_param_in_dict_key(mir, local.ty, name))
 }
 
 /// Return whether every type parameter that is reachable *only* through a

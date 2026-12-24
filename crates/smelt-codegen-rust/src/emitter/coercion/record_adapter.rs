@@ -341,12 +341,9 @@ impl FunctionEmitter<'_> {
                     adapted
                 }
             } else {
-                // No source field supplies this value, so nothing here can
-                // spell a type parameter: an explicitly empty environment.
-                self.default_value_with_scoped_type_params(
-                    target_field.ty,
-                    &TypeSubstitution::erased(),
-                )?
+                // No source field supplies this value: the default of the
+                // field as the target spells it at this position.
+                self.default_value_with_scoped_type_params(target_field.ty, &scope.substitution())?
             };
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`). A

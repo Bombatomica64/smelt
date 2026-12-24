@@ -401,7 +401,7 @@ impl FunctionEmitter<'_> {
             return false;
         };
         crate::classes::find_class(self.mir, class).is_some_and(|declared| {
-            crate::classes::class_type_param_used_as_map_key(self.mir, declared, name)
+            crate::map_key_params::class_type_param_used_as_map_key(self.mir, declared, name)
         })
     }
 

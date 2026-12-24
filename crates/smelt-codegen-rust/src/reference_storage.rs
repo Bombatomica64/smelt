@@ -15,9 +15,7 @@ use crate::classes::{
     class_type_args_text, class_type_params_text, effective_class_fields, effective_class_methods,
     inherited_static_slots, materialized_static_value, type_holds_function,
 };
-use crate::derive_impls::{
-    derive_generics_text, emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
-};
+use crate::derive_impls::{emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type};
 use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
@@ -344,17 +342,6 @@ pub(crate) fn emit_reference_record_storage(
         // asking for it here cannot fail for an in-crate consumer, and a
         // parameter instantiated at a concrete generated type satisfies it by
         // construction.
-        let (default_generics, debug_generics) = if type_params.is_empty() {
-            (impl_generics.clone(), impl_generics.clone())
-        } else {
-            (
-                derive_generics_text(
-                    &record_param_idents,
-                    classes::generated_type_param_bounds(context.demand()),
-                ),
-                type_params.clone(),
-            )
-        };
         emit_default_impl_for_storage_type(
             writer,
             mir,
@@ -362,7 +349,7 @@ pub(crate) fn emit_reference_record_storage(
             Some(*declared_name),
             Some(*declared_name),
             &inner_name,
-            &default_generics,
+            impl_generics,
             type_args,
             level_fields,
             &phantom_args,
@@ -372,7 +359,7 @@ pub(crate) fn emit_reference_record_storage(
             context.is_widened_class(*declared_name),
             function_token,
         )?;
-        emit_debug_impl_for_storage_type(writer, &inner_name, &debug_generics, type_args);
+        emit_debug_impl_for_storage_type(writer, &inner_name, type_params, type_args);
     } else {
         writer.line("#[derive(Debug, Default)]");
         writer.line("#[allow(dead_code)]");
