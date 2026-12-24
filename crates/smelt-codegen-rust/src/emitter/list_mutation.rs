@@ -2,6 +2,7 @@
 
 use super::list_ordering::PySortTarget;
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// Source location for a list local copied out of a mutable JavaScript property.
@@ -888,8 +889,7 @@ impl FunctionEmitter<'_> {
                     &RustExpr::path("smelt_sorted"),
                     &RustExpr::unit(),
                 )?;
-                self.context
-                    .note_emitted_need(crate::runtime_demand::Need::ListWalks);
+                self.context.note_emitted_need(Need::ListWalks);
                 return Ok(RustExpr::atom(format!(
                     "{{ let mut smelt_sorted = {list}.to_vec(); {sorted}; {list}.store_sorted(smelt_sorted); {result_text} }}",
                     list = list_text.tight(),
@@ -919,8 +919,7 @@ impl FunctionEmitter<'_> {
                 // it an empty list and refuses one it changed.
                 let target = PySortTarget::List(format!("&{}", list_text.tight()));
                 let (prefix, call) = self.py_sort_call(&target, key, reverse, element_ty)?;
-                self.context
-                    .note_emitted_need(crate::runtime_demand::Need::PyListSort);
+                self.context.note_emitted_need(Need::PyListSort);
                 return Ok(RustExpr::atom(format!(
                     "{{ {prefix}if {call} {{ smelt_panic_throw(smelt_py_value_error(\"list modified during sort\")) }} {result_text} }}",
                     result_text = result_text.delimited()

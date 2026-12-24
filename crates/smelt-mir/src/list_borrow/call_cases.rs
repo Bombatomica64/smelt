@@ -58,8 +58,8 @@ fn statement(step: &Value) -> Result<String, String> {
 /// The program of a case whose functions take two lists.
 fn program(functions: &Value) -> Result<String, String> {
     let mut source = String::new();
-    for (position, body) in items(functions)?.iter().enumerate() {
-        let body = items(body)?
+    for (position, statements) in items(functions)?.iter().enumerate() {
+        let body = items(statements)?
             .iter()
             .map(statement)
             .collect::<Result<Vec<_>, _>>()?
@@ -103,7 +103,7 @@ fn answer(case: &Value) -> Result<&'static str, String> {
 fn the_shared_call_cases_hold() -> Result<(), String> {
     let cases: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
     let mut wrong = Vec::new();
-    for case in items(&cases["cases"])? {
+    for case in items(cases.get("cases").ok_or("no cases")?)? {
         let found = answer(case)?;
         if Some(found) != case["answer"].as_str() {
             wrong.push(format!("{}: {found}", case["name"]));

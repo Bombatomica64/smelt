@@ -67,8 +67,8 @@ pub fn method_walks_that_write(mir: &Mir) -> Vec<MethodWalk> {
                     .ok()
             });
             match requirements {
-                Some(requirements) if requirements.is_empty() => {}
-                Some(requirements) => pending.push((walk, requirements)),
+                Some(none) if none.is_empty() => {}
+                Some(some) => pending.push((walk, some)),
                 None => writing.push(walk),
             }
         }

@@ -43,8 +43,9 @@ impl Pass for CapturedOperands {
         let types = &mir.types;
         let settle = |key: BodyKey, locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock]| {
             for read in reads.iter().filter(|read| read.body == key) {
-                let ty =
-                    |locals: &[LocalDecl], place: &Place| place_ty(types, &fields, locals, place);
+                let ty = |declared: &[LocalDecl], place: &Place| {
+                    place_ty(types, &fields, declared, place)
+                };
                 read_first(read, locals, blocks, &ty);
             }
         };
@@ -77,8 +78,8 @@ fn read_first(
     blocks: &mut [BasicBlock],
     ty: &PlaceTypes<'_>,
 ) {
-    let (block, position) = read.site;
-    let Some(block) = usize::try_from(block)
+    let (site, position) = read.site;
+    let Some(block) = usize::try_from(site)
         .ok()
         .and_then(|index| blocks.get_mut(index))
     else {
@@ -122,10 +123,10 @@ fn bind_operand(
     let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return;
     };
-    let (Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. }) = place else {
-        return;
+    let base = match place {
+        Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } => *base,
+        Place::Global { .. } => return,
     };
-    let base = *base;
     let known = ty(locals, place);
     let read = if known.is_some() {
         place.clone()
@@ -151,8 +152,8 @@ fn bind_operand(
     });
     if known.is_some() {
         *operand = Operand::Copy(Place::Local(held));
-    } else if let Place::Field { base, .. } | Place::Index { base, .. } = place {
-        *base = held;
+    } else if let Place::Field { base: from, .. } | Place::Index { base: from, .. } = place {
+        *from = held;
     }
 }
 
@@ -166,14 +167,20 @@ fn place_ty(
     let local = |local: &LocalId| locals.get(local.index()).map(|decl| decl.ty);
     match place {
         Place::Local(read) => local(read),
-        Place::Index { base, .. } => match types.get(local(base)?)? {
-            Type::List(item) => Some(*item),
-            _ => None,
-        },
-        Place::Field { base, field } => match types.get(local(base)?)? {
-            Type::Class { name, .. } => fields.get(&(*name, *field)).copied(),
-            _ => None,
-        },
+        Place::Index { base, .. } => {
+            if let Type::List(item) = types.get(local(base)?)? {
+                Some(*item)
+            } else {
+                None
+            }
+        }
+        Place::Field { base, field } => {
+            if let Type::Class { name, .. } = types.get(local(base)?)? {
+                fields.get(&(*name, *field)).copied()
+            } else {
+                None
+            }
+        }
         Place::Global { .. } => None,
     }
 }

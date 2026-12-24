@@ -87,15 +87,15 @@ fn written_reads(
             locals.push(local);
         }
     };
-    if let Some(statement) = statement {
-        statement.reads(|read| {
+    if let Some(assigned) = statement {
+        assigned.reads(|read| {
             if let Read::Operand(operand) = read {
                 visit(operand);
             }
         });
     }
-    if let Some(terminator) = terminator {
-        terminator.reads(visit);
+    if let Some(end) = terminator {
+        end.reads(visit);
     }
     locals
 }

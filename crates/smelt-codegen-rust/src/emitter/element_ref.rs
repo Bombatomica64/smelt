@@ -60,6 +60,7 @@
 //!   type it saw before.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
 use smelt_mir::list_borrow::ElementBorrow;
 
@@ -95,8 +96,7 @@ impl FunctionEmitter<'_> {
             _ => ElementBorrow::Release,
         };
         if borrow == ElementBorrow::Release {
-            self.context
-                .note_emitted_need(crate::runtime_demand::Need::ListWalks);
+            self.context.note_emitted_need(Need::ListWalks);
         }
         borrow
     }

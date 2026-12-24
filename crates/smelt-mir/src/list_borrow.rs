@@ -923,7 +923,7 @@ impl<'mir> Analysis<'mir> {
                         verdict,
                     });
                 }
-                for (list, callback) in walked_lists(statement, terminator) {
+                if let Some((list, callback)) = walked_list(statement, terminator) {
                     let read = SiteRead {
                         body,
                         frame,
@@ -1394,19 +1394,24 @@ impl<'mir> Analysis<'mir> {
     }
 
     /// The declared type of the value `place` reads, when it has one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a type that holds values gives one to a read into it"
+    )]
     fn place_ty(&self, body: &BodyFacts<'_>, place: &Place) -> Option<TypeId> {
         let base_ty = |base: &LocalId| body.local_ty(*base).and_then(|ty| self.mir.types.get(ty));
         match place {
             Place::Local(local) => body.local_ty(*local),
             Place::Index { base, index, .. } => match base_ty(base)? {
                 Type::List(item) | Type::Dict(_, item) => Some(*item),
-                Type::Tuple(items) => match **index {
-                    Operand::Const(Constant::Int(position)) => usize::try_from(position)
-                        .ok()
-                        .and_then(|position| items.get(position))
-                        .copied(),
-                    _ => None,
-                },
+                Type::Tuple(items) => {
+                    if let Operand::Const(Constant::Int(position)) = **index {
+                        let position = usize::try_from(position).ok()?;
+                        items.get(position).copied()
+                    } else {
+                        None
+                    }
+                }
                 _ => None,
             },
             Place::Field { base, field } => match base_ty(base)? {
@@ -1969,6 +1974,10 @@ impl<'mir> Analysis<'mir> {
     /// it after the element and the index, and the callback of `(x) => ..` or
     /// `(x, i) => ..` drops it. No code gets a handle on the list from such a
     /// walk, unless the list is also the reducer's seed.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "two methods hand the walked list to their callback; no other value walks one"
+    )]
     fn walks_privately(&self, body: &BodyFacts<'_>, value: &Rvalue, list: LocalId) -> bool {
         let (walked, callback, array_position) = match value {
             Rvalue::ListCallback {
@@ -2142,6 +2151,10 @@ fn converting_classes(mir: &Mir) -> HashSet<Symbol> {
 
 /// The operands `value` converts to a primitive, or walks converting what they
 /// hold (`String(x)`, `xs.join()`, `JSON.stringify(x)`, `a + b`, `f"{x}"`).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the values that convert are listed; the others convert nothing"
+)]
 fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
     match value {
         Rvalue::PrimitiveCast { operand, .. } => vec![operand],
@@ -2229,7 +2242,11 @@ fn site_value<'mir>(
 ///
 /// A callback that is no local (a field read in place) has no entry; codegen
 /// releases the borrow for it.
-fn walked_lists<'mir>(
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the methods that walk a list with a callback are listed"
+)]
+fn walked_list<'mir>(
     statement: Option<&'mir Statement>,
     terminator: Option<&'mir Terminator>,
 ) -> Option<(&'mir Operand, LocalId)> {

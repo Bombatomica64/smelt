@@ -445,8 +445,7 @@ impl LoweringCtx<'_> {
         // read's does (`lower_expr`'s `Field` arm): a place write
         // gave the `try` no throwing call, so its handler was dropped.
         if self.current_exception_handler().is_some()
-            && let smelt_hir::ExprKind::Field { receiver, field } =
-                self.hir_expr(target)?.kind.clone()
+            && let ExprKind::Field { receiver, field } = self.hir_expr(target)?.kind.clone()
             && let Some((setter, returned)) = self.setter_function_of_field(receiver, field)
         {
             let receiver_operand = self.lower_expr(receiver)?;
@@ -634,12 +633,12 @@ impl LoweringCtx<'_> {
         let info = self.hir_expr(expr)?.clone();
         let span = info.span;
         match info.kind {
-            smelt_hir::ExprKind::Block(block) => {
+            ExprKind::Block(block) => {
                 let tail = self.hir_block(block)?.tail;
                 self.lower_block_stmts(block)?;
                 tail.map_or(Ok(()), |value| self.lower_discarded(value))
             }
-            smelt_hir::ExprKind::Conditional {
+            ExprKind::Conditional {
                 cond,
                 then_expr,
                 else_expr,
@@ -654,10 +653,7 @@ impl LoweringCtx<'_> {
                 })?;
                 self.switch_to(then_block);
                 self.lower_discarded(then_expr)?;
-                if matches!(
-                    self.hir_expr(else_expr)?.kind,
-                    smelt_hir::ExprKind::Literal(_)
-                ) {
+                if matches!(self.hir_expr(else_expr)?.kind, ExprKind::Literal(_)) {
                     self.terminate_if_open(Terminator::Goto(else_block))?;
                     self.switch_to(else_block);
                     return Ok(());
@@ -1073,13 +1069,13 @@ impl LoweringCtx<'_> {
                 rhs: one,
             },
         });
-        for (counter, one) in source.counters() {
+        for (counter, counter_step) in source.counters() {
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: Place::Local(counter),
                 value: Rvalue::Binary {
                     op: smelt_hir::BinOp::Add,
                     lhs: Operand::Copy(Place::Local(counter)),
-                    rhs: Operand::Const(one),
+                    rhs: Operand::Const(counter_step),
                 },
             });
         }
@@ -1090,6 +1086,10 @@ impl LoweringCtx<'_> {
 
     /// Whether the items of `iter` are made from lists as the loop goes on:
     /// `enumerate(xs)`, `zip(xs, ys)`, `xs.entries()`, `xs.keys()`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "three expressions pair lists; every other iterable is one list or value"
+    )]
     fn pairs_lists(&self, iter: ExprId) -> Result<bool, LowerError> {
         Ok(match self.hir_expr(iter)?.kind {
             ExprKind::ListEnumerate { .. } | ExprKind::ListZip { .. } => true,
@@ -1128,6 +1128,10 @@ impl LoweringCtx<'_> {
     /// What a `for` loop over `iter` reads its items from. The lists of
     /// `enumerate` and `zip` are read as the loop goes on, as Python's lazy
     /// iterators and JavaScript's `entries()` read them, not paired up front.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the pairing expressions are listed; every other iterable is evaluated"
+    )]
     fn loop_source(
         &mut self,
         iter: ExprId,
@@ -1169,7 +1173,11 @@ impl LoweringCtx<'_> {
                     _ => return Err(self.error("enumerate yields a list", Some(iter_span))),
                 };
                 let index_ty = match self.krate.types.get(item_ty) {
-                    Some(smelt_hir::Type::Tuple(parts)) if parts.len() == 2 => parts[0],
+                    Some(smelt_hir::Type::Tuple(parts))
+                        if let &[position, _] = parts.as_slice() =>
+                    {
+                        position
+                    }
                     _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
                 };
                 let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
@@ -1338,7 +1346,7 @@ impl LoweringCtx<'_> {
         tuple: LocalId,
         index: LocalId,
         dest: LocalId,
-        span: smelt_hir::Span,
+        span: Span,
     ) -> Result<(), LowerError> {
         let bool_ty = self.loop_bool_ty;
         let local_ty = |local: LocalId| {
@@ -1433,7 +1441,7 @@ impl LoweringCtx<'_> {
         &mut self,
         pat: smelt_hir::PatternId,
         source: LocalId,
-        source_ty: smelt_hir::TypeId,
+        source_ty: TypeId,
     ) -> Result<(), LowerError> {
         let smelt_hir::Pattern::Tuple(items) = self.hir_pattern(pat)?.clone() else {
             return Err(self.error("internal: a tuple binding needs a tuple pattern", None));
@@ -1599,11 +1607,11 @@ struct FinallyPlan {
     /// The local holding the thrown value while the clause runs.
     thrown: LocalId,
     /// Its type: the erased `thrown_ty`, or a Python body's exception type.
-    thrown_ty: smelt_hir::TypeId,
+    thrown_ty: TypeId,
     /// Whether the clause was entered by a throw (and must rethrow).
     pending: LocalId,
     /// The `try` body's span, for the synthesized rethrow block.
-    span: smelt_hir::Span,
+    span: Span,
 }
 
 impl FinallyPlan {
@@ -1620,7 +1628,7 @@ impl FinallyPlan {
         hir: smelt_hir::BlockId,
         block: BlockId,
         after: BlockId,
-        span: smelt_hir::Span,
+        span: Span,
     ) -> Result<Self, LowerError> {
         let Some((unknown_ty, name)) = ctx.thrown_ty else {
             return Err(ctx.error(

@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
             {
                 let items = extra
                     .into_iter()
-                    .map(|value| read(ExprKind::TypeAssert { value }, rest_item_ty))
+                    .map(|item| read(ExprKind::TypeAssert { value: item }, rest_item_ty))
                     .collect();
                 given.push(read(ExprKind::ListLit(items), list_ty));
             }
@@ -168,9 +168,9 @@ impl ModuleBuilder<'_> {
         span: smelt_hir::Span,
         body: &mut Body,
     ) -> (smelt_hir::ExprId, smelt_hir::FunctionType) {
-        let (callback, function) = self.present_function_value(callback, span, body);
-        if let Some(function) = function {
-            return (callback, function);
+        let (present, known) = self.present_function_value(callback, span, body);
+        if let Some(function) = known {
+            return (present, function);
         }
         let function = smelt_hir::FunctionType {
             params: param_tys.to_vec(),
@@ -187,7 +187,7 @@ impl ModuleBuilder<'_> {
             .types
             .intern(Type::Function(function.clone()));
         let asserted = body.push_expr(Expr {
-            kind: ExprKind::TypeAssert { value: callback },
+            kind: ExprKind::TypeAssert { value: present },
             ty,
             span,
         });
@@ -245,7 +245,7 @@ impl ModuleBuilder<'_> {
         self.collection_positional_loop(&walk, body, block, |this, item, arena, inner| {
             let shared = arrow.params.items.len() >= 2;
             // The item is read once a turn, whatever the callback makes of it.
-            let item_local = if shared {
+            let item_local = shared.then(|| {
                 let symbol = this.ctx.krate.symbols.intern("__for_each_entry");
                 let local = arena.push_local(LocalDecl {
                     name: Some(symbol),
@@ -262,10 +262,8 @@ impl ModuleBuilder<'_> {
                         value: Some(item),
                     },
                 );
-                Some(local)
-            } else {
-                None
-            };
+                local
+            });
             for (position, param) in arrow.params.items.iter().take(3).enumerate() {
                 let (value, ty) = if position == 2 {
                     let read = arena.push_expr(Expr {
