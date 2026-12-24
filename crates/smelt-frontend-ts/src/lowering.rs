@@ -787,6 +787,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
