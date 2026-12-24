@@ -75,6 +75,24 @@ fn callbacks_change_captured_variables() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a parameter that closures capture is one variable,
+/// whoever writes it and when: the function, a closure, or a closure nested
+/// deeper whose own parameters have the same names. In functions, methods,
+/// static, async and generator methods, and constructors.
+///
+/// Type preservation, on the same source: an alias of the capture names the
+/// parameter's one cell and holds no copy of its value.
+#[test]
+fn captured_parameter_cells() -> TestResult {
+    let program = verified_program("captured_parameter_cells", &[])?;
+    ensure(
+        program.contains(
+            "let smelt_capture_smelt_captured_closure_arg_0 = smelt_capture_closure_arg_0.clone();",
+        ),
+        format!("the closure does not share the parameter's cell:\n{program}"),
+    )
+}
+
 /// A callback that cannot reach the list keeps the walk that borrows it once
 /// for the whole method, and the program carries none of the walks that do not.
 #[test]
