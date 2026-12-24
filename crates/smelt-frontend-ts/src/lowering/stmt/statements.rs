@@ -694,14 +694,14 @@ impl ModuleBuilder<'_> {
         // `while` body gets the same scope.
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             let iter_ty = Self::expr_ty(body, iter);
-            let Some((pat, value, binding, annotated_ty, mutable)) =
+            let Some((pat, value, head, annotated_ty)) =
                 this.for_left_destructuring(left, loop_statement, iter_ty, body)?
             else {
                 let pat = this.for_left_pattern(left, iter_ty, body)?;
                 return Ok((pat, this.block_from_statement(loop_statement, body)?));
             };
             let loop_body = body.push_block(this.statement_span(loop_statement));
-            this.binding_declaration(binding, Some(value), annotated_ty, mutable, body, loop_body)?;
+            this.bind_loop_head(head, value, annotated_ty, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = loop_statement {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
@@ -790,7 +790,7 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.array_destructuring_assignment_statement(assign, body, block)?
+                || self.pattern_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
                 return Ok(());
@@ -949,6 +949,9 @@ impl ModuleBuilder<'_> {
         let Expression::AssignmentExpression(assign) = left else {
             return Ok(None);
         };
+        if Self::is_assignment_pattern(&assign.left) {
+            return Ok(None);
+        }
         let (target, value) = self.assignment_parts(assign, body)?;
         let store = self.store_statement(target, value, body);
         body.push_stmt_to_block(block, store);

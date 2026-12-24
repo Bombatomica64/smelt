@@ -6,11 +6,55 @@ use crate::context::ObjectUse;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_literal};
-use oxc::ast::ast::{BindingPattern, PropertyKey};
+use oxc::ast::ast::{BindingPattern, Expression, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, FileId, Literal, LocalDecl, Pattern, Span, Stmt, Type,
 };
+
+/// How an object pattern names a property.
+#[derive(Clone, Copy)]
+pub(in crate::lowering) enum PatternKey<'key, 'ast> {
+    /// `{ key: target }` or `{ [key]: target }`.
+    Property {
+        /// The key as written.
+        key: &'key PropertyKey<'ast>,
+        /// Whether it stands in brackets.
+        computed: bool,
+    },
+    /// `{ name }`.
+    Name(&'key str),
+}
+
+/// What an array pattern reads its elements of.
+pub(in crate::lowering) struct ArrayPatternSource {
+    /// The list, tuple or text.
+    pub(in crate::lowering) receiver: smelt_hir::ExprId,
+    /// The types of its elements.
+    items: ArrayPatternItems,
+    /// The pattern.
+    span: Span,
+}
+
+/// The types of the elements an array pattern reads.
+enum ArrayPatternItems {
+    /// One type per position.
+    Tuple(Vec<smelt_hir::TypeId>),
+    /// One type for every position.
+    List(smelt_hir::TypeId),
+}
+
+/// The default of a pattern's element (`= value`).
+pub(in crate::lowering) struct PatternDefault<'def, 'ast> {
+    /// The default as written.
+    pub(in crate::lowering) value: &'def Expression<'ast>,
+    /// The type it is written for.
+    pub(in crate::lowering) hint: Option<smelt_hir::TypeId>,
+    /// Whether the checker gives the target a type other than `unknown`.
+    pub(in crate::lowering) concrete: bool,
+    /// The element with its default.
+    pub(in crate::lowering) span: Span,
+}
 
 impl ModuleBuilder<'_> {
     /// Lower a binding pattern in a variable declaration.
@@ -150,93 +194,22 @@ impl ModuleBuilder<'_> {
                         "object destructuring requires an initializer",
                     ));
                 };
-                // A nested pattern has no source expression for its value: the
-                // checker types the pattern itself.
-                let pattern_span = self.span(object.span.start, object.span.end);
-                let value_span = Self::body_expr_span(body, receiver);
-                let untyped = self.ts_facts.is_some_and(|facts| {
-                    facts
-                        .type_id_at(&self.path, value_span.start, value_span.end)
-                        .is_none()
-                });
-                if untyped && let Some(expr) = body.expr_at_mut(receiver) {
-                    expr.span = pattern_span;
-                }
+                self.locate_pattern_source(
+                    receiver,
+                    self.span(object.span.start, object.span.end),
+                    body,
+                );
                 let mut omitted_keys = Vec::new();
                 for property in &object.properties {
-                    // A key holding a lone surrogate has no field spelling, so it
-                    // reads by its exact runtime key, as a computed key does.
-                    let keyed_at_runtime = property.computed
-                        || matches!(&property.key, PropertyKey::StringLiteral(literal) if has_lone_surrogate(literal.value));
-                    let (ty, extracted, omitted_key) =
-                        if keyed_at_runtime {
-                            let index = self.property_key_index_expression(&property.key, body)?;
-                            let ty = self.dynamic_field_type(Self::expr_ty(body, receiver));
-                            let read = body.push_expr(Expr {
-                                kind: ExprKind::Index { receiver, index },
-                                ty,
-                                span: self.span(property.span.start, property.span.end),
-                            });
-                            let read = self.record_lookup(read, body);
-                            (Self::expr_ty(body, read), read, index)
-                        } else {
-                            let field = self.property_key_symbol(&property.key)?;
-                            let omitted_key =
-                                self.object_destructuring_static_key_expr(&property.key, body)?;
-                            let receiver_ty = Self::expr_ty(body, receiver);
-                            let field_span = self.span(property.span.start, property.span.end);
-                            let field_name = self
-                                .ctx
-                                .krate
-                                .symbols
-                                .get(field)
-                                .unwrap_or_default()
-                                .to_owned();
-                            if let Some(extracted) = self.iterator_result_member(
-                                receiver,
-                                receiver_ty,
-                                &field_name,
-                                field_span,
-                                body,
-                            ) {
-                                omitted_keys.push(omitted_key);
-                                let ty = Self::expr_ty(body, extracted);
-                                self.binding_declaration(
-                                    &property.value,
-                                    Some(extracted),
-                                    Some(ty),
-                                    mutable,
-                                    body,
-                                    block,
-                                )?;
-                                continue;
-                            }
-                            let is_element_count =
-                                self.ctx.krate.symbols.get(field).is_some_and(|name| {
-                                    self.element_count_member(receiver_ty, name)
-                                });
-                            let ty = if is_element_count {
-                                self.ctx.krate.types.intern(Type::Float)
-                            } else {
-                                self.class_field_type(receiver_ty, field)?
-                            };
-                            let extracted = if is_element_count {
-                                body.push_expr(Expr {
-                                    kind: ExprKind::Len { operand: receiver },
-                                    ty,
-                                    span: self.span(property.span.start, property.span.end),
-                                })
-                            } else {
-                                let read = body.push_expr(Expr {
-                                    kind: ExprKind::Field { receiver, field },
-                                    ty,
-                                    span: self.span(property.span.start, property.span.end),
-                                });
-                                self.record_lookup(read, body)
-                            };
-                            (Self::expr_ty(body, extracted), extracted, omitted_key)
-                        };
+                    let key = PatternKey::Property {
+                        key: &property.key,
+                        computed: property.computed,
+                    };
+                    let span = self.span(property.span.start, property.span.end);
+                    let (extracted, omitted_key) =
+                        self.object_pattern_property(receiver, key, span, body)?;
                     omitted_keys.push(omitted_key);
+                    let ty = Self::expr_ty(body, extracted);
                     self.binding_declaration(
                         &property.value,
                         Some(extracted),
@@ -258,101 +231,22 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             BindingPattern::ArrayPattern(array) => {
-                let Some(initial_receiver) = value else {
+                let Some(value) = value else {
                     return Err(SmeltError::unsupported(
                         self.span(array.span.start, array.span.end),
                         "array destructuring requires an initializer",
                     ));
                 };
                 let count = array.rest.is_none().then_some(array.elements.len());
-                // An iterable that is not a list (a generator, an object with
-                // `[Symbol.iterator]()`) gives the elements the pattern binds.
-                let initial_receiver = self.destructured_iterable(
-                    initial_receiver,
-                    count,
-                    self.span(array.span.start, array.span.end),
-                    body,
-                )?;
-                let mut receiver = self.erased_destructuring_source(
-                    initial_receiver,
-                    count,
-                    body,
-                    block,
-                    self.span(array.span.start, array.span.end),
-                );
-                let mut receiver_ty = Self::expr_ty(body, receiver);
-                if let Some(Type::Optional(inner, _)) =
-                    self.ctx.krate.types.get(receiver_ty).cloned()
-                {
-                    receiver = body.push_expr(Expr {
-                        kind: ExprKind::TypeAssert { value: receiver },
-                        ty: inner,
-                        span: self.span(array.span.start, array.span.end),
-                    });
-                    receiver_ty = inner;
-                }
-                let tuple_items = match self.ctx.krate.types.get(receiver_ty).cloned() {
-                    Some(Type::Tuple(items)) => Some(items),
-                    _ => None,
-                };
-                let fallback_item_ty = if tuple_items.is_none() {
-                    Some(self.index_type(receiver_ty)?)
-                } else {
-                    None
-                };
+                let span = self.span(array.span.start, array.span.end);
+                let source = self.array_pattern_source(value, count, span, body, block)?;
                 for (idx, element) in array.elements.iter().enumerate() {
                     let Some(element) = element else {
                         continue;
                     };
-                    let source_item_ty = tuple_items
-                        .as_ref()
-                        .and_then(|items| items.get(idx).copied())
-                        .or(fallback_item_ty)
-                        .ok_or_else(|| {
-                            SmeltError::unsupported(
-                                self.span(element.span().start, element.span().end),
-                                "array destructuring index is outside tuple type",
-                            )
-                        })?;
-                    let idx = u32::try_from(idx).map_err(|err| {
-                        SmeltError::unsupported(
-                            self.span(array.span.start, array.span.end),
-                            format!("array destructuring index is too large: {err}"),
-                        )
-                    })?;
-                    let index_ty = self.ctx.krate.types.intern(Type::Float);
-                    let index = body.push_expr(Expr {
-                        kind: ExprKind::Literal(Literal::Float(f64::from(idx))),
-                        ty: index_ty,
-                        span: self.span(array.span.start, array.span.end),
-                    });
-                    let (extracted_kind, item_ty) = if tuple_items.is_some() {
-                        (
-                            ExprKind::TupleIndex {
-                                tuple: receiver,
-                                index: usize::try_from(idx).map_err(|err| {
-                                    SmeltError::unsupported(
-                                        self.span(array.span.start, array.span.end),
-                                        format!(
-                                            "array destructuring tuple index is too large: {err}"
-                                        ),
-                                    )
-                                })?,
-                            },
-                            source_item_ty,
-                        )
-                    } else {
-                        let optional_item_ty = self.ctx.krate.types.intern(Type::Optional(
-                            source_item_ty,
-                            smelt_hir::Absence::Undefined,
-                        ));
-                        (ExprKind::Index { receiver, index }, optional_item_ty)
-                    };
-                    let extracted = body.push_expr(Expr {
-                        kind: extracted_kind,
-                        ty: item_ty,
-                        span: self.span(element.span().start, element.span().end),
-                    });
+                    let span = self.span(element.span().start, element.span().end);
+                    let extracted = self.array_pattern_item(&source, idx, span, body)?;
+                    let item_ty = Self::expr_ty(body, extracted);
                     self.binding_declaration(
                         element,
                         Some(extracted),
@@ -363,78 +257,10 @@ impl ModuleBuilder<'_> {
                     )?;
                 }
                 if let Some(rest) = &array.rest {
-                    let start = array.elements.len();
-                    let (rest_ty, extracted) = if let Some(items) = &tuple_items {
-                        let end = items.len();
-                        let selected = if start <= end {
-                            items.get(start..).unwrap_or_default().to_vec()
-                        } else {
-                            Vec::new()
-                        };
-                        let item_ty = match selected.as_slice() {
-                            [] => self
-                                .erase_with(ErasureReason::MissingAnnotation, "empty tuple rest"),
-                            [single] => *single,
-                            _ => {
-                                let mut unique = Vec::new();
-                                for item in selected {
-                                    if !unique.contains(&item) {
-                                        unique.push(item);
-                                    }
-                                }
-                                match unique.as_slice() {
-                                    [single] => *single,
-                                    _ => self.ctx.krate.types.intern(Type::Union(unique)),
-                                }
-                            }
-                        };
-                        let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                        let mut rest_items = Vec::new();
-                        for index in start..end {
-                            let item_ty = items.get(index).copied().unwrap_or(item_ty);
-                            rest_items.push(body.push_expr(Expr {
-                                kind: ExprKind::TupleIndex {
-                                    tuple: receiver,
-                                    index,
-                                },
-                                ty: item_ty,
-                                span: self.span(rest.span.start, rest.span.end),
-                            }));
-                        }
-                        let extracted = body.push_expr(Expr {
-                            kind: ExprKind::ListLit(rest_items),
-                            ty,
-                            span: self.span(rest.span.start, rest.span.end),
-                        });
-                        (ty, extracted)
-                    } else {
-                        let item_ty = self.index_type(receiver_ty)?;
-                        let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                        let start_index = u32::try_from(start).map_err(|err| {
-                            SmeltError::unsupported(
-                                self.span(array.span.start, array.span.end),
-                                format!("array destructuring rest index is too large: {err}"),
-                            )
-                        })?;
-                        let index_ty = self.ctx.krate.types.intern(Type::Float);
-                        let start_expr = body.push_expr(Expr {
-                            kind: ExprKind::Literal(Literal::Float(f64::from(start_index))),
-                            ty: index_ty,
-                            span: self.span(rest.span.start, rest.span.end),
-                        });
-                        (
-                            ty,
-                            body.push_expr(Expr {
-                                kind: ExprKind::ListSlice {
-                                    list: receiver,
-                                    start: Some(start_expr),
-                                    end: None,
-                                },
-                                ty,
-                                span: self.span(rest.span.start, rest.span.end),
-                            }),
-                        )
-                    };
+                    let span = self.span(rest.span.start, rest.span.end);
+                    let extracted =
+                        self.array_pattern_rest(&source, array.elements.len(), span, body)?;
+                    let rest_ty = Self::expr_ty(body, extracted);
                     self.binding_declaration(
                         &rest.argument,
                         Some(extracted),
@@ -447,188 +273,384 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             BindingPattern::AssignmentPattern(assign) => {
-                let fallback_hint = annotated_ty
+                let hint = annotated_ty
                     .and_then(|ty| self.non_nullish_type(ty))
                     .or(annotated_ty);
-                let fallback = self.expression_with_hint(&assign.right, body, fallback_hint)?;
-                let fallback_ty = Self::expr_ty(body, fallback);
-                let value = if let Some(value) = value {
-                    let value_ty = Self::expr_ty(body, value);
-                    if self
-                        .ctx
-                        .krate
-                        .types
-                        .get(value_ty)
-                        .is_some_and(Type::is_bare_absent)
-                    {
-                        fallback
-                    } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown)
-                        && !self.checker_types_binding_concretely(&assign.left)
-                    {
-                        // `const { x = true } = rec` with `rec: Record<string,
-                        // unknown>` binds `x: unknown`, as TypeScript types it:
-                        // a present value of ANY type wins over the default.
-                        // Typing the binding from the default asserted `"t"`
-                        // to `true`. The binding stays at the source's own
-                        // `unknown` (the declared dynamic boundary), and the
-                        // default joins it.
-                        let fallback =
-                            Self::fallback_at_type(fallback, fallback_ty, value_ty, body);
-                        let span = self.span(assign.span.start, assign.span.end);
-                        self.default_when_undefined(value, fallback, value_ty, span, body, block)
-                    } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
-                        // The checker types the binding concretely: the value
-                        // was erased upstream (an unmodeled declaration), and
-                        // the default's type is the recovered one.
-                        body.push_expr(Expr {
-                            kind: ExprKind::OptionalCoalesce {
-                                optional: value,
-                                fallback,
-                            },
-                            ty: fallback_ty,
-                            span: self.span(assign.span.start, assign.span.end),
-                        })
-                    } else if let Some(non_null_ty) = self.non_nullish_type(value_ty)
-                        && self.ctx.krate.types.get(non_null_ty) == Some(&Type::Unknown)
-                        && self.checker_types_binding_concretely(&assign.left)
-                    {
-                        // As above, for an optional erased value.
-                        let optional = body.push_expr(Expr {
-                            kind: ExprKind::TypeAssert { value },
-                            ty: smelt_hir::type_normalize::optional_of(
-                                &mut self.ctx.krate.types,
-                                fallback_ty,
-                            ),
-                            span: self.span(assign.left.span().start, assign.left.span().end),
-                        });
-                        let coalesced_value = body.push_expr(Expr {
-                            kind: ExprKind::OptionalCoalesce { optional, fallback },
-                            ty: fallback_ty,
-                            span: self.span(assign.span.start, assign.span.end),
-                        });
-                        let ty = Self::expr_ty(body, coalesced_value);
-                        return self.binding_declaration(
-                            &assign.left,
-                            Some(coalesced_value),
-                            Some(ty),
-                            mutable,
-                            body,
-                            block,
-                        );
-                    } else if let Some(non_null_ty) = self.non_nullish_type(value_ty) {
-                        if self.ctx.krate.types.get(non_null_ty) == Some(&Type::Unknown) {
-                            // `unknown | undefined`: the binding is `unknown`
-                            // (see the arm above), not the default's type.
-                            let fallback =
-                                Self::fallback_at_type(fallback, fallback_ty, non_null_ty, body);
-                            let span = self.span(assign.span.start, assign.span.end);
-                            // An absent `Option` is `undefined`; a present one
-                            // still holds a tagged value that may be `undefined`.
-                            let undefined = body.push_expr(Expr {
-                                kind: ExprKind::Literal(Literal::Undefined),
-                                ty: non_null_ty,
-                                span,
-                            });
-                            let present = body.push_expr(Expr {
-                                kind: ExprKind::OptionalCoalesce {
-                                    optional: value,
-                                    fallback: undefined,
-                                },
-                                ty: non_null_ty,
-                                span,
-                            });
-                            let coalesced_value = self.default_when_undefined(
-                                present,
-                                fallback,
-                                non_null_ty,
-                                span,
-                                body,
-                                block,
-                            );
-                            let ty = Self::expr_ty(body, coalesced_value);
-                            return self.binding_declaration(
-                                &assign.left,
-                                Some(coalesced_value),
-                                Some(ty),
-                                mutable,
-                                body,
-                                block,
-                            );
-                        }
-                        // The default's type either already fits the element type
-                        // (equal, numerically compatible, or a member of an
-                        // element union that can inject it) or it does not. In the
-                        // latter case the JavaScript binding is the *union* of the
-                        // element and default types — e.g. `const [s, n = 0] =
-                        // str.split('e')` types `n` as `string | number`, the
-                        // string element defaulting to the numeric `0`. Force-
-                        // asserting a numeric default to a `String` element would
-                        // leave a runtime `f64` statically typed as `String`; unify
-                        // into the union instead and let the coercion seam inject
-                        // each arm.
-                        let element_can_hold_fallback = fallback_ty == non_null_ty
-                            || self.numeric_type_compatible(non_null_ty, fallback_ty)
-                            || matches!(
-                                self.ctx.krate.types.get(non_null_ty),
-                                Some(Type::Union(_) | Type::Unknown)
-                            );
-                        if element_can_hold_fallback {
-                            let fallback = if fallback_ty == non_null_ty
-                                || self.numeric_type_compatible(non_null_ty, fallback_ty)
-                            {
-                                fallback
-                            } else {
-                                body.push_expr(Expr {
-                                    kind: ExprKind::TypeAssert { value: fallback },
-                                    ty: non_null_ty,
-                                    span: self
-                                        .span(assign.right.span().start, assign.right.span().end),
-                                })
-                            };
-                            body.push_expr(Expr {
-                                kind: ExprKind::OptionalCoalesce {
-                                    optional: value,
-                                    fallback,
-                                },
-                                ty: non_null_ty,
-                                span: self.span(assign.span.start, assign.span.end),
-                            })
-                        } else {
-                            let unified = self
-                                .ctx
-                                .krate
-                                .types
-                                .intern(Type::Union(vec![non_null_ty, fallback_ty]));
-                            body.push_expr(Expr {
-                                kind: ExprKind::OptionalCoalesce {
-                                    optional: value,
-                                    fallback,
-                                },
-                                ty: unified,
-                                span: self.span(assign.span.start, assign.span.end),
-                            })
-                        }
-                    } else {
-                        value
-                    }
-                } else {
-                    fallback
+                let default = PatternDefault {
+                    value: &assign.right,
+                    hint,
+                    concrete: self.checker_types_concretely(assign.left.span()),
+                    span: self.span(assign.span.start, assign.span.end),
                 };
+                let value = self.pattern_default(value, &default, body, block)?;
                 let ty = Self::expr_ty(body, value);
                 self.binding_declaration(&assign.left, Some(value), Some(ty), mutable, body, block)
             }
         }
     }
 
-    /// Whether the TS7 checker gives the binding `pattern` a type other than
-    /// `unknown`/`any`. A binding whose value Smelt sees as erased but the
+    /// Give the source of an object pattern the pattern's own span where it has
+    /// no expression of its own (a nested pattern's part of a value): the
+    /// checker types the pattern itself.
+    pub(in crate::lowering) fn locate_pattern_source(
+        &self,
+        source: smelt_hir::ExprId,
+        pattern_span: Span,
+        body: &mut Body,
+    ) {
+        let value_span = Self::body_expr_span(body, source);
+        let untyped = self.ts_facts.is_some_and(|facts| {
+            facts
+                .type_id_at(&self.path, value_span.start, value_span.end)
+                .is_none()
+        });
+        if untyped && let Some(expr) = body.expr_at_mut(source) {
+            expr.span = pattern_span;
+        }
+    }
+
+    /// The property `key` an object pattern reads of `receiver`, and the key a
+    /// rest element after it leaves out.
+    pub(in crate::lowering) fn object_pattern_property(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        key: PatternKey<'_, '_>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let (field, omitted_key) = match key {
+            // A key holding a lone surrogate has no field spelling, so it
+            // reads by its exact runtime key, as a computed key does.
+            PatternKey::Property { key, computed }
+                if computed
+                    || matches!(key, PropertyKey::StringLiteral(literal) if has_lone_surrogate(literal.value)) =>
+            {
+                let index = self.property_key_index_expression(key, body)?;
+                let ty = self.dynamic_field_type(receiver_ty);
+                let read = body.push_expr(Expr {
+                    kind: ExprKind::Index { receiver, index },
+                    ty,
+                    span,
+                });
+                return Ok((self.record_lookup(read, body), index));
+            }
+            PatternKey::Property { key, .. } => (
+                self.property_key_symbol(key)?,
+                self.object_destructuring_static_key_expr(key, body)?,
+            ),
+            PatternKey::Name(name) => {
+                let ty = self.ctx.krate.types.intern(Type::String);
+                let text = body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::String(name.to_owned())),
+                    ty,
+                    span,
+                });
+                (self.intern_source_name(name), text)
+            }
+        };
+        let field_name = self
+            .ctx
+            .krate
+            .symbols
+            .get(field)
+            .unwrap_or_default()
+            .to_owned();
+        if let Some(extracted) =
+            self.iterator_result_member(receiver, receiver_ty, &field_name, span, body)
+        {
+            return Ok((extracted, omitted_key));
+        }
+        if self.element_count_member(receiver_ty, &field_name) {
+            let ty = self.ctx.krate.types.intern(Type::Float);
+            let count = body.push_expr(Expr {
+                kind: ExprKind::Len { operand: receiver },
+                ty,
+                span,
+            });
+            return Ok((count, omitted_key));
+        }
+        let ty = self.class_field_type(receiver_ty, field)?;
+        let read = body.push_expr(Expr {
+            kind: ExprKind::Field { receiver, field },
+            ty,
+            span,
+        });
+        Ok((self.record_lookup(read, body), omitted_key))
+    }
+
+    /// What an array pattern at `span` reads of `value`: the elements it takes
+    /// from an iterable, or the list, tuple or text itself. `count` is how many
+    /// elements the pattern names, `None` with a rest element.
+    pub(in crate::lowering) fn array_pattern_source(
+        &mut self,
+        value: smelt_hir::ExprId,
+        count: Option<usize>,
+        span: Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<ArrayPatternSource, SmeltError> {
+        // An iterable that is not a list (a generator, an object with
+        // `[Symbol.iterator]()`) gives the elements the pattern reads.
+        let value = self.destructured_iterable(value, count, span, body)?;
+        let mut receiver = self.erased_destructuring_source(value, count, body, block, span);
+        let mut receiver_ty = Self::expr_ty(body, receiver);
+        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(receiver_ty).cloned() {
+            receiver = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: receiver },
+                ty: inner,
+                span,
+            });
+            receiver_ty = inner;
+        }
+        let items = match self.ctx.krate.types.get(receiver_ty).cloned() {
+            Some(Type::Tuple(items)) => ArrayPatternItems::Tuple(items),
+            _ => ArrayPatternItems::List(self.index_type(receiver_ty)?),
+        };
+        Ok(ArrayPatternSource {
+            receiver,
+            items,
+            span,
+        })
+    }
+
+    /// Element `index` of what an array pattern reads: `undefined` past the end
+    /// of a list.
+    pub(in crate::lowering) fn array_pattern_item(
+        &mut self,
+        source: &ArrayPatternSource,
+        index: usize,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (kind, ty) = match &source.items {
+            ArrayPatternItems::Tuple(items) => {
+                let Some(item_ty) = items.get(index).copied() else {
+                    return Err(SmeltError::unsupported(
+                        span,
+                        "array destructuring index is outside tuple type",
+                    ));
+                };
+                let tuple = source.receiver;
+                (ExprKind::TupleIndex { tuple, index }, item_ty)
+            }
+            &ArrayPatternItems::List(item_ty) => {
+                let position = self.pattern_position(index, source.span, body)?;
+                let kind = ExprKind::Index {
+                    receiver: source.receiver,
+                    index: position,
+                };
+                let ty = Type::Optional(item_ty, smelt_hir::Absence::Undefined);
+                (kind, self.ctx.krate.types.intern(ty))
+            }
+        };
+        Ok(body.push_expr(Expr { kind, ty, span }))
+    }
+
+    /// The elements an array pattern's rest element takes: a new list of all of
+    /// them from `start` on.
+    pub(in crate::lowering) fn array_pattern_rest(
+        &mut self,
+        source: &ArrayPatternSource,
+        start: usize,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let items = match &source.items {
+            &ArrayPatternItems::List(item_ty) => {
+                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+                let start = self.pattern_position(start, span, body)?;
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::ListSlice {
+                        list: source.receiver,
+                        start: Some(start),
+                        end: None,
+                    },
+                    ty,
+                    span,
+                }));
+            }
+            ArrayPatternItems::Tuple(items) => items,
+        };
+        let mut unique = Vec::new();
+        for item in items.get(start..).unwrap_or_default() {
+            if !unique.contains(item) {
+                unique.push(*item);
+            }
+        }
+        let item_ty = match unique.as_slice() {
+            [] => self.erase_with(ErasureReason::MissingAnnotation, "empty tuple rest"),
+            [single] => *single,
+            _ => self.ctx.krate.types.intern(Type::Union(unique)),
+        };
+        let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        let mut taken = Vec::new();
+        for (index, ty) in items.iter().copied().enumerate().skip(start) {
+            taken.push(body.push_expr(Expr {
+                kind: ExprKind::TupleIndex {
+                    tuple: source.receiver,
+                    index,
+                },
+                ty,
+                span,
+            }));
+        }
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::ListLit(taken),
+            ty,
+            span,
+        }))
+    }
+
+    /// The position `index` of an array pattern, as the number that reads it.
+    fn pattern_position(
+        &mut self,
+        index: usize,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let index = u32::try_from(index).map_err(|err| {
+            SmeltError::unsupported(
+                span,
+                format!("array destructuring index is too large: {err}"),
+            )
+        })?;
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Float(f64::from(index))),
+            ty,
+            span,
+        }))
+    }
+
+    /// The part `value` of a destructured value where it is not `undefined`,
+    /// else the pattern's default, evaluated only then. Without a `value` the
+    /// default is all there is.
+    pub(in crate::lowering) fn pattern_default(
+        &mut self,
+        value: Option<smelt_hir::ExprId>,
+        default: &PatternDefault<'_, '_>,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = default.span;
+        let fallback = self.expression_with_hint(default.value, body, default.hint)?;
+        let fallback_ty = Self::expr_ty(body, fallback);
+        let Some(value) = value else {
+            return Ok(fallback);
+        };
+        let value_ty = Self::expr_ty(body, value);
+        let types = &self.ctx.krate.types;
+        if types.get(value_ty).is_some_and(Type::is_bare_absent) {
+            return Ok(fallback);
+        }
+        if types.get(value_ty) == Some(&Type::Unknown) {
+            if default.concrete {
+                // The checker types the binding concretely: the value was
+                // erased upstream (an unmodeled declaration), and the
+                // default's type is the recovered one.
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce {
+                        optional: value,
+                        fallback,
+                    },
+                    ty: fallback_ty,
+                    span,
+                }));
+            }
+            // `const { x = true } = rec` with `rec: Record<string, unknown>`
+            // binds `x: unknown`, as TypeScript types it: a present value of
+            // ANY type wins over the default. Typing the binding from the
+            // default asserted `"t"` to `true`. The binding stays at the
+            // source's own `unknown` (the declared dynamic boundary), and the
+            // default joins it.
+            let fallback = Self::fallback_at_type(fallback, fallback_ty, value_ty, body);
+            return Ok(self.default_when_undefined(value, fallback, value_ty, span, body, block));
+        }
+        let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
+            return Ok(value);
+        };
+        if self.ctx.krate.types.get(non_null_ty) == Some(&Type::Unknown) {
+            if default.concrete {
+                // As above, for an optional erased value.
+                let optional = body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value },
+                    ty: smelt_hir::type_normalize::optional_of(
+                        &mut self.ctx.krate.types,
+                        fallback_ty,
+                    ),
+                    span: Self::body_expr_span(body, value),
+                });
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce { optional, fallback },
+                    ty: fallback_ty,
+                    span,
+                }));
+            }
+            // `unknown | undefined`: the binding is `unknown` (see above), not
+            // the default's type.
+            let fallback = Self::fallback_at_type(fallback, fallback_ty, non_null_ty, body);
+            // An absent `Option` is `undefined`; a present one still holds a
+            // tagged value that may be `undefined`.
+            let undefined = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Undefined),
+                ty: non_null_ty,
+                span,
+            });
+            let present = body.push_expr(Expr {
+                kind: ExprKind::OptionalCoalesce {
+                    optional: value,
+                    fallback: undefined,
+                },
+                ty: non_null_ty,
+                span,
+            });
+            return Ok(self.default_when_undefined(
+                present,
+                fallback,
+                non_null_ty,
+                span,
+                body,
+                block,
+            ));
+        }
+        // The default's type either already fits the element type (equal,
+        // numerically compatible, or a member of an element union that can
+        // inject it) or it does not. In the latter case the JavaScript binding
+        // is the *union* of the element and default types: `const [s, n = 0] =
+        // str.split('e')` types `n` as `string | number`, the string element
+        // defaulting to the numeric `0`. Force-asserting a numeric default to a
+        // `String` element would leave a runtime `f64` statically typed as
+        // `String`; unify into the union instead and let the coercion seam
+        // inject each arm.
+        let same =
+            fallback_ty == non_null_ty || self.numeric_type_compatible(non_null_ty, fallback_ty);
+        let (fallback, ty) = if same {
+            (fallback, non_null_ty)
+        } else if matches!(self.ctx.krate.types.get(non_null_ty), Some(Type::Union(_))) {
+            let asserted = Self::fallback_at_type(fallback, fallback_ty, non_null_ty, body);
+            (asserted, non_null_ty)
+        } else {
+            let unified = Type::Union(vec![non_null_ty, fallback_ty]);
+            (fallback, self.ctx.krate.types.intern(unified))
+        };
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::OptionalCoalesce {
+                optional: value,
+                fallback,
+            },
+            ty,
+            span,
+        }))
+    }
+    /// Whether the TS7 checker gives the binding or target at `span` a type
+    /// other than `unknown`/`any`. One whose value Smelt sees as erased but the
     /// checker types concretely was erased upstream, not declared dynamic.
     /// `false` without facts, where the declared `unknown` is taken at its word.
-    fn checker_types_binding_concretely(&self, pattern: &BindingPattern<'_>) -> bool {
+    pub(in crate::lowering) fn checker_types_concretely(&self, span: oxc::span::Span) -> bool {
         let Some(facts) = self.ts_facts else {
             return false;
         };
-        let span = pattern.span();
         facts
             .type_at(&self.path, span.start, span.end)
             .is_some_and(|ty| {
@@ -899,6 +921,20 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        let rest = self.object_pattern_rest(receiver, omitted_keys, body, block);
+        let rest_ty = Self::expr_ty(body, rest);
+        self.binding_declaration(pattern, Some(rest), Some(rest_ty), false, body, block)
+    }
+
+    /// The properties an object pattern's rest element takes: a copy of
+    /// `receiver` without the keys the pattern read before it.
+    pub(in crate::lowering) fn object_pattern_rest(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        omitted_keys: &[smelt_hir::ExprId],
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::ExprId {
         let rest_ty = if let Some(Type::Dict(_, _)) =
             self.ctx.krate.types.get(Self::expr_ty(body, receiver))
         {
@@ -931,7 +967,7 @@ impl ModuleBuilder<'_> {
             });
             body.push_stmt_to_block(block, Stmt::Expr(removed));
         }
-        self.binding_declaration(pattern, Some(rest_value), Some(rest_ty), false, body, block)
+        rest_value
     }
 
     /// Return the span for an expression already inserted into a body.

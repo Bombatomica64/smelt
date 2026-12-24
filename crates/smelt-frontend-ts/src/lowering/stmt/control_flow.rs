@@ -11,6 +11,15 @@ use crate::lowering::{
 };
 use smelt_hir::ErasureReason;
 
+/// What a `for..of` loop gives each item to.
+#[derive(Clone, Copy)]
+pub(in crate::lowering) enum LoopHead<'head> {
+    /// `const [k, v]` or `let x`: a declaration, and whether it can be written.
+    Binding(&'head BindingPattern<'head>, bool),
+    /// `[k, v]` or `x`: places that exist already.
+    Target(&'head oxc::ast::ast::AssignmentTarget<'head>),
+}
+
 impl ModuleBuilder<'_> {
     /// Lower a C-style TypeScript `for` statement into HIR control-flow blocks.
     pub(in crate::lowering) fn c_for_statement(
@@ -50,7 +59,7 @@ impl ModuleBuilder<'_> {
                 ForStatementInit::AssignmentExpression(assign) => {
                     if let Some(set) = self.try_global_assignment_expression(assign, body)? {
                         body.push_stmt_to_block(block, Stmt::Expr(set));
-                    } else {
+                    } else if !self.pattern_assignment_statement(assign, body, block)? {
                         let (target, value) = self.assignment_parts(assign, body)?;
                         let store = self.store_statement(target, value, body);
                         body.push_stmt_to_block(block, store);
@@ -292,6 +301,9 @@ impl ModuleBuilder<'_> {
                     self.lower_logical_assignment(assign, body, Some(loop_body), false)?;
                     return Ok(());
                 }
+                if self.pattern_assignment_statement(assign, body, loop_body)? {
+                    return Ok(());
+                }
                 let (target, value) = self.assignment_parts(assign, body)?;
                 let store = self.store_statement(target, value, body);
                 body.push_stmt_to_block(loop_body, store);
@@ -385,14 +397,18 @@ impl ModuleBuilder<'_> {
         Option<(
             smelt_hir::PatternId,
             smelt_hir::ExprId,
-            &'a BindingPattern<'a>,
+            LoopHead<'a>,
             Option<smelt_hir::TypeId>,
-            bool,
         )>,
         SmeltError,
     > {
         let ForStatementLeft::VariableDeclaration(decl) = left else {
-            return Ok(None);
+            let Some(target) = left.as_assignment_target() else {
+                return Ok(None);
+            };
+            let item_ty = self.loop_item_type(iter_ty)?;
+            let (pat, value) = self.loop_item_local(item_ty, target.span(), body);
+            return Ok(Some((pat, value, LoopHead::Target(target), None)));
         };
         if decl.declarations.len() != 1 {
             return Ok(None);
@@ -415,21 +431,51 @@ impl ModuleBuilder<'_> {
             .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
             .transpose()?
             .unwrap_or(self.loop_item_type(iter_ty)?);
+        let (pat, value) = self.loop_item_local(item_ty, declarator.span, body);
+        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
+        let head = LoopHead::Binding(&declarator.id, mutable);
+        Ok(Some((pat, value, head, Some(item_ty))))
+    }
+
+    /// The local a loop binds each item to before its head takes it apart, as
+    /// the pattern that binds it and a read of it.
+    fn loop_item_local(
+        &mut self,
+        item_ty: smelt_hir::TypeId,
+        head: oxc::span::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::PatternId, smelt_hir::ExprId) {
         let symbol = self.intern_synthesized_name("__smelt_for_item");
+        let span = self.span(head.start, head.end);
         let local = body.push_local(LocalDecl {
             name: Some(symbol),
             ty: item_ty,
             mutable: true,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span,
         });
         let value = body.push_expr(Expr {
             kind: ExprKind::Local(local),
             ty: item_ty,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span,
         });
-        let pat = body.push_pattern(Pattern::Binding(local));
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
-        Ok(Some((pat, value, &declarator.id, Some(item_ty), mutable)))
+        (body.push_pattern(Pattern::Binding(local)), value)
+    }
+
+    /// Give the loop's `head` this iteration's `value`, at the start of `block`.
+    pub(in crate::lowering) fn bind_loop_head(
+        &mut self,
+        head: LoopHead<'_>,
+        value: smelt_hir::ExprId,
+        ty: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        match head {
+            LoopHead::Binding(pattern, mutable) => {
+                self.binding_declaration(pattern, Some(value), ty, mutable, body, block)
+            }
+            LoopHead::Target(target) => self.store_into_target(target, value, body, block),
+        }
     }
 
     /// Lower a `for…of` over a synchronous generator via the resume protocol.
@@ -456,24 +502,24 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let ForStatementLeft::VariableDeclaration(decl) = &for_stmt.left else {
-            return Err(SmeltError::unsupported(
-                self.span(for_stmt.left.span().start, for_stmt.left.span().end),
-                "for...of targets must be variable declarations for now",
-            ));
+        let (head, annotated_ty) = match &for_stmt.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                let [declarator] = decl.declarations.as_slice() else {
+                    return Err(SmeltError::unsupported(
+                        self.span(decl.span.start, decl.span.end),
+                        "for...of currently supports exactly one loop binding",
+                    ));
+                };
+                let annotated_ty = declarator
+                    .type_annotation
+                    .as_ref()
+                    .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                    .transpose()?;
+                let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
+                (LoopHead::Binding(&declarator.id, mutable), annotated_ty)
+            }
+            left => (LoopHead::Target(left.to_assignment_target()), None),
         };
-        let [declarator] = decl.declarations.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(decl.span.start, decl.span.end),
-                "for...of currently supports exactly one loop binding",
-            ));
-        };
-        let annotated_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?;
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
 
         let iter_span = self.expression_span(&for_stmt.right);
         let generator_ty = Self::expr_ty(body, iter);
@@ -537,14 +583,7 @@ impl ModuleBuilder<'_> {
         });
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.binding_declaration(
-                &declarator.id,
-                Some(value_expr),
-                annotated_ty,
-                mutable,
-                body,
-                loop_body,
-            )?;
+            this.bind_loop_head(head, value_expr, annotated_ty, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
