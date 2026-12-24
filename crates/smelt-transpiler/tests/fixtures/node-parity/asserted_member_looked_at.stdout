@@ -1,0 +1,89 @@
+or text none
+or view none
+or number 7
+or list 1
+or object 3
+or taken in
+or chain in
+or chain missing none
+and taken some
+and bool true
+and right true
+in if no
+not true
+ternary no
+while 0
+switch text 3
+switch string 4
+switch number 5
+switch taken 1
+switch falls d
+typeof union undefined
+typeof mixed undefined
+union equal false
+union or none
+in false
+instanceof false
+isArray false
+isArray taken true
+isNaN false
+isInteger false
+isFinite true
+global isNaN true
+includes false
+includes number false
+indexOf -1
+set has false
+map get undefined
+unused past
+void undefined
+comma after
+equal members true
+less false
+concat vundefined
+null chain undefined
+missing deep TypeError
+missing deep view TypeError
+missing deep or none
+or right missing none
+coalesce right missing none
+if right missing 2
+if and right 2
+typeof or undefined
+ternary value none
+equal undefined true
+undefined equal true
+unequal undefined false
+unequal null [ false, false ]
+typeof undefined true
+typeof string [ false, true ]
+ternary equal true
+set delete false
+map has false
+map delete false
+set has taken true
+map get taken 1
+receiver runs [ false, 1 ]
+function in
+once indexOf 1 1 1
+once indexOf gone -1 1 1
+once includes true 1 1
+once has true 1 1
+once delete true 1 1
+once get 1 0 1
+once guarded true 1 1
+once not reached false 0 0
+once or x 0 1
+once or gone none 0 1
+once or chain x 0 2
+once or number x 0 1
+once equal true 0 1
+call includes true names,load
+call missing false names,load
+call indexOf -1 names,load
+call skipped false 
+call reached false names,load
+call or none load
+call or skipped none 
+call or reached x load
+call or missing none load

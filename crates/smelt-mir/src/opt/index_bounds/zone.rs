@@ -101,6 +101,16 @@ impl Zone {
         self.implies(ZERO, index, 0) && self.implies(index, len, -1)
     }
 
+    /// Whether `0 <= index` and `index < len` for a constant index (the model's
+    /// `constant_in_bounds`).
+    pub(super) fn constant_in_bounds(&self, index: i64, len: Var) -> bool {
+        index >= 0
+            && index
+                .checked_neg()
+                .and_then(|least| least.checked_sub(1))
+                .is_some_and(|most| self.implies(ZERO, len, most))
+    }
+
     /// Adds the bounds that go through `pivot` (the model's `relax`).
     fn relax(&mut self, pivot: Var) {
         *self = Self::table(self.size, |left, right| {
@@ -132,6 +142,25 @@ impl Zone {
         }
         *self = self.with(added);
         self.settle([left, right])
+    }
+
+    /// `left - right` is not `apart` from here on (the model's `differ`): where one
+    /// side of `apart` is already excluded, the other is left.
+    pub(super) fn differ(&mut self, left: Var, right: Var, apart: i64) -> Reached {
+        let other = apart.checked_neg();
+        let below = self.implies(left, right, apart);
+        let above = other.is_some_and(|most| self.implies(right, left, most));
+        if below {
+            self.assume(fact(left, right, apart.checked_sub(1)))?;
+        }
+        if above {
+            self.assume(fact(
+                right,
+                left,
+                other.and_then(|most| most.checked_sub(1)),
+            ))?;
+        }
+        Ok(())
     }
 
     /// The table with `added` in it, not closed (the model's `insert`).

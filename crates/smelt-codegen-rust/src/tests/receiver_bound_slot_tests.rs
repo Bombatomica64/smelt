@@ -142,8 +142,11 @@ class Exc {
   status: number = 504;
   getResponse: () => string = describe;
 }
+function answer(responder: Responder): string {
+  return responder.getResponse();
+}
 function respond(err: unknown): string {
-  return (err as Responder).getResponse();
+  return answer(err as Responder);
 }
 console.log(respond(new Exc()));
 ",

@@ -368,6 +368,7 @@ fn main (FuncId(8)) -> None
     %11 temp: String
     %12 temp: None
   bb0:
+    %0 = symbol_unique symbol("Symbol()@237")
     %3 = call fn7() -> bb1
   bb1:
     %1 = move %3

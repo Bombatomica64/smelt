@@ -448,6 +448,14 @@ impl SmeltPyInt {
         }
     }
 
+    //~ The `float` equal to the value, if there is one: the key a
+    //~ `dict[float, V]` holds for it. `2**53 + 1` has none, and rounding it
+    //~ would find the key of another number.
+    fn exact_f64(&self) -> Option<f64> {
+        let nearest = self.to_f64_lossy();
+        self.eq_f64(nearest).then_some(nearest)
+    }
+
     //~ `n == x` for a `float` `x`.
     fn eq_f64(&self, other: f64) -> bool {
         self.cmp_f64(other) == Some(::std::cmp::Ordering::Equal)
@@ -980,6 +988,42 @@ impl IntoSmeltUnknown for SmeltPyInt {
         }
         // @smelt:end
         SmeltUnknown::Number(self.to_f64_lossy())
+    }
+    //~ By its exact value: the erased number above rounds past 2^53.
+    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+}
+
+/// The set member or dict key a Python number is: `1`, `1.0` and `True` are one.
+//~ A whole float is its `int`, exactly, so an `int` past 2^53 never meets the
+//~ float it rounds to. Every NaN is one key: CPython finds a NaN by the identity
+//~ of its object, which a Rust `f64` does not have.
+#[derive(PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+enum SmeltPyNumberKey {
+    Int(SmeltPyInt),
+    Float(u64),
+}
+
+#[allow(dead_code)]
+trait SmeltPyNumeric {
+    fn number_key(&self) -> SmeltPyNumberKey;
+}
+impl SmeltPyNumeric for SmeltPyInt {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(self.clone()) }
+}
+impl SmeltPyNumeric for i64 {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(SmeltPyInt::from(*self)) }
+}
+impl SmeltPyNumeric for bool {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(SmeltPyInt::from(*self)) }
+}
+impl SmeltPyNumeric for f64 {
+    fn number_key(&self) -> SmeltPyNumberKey {
+        match SmeltPyInt::from_f64(*self) {
+            Ok(int) if int.eq_f64(*self) => SmeltPyNumberKey::Int(int),
+            _ => SmeltPyNumberKey::Float(if self.is_nan() { Self::NAN.to_bits() } else { self.to_bits() }),
+        }
     }
 }
 

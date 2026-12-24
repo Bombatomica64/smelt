@@ -29,6 +29,7 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
     switch move %4 ? bb2 : bb4
   bb2:
     %0 = copy %1[copy %2]!inb
+    %5 = undefined
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -88,6 +89,7 @@ fn continue_in_while (FuncId(1)) -> None throws
     switch move %1 ? bb2 : bb3
   bb2:
     %0 = move %0 + 1
+    %3 = undefined
     goto bb4
   bb3:
     %15 = global_get #0
@@ -159,6 +161,7 @@ fn nested_try (FuncId(2)) -> None
     switch move %4 ? bb2 : bb4
   bb2:
     %0 = copy %1[copy %2]!inb
+    %5 = undefined
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -168,6 +171,7 @@ fn nested_try (FuncId(2)) -> None
     %29 = list_push move %28, "after nested"
     return undefined
   bb5:
+    %7 = undefined
     goto bb6
   bb6:
     %9 = copy %0 == 1.0
@@ -212,6 +216,7 @@ fn loop_inside_try (FuncId(3)) -> None throws
     %18 temp: Float
     %19 temp: Float
   bb0:
+    %1 = undefined
     goto bb1
   bb1:
     %0 = 0
@@ -226,6 +231,7 @@ fn loop_inside_try (FuncId(3)) -> None throws
     %3 = copy %0 < 3
     switch move %3 ? bb5 : bb7
   bb5:
+    %4 = undefined
     goto bb8
   bb6:
     %0 = move %0 + 1
@@ -285,6 +291,7 @@ fn break_from_catch (FuncId(4)) -> None throws
     switch move %4 ? bb2 : bb4
   bb2:
     %0 = copy %1[copy %2]!inb
+    %5 = undefined
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -324,6 +331,7 @@ fn finally_throw_skips_own_catch (FuncId(5)) -> String
   bb0:
     goto bb1
   bb1:
+    %1 = undefined
     goto bb3
   bb2:
     return "outer catch"

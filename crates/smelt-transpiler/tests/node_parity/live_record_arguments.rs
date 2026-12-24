@@ -59,6 +59,86 @@ fn a_generic_record_is_seen_in_place() -> TestResult {
     verify_node_parity("live_record_generic_sources")
 }
 
+/// Rule: a generic record and a dictionary of its properties are one object in
+/// either direction, alone and as the elements of a list.
+///
+/// Behaviour, against Node: a key added through the dictionary is the record's,
+/// and joined lists hold the callers' objects. Type preservation: each function
+/// keeps its `T` and takes the record as its struct, and the calls see `f64`.
+#[test]
+fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
+    let program = verified_program("generic_records_as_dictionaries", &[])?;
+    for name in ["put", "hold", "join", "after", "grow"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` keeps its type parameter"),
+        )?;
+    }
+    ensure(
+        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
+            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>, right: SmeltList<SmeltRecord<JsString, T>>)"),
+        "`join` takes its records as structs",
+    )?;
+    ensure(
+        !program.contains("Vec<SmeltRecord<JsString, SmeltUnknown>>"),
+        "the joined lists keep their value type",
+    )
+}
+
+/// Rule: object literals written directly as the arguments of one call are held
+/// at one type for its one `T`, the elements of an array argument included.
+///
+/// Behaviour, against Node: the lists hold what the calls put in them. Type
+/// preservation: no call of `put` erases its arguments.
+#[test]
+fn the_literals_of_one_call_share_its_type_parameter() -> TestResult {
+    let program = verified_program("literals_at_one_type_parameter", &[])?;
+    ensure(
+        !program.contains("put(&mut smelt_mut_arg_0"),
+        "`put` takes each list as it is",
+    )
+}
+
+/// Rule: a variable's object literal of one value type is a typed dictionary
+/// when a callee takes it as a bare `T` and answers a `T`, which may lack keys.
+///
+/// Behaviour, against Node: the empty object prints, serializes and is written
+/// to. Type preservation: the variable and the answer are typed dictionaries.
+#[test]
+fn a_literal_may_be_answered_by_an_empty_object() -> TestResult {
+    let program = verified_program("literals_answered_empty", &[])?;
+    for name in ["s", "m", "mut e"] {
+        ensure(
+            program.contains(&format!("let {name}: SmeltRecord<JsString, f64>")),
+            format!("`{name}` is a typed dictionary"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a generic record at other type arguments than it was made at is the same
+/// object there, also when one of its properties is a function over a type
+/// parameter: the wrapper of its handle is given the function's conversions.
+///
+/// Behaviour, against Node: a write through either handle, a replaced function
+/// included, is seen through the other. Type preservation: the lists hold
+/// records, not erased values, and `string | number` stays a union.
+#[test]
+fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
+    let program = verified_program("record_at_other_arguments", &[])?;
+    for part in [
+        "SmeltList<Matcher<SmeltUnknown, SmeltUnknown>>",
+        "SmeltList<Slot<SmeltUnion",
+        "smelt_retarget_as(",
+    ] {
+        ensure(
+            program.contains(part),
+            format!("the kept records stay typed: {part}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// The one place this differs from Node: a read at the property's own type
 /// throws a catchable `TypeError`, where JavaScript hands the string on as the
 /// `number` the type says it is.
@@ -67,11 +147,12 @@ fn a_typed_read_of_another_value_throws() -> TestResult {
     let name = "typed_read_of_another_value";
     let (_, project) = build_fixture(name, &[])?;
     let message = "true property 'v' holds a string, which its declared type does not allow";
+    let of_slot = message.replace("'v'", "'held'");
     run_in_zone(
         &project,
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        &format!("s\n{message}\n3 2\n{message}\n4\n"),
+        &format!("s\n{message}\n3 2\n{message}\n4\n{of_slot}\n7 n3\n"),
     )
 }
 

@@ -171,6 +171,16 @@ fn a_named_result_stays() {
     );
 }
 
+/// Also when the binding is read, but not after it takes that result.
+#[test]
+fn a_named_result_written_over_stays() {
+    assert_kept(
+        "function ask(): string { console.log(\"asked\"); return \"yes\"; }\nexport function f(): string { let last = \"a\"; console.log(last); last = ask(); last = \"b\"; return last; }\n",
+        "= move",
+        true,
+    );
+}
+
 /// The name of a constant, or of a value that is itself not built, names
 /// nothing the program computes.
 #[test]

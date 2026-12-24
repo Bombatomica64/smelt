@@ -56,9 +56,8 @@ interned types
   t2 = Optional<HTTPExceptionOptions>
   t3 = String
   t4 = Unknown
-  t5 = Optional<Unknown>
-  t6 = Dict<String, String>
-  t7 = HTTPException
-  t8 = GatewayError
-  t9 = Optional<String>
-  t10 = None
+  t5 = Dict<String, String>
+  t6 = HTTPException
+  t7 = GatewayError
+  t8 = Optional<String>
+  t9 = None

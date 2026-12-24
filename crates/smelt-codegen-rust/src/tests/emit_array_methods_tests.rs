@@ -340,11 +340,13 @@ let _smelt_tmp_12: SmeltList<f64>;
 let _smelt_tmp_13: bool;
 let _smelt_tmp_14: bool;
 let _smelt_tmp_15: bool;
-let _smelt_tmp_18: bool;
-let _smelt_tmp_19: bool;
-let _smelt_tmp_20: SmeltList<f64>;
-let _smelt_tmp_21: SmeltList<f64>;
-let _smelt_tmp_22: bool;
+let _smelt_tmp_16: i64;
+let _smelt_tmp_17: SmeltDate;
+let _smelt_tmp_20: bool;
+let _smelt_tmp_21: bool;
+let _smelt_tmp_22: SmeltList<f64>;
+let _smelt_tmp_23: SmeltList<f64>;
+let _smelt_tmp_24: bool;
 let _smelt_tmp_1: f64 = 1.0 + 1.0;
 let _smelt_tmp_2: bool = !({ let smelt_lhs: f64 = _smelt_tmp_1; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_2 {
@@ -375,16 +377,18 @@ _smelt_tmp_15 = !(_smelt_tmp_14);
 if _smelt_tmp_15 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)"))).into());
 }
+_smelt_tmp_16 = smelt_date_now();
+_smelt_tmp_17 = SmeltDate::new((_smelt_tmp_16) as f64);
 user = SmeltRecord::from([(JsString::from("name"), JsString::from("Ada"))]);
-_smelt_tmp_18 = user.contains_key(&JsString::from("name"));
-_smelt_tmp_19 = !(_smelt_tmp_18);
-if _smelt_tmp_19 {
+_smelt_tmp_20 = user.contains_key(&JsString::from("name"));
+_smelt_tmp_21 = !(_smelt_tmp_20);
+if _smelt_tmp_21 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toHaveProperty(...) failed: expect(user).toHaveProperty(\"name\") (<memory>:12:3)"))).into());
 }
-_smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-_smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-_smelt_tmp_22 = !(_smelt_tmp_20.len() == _smelt_tmp_21.len() && _smelt_tmp_20.borrow().iter().zip(_smelt_tmp_21.borrow().iter()).all(|(smelt_left_item, smelt_right_item)| (smelt_left_item == smelt_right_item || (smelt_left_item.is_nan() && smelt_right_item.is_nan()))));
-if _smelt_tmp_22 {
+_smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+_smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+_smelt_tmp_24 = !(_smelt_tmp_22.len() == _smelt_tmp_23.len() && _smelt_tmp_22.borrow().iter().zip(_smelt_tmp_23.borrow().iter()).all(|(smelt_left_item, smelt_right_item)| (smelt_left_item == smelt_right_item || (smelt_left_item.is_nan() && smelt_right_item.is_nan()))));
+if _smelt_tmp_24 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("deepStrictEqual(...) failed: U.deepStrictEqual([1, 2], [1, 2]) (<memory>:13:3)"))).into());
 }
 return Ok(());
@@ -579,13 +583,13 @@ fn emits_strict_identity_for_optional_records() {
     // The record must be identity-bearing for `toBe` to read an `id`: a
     // string-keyed dict only uses the `SmeltRecord` container (which carries an
     // object id) when the program emits the `SmeltUnknown` prelude, otherwise it
-    // is a plain `HashMap` with no identity to read. The `unknown` field keeps
+    // is a plain `HashMap` with no identity to read. The `unknown` values keep
     // this program on the identity-bearing representation.
     let source = source_for(
         r#"
 import { expect } from "vitest";
 
-function compare(left?: { a: unknown }, right?: { a: unknown }): void {
+function compare(left?: Record<string, unknown>, right?: Record<string, unknown>): void {
   expect(left).toBe(right);
   expect(left).not.toBe(right);
 }

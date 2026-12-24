@@ -420,7 +420,7 @@ last_text: str = word[-3:]
         .count();
     let string_slices = code
         .exprs()
-        .filter(|expr| matches!(expr.kind, ExprKind::StringSlice { .. }))
+        .filter(|expr| matches!(expr.kind, ExprKind::PyStrSlice { .. }))
         .count();
     ensure_eq(&list_slices, &4, "list slice count")?;
     ensure_eq(&string_slices, &4, "string slice count")?;

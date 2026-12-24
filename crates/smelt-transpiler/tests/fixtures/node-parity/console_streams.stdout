@@ -1,0 +1,9 @@
+log 1
+info 2.5 true
+debug [ 1, 2, 3 ]
+
+no newline|true
+hello smelt
+written
+è 😀
+0 1 2 the end has no newline

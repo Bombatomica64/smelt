@@ -37,6 +37,7 @@ mod closure_sites;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
 /// Which member reads can run a getter.
@@ -316,6 +317,27 @@ mod tests {
 
         assert!(output.contains("%2 = copy %1"), "{output}");
         assert!(output.contains("call @console_log(move %2)"), "{output}");
+    }
+
+    /// `let copy = x` with `copy` written by a closure is a variable of its own:
+    /// aliasing it to `x` would make the closure change `x`.
+    #[test]
+    fn copy_propagation_keeps_a_copy_a_closure_writes() {
+        let mir = compile_ts(
+            "function f(): void {\n  const x: number = 1;\n  let copy: number = x;\n  const bump = (): void => { copy = copy + 1; };\n  bump();\n  console.log(x);\n}\nf();\n",
+        );
+        let output = format_compact(&mir);
+
+        assert!(output.contains(" = copy %"), "{output}");
+        let captured = output
+            .split_once("closure ClosureId(0) [copy ")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .map_or("", |(local, _)| local);
+        assert!(captured.starts_with('%'), "{output}");
+        assert!(
+            !output.contains(&format!("call @console_log(copy {captured})")),
+            "{output}"
+        );
     }
 
     #[test]
