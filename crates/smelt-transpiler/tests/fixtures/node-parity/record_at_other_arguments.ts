@@ -48,3 +48,18 @@ cells.push(cell);
 cells[0].value = 5;
 cell.value += 1;
 console.log(cell.value, cells[0].value);
+
+// A property that is a function over the parameter: left out of the literal,
+// copied to a name, and called through the name.
+interface Check<T> { label: string; hit: (x: T) => boolean; next?: (x: T) => T; }
+const checks: Check<any>[] = [];
+const big: Check<number> = { label: "big", hit: (x) => x > 10 };
+checks.push(big);
+console.log(checks[0].next === undefined, big.next?.(1));
+const hit = big.hit;
+console.log(hit(11), hit(9), hit === big.hit);
+big.next = (x) => x + 1;
+const next = big.next;
+console.log(next(4), next === big.next, checks[0].next?.(5));
+function over(limit: number, check: Check<number>): number { const { hit: test } = check; const own = check.hit; return [limit, limit + 1].filter((x) => test(x) && own(x)).length; }
+console.log(over(10, big));

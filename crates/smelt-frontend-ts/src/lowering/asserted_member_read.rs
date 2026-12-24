@@ -184,7 +184,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::TypeId)>, SmeltError> {
         let span = self.span(member.span.start, member.span.end);
-        self.speculate_statements(span, body, |this, body| {
+        let probe = |this: &mut Self, body: &mut Body| {
             let Some((receiver, target)) = this.asserted_erased_object(&member.object, body)?
             else {
                 return Ok(None);
@@ -215,7 +215,15 @@ impl ModuleBuilder<'_> {
                 span,
             });
             Ok(Some((place, field_ty)))
-        })
+        };
+        // Only an operand that is not a plain read can push statements.
+        if asserted_operand(&member.object)
+            .is_none_or(|(operand, _)| is_plain_read(peel(operand, Wrappers::Casts)))
+        {
+            self.speculate(body, probe)
+        } else {
+            self.speculate_statements(span, body, probe)
+        }
     }
 
     /// The value behind `object` and the type an assertion gives it, when

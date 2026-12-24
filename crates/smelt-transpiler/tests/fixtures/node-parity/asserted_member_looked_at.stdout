@@ -74,3 +74,10 @@ once guarded true 1 1
 once not reached false 0 0
 once or x 0 1
 once equal true 0 1
+call includes true names,load
+call missing false names,load
+call indexOf -1 names,load
+call skipped false 
+call reached false names,load
+call or none load
+call or skipped none 

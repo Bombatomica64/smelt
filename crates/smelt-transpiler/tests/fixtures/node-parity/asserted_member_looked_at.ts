@@ -92,3 +92,15 @@ once("once guarded", () => calls === 0 && list().indexOf((there as View).k) > 0)
 once("once not reached", () => calls > 0 && list().indexOf((there as View).k) > 0);
 once("once or", () => (there as View).k || "none");
 once("once equal", () => (there as View).k === "x");
+// So is the member of a call's result, whose object the assertion says is there.
+const order: string[] = [];
+const names = (): string[] => { order.push("names"); return ["x"]; };
+const load = (value?: string): unknown => { order.push("load"); return value === undefined ? {} : { k: value }; };
+const ordered = (label: string, run: () => unknown): void => { order.length = 0; console.log(label, run(), order.join()); };
+ordered("call includes", () => names().includes((load("x") as View).k));
+ordered("call missing", () => names().includes((load() as View).k));
+ordered("call indexOf", () => names().indexOf((load() as View).k));
+ordered("call skipped", () => order.length > 0 && names().includes((load() as View).k));
+ordered("call reached", () => order.length === 0 && names().includes((load() as View).k));
+ordered("call or", () => (load() as View).k || "none");
+ordered("call or skipped", () => (order.length > 0 && (load("x") as View).k) || "none");
