@@ -117,6 +117,8 @@ impl ModuleBuilder<'_> {
             peel(&conditional.alternate, Wrappers::Parens),
             Expression::ArrayExpression(array) if !array.elements.is_empty()
         );
+        // Nor does an int32 record about a literal written for a `number` one:
+        // `const l: { x: number } = c ? cursor : { x: 1.5 }`.
         // A primitive consequent says nothing about the alternate either, and
         // hinting it would convert a different primitive arm to it
         // (`c ? s : Number(s)` turned the number into a string).
@@ -133,6 +135,7 @@ impl ModuleBuilder<'_> {
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
+            || type_hint.is_some_and(|hint| self.int32_narrower_than(then_ty, hint))
         {
             type_hint
         } else if self.match_array_absences(then_ty).is_some() {

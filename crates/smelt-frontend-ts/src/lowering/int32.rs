@@ -988,6 +988,21 @@ impl ModuleBuilder<'_> {
         outcome
     }
 
+    /// Whether a value written for `wanted` may hold a `number` where `narrower`
+    /// has an int32, so that `narrower` must not give the value its type.
+    pub(in crate::lowering) fn int32_narrower_than(
+        &self,
+        narrower: TypeId,
+        wanted: TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        narrower != wanted
+            && types.all().contains(&Type::FixedInt(IntWidth::I32))
+            && Records::of(&self.ctx.krate)
+                .agree(types, wanted, narrower, Extent::Seen)
+                .is_err()
+    }
+
     /// Every body's declared result type and display name.
     fn body_results(&self) -> HashMap<BodyId, (TypeId, Option<String>)> {
         let mut results = HashMap::new();

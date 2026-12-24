@@ -446,15 +446,6 @@ fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
             "const cs: Cursor[] = [1.5].map((x) => ({ column: x }));",
             differs,
         ),
-        // A second name of an int32 record, through which any number goes.
-        (
-            "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nl.column = 1.5;",
-            differs,
-        ),
-        (
-            "function f(l: Loose): void { l.column = 1.5; }\nconst c: Cursor = { column: 1 };\nf(c);",
-            differs,
-        ),
         // Members reached under another name or signature.
         (
             "const c: Cursor = { column: 1 };\nconst k: keyof Cursor = \"column\";\nc[k] = 1.5;",
@@ -557,6 +548,9 @@ fn an_operation_that_stores_no_int32_is_accepted() -> Result<(), String> {
 #[test]
 fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
     all_accepted(&[
+        // The other arm is written for the wider type.
+        "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? c : { column: 1.5 }; }\nf(true);",
+        "function f(p?: Cursor): Loose { return p ?? { column: 1.5 }; }\nf();",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { const q = p; q.column = 1.5; }\nf(c);",

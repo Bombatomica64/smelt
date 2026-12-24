@@ -1024,6 +1024,8 @@ impl ModuleBuilder<'_> {
             {
                 type_hint
             }
+            // As in `conditional_expression`: `cursor ?? { x: 1.5 }`.
+            _ if type_hint.is_some_and(|hint| self.int32_narrower_than(ty, hint)) => type_hint,
             _ => Some(ty),
         };
         let mut fallback =

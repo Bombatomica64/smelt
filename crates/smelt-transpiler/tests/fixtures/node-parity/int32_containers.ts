@@ -160,7 +160,8 @@ class Sink {
 function named(): number { const s = new Sink(); const five = 5; s.put(five); return s.n / 2; }
 function guarded(i: int32): number { const s = new Sink(); if (i < 10) { s.put(i + 1); } return s.n / 2; }
 function subclass(): number { const w = new Wide(); w.column = 3; return new Sink().pick(w); }
-function moreFields(): number { const p = { column: 7 as int32, label: "a" }; return new Sink().pick(p); }
+interface Labelled { column: int32; label: string; }
+function moreFields(): number { const p: Labelled = { column: 7, label: "a" }; return new Sink().pick(p); }
 function either(up: boolean): number { return new Sink().pick(up ? { column: 1 } : { column: 2 }); }
 function fallback(p?: Cursor): number { return new Sink().pick(p ?? { column: 2 }); }
 function plain(n: int32): number { return n / 2; }
@@ -189,6 +190,11 @@ function through(cs: Cursor[]): string {
   try { own = String(cs[1].column); } catch (e) { own = String(e instanceof TypeError); }
   cs[1].column = 8;
   return [cs[0].column / 8, own, l.column].join();
+}
+function widest(up: boolean, c?: Cursor): string {
+  const l: Loose = up ? cursors()[2] : { column: 1.5 };
+  const m: Loose = c ?? { column: 2.5 };
+  return l.column / 2 + " " + m.column / 2;
 }
 function show(p: Loose): number { return p.column / 2; }
 function sum(ps: Loose[]): number {
@@ -228,3 +234,4 @@ console.log(named(), guarded(4), guarded(12), subclass(), moreFields(), either(t
 console.log(counted());
 console.log(extrema());
 console.log(through(cursors()));
+console.log(widest(true), widest(false), widest(true, { column: 9 }));
