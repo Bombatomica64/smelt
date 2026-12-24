@@ -179,10 +179,10 @@ impl<'body> Flow<'body> {
             .into_iter()
             .map(|Exit { target, test }| {
                 let refined = exit.clone().and_then(|mut state| {
-                    let reached = test.map_or(Ok(()), |(cond, sense)| {
+                    let possible = test.map_or(Ok(()), |(cond, sense)| {
                         self.vars.apply_guard(data, cond, sense, &mut state)
                     });
-                    reached.is_ok().then_some(state)
+                    possible.is_ok().then_some(state)
                 });
                 (slot(target), refined)
             })

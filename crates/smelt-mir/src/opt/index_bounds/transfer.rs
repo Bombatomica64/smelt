@@ -879,9 +879,10 @@ fn block_at(blocks: &[BasicBlock], id: BlockId) -> Option<&BasicBlock> {
 
 /// The constant a flag is set to.
 const fn constant_bool(value: &Rvalue) -> Option<bool> {
-    match value {
-        Rvalue::Use(Operand::Const(Constant::Bool(flag))) => Some(*flag),
-        _ => None,
+    if let Rvalue::Use(Operand::Const(Constant::Bool(flag))) = value {
+        Some(*flag)
+    } else {
+        None
     }
 }
 

@@ -28,12 +28,12 @@ pub struct EmptyTests;
 impl Pass for EmptyTests {
     fn run(&self, mir: &mut Mir) -> bool {
         let fields = plain_fields(mir);
-        let sites: Vec<Vec<Site>> = mir
+        let found: Vec<Vec<Site>> = mir
             .bodies()
             .map(|body| tests_in(&mir.types, &fields, body.view()))
             .collect();
-        let changed = sites.iter().any(|sites| !sites.is_empty());
-        for (body, sites) in mir.bodies_mut().zip(sites) {
+        let changed = found.iter().any(|sites| !sites.is_empty());
+        for (body, sites) in mir.bodies_mut().zip(found) {
             rewrite(body.blocks, sites);
         }
         changed
@@ -95,19 +95,15 @@ fn tests_in(types: &TypeInterner, fields: &FieldTypes, body: Body<'_>) -> Vec<Si
 /// What comparing `length` says about emptiness: `Some(false)` when it holds
 /// for an empty value only, `Some(true)` when for any other, `None` when it is
 /// not such a comparison.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "a whitelist: any other comparison is not a test for emptiness"
-)]
 fn tests_empty(length: LocalId, op: BinOp, lhs: &Operand, rhs: &Operand) -> Option<bool> {
-    let (op, bound) = if lhs.local() == Some(length) {
+    let (compared, bound) = if lhs.local() == Some(length) {
         (op, small(rhs)?)
     } else if rhs.local() == Some(length) {
         (mirrored(op), small(lhs)?)
     } else {
         return None;
     };
-    match (op, bound) {
+    match (compared, bound) {
         (BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq | BinOp::Lte, 0)
         | (BinOp::Lt, 1) => Some(false),
         (
@@ -152,8 +148,8 @@ fn small(operand: &Operand) -> Option<u8> {
 /// Put each replacement where its length was and drop the comparison.
 fn rewrite(blocks: &mut [BasicBlock], sites: Vec<Site>) {
     // Later statements first, so the positions of the earlier ones hold.
-    for (block, position, statement) in sites.into_iter().rev() {
-        if let Some(block) = blocks.get_mut(block) {
+    for (index, position, statement) in sites.into_iter().rev() {
+        if let Some(block) = blocks.get_mut(index) {
             block
                 .statements
                 .splice(position..=position.saturating_add(1), [statement]);
