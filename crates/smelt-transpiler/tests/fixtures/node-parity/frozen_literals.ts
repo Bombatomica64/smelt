@@ -56,3 +56,13 @@ console.log(
   Object.isFrozen(f),
 );
 export {};
+// Handed on: an argument, a list's item, a property.
+const took = (h: H): boolean => Object.isFrozen(h);
+const items: H[] = [Object.freeze({ n: 1 })];
+const holder: { h: H } = { h: Object.freeze({ n: 1 }) };
+console.log(
+  took(Object.freeze({ n: 1 })),
+  Object.isFrozen(items[0]),
+  Object.isFrozen(holder.h),
+  took({ n: 1 }),
+);

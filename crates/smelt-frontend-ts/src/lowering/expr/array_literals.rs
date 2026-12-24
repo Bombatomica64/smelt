@@ -551,6 +551,13 @@ impl ModuleBuilder<'_> {
             ArrayExpressionElement::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, type_hint)?
             }
+            // `[Object.freeze({ .. })]`: see `object_integrity_call_with_hint`.
+            ArrayExpressionElement::CallExpression(call) => {
+                match self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    Some(object) => object,
+                    None => self.array_element(element, body)?,
+                }
+            }
             _ => self.array_element(element, body)?,
         };
         let value = self.value_at_slot(value, type_hint, body);

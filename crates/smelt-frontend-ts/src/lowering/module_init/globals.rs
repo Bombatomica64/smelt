@@ -261,6 +261,7 @@ impl ModuleBuilder<'_> {
         let checked = self.checker_binding_type(binding.span.start, binding.span.end);
         checked
             .filter(|ty| self.ctx.krate.types.get(*ty) != Some(&Type::Unknown))
+            .or_else(|| self.type_before_slots(init))
             .unwrap_or_else(|| {
                 let span = self.span(init.span().start, init.span().end);
                 self.erase_at(
@@ -269,6 +270,17 @@ impl ModuleBuilder<'_> {
                     "module global initializer",
                 )
             })
+    }
+
+    /// The type of the initializer `init` when it reads a binding of the module
+    /// that has no slot yet (`{ n: 0, get next() { calls += 1; .. } }`, a type the
+    /// checker has no name for): what such a read answers has its recorded type,
+    /// and nothing lowered here is kept.
+    fn type_before_slots(&mut self, init: &Expression<'_>) -> Option<smelt_hir::TypeId> {
+        let outer = std::mem::replace(&mut self.probing_initializer_type, true);
+        let ty = self.infer_module_global_initializer_type(init).ok();
+        self.probing_initializer_type = outer;
+        ty.filter(|found| self.ctx.krate.types.get(*found) != Some(&Type::Unknown))
     }
 
     /// Drop folded collection metadata for bindings lifted to mutable globals.
@@ -495,11 +507,9 @@ impl ModuleBuilder<'_> {
         }
         let mut body = Body::new(None, self.expression_span(init));
         let mark = self.speculation_mark(&body);
-        let outer_probe = std::mem::replace(&mut self.probing_initializer_type, true);
         let result = self
             .expression_with_hint(init, &mut body, None)
             .map(|expr| Self::expr_ty(&body, expr));
-        self.probing_initializer_type = outer_probe;
         self.roll_back_to(mark, &mut body);
         result
     }

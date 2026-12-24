@@ -4,6 +4,29 @@
 use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
+/// Behaviour, against Node: a module arrow applies the default of a parameter with
+/// no annotation for a missing argument and `undefined`: a number, string, regular
+/// expression, date, map, instance, object, list, URL, function, and a pattern's.
+///
+/// Type preservation, on the same source: such a parameter has the type the same one
+/// has in a function declaration, a class or a nested arrow; none is erased.
+#[test]
+fn module_arrow_defaults() -> TestResult {
+    let program = verified_program("module_arrow_defaults", &[])?;
+    for name in [
+        "one", "four", "five", "six", "spread", "whole", "taken", "parts", "declared",
+    ] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            text.lines()
+                .next()
+                .is_some_and(|signature| !signature.contains("SmeltUnknown")),
+            format!("`{name}` erases its signature:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: each prints and throws what Node does. One module per
 /// form, and two that import each other's arrow. Types: the arrows of the cycle are
 /// plain functions with their declared types.

@@ -384,7 +384,10 @@ impl ModuleBuilder<'_> {
             && self.function_expression_is_self_recursive(function, id.name.as_str())
         {
             let name = id.name.as_str();
-            if self.function_expression_captures_enclosing_scope(function, name) {
+            // A probe keeps no item (`type_before_slots`).
+            if self.probing_initializer_type
+                || self.function_expression_captures_enclosing_scope(function, name)
+            {
                 return self.self_named_closure(
                     name,
                     function,

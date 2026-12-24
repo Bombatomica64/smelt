@@ -354,6 +354,10 @@ impl ModuleBuilder<'_> {
                 if let Some(parsed) = self.json_parse_call_with_hint(call, type_hint, body)? {
                     return Ok(parsed);
                 }
+                // `take(Object.freeze({ .. }))`: see `object_integrity_call_with_hint`.
+                if let Some(object) = self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    return Ok(object);
+                }
                 self.argument(argument, body)
             }
             // `count(new Set(['a']))` with `count(set: Set<string | number>)`:
