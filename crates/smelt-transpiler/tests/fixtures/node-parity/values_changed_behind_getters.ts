@@ -67,3 +67,43 @@ console.log(g.t[0], g.t[0], g.t[1]);
 const s: HasT = c;
 s.t = [7, 8];
 console.log(s.t.join(), c.pair[0], c.sets.join());
+interface HasMaybe {
+  q?: P;
+}
+interface HasList {
+  l?: number[];
+}
+class Maybe {
+  point: P = { x: 1, tags: [] };
+  list = [1];
+  sets = 0;
+  get q(): P | undefined {
+    return this.point;
+  }
+  set q(v: P | undefined) {
+    this.sets += 1;
+  }
+  get l(): number[] | undefined {
+    return this.list;
+  }
+}
+const change = (m: HasMaybe, l: HasList): string => {
+  m.q!.x = 8;
+  m.q!.tags.push("b");
+  l.l!.push(2);
+  l.l![0] = 7;
+  return `${m.q!.x} ${m.q!.tags.join()} ${l.l!.join()}`;
+};
+const maybe = new Maybe();
+console.log(change(maybe, maybe), maybe.point.x, maybe.list.join(), maybe.sets);
+console.log(change({ q: { x: 1, tags: [] } }, { l: [0] }));
+const pairs: HasT = {
+  get t(): [number, number] {
+    return [1, 2];
+  },
+};
+pairs.t[0] = 9;
+console.log(pairs.t[0]);
+const pair: HasT = { t: [1, 2] };
+pair.t[0] = 9;
+console.log(pair.t[0]);
