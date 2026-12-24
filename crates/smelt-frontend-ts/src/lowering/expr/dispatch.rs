@@ -191,6 +191,9 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Expression::Identifier(ident) => {
+                if let Some(iterator) = self.iterator_of_constant(ident, body)? {
+                    return Ok(iterator);
+                }
                 // A function-typed local that collected `fn.prop = …` writes and
                 // coerces to a callable-interface class is bundled into a
                 // typed `CallableObjectAssign` here, at the coercion position,

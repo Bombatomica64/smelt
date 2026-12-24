@@ -44,3 +44,19 @@ fn builtin_iterator_steps() -> TestResult {
 fn iterators_left_open() -> TestResult {
     verified_program("iterators_left_open", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a constant that holds a built-in iterator and is
+/// iterated in one place, with changes between the two, loops and functions
+/// around the use, a second constant of the same name and an exported one.
+///
+/// On the same source: where the use runs once, the loop reads the array item
+/// by item and no iterator object is made.
+#[test]
+fn iterators_held_by_constants() -> TestResult {
+    let program = verified_program("iterators_held_by_constants", &[])?;
+    let walk = generated_fn(&program, "walk")?;
+    ensure(
+        !walk.contains("smelt_live_iterator"),
+        format!("the constant must hold the array:\n{walk}"),
+    )
+}

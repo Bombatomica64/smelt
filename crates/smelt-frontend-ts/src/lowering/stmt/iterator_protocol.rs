@@ -1030,6 +1030,19 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
+        // The values of an array, taken from the first one on, are what the
+        // pattern reads of the array itself.
+        if let Some(&ExprKind::ListIterator {
+            op: smelt_hir::ListProjectionOp::Values,
+            list,
+        }) = body.expr_at(value).map(|expr| &expr.kind)
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, list)),
+                Some(Type::List(_))
+            )
+        {
+            return Ok(list);
+        }
         let generator = self.iterated_value(value, span, body)?;
         let Some(Type::Generator {
             is_async: false,

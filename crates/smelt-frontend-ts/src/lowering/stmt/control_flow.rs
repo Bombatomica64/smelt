@@ -809,7 +809,13 @@ impl ModuleBuilder<'_> {
         let ExprKind::ListIterator { op, list } = fresh.kind else {
             return None;
         };
-        if op == smelt_hir::ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
+        // A constant holds a snapshot for this one loop
+        // ([`Self::collection_iterated_once`]), so nothing else reaches it.
+        let made = match body.expr_at(list)?.kind {
+            ExprKind::Local(local) => Self::const_initializer(body, local).unwrap_or(list),
+            _ => list,
+        };
+        if op == smelt_hir::ListProjectionOp::Values && Self::is_fresh_snapshot(made, body) {
             return Some(list);
         }
         let span = fresh.span;
@@ -819,6 +825,80 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// What a constant declared as `declarator` holds for its lowered
+    /// initializer `value`: the collection itself, when `value` makes a built-in
+    /// iterator over one (`const it = xs.values()`) and the constant's one use
+    /// iterates it. The iterator is then made at that use
+    /// ([`Self::iterator_of_constant`]), so a loop walks the collection and a
+    /// spread copies it as if the source had made the iterator there.
+    ///
+    /// Nothing can tell the difference: nothing steps the iterator before its
+    /// one use, an iterator not stepped yet sees every change of its collection
+    /// whenever it was made, and the collection is evaluated where it was.
+    pub(in crate::lowering) fn collection_iterated_once(
+        &mut self,
+        declarator: &oxc::ast::ast::VariableDeclarator<'_>,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        let oxc::ast::ast::BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+            return value;
+        };
+        let Some(place) = self
+            .source_facts
+            .iterated_once(binding.name.as_str(), binding.span)
+        else {
+            return value;
+        };
+        // One declaration can be lowered more than once, not always alike.
+        self.iterated_constants.remove(&place);
+        let Some(made) = body.expr_at(value) else {
+            return value;
+        };
+        let (ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator {
+            collection,
+            checked: false,
+            ..
+        }) = made.kind
+        else {
+            return value;
+        };
+        if declarator.type_annotation.is_some() {
+            return value;
+        }
+        self.iterated_constants.insert(place, made.clone());
+        collection
+    }
+
+    /// The built-in iterator the constant `name` stands for, made at this its
+    /// one use over the collection the constant holds
+    /// ([`Self::collection_iterated_once`]). `None` for any other name.
+    ///
+    /// # Errors
+    /// As [`Self::identifier_expression`].
+    pub(in crate::lowering) fn iterator_of_constant(
+        &mut self,
+        name: &oxc::ast::ast::IdentifierReference<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(mut iterator) = self.iterated_constants.get(&name.span.start).cloned() else {
+            return Ok(None);
+        };
+        let held =
+            self.identifier_expression(name.name.as_str(), name.span.start, name.span.end, body)?;
+        if let ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator { collection, .. } = &mut iterator.kind
+        {
+            *collection = held;
+        }
+        Ok(Some(body.push_expr(iterator)))
     }
 
     /// The live iterator over the keys, values or entries of the `Map` or `Set`
