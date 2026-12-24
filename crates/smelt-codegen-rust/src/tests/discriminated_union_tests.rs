@@ -172,7 +172,8 @@ export function fromUnknown(value: unknown): unknown {
         "the erased result is extracted to the typed callback: {call_line}"
     );
     assert!(
-        source.contains("smelt_function_value @ SmeltUnknown::Function(_) =>"),
+        source.contains("smelt_record_source(\"LazyDefinition\", ")
+            && source.contains("\"__smelt_call\""),
         "a bare function recovers as the callable-object struct: {source}"
     );
 }

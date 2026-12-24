@@ -4068,9 +4068,23 @@ fn smelt_conv_path(record: &str) -> String { SMELT_CONV_PATH.with(|path| { let p
 /// Throw for an erased value converted to a record that lacks required field
 /// `field`: `TypeError: expected number, got undefined at Data.items[1].count`.
 fn smelt_throw_missing_record_field(expected: &str, record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("expected {expected}, got undefined at {path}.{field}")) }
-/// Throw for a non-object erased value converted to the record `expected`; the
+/// Throw for a `null` or `undefined` converted to the record `expected`; the
 /// path is named when the record is nested.
-fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Array(_) => "array", SmeltUnknown::Function(_) => "function", _ => "a non-object value" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
+fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
+/// The object a record of type `expected` with the properties `members` is
+/// converted from: `value` itself, or for a string, number, array, function or
+/// other non-object the members JavaScript reads off it (`"abc".length`).
+/// `null` and `undefined` have no members and throw.
+fn smelt_record_source(expected: &str, value: SmeltUnknown, members: &[&str]) -> SmeltObject {
+    match value {
+        SmeltUnknown::Object(object) => object,
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, &value),
+        value => SmeltObject::new(members.iter().filter_map(|member| {
+            let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(&value, *member) };
+            (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
+        }).collect::<Vec<_>>()),
+    }
+}
 /// The value of an import with no model: every call answers it, and so does every
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
@@ -5278,16 +5292,12 @@ impl SmeltFromUnknown for Circle {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "radius") {
-                result.radius = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            else {
-                smelt_throw_missing_record_field("number", "Circle", "radius");
-            }
+        let smelt_object = smelt_record_source("Circle", value, &["radius"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "radius") {
+            result.radius = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
         else {
-            smelt_throw_not_a_record("Circle", &value);
+            smelt_throw_missing_record_field("number", "Circle", "radius");
         }
         result
     }
@@ -5308,16 +5318,12 @@ impl SmeltFromUnknown for Square {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "side") {
-                result.side = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            else {
-                smelt_throw_missing_record_field("number", "Square", "side");
-            }
+        let smelt_object = smelt_record_source("Square", value, &["side"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "side") {
+            result.side = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
         else {
-            smelt_throw_not_a_record("Square", &value);
+            smelt_throw_missing_record_field("number", "Square", "side");
         }
         result
     }

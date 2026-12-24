@@ -4175,9 +4175,23 @@ fn smelt_conv_path(record: &str) -> String { SMELT_CONV_PATH.with(|path| { let p
 /// Throw for an erased value converted to a record that lacks required field
 /// `field`: `TypeError: expected number, got undefined at Data.items[1].count`.
 fn smelt_throw_missing_record_field(expected: &str, record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("expected {expected}, got undefined at {path}.{field}")) }
-/// Throw for a non-object erased value converted to the record `expected`; the
+/// Throw for a `null` or `undefined` converted to the record `expected`; the
 /// path is named when the record is nested.
-fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Array(_) => "array", SmeltUnknown::Function(_) => "function", _ => "a non-object value" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
+fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
+/// The object a record of type `expected` with the properties `members` is
+/// converted from: `value` itself, or for a string, number, array, function or
+/// other non-object the members JavaScript reads off it (`"abc".length`).
+/// `null` and `undefined` have no members and throw.
+fn smelt_record_source(expected: &str, value: SmeltUnknown, members: &[&str]) -> SmeltObject {
+    match value {
+        SmeltUnknown::Object(object) => object,
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, &value),
+        value => SmeltObject::new(members.iter().filter_map(|member| {
+            let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(&value, *member) };
+            (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
+        }).collect::<Vec<_>>()),
+    }
+}
 /// The value of an import with no model: every call answers it, and so does every
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
@@ -5218,13 +5232,9 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "value") {
-                result.value = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-        }
-        else {
-            smelt_throw_not_a_record("Parsed", &value);
+        let smelt_object = smelt_record_source("Parsed", value, &["value"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "value") {
+            result.value = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
         result
     }
@@ -5251,22 +5261,18 @@ impl SmeltFromUnknown for Options {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "origin") {
-                result.origin = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            else {
-                smelt_throw_missing_record_field("string", "Options", "origin");
-            }
-            if let Some(smelt_field) = object.get("credentials") {
-                result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
-            }
-            if let Some(smelt_field) = object.get("maxAge") {
-                result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
-            }
+        let smelt_object = smelt_record_source("Options", value, &["origin", "credentials", "maxAge"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "origin") {
+            result.origin = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
         else {
-            smelt_throw_not_a_record("Options", &value);
+            smelt_throw_missing_record_field("string", "Options", "origin");
+        }
+        if let Some(smelt_field) = smelt_object.get("credentials") {
+            result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
+        }
+        if let Some(smelt_field) = smelt_object.get("maxAge") {
+            result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
         }
         result
     }
@@ -5294,19 +5300,15 @@ impl SmeltFromUnknown for PartialOptions {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "origin") {
-                result.origin = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            if let Some(smelt_field) = object.get("credentials") {
-                result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
-            }
-            if let Some(smelt_field) = object.get("maxAge") {
-                result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
-            }
+        let smelt_object = smelt_record_source("PartialOptions", value, &["origin", "credentials", "maxAge"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "origin") {
+            result.origin = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
-        else {
-            smelt_throw_not_a_record("PartialOptions", &value);
+        if let Some(smelt_field) = smelt_object.get("credentials") {
+            result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
+        }
+        if let Some(smelt_field) = smelt_object.get("maxAge") {
+            result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
         }
         result
     }
@@ -5348,23 +5350,19 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "left") {
-                result.left = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            if let Some(smelt_field) = smelt_erased_member(&object, "right") {
-                result.right = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            if let Some(smelt_field) = object.get("swap") {
-                let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.swap = smelt_origin; }
-            }
-            if smelt_erased_member(&object, "swap").is_none() {
-                smelt_throw_missing_record_field("value", "Pair", "swap");
-            }
+        let smelt_object = smelt_record_source("Pair", value, &["left", "right", "swap"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "left") {
+            result.left = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
-        else {
-            smelt_throw_not_a_record("Pair", &value);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "right") {
+            result.right = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+        }
+        if let Some(smelt_field) = smelt_object.get("swap") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.swap = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "swap").is_none() {
+            smelt_throw_missing_record_field("value", "Pair", "swap");
         }
         result
     }
@@ -5437,7 +5435,7 @@ impl Shape {
 impl SmeltFromUnknown for Shape {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Shape", &value) };
+        let smelt_object = smelt_record_source("Shape", value, &["name", "sides"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Square>() { return Shape(smelt_subclass_origin.0.clone().smelt_as_Shape()); }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Tile>() { return Shape(smelt_subclass_origin.0.clone()); }
@@ -5524,7 +5522,7 @@ impl Square {
 impl SmeltFromUnknown for Square {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Square", &value) };
+        let smelt_object = smelt_record_source("Square", value, &["name", "sides"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Tile>() { return Square(smelt_subclass_origin.0.clone()); }
         let result = Self::default();
@@ -5604,7 +5602,7 @@ impl IntoSmeltUnknown for Tile {
 impl SmeltFromUnknown for Tile {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Tile", &value) };
+        let smelt_object = smelt_record_source("Tile", value, &["name", "sides"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_object.get("name") {
@@ -5689,7 +5687,7 @@ impl Counter {
 impl SmeltFromUnknown for Counter {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Counter", &value) };
+        let smelt_object = smelt_record_source("Counter", value, &["items", "accept"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Plain>() { return Counter(smelt_subclass_origin.0.clone()); }
         let result = Self::default();
@@ -5765,7 +5763,7 @@ impl IntoSmeltUnknown for Plain {
 impl SmeltFromUnknown for Plain {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Plain", &value) };
+        let smelt_object = smelt_record_source("Plain", value, &["items", "accept"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Plain", "items"); }
@@ -5849,7 +5847,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFromUnknown for Parser<T> {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Parser", &value) };
+        let smelt_object = smelt_record_source("Parser", value, &["validate", "parse", "fallback"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_object.get("validate") {
@@ -5939,7 +5937,7 @@ impl YearParser {
 impl SmeltFromUnknown for YearParser {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("YearParser", &value) };
+        let smelt_object = smelt_record_source("YearParser", value, &["validate", "parse", "fallback"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<StrictYear>() { return YearParser(smelt_subclass_origin.0.clone()); }
         let result = Self::default();
@@ -6024,7 +6022,7 @@ impl IntoSmeltUnknown for StrictYear {
 impl SmeltFromUnknown for StrictYear {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("StrictYear", &value) };
+        let smelt_object = smelt_record_source("StrictYear", value, &["validate", "parse", "fallback"]);
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_object.get("validate") {
@@ -6062,16 +6060,12 @@ impl SmeltFromUnknown for Lists {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "items") {
-                result.items = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-            }
-            else {
-                smelt_throw_missing_record_field("string[][]", "Lists", "items");
-            }
+        let smelt_object = smelt_record_source("Lists", value, &["items"]);
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") {
+            result.items = SmeltFromUnknown::smelt_from_unknown(smelt_field);
         }
         else {
-            smelt_throw_not_a_record("Lists", &value);
+            smelt_throw_missing_record_field("string[][]", "Lists", "items");
         }
         result
     }
