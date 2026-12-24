@@ -483,18 +483,16 @@ impl ModuleBuilder<'_> {
         );
         let bound =
             !rhs_is_literal && lhs_hint.is_some_and(|hint| self.declares_conversion(lhs_ty, hint));
-        let block = if bound {
-            let span = self.span(lhs_span.start, lhs_span.end);
+        let span = self.span(lhs_span.start, lhs_span.end);
+        let block = bound.then(|| {
             let (opened, reads) = Self::bound_pair(lhs, rhs, span, body);
             [lhs, rhs] = reads;
-            Some((opened, span))
-        } else {
-            None
-        };
+            opened
+        });
         if let Some(hint) = lhs_hint {
             lhs = self.primitive_operand(lhs, hint, lhs_span.start, lhs_span.end, body);
         }
-        if let Some((opened, span)) = block {
+        if let Some(opened) = block {
             let ty = Self::expr_ty(body, lhs);
             lhs = Self::finish_block(opened, lhs, ty, span, body);
         }

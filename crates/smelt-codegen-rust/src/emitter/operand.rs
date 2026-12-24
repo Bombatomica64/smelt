@@ -67,7 +67,7 @@ impl FunctionEmitter<'_> {
     pub(crate) fn absent_member_value_for(
         mir: &Mir,
         context: &EmitContext,
-        field: &smelt_mir::MirField,
+        field: &MirField,
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustExpr, EmitError> {
         FunctionEmitter::type_renderer(mir, context, field.ty)?.absent_member_value(
