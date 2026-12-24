@@ -877,6 +877,9 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); ::std::panic::panic_any(error) }
+
 thread_local! {
     static SMELT_VIRTUAL_TIME: ::std::cell::Cell<::std::time::Duration> = const { ::std::cell::Cell::new(::std::time::Duration::ZERO) };
     static SMELT_TIMER_EPOCH: ::std::cell::Cell<Option<::std::time::Instant>> = const { ::std::cell::Cell::new(None) };
@@ -917,41 +920,56 @@ pub struct SmeltList<T> {
     id: usize,
     values: ::std::rc::Rc<::std::cell::RefCell<Vec<T>>>,
 }
-impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltList<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.values.borrow().fmt(formatter) } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltList<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { smelt_list_sync(&self.values, false);self.values.borrow().fmt(formatter) } }
 impl<T> Clone for SmeltList<T> { fn clone(&self) -> Self { Self { id: self.id, values: ::std::rc::Rc::clone(&self.values) } } }
 #[allow(dead_code)]
 impl<T> SmeltList<T> {
     fn new(values: Vec<T>) -> Self { Self { id: smelt_next_object_id(), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)) } }
     fn with_id(id: usize, values: Vec<T>) -> Self { Self { id, values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)) } }
     fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Self { Self { id, values } }
-    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<T>>> { ::std::rc::Rc::clone(&self.values) }
+    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<T>>> { smelt_list_sync(&self.values, false);::std::rc::Rc::clone(&self.values) }
     fn id(&self) -> usize { self.id }
-    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { self.values.borrow() }
-    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { self.values.borrow_mut() }
-    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
-    fn len(&self) -> usize { self.values.borrow().len() }
-    fn is_empty(&self) -> bool { self.values.borrow().is_empty() }
-    fn replace_all(&self, values: Vec<T>) { *self.values.borrow_mut() = values; }
+    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> where T: 'static { if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, false); } self.values.borrow() }
+    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> where T: 'static { if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, true); } self.values.borrow_mut() }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> where T: 'static { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
+    fn len(&self) -> usize where T: 'static { if let Some(count) = smelt_list_count(&self.values) { return count; } self.values.borrow().len() }
+    fn is_empty(&self) -> bool where T: 'static { if let Some(count) = smelt_list_count(&self.values) { return count == 0; } self.values.borrow().is_empty() }
+    fn replace_all(&self, values: Vec<T>) { smelt_list_sync(&self.values, true);*self.values.borrow_mut() = values; }
 }
 #[allow(dead_code)]
 impl<T: Clone> SmeltList<T> {
-    fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
-    fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn fresh_copy(&self) -> Self { smelt_list_sync(&self.values, false);Self::new(self.values.borrow().clone()) }
+    fn into_vec(self) -> Vec<T> { smelt_list_sync(&self.values, false);match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
-    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
-    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
-    fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
-    fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } smelt_list_sync(&self.values, false);let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> where T: 'static { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } if smelt_list_refusing(&self.values).is_some() { return self.slice_items(start, count); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    fn to_vec(&self) -> Vec<T> { smelt_list_sync(&self.values, false);self.values.borrow().clone() }
+    fn get_index(&self, index: usize) -> Option<T> where T: 'static { if smelt_list_may_link::<T>() { return smelt_list_item(&self.values, index); } self.values.borrow().get(index).cloned() }
+    fn set_index(&self, index: usize, value: T, mut fill: impl FnMut() -> T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { let held = self.len(); if index < held { smelt_list_splice_behind(&behind, index, 1, vec![value]); } else { smelt_list_splice_behind(&behind, held, 0, (held..index).map(|_| fill()).chain(::std::iter::once(value)).collect()); } return; } let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } drop(values); smelt_list_mirror(&self.values, index);}
+    fn push_item(&self, value: T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, usize::MAX, 0, vec![value]); return; } self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    fn take_item(&self, last: bool) -> Option<T> where T: Clone + 'static { let count = self.len(); let index = if last { count.checked_sub(1)? } else if count == 0 { return None } else { 0 }; let item = smelt_list_try_item(&self.values, index); self.drop_item(last); item.unwrap_or_else(|error| smelt_list_throw(error)) }
+    fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
+    fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { self.replace_items(index, 0, items); }
+    fn replace_items(&self, start: usize, delete: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, start, delete, items); return; } self.borrow_mut().splice(start..start + delete, items).for_each(drop); }
+    fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let mut taken = Vec::new(); taken.extend((start..start + delete).map(|index| smelt_list_try_item(&self.values, index))); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
+    fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.get_index(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    fn reverse_items(&self) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |count| (0..count).rev().collect()); return; } self.borrow_mut().reverse(); }
+    fn copy_items(&self, target: usize, start: usize, count: usize) where T: Clone + 'static {
+        if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |len| (0..len).map(|index| if index >= target && index - target < count { start + (index - target) } else { index }).collect()); return; }
+        let copied = self.slice_items(start, count);
+        for (slot, item) in self.borrow_mut().iter_mut().skip(target).zip(copied) { *slot = item; }
+    }
+    fn elements(&self) -> SmeltListElements<'_, T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { SmeltListElements::Each(self, (0..self.len()).map(|_| ::std::cell::OnceCell::new()).collect()) } else { SmeltListElements::Whole(self.values.borrow()) } }
+    fn set_len(&self, len: usize, mut fill: impl FnMut() -> T) where T: 'static { let count = self.len(); if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, len.min(count), count.saturating_sub(len), (count..len).map(|_| fill()).collect()); return; } self.values.borrow_mut().resize_with(len, fill); smelt_list_mirror(&self.values, usize::MAX); }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { smelt_list_sync(&self.values, false);self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
 impl<T> ::std::iter::FromIterator<T> for SmeltList<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { Self::new(iter.into_iter().collect()) } }
 impl<T: Clone> IntoIterator for SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() } }
-impl<T: Clone> IntoIterator for &SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.values.borrow().clone().into_iter() } }
-impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { *self.values.borrow() == *other.values.borrow() } }
+impl<T: Clone> IntoIterator for &SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_list_sync(&self.values, false);self.values.borrow().clone().into_iter() } }
+impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);*self.values.borrow() == *other.values.borrow() } }
 impl<T: PartialEq> Eq for SmeltList<T> {}
-impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { self.values.borrow().hash(state); } }
+impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { smelt_list_sync(&self.values, false);self.values.borrow().hash(state); } }
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
@@ -2219,6 +2237,7 @@ trait SmeltLiveList {
     fn holds(&self, value: &SmeltUnknown) -> bool;
     fn grow_with_holes(&self, len: usize);
     fn is_hole(&self, index: usize) -> bool;
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>;
 }
 
 struct SmeltLiveListWith<T, E> {
@@ -2226,7 +2245,7 @@ struct SmeltLiveListWith<T, E> {
     erase: E,
 }
 
-impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
+impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + Clone + 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
     fn element_count(&self) -> usize { self.list.borrow().len() }
     fn element(&self, index: usize) -> Option<SmeltUnknown> { self.list.borrow().get(index).cloned().map(|value| smelt_list_slot_unknown(value, &self.erase)) }
     fn set_element(&self, index: usize, value: SmeltUnknown) { let value = T::smelt_from_unknown(value); let mut values = self.list.borrow_mut(); if index >= values.len() { values.resize_with(index.saturating_add(1), smelt_list_hole::<T>); } values[index] = value; }
@@ -2237,6 +2256,7 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static> 
     fn holds(&self, value: &SmeltUnknown) -> bool { smelt_live_same_content(&(self.erase)(T::smelt_from_unknown(value.clone())), value, 0) }
     fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
 }
 
 fn smelt_list_hole<T: SmeltFromUnknown + 'static>() -> T {
@@ -2263,7 +2283,7 @@ fn smelt_live_same_content(left: &SmeltUnknown, right: &SmeltUnknown, depth: usi
 
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }
-    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
+    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
 }
 
 
@@ -2271,6 +2291,589 @@ impl SmeltArray {
     fn live_typed<T: 'static>(&self) -> Option<SmeltList<T>> { self.live_view()?.typed_list().downcast_ref::<SmeltList<T>>().cloned() }
     fn live_view(&self) -> Option<::std::rc::Rc<dyn SmeltLiveList>> { self.live.as_ref()?.borrow().clone() }
     fn live_view_for(&self, values: &[SmeltUnknown]) -> Option<::std::rc::Rc<dyn SmeltLiveList>> { let live = self.live_view()?; if values.iter().all(|value| live.holds(value)) { return Some(live); } *self.values.borrow_mut() = live.elements(); if let Some(cell) = &self.live { *cell.borrow_mut() = None; } None }
+}
+
+enum SmeltListStep {
+    Done,
+    Busy,
+    Gone,
+    Foreign(SmeltPanic),
+}
+
+/// One element type's buffer of an array.
+struct SmeltListView {
+    address: usize,
+    element: ::std::any::TypeId,
+    buffer: ::std::rc::Weak<dyn ::std::any::Any>,
+    held: ::std::cell::RefCell<Option<::std::rc::Rc<dyn ::std::any::Any>>>,
+    at: ::std::cell::Cell<u64>,
+    refused_at: ::std::cell::Cell<u64>,
+    count: ::std::rc::Rc<dyn Fn() -> Option<usize>>,
+    rearrange: ::std::rc::Rc<dyn Fn(&[usize])>,
+}
+impl SmeltListView {
+    fn new<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) -> Self {
+        let weak = ::std::rc::Rc::downgrade(values);
+        let (buffer, reordered): (::std::rc::Weak<dyn ::std::any::Any>, _) = (weak.clone(), weak.clone());
+        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), refused_at: ::std::cell::Cell::new(u64::MAX), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))), rearrange: ::std::rc::Rc::new(move |order: &[usize]| if let Some(values) = reordered.upgrade() { let mut values = values.borrow_mut(); *values = order.iter().filter_map(|index| values.get(*index).cloned()).collect(); }) }
+    }
+    fn is_unused(&self) -> bool { self.buffer.strong_count() == usize::from(self.held.borrow().is_some()) }
+}
+
+/// The conversion of one view of an array to another.
+struct SmeltListEdge {
+    from: usize,
+    to: usize,
+    all: ::std::rc::Rc<dyn Fn() -> SmeltListStep>,
+    one: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>,
+    element: ::std::rc::Rc<dyn Fn(usize) -> Option<Result<Box<dyn ::std::any::Any>, SmeltPanic>>>,
+    splice: ::std::rc::Rc<dyn Fn(usize, usize, Box<dyn ::std::any::Any>) -> SmeltListStep>,
+}
+
+/// The views of one array.
+struct SmeltListGroup {
+    now: ::std::cell::Cell<u64>,
+    writer: ::std::cell::Cell<usize>,
+    refused: ::std::cell::Cell<bool>,
+    views: ::std::cell::RefCell<Vec<::std::rc::Rc<SmeltListView>>>,
+    edges: ::std::cell::RefCell<Vec<::std::rc::Rc<SmeltListEdge>>>,
+}
+
+type SmeltListEntry = (::std::rc::Rc<SmeltListGroup>, ::std::rc::Rc<SmeltListView>);
+
+thread_local! {
+    static SMELT_LIST_LINKS: ::std::cell::RefCell<SmeltAddressMap<SmeltListEntry>> = ::std::cell::RefCell::new(SmeltAddressMap::default());
+    static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
+    static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<usize>> = ::std::cell::RefCell::new(::std::collections::HashSet::new());
+    static SMELT_LIST_HELD_COUNT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+    static SMELT_LIST_HELD_AGE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+}
+
+fn smelt_list_address<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> usize { ::std::rc::Rc::as_ptr(values).cast::<()>() as usize }
+
+/// The group and view of the buffer at `address`, when it has one.
+fn smelt_list_entry(address: usize) -> Option<SmeltListEntry> { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|(group, view)| (::std::rc::Rc::clone(group), ::std::rc::Rc::clone(view)))) }
+
+/// Whether a read of the buffer at `address` has nothing to do first: it holds
+/// the last write, and every view of its group is in use.
+fn smelt_list_in_step(address: usize) -> bool { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).is_none_or(|(group, view)| view.at.get() == group.now.get() && !group.views.borrow().iter().any(|view| view.is_unused()))) }
+
+impl SmeltListGroup {
+    fn view(&self, address: usize) -> Option<::std::rc::Rc<SmeltListView>> { self.views.borrow().iter().find(|view| view.address == address).cloned() }
+    fn edges_at(&self, address: usize, to: bool) -> Vec<::std::rc::Rc<SmeltListEdge>> { self.edges.borrow().iter().filter(|edge| (if to { edge.to } else { edge.from }) == address).cloned().collect() }
+
+    fn bring_up(&self, view: &SmeltListView, visited: &mut Vec<usize>) -> Result<(), SmeltPanic> {
+        let now = self.now.get();
+        if view.at.get() == now { return Ok(()); }
+        visited.push(view.address);
+        let mut refusal = None;
+        let edges = self.edges_at(view.address, true);
+        for through in [false, true] {
+            for edge in &edges {
+                let Some(source) = self.view(edge.from) else { continue };
+                if through && source.at.get() != now {
+                    if visited.contains(&source.address) { continue; }
+                    if let Err(error) = self.bring_up(&source, visited) { refusal = Some(error); }
+                } else if through { continue; }
+                if source.at.get() != now { continue; }
+                match (edge.all)() {
+                    SmeltListStep::Done => { view.at.set(now); return Ok(()); }
+                    SmeltListStep::Foreign(error) => refusal = Some(error),
+                    SmeltListStep::Busy | SmeltListStep::Gone => {}
+                }
+            }
+        }
+        refusal.map_or(Ok(()), Err)
+    }
+
+    fn wrote(&self, view: &SmeltListView) { self.now.set(self.now.get() + 1); view.at.set(self.now.get()); self.writer.set(view.address); self.refused.set(false); }
+
+    fn spread(&self, view: &SmeltListView, index: usize) {
+        let before = self.now.get();
+        let in_step = view.at.get() == before;
+        self.wrote(view);
+        let mut work = if in_step { vec![view.address] } else { Vec::new() };
+        while let Some(from) = work.pop() {
+            for edge in self.edges_at(from, false) {
+                let Some(target) = self.view(edge.to).filter(|target| target.at.get() == before) else { continue };
+                // A value the target cannot take leaves it behind: its next use of the list decides.
+                if matches!((edge.one)(index), SmeltListStep::Done) { target.at.set(self.now.get()); work.push(target.address); }
+            }
+        }
+        self.settle_holds();
+    }
+
+    fn current_edge(&self, address: usize, to: bool) -> Option<::std::rc::Rc<SmeltListEdge>> { self.edges_at(address, to).into_iter().find(|edge| self.view(if to { edge.from } else { edge.to }).is_some_and(|other| other.at.get() == self.now.get())) }
+
+    fn separates(&self, address: usize) -> bool {
+        let edges = self.edges.borrow();
+        let near = |from: usize| edges.iter().filter(move |edge| edge.from == from && edge.to != address).map(|edge| edge.to);
+        let neighbours = near(address).collect::<Vec<_>>();
+        let Some(first) = neighbours.first() else { return false };
+        if neighbours.len() == 1 { return false; }
+        let mut reached = vec![*first];
+        let mut next = 0;
+        while let Some(from) = reached.get(next).copied() {
+            next += 1;
+            for to in near(from) { if !reached.contains(&to) { reached.push(to); } }
+        }
+        neighbours.iter().any(|neighbour| !reached.contains(neighbour))
+    }
+
+    fn settle_holds(&self) {
+        let now = self.now.get();
+        let views = self.views.borrow().clone();
+        let behind = views.iter().any(|view| view.at.get() != now);
+        for view in &views {
+            let hold = (behind && self.writer.get() == view.address) || self.separates(view.address);
+            if hold == view.held.borrow().is_some() { continue; }
+            let buffer = if hold { view.buffer.upgrade() } else { None };
+            smelt_list_held_changed(view.address, buffer.is_some());
+            drop(view.held.replace(buffer));
+        }
+    }
+
+    fn prune(&self) {
+        loop {
+            let now = self.now.get();
+            let views = self.views.borrow().clone();
+            let all_unused = views.iter().all(|view| view.is_unused());
+            let gone = views.iter().filter(|view| view.is_unused() && (all_unused || (!self.separates(view.address) && (view.at.get() != now || views.iter().any(|other| other.address != view.address && other.at.get() == now))))).map(|view| view.address).take(if all_unused { usize::MAX } else { 1 }).collect::<Vec<_>>();
+            if gone.is_empty() { break; }
+            for address in gone { self.leave(address); }
+        }
+        let last = match self.views.borrow().as_slice() { [last] => Some(last.address), _ => None };
+        if let Some(last) = last { self.leave(last); } else { self.settle_holds(); }
+    }
+
+    fn leave(&self, address: usize) {
+        let dropped = (SMELT_LIST_LINKS.with(|links| links.borrow_mut().remove(&address)), self.view(address));
+        self.views.borrow_mut().retain(|view| view.address != address);
+        let edges = { let mut edges = self.edges.borrow_mut(); let (gone, kept): (Vec<_>, Vec<_>) = edges.drain(..).partition(|edge| edge.from == address || edge.to == address); *edges = kept; gone };
+        smelt_list_held_changed(address, false);
+        drop((dropped, edges));
+    }
+}
+
+/// Record that the view at `address` is held (`held`) or no longer is.
+fn smelt_list_held_changed(address: usize, held: bool) {
+    let count = SMELT_LIST_HELD.with(|views| { let mut views = views.borrow_mut(); if held { views.insert(address); } else { views.remove(&address); } views.len() });
+    SMELT_LIST_HELD_COUNT.with(|total| total.set(count));
+}
+
+/// Bring the buffer `values` up to date with the array it is a view of, and
+/// record a write through it (`write`).
+#[inline]
+fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, write: bool) {
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
+    smelt_list_sync_linked(smelt_list_address(values), write);
+}
+
+/// [`smelt_list_sync`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_sync_linked(address: usize, write: bool) {
+    if !write && smelt_list_in_step(address) { return; }
+    if let Err(error) = smelt_list_settle(address, write) { smelt_list_throw(error); }
+}
+
+/// Bring the buffer at `address` up to date, or answer the error of a value
+/// written through another view that its element cannot hold.
+fn smelt_list_settle(address: usize, write: bool) -> Result<(), SmeltPanic> {
+    let Some((group, view)) = smelt_list_entry(address) else { return Ok(()) };
+    let behind = view.at.get() != group.now.get();
+    if behind && let Err(error) = group.bring_up(&view, &mut Vec::new()) { view.refused_at.set(group.now.get()); return Err(error); }
+    if write { group.wrote(&view); }
+    if behind || write { group.settle_holds(); }
+    if group.views.borrow().iter().any(|view| view.is_unused()) { group.prune(); }
+    Ok(())
+}
+
+/// Copy element `index` of the buffer `values` (and any change of length) to
+/// the views that were in step with it, after an index store or a push.
+fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) {
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
+    let Some((group, view)) = smelt_list_entry(smelt_list_address(values)) else { return };
+    group.spread(&view, index);
+}
+
+/// The view of `values` in its group when it is left behind by a value it
+/// cannot hold; `None` once its own buffer is the answer.
+#[inline]
+fn smelt_list_refusing<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
+    if !smelt_list_may_link::<T>() { return None; }
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) == 0 { return None; }
+    smelt_list_refusing_linked(smelt_list_address(values))
+}
+
+/// [`smelt_list_refusing`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_refusing_linked(address: usize) -> Option<SmeltListEntry> {
+    if smelt_list_in_step(address) { return None; }
+    let (group, view) = smelt_list_entry(address)?;
+    if view.refused_at.get() != group.now.get() { smelt_list_settle(address, false).err()?; }
+    Some((group, view))
+}
+
+/// The length of the array `values` is a view of, while it holds a value this
+/// view cannot; `None` when the buffer's own length is the answer.
+#[inline]
+fn smelt_list_count<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+    let (group, _) = smelt_list_refusing(values)?;
+    let writer = group.view(group.writer.get())?;
+    (writer.count)()
+}
+
+/// Element `index` of the array `values` is a view of, or the error of one this
+/// view cannot hold. Such a value elsewhere in the array does not matter.
+fn smelt_list_try_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Result<Option<T>, SmeltPanic> {
+    if let Some((group, view)) = smelt_list_refusing(values) {
+        let Some(edge) = group.current_edge(view.address, true) else { return smelt_list_settle(view.address, false).map(|()| None) };
+        return match (edge.element)(index) { None => Ok(None), Some(Ok(value)) => Ok(value.downcast::<T>().ok().map(|value| *value)), Some(Err(error)) => Err(error) };
+    }
+    Ok(values.borrow().get(index).cloned())
+}
+
+/// Element `index` of the array `values` is a view of; one it cannot hold throws.
+fn smelt_list_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Option<T> { smelt_list_try_item(values, index).unwrap_or_else(|error| smelt_list_throw(error)) }
+
+/// Put `items` in place of `delete` elements from `start` of the array `behind`
+/// is a view of. It stays behind, left there by a value it cannot hold: the
+/// write goes to an up-to-date view, and touches that value only where it
+/// replaces it.
+fn smelt_list_splice_behind<T: 'static>((group, view): &SmeltListEntry, start: usize, delete: usize, items: Vec<T>) {
+    let Some((edge, target)) = group.current_edge(view.address, false).and_then(|edge| { let target = group.view(edge.to)?; Some((edge, target)) }) else {
+        // No view that is up to date takes this one's elements: this write throws, as a read would.
+        if let Err(error) = smelt_list_settle(view.address, false) { smelt_list_throw(error); }
+        return;
+    };
+    let (added, before) = (items.len(), (target.count)().unwrap_or(0));
+    if let SmeltListStep::Foreign(error) = (edge.splice)(start, delete, Box::new(items)) { smelt_list_throw(error); }
+    // One element, or a change at the end, reaches the other views as a store
+    // or a push does; any other change leaves them behind.
+    if (added == 1 && delete == 1) || (added.min(delete) == 0 && start.saturating_add(delete) >= before) { group.spread(&target, start); } else { group.wrote(&target); group.settle_holds(); }
+    // The value it refuses is still there.
+    if delete == 0 { view.refused_at.set(group.now.get()); }
+}
+
+/// Put the elements of the array `behind` is a view of in the order `order`
+/// answers for their number. It stays behind, left there by a value it cannot
+/// hold, which moves with the others: no element is converted.
+fn smelt_list_rearrange_behind((group, view): &SmeltListEntry, order: impl FnOnce(usize) -> Vec<usize>) {
+    let current = group.views.borrow().iter().find(|other| other.at.get() == group.now.get()).cloned();
+    let Some(current) = current else {
+        if let Err(error) = smelt_list_settle(view.address, false) { smelt_list_throw(error); }
+        return;
+    };
+    (current.rearrange)(&order((current.count)().unwrap_or(0)));
+    group.wrote(&current);
+    group.settle_holds();
+}
+
+/// The elements of a list, read one at a time.
+#[allow(dead_code)]
+enum SmeltListElements<'a, T> {
+    Whole(::std::cell::Ref<'a, Vec<T>>),
+    Each(&'a SmeltList<T>, Vec<::std::cell::OnceCell<T>>),
+}
+#[allow(dead_code)]
+impl<T: Clone + 'static> SmeltListElements<'_, T> {
+    fn len(&self) -> usize { match self { Self::Whole(values) => values.len(), Self::Each(_, cells) => cells.len() } }
+    fn held_at(&self, index: usize) -> Option<&T> {
+        match self {
+            Self::Whole(values) => values.get(index),
+            Self::Each(list, cells) => { let cell = cells.get(index)?; if cell.get().is_none() && let Ok(Some(value)) = smelt_list_try_item(&list.values, index) { let _ = cell.set(value); } cell.get() }
+        }
+    }
+    fn iter(&self) -> impl ::std::iter::DoubleEndedIterator<Item = &T> + ::std::iter::ExactSizeIterator {
+        (0..self.len()).map(|index| self.held_at(index).unwrap_or_else(|| {
+            let error = match self { Self::Each(list, _) => smelt_list_try_item(&list.values, index).err(), Self::Whole(_) => None };
+            // The code that was handed an element before this one shortened the list.
+            smelt_list_throw(error.unwrap_or_else(|| smelt_list_foreign("an element", "undefined")))
+        }))
+    }
+    fn held(&self) -> impl ::std::iter::DoubleEndedIterator<Item = (usize, &T)> { (0..self.len()).filter_map(|index| Some((index, self.held_at(index)?))) }
+}
+
+/// Bring the views in use up to date with every held one no list uses, and let
+/// its buffer go. Checks the held views once per as many calls as there are.
+#[cold]
+fn smelt_list_release_orphans() {
+    let age = SMELT_LIST_HELD_AGE.with(::std::cell::Cell::get) + 1;
+    if age < SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) { SMELT_LIST_HELD_AGE.with(|at| at.set(age)); return; }
+    SMELT_LIST_HELD_AGE.with(|at| at.set(0));
+    let held = SMELT_LIST_HELD.with(|held| held.borrow().iter().copied().collect::<Vec<_>>());
+    for address in held {
+        let Some((group, view)) = smelt_list_entry(address) else { continue };
+        if !view.is_unused() { continue; }
+        let views = group.views.borrow().clone();
+        if !group.refused.get() {
+            for other in views.iter().filter(|other| !other.is_unused()) {
+                // It throws when a list next uses it.
+                if group.bring_up(other, &mut Vec::new()).is_err() { group.refused.set(true); }
+            }
+        } else if views.iter().any(|other| !other.is_unused()) { continue; }
+        group.settle_holds();
+        group.prune();
+    }
+}
+
+/// Drop every view nobody uses, once the table has doubled since the last sweep.
+fn smelt_list_sweep_links() {
+    if SMELT_LIST_LINKS.with(|links| links.borrow().len()) < SMELT_LIST_SWEEP_AT.with(::std::cell::Cell::get) { return; }
+    let unused = SMELT_LIST_LINKS.with(|links| links.borrow().values().filter(|(_, view)| view.is_unused()).map(|(group, _)| ::std::rc::Rc::clone(group)).collect::<Vec<_>>());
+    for group in unused { group.prune(); }
+    SMELT_LIST_SWEEP_AT.with(|at| at.set((2 * SMELT_LIST_LINKS.with(|links| links.borrow().len())).max(16)));
+}
+
+/// The `TypeError` of a typed list that holds a value of another kind.
+fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") } }
+
+/// Throw the `TypeError` of a typed list that holds a value of another kind.
+#[cold]
+#[inline(never)]
+fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_panic_raise(error) }
+
+/// Run `step`, which converts elements to a narrower type. A value
+/// whose own conversion throws (`undefined` at a record) is one the element
+/// cannot hold like any other, so the throw is answered: the code that runs a
+/// step may be another view writing, or a use of an unrelated list.
+fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep {
+    smelt_panic_catch_enter();
+    let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
+    smelt_panic_catch_leave();
+    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
+}
+
+/// Bring `target` to `source`'s length and copy `source[index]` across, each
+/// element converted by `convert`.
+fn smelt_list_mirror_into<S: Clone, D>(source: &[S], target: &mut Vec<D>, index: usize, convert: &dyn Fn(S) -> Result<D, SmeltPanic>) -> SmeltListStep {
+    if source.len() < target.len() { target.truncate(source.len()); }
+    let start = target.len();
+    for value in source.iter().skip(start) { match convert(value.clone()) { Ok(converted) => target.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+    if index < start && let (Some(value), Some(slot)) = (source.get(index), target.get_mut(index)) { match convert(value.clone()) { Ok(converted) => *slot = converted, Err(error) => return SmeltListStep::Foreign(error) } }
+    SmeltListStep::Done
+}
+
+/// The conversion of the view `from` to the view `to`, each element by
+/// `convert`. `throws`: a conversion may raise instead of answering an error.
+/// `adopt(converted, source, from, index)` runs once the elements `from..` and
+/// `index` are converted, with the source free to change.
+fn smelt_list_edge<S: Clone + 'static, T: 'static>(from: &::std::rc::Rc<::std::cell::RefCell<Vec<S>>>, to: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, throws: bool, convert: impl Fn(S) -> Result<T, SmeltPanic> + 'static, adopt: impl Fn(&[T], &::std::cell::RefCell<Vec<S>>, usize, usize) + 'static) -> ::std::rc::Rc<SmeltListEdge> {
+    let (source, target) = (::std::rc::Rc::downgrade(from), ::std::rc::Rc::downgrade(to));
+    let (convert, adopt) = (::std::rc::Rc::new(convert), ::std::rc::Rc::new(adopt));
+    let run = move |step: &dyn Fn() -> SmeltListStep| if throws { smelt_list_typed_step(step) } else { step() };
+    let all = { let (source, target, convert, adopt) = (source.clone(), target.clone(), ::std::rc::Rc::clone(&convert), ::std::rc::Rc::clone(&adopt)); move || {
+        let (Some(source), Some(target)) = (source.upgrade(), target.upgrade()) else { return SmeltListStep::Gone };
+        run(&|| {
+            let Ok(elements) = source.try_borrow() else { return SmeltListStep::Busy };
+            let mut values = Vec::with_capacity(elements.len());
+            for value in elements.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+            drop(elements);
+            target.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { adopt(&values, &source, 0, 0); *target = values; SmeltListStep::Done })
+        })
+    } };
+    let one = { let (source, target, convert) = (source.clone(), target.clone(), ::std::rc::Rc::clone(&convert)); move |index| {
+        let (Some(source), Some(target)) = (source.upgrade(), target.upgrade()) else { return SmeltListStep::Gone };
+        run(&|| {
+            let (Ok(elements), Ok(mut target)) = (source.try_borrow(), target.try_borrow_mut()) else { return SmeltListStep::Busy };
+            let held = target.len();
+            let step = smelt_list_mirror_into(&elements, &mut target, index, &*convert);
+            drop(elements);
+            if matches!(step, SmeltListStep::Done) { adopt(&target, &source, held, index); }
+            step
+        })
+    } };
+    let splice = { let convert = ::std::rc::Rc::clone(&convert); move |start: usize, delete: usize, items: Box<dyn ::std::any::Any>| {
+        let (Some(target), Ok(items)) = (target.upgrade(), items.downcast::<Vec<S>>()) else { return SmeltListStep::Gone };
+        run(&|| {
+            let mut values = Vec::with_capacity(items.len());
+            for value in items.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+            let mut elements = target.borrow_mut();
+            let start = start.min(elements.len());
+            let end = start.saturating_add(delete).min(elements.len());
+            elements.splice(start..end, values).for_each(drop);
+            SmeltListStep::Done
+        })
+    } };
+    let element = move |index: usize| {
+        let value = source.upgrade()?.try_borrow().ok()?.get(index).cloned()?;
+        let mut answer = None;
+        let step = smelt_list_typed_step(|| match convert(value) { Ok(converted) => { answer = Some(converted); SmeltListStep::Done } Err(error) => SmeltListStep::Foreign(error) });
+        match (step, answer) { (SmeltListStep::Foreign(error), _) => Some(Err(error)), (_, Some(converted)) => Some(Ok(Box::new(converted) as Box<dyn ::std::any::Any>)), _ => None }
+    };
+    ::std::rc::Rc::new(SmeltListEdge { from: smelt_list_address(from), to: smelt_list_address(to), all: ::std::rc::Rc::new(all), one: ::std::rc::Rc::new(one), element: ::std::rc::Rc::new(element), splice: ::std::rc::Rc::new(splice) })
+}
+
+/// The buffer of the array at `address` whose elements are `T`s.
+fn smelt_list_view_of<T: 'static>(address: usize) -> Option<::std::rc::Rc<::std::cell::RefCell<Vec<T>>>> {
+    let (group, _) = smelt_list_entry(address)?;
+    let view = group.views.borrow().iter().find(|view| view.element == ::std::any::TypeId::of::<T>()).and_then(|view| view.buffer.upgrade())?;
+    view.downcast().ok()
+}
+
+/// The array `list` at the element type `T`: the same array, each element
+/// converted by `to` there and by `back` here. `back` answers the error of a
+/// value `S` cannot hold.
+fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static) -> SmeltList<T> { smelt_list_link_adopting(list, to, back, |_, _, _, _| {}) }
+
+/// [`smelt_list_link`], with what the conversion back does to the elements it
+/// read (`smelt_list_edge`).
+fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static, adopt: impl Fn(&[S], &::std::cell::RefCell<Vec<T>>, usize, usize) + 'static) -> SmeltList<T> {
+    let id = list.id();
+    let own = list.values;
+    let address = smelt_list_address(&own);
+    if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
+    // A list left behind by a value it cannot hold gives what it has, and its
+    // new view is as far behind: the first use of that one decides.
+    let _ = smelt_list_refusing(&own);
+    let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
+    let (group, at) = smelt_list_group_of(&own);
+    smelt_list_join(&group, &values, at);
+    group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, true, move |value| Ok(to(value)), |_, _, _, _| {}), smelt_list_edge(&values, &own, true, back, adopt)]);
+    group.settle_holds();
+    SmeltList::with_storage(id, values)
+}
+
+/// The group of the buffer `values`, a new one when it has none, and the write
+/// its contents are of.
+fn smelt_list_group_of<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> (::std::rc::Rc<SmeltListGroup>, u64) {
+    let address = smelt_list_address(values);
+    if let Some((group, view)) = smelt_list_entry(address) { return (group, view.at.get()); }
+    let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
+    smelt_list_sweep_links();
+    smelt_list_join(&group, values, 0);
+    (group, 0)
+}
+
+/// Let the views of the array `list` at the element types `A` and `C`, when it
+/// has both, convert to each other without the view between them, which may
+/// not hold what both can.
+fn smelt_list_bridge<A: Clone + 'static, C: Clone + 'static, L>(list: &SmeltList<L>, there: impl Fn(A) -> Result<C, SmeltPanic> + 'static, back: impl Fn(C) -> Result<A, SmeltPanic> + 'static) { smelt_list_bridge_adopting(list, there, back, |_, _, _, _| {}); }
+
+/// [`smelt_list_bridge`], with what the conversion back does to the elements it
+/// read (`smelt_list_edge`).
+fn smelt_list_bridge_adopting<A: Clone + 'static, C: Clone + 'static, L>(list: &SmeltList<L>, there: impl Fn(A) -> Result<C, SmeltPanic> + 'static, back: impl Fn(C) -> Result<A, SmeltPanic> + 'static, adopt: impl Fn(&[A], &::std::cell::RefCell<Vec<C>>, usize, usize) + 'static) {
+    let address = smelt_list_address(&list.values);
+    let (Some((group, _)), Some(one), Some(other)) = (smelt_list_entry(address), smelt_list_view_of::<A>(address), smelt_list_view_of::<C>(address)) else { return };
+    if group.edges.borrow().iter().any(|edge| edge.from == smelt_list_address(&one) && edge.to == smelt_list_address(&other)) { return; }
+    group.edges.borrow_mut().extend([smelt_list_edge(&one, &other, true, there, |_, _, _, _| {}), smelt_list_edge(&other, &one, true, back, adopt)]);
+    group.settle_holds();
+}
+
+/// Add the view `values`, up to date with the write `at`, to `group`.
+fn smelt_list_join<T: Clone + 'static>(group: &::std::rc::Rc<SmeltListGroup>, values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) {
+    assert!(smelt_list_may_link::<T>(), "a list is linked at an element type its uses do not ask for");
+    let view = SmeltListView::new(values, at);
+    let view = ::std::rc::Rc::new(view);
+    group.views.borrow_mut().push(::std::rc::Rc::clone(&view));
+    SMELT_LIST_LINKS.with(|links| links.borrow_mut().insert(view.address, (::std::rc::Rc::clone(group), view)));
+}
+/// Whether some list of `T`s may be linked to one of another element type: any
+/// may, in a program that also links lists of erased elements. A program that
+/// links typed lists only answers it by element type.
+#[inline]
+#[allow(clippy::extra_unused_type_parameters)]
+const fn smelt_list_may_link<T: 'static>() -> bool { true }
+impl SmeltUnknown {
+    /// The JavaScript kind of this value, as a `TypeError` names it.
+    const fn list_item_kind(&self) -> &'static str { match self { Self::Undefined => "undefined", Self::Null => "null", Self::Bool(_) => "boolean", Self::Number(_) => "number", Self::String(_) => "string", Self::Symbol(_) => "symbol", Self::Function(_) => "function", Self::Array(_) => "array", _ => "object" } }
+}
+
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
+    fn into_linked_unknown_list(self, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<SmeltUnknown> {
+        let (erase, back, adopt) = smelt_list_unknown_ways(expected, erase);
+        smelt_list_link_adopting(self, erase, back, adopt)
+    }
+}
+
+/// The conversions between an element `T` and the erased one (see
+/// `into_linked_unknown_list`), and `smelt_list_adopt_slots` between them.
+fn smelt_list_unknown_ways<T: SmeltFromUnknown + Clone + 'static>(expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> (impl Fn(T) -> SmeltUnknown + 'static, impl Fn(SmeltUnknown) -> Result<T, SmeltPanic> + 'static, impl Fn(&[T], &::std::cell::RefCell<Vec<SmeltUnknown>>, usize, usize) + 'static) {
+    let erase = ::std::rc::Rc::new(erase);
+    let (back, view) = (::std::rc::Rc::clone(&erase), ::std::rc::Rc::clone(&erase));
+    let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
+    (move |value| smelt_list_slot_unknown(value, &*erase), move |value: SmeltUnknown| {
+        if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); }
+        let held = T::smelt_from_unknown(value.clone());
+        if smelt_live_same_content(&back(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) }
+    }, move |typed: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from, index| smelt_list_adopt_slots(typed, erased, from, index, &*view))
+}
+
+/// [`smelt_list_bridge`] between the views at `T` and at the erased element.
+fn smelt_list_bridge_unknown<T: SmeltFromUnknown + Clone + 'static, L>(list: &SmeltList<L>, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) {
+    let (erase, back, adopt) = smelt_list_unknown_ways(expected, erase);
+    smelt_list_bridge_adopting::<T, SmeltUnknown, L>(list, move |value| Ok(erase(value)), back, adopt);
+}
+
+/// `array` as a `SmeltList<T>`, when `T` is the erased value itself: the two
+/// hold the same elements, so the list shares the array's buffer.
+fn smelt_shared_list<T: 'static>(array: &SmeltArray) -> Option<SmeltList<T>> {
+    if ::std::any::TypeId::of::<T>() != ::std::any::TypeId::of::<SmeltUnknown>() { return None; }
+    (&SmeltList::<SmeltUnknown>::with_storage(array.id(), array.storage()) as &dyn ::std::any::Any).downcast_ref::<SmeltList<T>>().cloned()
+}
+
+/// `array` as an erased-element list: the same array.
+fn smelt_array_list(array: SmeltArray) -> SmeltList<SmeltUnknown> { let (id, values) = (array.id(), array.storage()); drop(array); SmeltList::with_storage(id, values) }
+
+/// Whether `array` is a view of a typed list, so a write through either is one write.
+fn smelt_array_is_view(array: &SmeltArray) -> bool {
+    if array.live_view().is_some() { return true; } SMELT_LIST_LINKS.with(|links| links.borrow().contains_key(&smelt_list_address(&array.values)))
+}
+
+/// Make each array in `erased[from..]` and at `index` the view of the typed list
+/// `typed` now holds for it: converting an array code outside put there
+/// (`(rows as unknown[]).push([3, 4])`) made a list with a buffer of its own.
+/// A step is asked for by any use of either list, so `erased` may be under a read:
+/// then its arrays stay as they are, and hold what they held.
+fn smelt_list_adopt_slots<T: Clone + 'static>(typed: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize, erase: &impl Fn(T) -> SmeltUnknown) {
+    let Ok(mut slots) = erased.try_borrow_mut() else { return };
+    for at in (from..typed.len()).chain((index < from).then_some(index)) {
+        if let (Some(value), Some(slot)) = (typed.get(at), slots.get_mut(at)) && matches!(slot, SmeltUnknown::Array(_)) && let view @ SmeltUnknown::Array(_) = erase(value.clone()) && matches!(&view, SmeltUnknown::Array(array) if smelt_array_is_view(array)) { *slot = view; }
+    }
+}
+
+/// `held`, read out of the erased element `whole`, or the error of one it does
+/// not hold unchanged.
+fn smelt_list_same_element<T: Clone + IntoSmeltUnknown>(held: T, whole: &SmeltUnknown, expected: &str) -> Result<T, SmeltPanic> { if smelt_live_same_content(&held.clone().into_smelt_unknown(), whole, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, whole.list_item_kind())) } }
+
+impl SmeltList<SmeltUnknown> {
+    fn into_shared_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(self.into()) }
+}
+
+/// The erased list `list` at a typed element, whose writes `list` sees: the view
+/// of the same array with that element, a new one when it has none, each
+/// element converted by `convert` there and by `erase` back. An array nobody else holds, or one with an
+/// element `T` does not hold unchanged (`[1] as unknown as string[]`), is
+/// converted to a list of its own, as `smelt_narrow_linked_list` does.
+fn smelt_list_narrowed_with<T: SmeltFromUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<T> {
+    let list: SmeltList<SmeltUnknown> = list.into();
+    if let Some(typed) = smelt_list_view_of::<T>(smelt_list_address(&list.values)) { return SmeltList::with_storage(list.id(), typed); }
+    let whole = list.to_vec();
+    let typed = SmeltList::with_id(list.id(), whole.iter().cloned().map(convert).collect::<Vec<T>>());
+    smelt_array_props_adopt(list.id(), &typed.values);
+    if ::std::rc::Rc::strong_count(&list.values) == 1 { return typed; }
+    let (erase, back, adopt) = smelt_list_unknown_ways(expected, erase);
+    let holds = typed.values.borrow().iter().zip(&whole).all(|(held, value)| smelt_live_same_content(&erase(held.clone()), value, 0));
+    if !holds { return typed; }
+    let (group, at) = smelt_list_group_of(&list.values);
+    smelt_list_join(&group, &typed.values, at);
+    group.edges.borrow_mut().extend([smelt_list_edge(&typed.values, &list.values, true, move |value| Ok(erase(value)), |_, _, _, _| {}), smelt_list_edge(&list.values, &typed.values, true, back, adopt)]);
+    group.settle_holds();
+    typed
+}
+
+/// [`smelt_list_narrowed_with`] for an element that erases by its own impl.
+fn smelt_list_narrowed<T: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> { smelt_list_narrowed_with(list, expected, convert, T::into_smelt_unknown) }
+
+/// The erased list `list` at a typed element: the view of the same array with
+/// that element, when it has one, else a list of its elements converted by
+/// `convert` with its identity, as an unlinked conversion always was.
+fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+    let list: SmeltList<SmeltUnknown> = list.into();
+    if let Some(typed) = smelt_list_view_of::<T>(smelt_list_address(&list.values)) { return SmeltList::with_storage(list.id(), typed); }
+    SmeltList::with_id(list.id(), list.into_iter().map(convert).collect())
 }
 impl<K, V> SmeltRecord<K, V> {
     #[allow(dead_code)]
@@ -2759,20 +3362,20 @@ impl SmeltArray {
     const fn id(&self) -> usize { self.identity.id() }
     fn with_id(id: usize, values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::detached(id), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), live: None, } }
     fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>) -> Self { Self { identity: SmeltArrayIdentity::owned(id), values, live: None, } }
-    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { if let Some(live) = self.live_view() { return ::std::rc::Rc::new(::std::cell::RefCell::new(live.elements())); } ::std::rc::Rc::clone(&self.values) }
+    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { smelt_list_sync(&self.values, false); if let Some(live) = self.live_view() { return live.linked_storage(); } ::std::rc::Rc::clone(&self.values) }
     #[allow(dead_code)]
-    fn with_elements<R>(&self, f: impl FnOnce(&[SmeltUnknown]) -> R) -> R { if let Some(live) = self.live_view() { return f(&live.elements()); } f(&self.values.borrow()) }
-    fn into_vec(self) -> Vec<SmeltUnknown> { if let Some(live) = self.live_view() { return live.elements(); } self.values.borrow().clone() }
-    fn len(&self) -> usize { if let Some(live) = self.live_view() { return live.element_count(); } self.values.borrow().len() }
+    fn with_elements<R>(&self, f: impl FnOnce(&[SmeltUnknown]) -> R) -> R { smelt_list_sync(&self.values, false);if let Some(live) = self.live_view() { return f(&live.elements()); } f(&self.values.borrow()) }
+    fn into_vec(self) -> Vec<SmeltUnknown> { smelt_list_sync(&self.values, false);if let Some(live) = self.live_view() { return live.elements(); } self.values.borrow().clone() }
+    fn len(&self) -> usize { smelt_list_sync(&self.values, false);if let Some(live) = self.live_view() { return live.element_count(); } self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.len() == 0 }
-    fn get(&self, index: usize) -> Option<SmeltUnknown> { if let Some(live) = self.live_view() { return live.element(index); } self.values.borrow().get(index).cloned() }
+    fn get(&self, index: usize) -> Option<SmeltUnknown> { smelt_list_sync(&self.values, false);if let Some(live) = self.live_view() { return live.element(index); } self.values.borrow().get(index).cloned() }
     fn iter(&self) -> ::std::vec::IntoIter<SmeltUnknown> { self.clone().into_vec().into_iter() }
-    fn set_index(&self, index: usize, value: SmeltUnknown) { if let Some(live) = self.live_view_for(::std::slice::from_ref(&value)) { live.set_element(index, value); return; } let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), SmeltUnknown::Undefined); } values[index] = value; }
-    fn push(&self, value: SmeltUnknown) { if let Some(live) = self.live_view_for(::std::slice::from_ref(&value)) { let end = live.element_count(); live.splice_elements(end, 0, vec![value]); return; } self.values.borrow_mut().push(value); }
-    fn splice(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { if let Some(live) = self.live_view_for(&items) { return live.splice_elements(start, delete, items); } let mut values = self.values.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect() }
+    fn set_index(&self, index: usize, value: SmeltUnknown) { smelt_list_sync(&self.values, true);if let Some(live) = self.live_view_for(::std::slice::from_ref(&value)) { live.set_element(index, value); return; } let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), SmeltUnknown::Undefined); } values[index] = value; }
+    fn push(&self, value: SmeltUnknown) { smelt_list_sync(&self.values, true);if let Some(live) = self.live_view_for(::std::slice::from_ref(&value)) { let end = live.element_count(); live.splice_elements(end, 0, vec![value]); return; } self.values.borrow_mut().push(value); }
+    fn splice(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { smelt_list_sync(&self.values, true);if let Some(live) = self.live_view_for(&items) { return live.splice_elements(start, delete, items); } let mut values = self.values.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect() }
     fn set_len(&self, len: usize) { let current = self.len(); if len > current && let Some(live) = self.live_view() { live.grow_with_holes(len); return; } if len < current { self.splice(len, current - len, Vec::new()); } else if len > current { self.splice(current, 0, vec![SmeltUnknown::Undefined; len - current]); } }
     fn is_hole(&self, index: usize) -> bool { if let Some(live) = self.live_view() { return live.is_hole(index); } let _ = index; false }
-    fn replace_all(&self, values: Vec<SmeltUnknown>) { if let Some(live) = self.live_view_for(&values) { live.replace_elements(values); return; } *self.values.borrow_mut() = values; }
+    fn replace_all(&self, values: Vec<SmeltUnknown>) { smelt_list_sync(&self.values, true);if let Some(live) = self.live_view_for(&values) { live.replace_elements(values); return; } *self.values.borrow_mut() = values; }
     fn named_property(&self, key: &str) -> Option<SmeltUnknown> { smelt_array_named_property(self.id(), key) }
     fn set_named_property(&self, key: String, value: SmeltUnknown) { if key == "length" { if let SmeltUnknown::Number(len) = value && len >= 0.0 && len.fract() == 0.0 && len <= f64::from(u32::MAX) { self.set_len(smelt_erased_relative_position(Some(&value), usize::MAX, 0)); } return; } smelt_array_store_named_property(self, key, value, false); }
     fn named_keys(&self) -> Vec<String> { smelt_array_named_keys(self.id()) }
@@ -4691,7 +5294,7 @@ impl IntoSmeltUnknown for () {
     }
 }
 
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
+impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
     thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltArray>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
     let id = self.id();
     if let Some(array) = SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow().get(&id).cloned()) { return SmeltUnknown::Array(array); }
@@ -4703,7 +5306,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
 }
 }
 
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
 
 pub trait SmeltIntoUnknownWith<T> {
     fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown;
@@ -4723,6 +5326,7 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: C
 
 pub trait SmeltFromUnknown {
     const HOLDS_RECORD: bool = false;
+    const LIST_ITEM_KIND: &'static str = "object";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         self.into_smelt_unknown()
@@ -4730,48 +5334,55 @@ pub trait SmeltFromUnknown {
 }
 
 impl SmeltFromUnknown for SmeltUnknown {
+    const LIST_ITEM_KIND: &'static str = "value";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         value
     }
 }
 
 impl SmeltFromUnknown for bool {
+    const LIST_ITEM_KIND: &'static str = "boolean";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(value) => value, SmeltUnknown::Number(value) => value != 0.0 && !value.is_nan(), SmeltUnknown::String(value) => !value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }
     }
 }
 
 impl SmeltFromUnknown for f64 {
+    const LIST_ITEM_KIND: &'static str = "number";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value { SmeltUnknown::Number(value) => value, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN }, SmeltUnknown::String(value) => smelt_js_string_to_number(&value), SmeltUnknown::Bool(value) => if value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }
     }
 }
 
 impl SmeltFromUnknown for i64 {
+    const LIST_ITEM_KIND: &'static str = "number";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value { SmeltUnknown::Number(value) => value as i64, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value as i64, _ => 0_i64 }, SmeltUnknown::String(value) => smelt_js_string_to_number(&value) as i64, SmeltUnknown::Bool(value) => if value { 1_i64 } else { 0_i64 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }
     }
 }
 
 impl SmeltFromUnknown for String {
+    const LIST_ITEM_KIND: &'static str = "string";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value { SmeltUnknown::String(value) => value.to_string_lossy(), SmeltUnknown::Symbol(value) => smelt_symbol_to_string(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => String::new(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }
     }
 }
 
 impl SmeltFromUnknown for JsString {
+    const LIST_ITEM_KIND: &'static str = "string";
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value { SmeltUnknown::String(value) => value, other => Self::from(<String as SmeltFromUnknown>::smelt_from_unknown(other)) }
     }
 }
 
 impl SmeltFromUnknown for () {
+    const LIST_ITEM_KIND: &'static str = "undefined";
     fn smelt_from_unknown(_value: SmeltUnknown) -> Self {
         
     }
 }
 
-impl<T: SmeltFromUnknown + 'static> SmeltFromUnknown for SmeltList<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { if let Some(list) = array.live_typed::<T>() { return list; } let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
+impl<T: SmeltFromUnknown + 'static> SmeltFromUnknown for SmeltList<T> { const LIST_ITEM_KIND: &'static str = "array"; const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { if let Some(list) = array.live_typed::<T>() { return list; } if let Some(list) = smelt_shared_list::<T>(&array) { return list; } let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
 
 impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, V: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static> SmeltFromUnknown for SmeltRecord<K, V> {
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
@@ -4782,11 +5393,11 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 
 impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
-impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
+impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
-impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
-impl<A: SmeltFromUnknown> SmeltFromUnknown for (A,) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
+impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { const LIST_ITEM_KIND: &'static str = "array"; fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
+impl<A: SmeltFromUnknown> SmeltFromUnknown for (A,) { const LIST_ITEM_KIND: &'static str = "array"; fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
 
 trait SmeltIntoF64 {
     fn smelt_into_f64(self) -> f64;
@@ -5400,7 +6011,7 @@ impl Context {
     }
     fn header(&self, value: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().headers.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.push_item(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: f64 = self.0.borrow().count.clone() + 1.0;
     self.0.borrow_mut().count = _smelt_tmp_4;
     return;
@@ -5424,7 +6035,7 @@ impl Point {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Context {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map.clone(); match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: smelt_erased_record_member(&smelt_record_map, "res").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Context", "res"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().map_or_else(|| smelt_throw_missing_record_field("string[]", "Context", "headers"), |smelt_value| { let smelt_src = smelt_value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_ch).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get("__smelt_map") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get("__smelt_set") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get("__smelt_symbol_iterator") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()), _ => panic!("unknown is not iterable") } }, _ => panic!("unknown is not iterable") } }), count: smelt_erased_record_member(&smelt_record_map, "count").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Context", "count"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) }))) } } }, smelt_other => smelt_throw_not_a_record("Context", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map.clone(); match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: smelt_erased_record_member(&smelt_record_map, "res").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Context", "res"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().map_or_else(|| smelt_throw_missing_record_field("string[]", "Context", "headers"), |smelt_value| { let smelt_src = smelt_value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => smelt_list_narrowed(smelt_array_list(smelt_values), "string", |smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)) }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_ch).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get("__smelt_map") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get("__smelt_set") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get("__smelt_symbol_iterator") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()), _ => panic!("unknown is not iterable") } }, _ => panic!("unknown is not iterable") } }), count: smelt_erased_record_member(&smelt_record_map, "count").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Context", "count"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) }))) } } }, smelt_other => smelt_throw_not_a_record("Context", &smelt_other) }
 }
 
 // ==== source_main.rs

@@ -792,18 +792,18 @@ impl FunctionEmitter<'_> {
                 // argument takes a second borrow of the same shared cell, and
                 // only shared borrows may coexist. See `place.rs`'s list index
                 // read arm for the full argument.
-                let read_expr = list_read_expr(receiver_text);
+                let read_expr = self.list_item_read(receiver_text, "smelt_index", *item_ty)?;
                 if let Some(Type::Optional(inner, _)) = self.mir.types.get(*item_ty)
                     && *inner == result_ty
                 {
                     Ok(RustExpr::atom(format!(
-                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned().flatten())",
+                        "({index_text}).and_then(|smelt_index| {read_expr}.flatten())",
                         index_text = index_text.delimited(),
                         read_expr = read_expr.tight()
                     )))
                 } else {
                     Ok(RustExpr::atom(format!(
-                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned())",
+                        "({index_text}).and_then(|smelt_index| {read_expr})",
                         index_text = index_text.delimited(),
                         read_expr = read_expr.tight()
                     )))

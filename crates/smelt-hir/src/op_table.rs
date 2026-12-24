@@ -3009,7 +3009,7 @@ macro_rules! op_group_transcribed {
             /// MIR lowering places it (`lower::passes::list_checks`) so that
             /// throw has the handler's unwind edge. It answers nothing.
             ListCheck {
-                /// The list, a place without an index.
+                /// The list, or the one element of it the use reads.
                 list: one @READ,
             }
                 fallible(true)

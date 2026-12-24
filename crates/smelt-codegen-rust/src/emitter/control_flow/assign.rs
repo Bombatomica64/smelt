@@ -560,12 +560,12 @@ impl FunctionEmitter<'_> {
                 // for a list element), so an in-bounds or appending store
                 // never pays for it. `set_index` takes it as a closure for the
                 // same reason.
-                // A program that links typed lists to `unknown[]` views
+                // A list whose element type the program links somewhere
                 // (`crate::list_links`) stores through `set_index`, which
-                // keeps a linked view in step by the one element written.
+                // keeps the other views in step by the one element written.
                 // A plain `Vec` list (`emitter::vec_list_locals`) is linked to
                 // no view, and is written in place below.
-                if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
+                if self.writes_through_group(&base_read, *item)? {
                     out.push_str(&format!(
                         "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),

@@ -88,13 +88,48 @@ fn a_read_outside_a_try_is_not_checked() {
     assert_eq!(checks(&dump), 0, "{dump}");
 }
 
-/// The list is checked where the `try` first reads it, and no more until a call.
+/// The list is checked where the `try` first reads all of it, and no more until
+/// a call.
 #[test]
 fn a_checked_list_stays_settled_until_a_call() {
-    let once = lowered("try { put(xs); return xs[0] + xs[1] + xs.length } catch { return 0 }");
+    let once = lowered(
+        "try { put(xs); return xs.join('0').length + xs.join('1').length + xs.length } catch { return 0 }",
+    );
     assert_eq!(checks(&once), 1, "{once}");
-    let again = lowered("try { const a = xs[0]; go(); return a + xs[1] } catch { return 0 }");
+    let again = lowered(
+        "try { const a = xs.join('0').length; go(); return a + xs.join('1').length } catch { return 0 }",
+    );
     assert_eq!(checks(&again), 2, "{again}");
+}
+
+/// An operation that hands no element to code needs no check: a search for a
+/// value of the list's own type, a reversal, a cut nobody reads.
+#[test]
+fn an_operation_that_hands_over_no_element_is_not_checked() {
+    let dump = lowered(
+        "const own: number[] = xs\ntry { put(xs); xs.reverse(); xs.splice(0, 1); xs.fill(2); return xs.indexOf(0) + xs.lastIndexOf(1) + (xs.includes(2) ? 1 : 0) + own.indexOf(own[0]) } catch { return 0 }",
+    );
+    assert_eq!(checks(&dump), 1, "only the read of `own[0]`: {dump}");
+    assert_eq!(dump.matches(" unwind ").count(), 2, "and `put`: {dump}");
+}
+
+/// One that hands over some of them throws where it reaches the foreign one,
+/// so it is itself what unwinds to the handler.
+#[test]
+fn an_operation_that_hands_over_single_elements_unwinds_itself() {
+    for used in [
+        "xs.find((x) => x > 1) ?? 0",
+        "xs.some((x) => x > 1) ? 1 : 0",
+        "xs.slice(0, 1).length",
+        "xs.splice(0, 1).length",
+        "xs.reduce((sum, x) => sum + x, 0)",
+    ] {
+        let dump = lowered(&format!(
+            "try {{ put(xs); return {used} }} catch {{ return 0 }}"
+        ));
+        assert_eq!(checks(&dump), 0, "{used}: {dump}");
+        assert_eq!(dump.matches(" unwind ").count(), 2, "{used}: {dump}");
+    }
 }
 
 /// A check's throw goes to the handler of the statement it stands before.
@@ -114,11 +149,11 @@ fn a_check_unwinds_to_its_own_handler() {
 #[test]
 fn a_call_later_in_a_loop_unsettles_its_first_read() {
     let dump = lowered(
-        "let sum = 0\ntry { sum = xs[0]; for (let i = 0; i < 3; i++) { sum += xs[1]; go() } } catch { return 0 }\nreturn sum",
+        "let sum = 0\ntry { sum = xs.join('0').length; for (let i = 0; i < 3; i++) { sum += xs.join('1').length; go() } } catch { return 0 }\nreturn sum",
     );
     assert_eq!(checks(&dump), 2, "{dump}");
     let quiet = lowered(
-        "let sum = 0\ntry { sum = xs[0]; for (let i = 0; i < 3; i++) { sum += xs[1] } } catch { return 0 }\nreturn sum",
+        "let sum = 0\ntry { sum = xs.join('0').length; for (let i = 0; i < 3; i++) { sum += xs.join('1').length } } catch { return 0 }\nreturn sum",
     );
     assert_eq!(checks(&quiet), 1, "{quiet}");
 }
@@ -128,10 +163,12 @@ fn a_call_later_in_a_loop_unsettles_its_first_read() {
 #[test]
 fn a_callback_before_the_try_unsettles_its_first_read() {
     let dump = lowered(
-        "const a = xs[0];\n[1, 2].forEach(() => go())\ntry { return a + xs[0] } catch { return 0 }",
+        "const a = xs.join('0').length;\n[1, 2].forEach(() => go())\ntry { return a + xs.join('0').length } catch { return 0 }",
     );
     assert_eq!(checks(&dump), 1, "{dump}");
-    let quiet = lowered("const a = xs[0]\ntry { return a + xs[0] } catch { return 0 }");
+    let quiet = lowered(
+        "const a = xs.join('0').length\ntry { return a + xs.join('0').length } catch { return 0 }",
+    );
     assert_eq!(checks(&quiet), 0, "{quiet}");
 }
 
@@ -139,17 +176,13 @@ fn a_callback_before_the_try_unsettles_its_first_read() {
 #[test]
 fn an_erased_store_unsettles_every_list() {
     let dump = lowered(
-        "const view: unknown[] = xs\ntry { const a = xs[0]; view[0] = 's'; return a + xs[0] } catch { return 0 }",
+        "const view: unknown[] = xs\ntry { const a = xs.join('0').length; view[0] = 's'; return a + xs.join('0').length } catch { return 0 }",
     );
     assert_eq!(checks(&dump), 2, "{dump}");
     let typed = lowered(
-        "const other: number[] = xs\ntry { const a = xs[0]; other[0] = 2; return a + xs[0] } catch { return 0 }",
+        "const other: number[] = xs\ntry { const a = xs.join('0').length; other[0] = 2; return a + xs.join('0').length } catch { return 0 }",
     );
-    assert_eq!(
-        checks(&typed),
-        2,
-        "one check for each name of the list:\n{typed}"
-    );
+    assert_eq!(checks(&typed), 1, "a typed store is not foreign:\n{typed}");
 }
 
 /// No other code can write a list the function hands to nothing.
@@ -188,7 +221,7 @@ fn a_program_without_erased_lists_has_no_check() {
 fn a_loop_without_a_call_is_checked_before_it() {
     let looped = |call: &str| {
         lowered(&format!(
-            "let total = 0\ntry {{ for (let i = 0; i < xs.length; i++) {{ total += xs[i]; {call} }} }} catch {{ return -1 }}\nreturn total"
+            "let total = 0\ntry {{ for (let i = 0; xs.join(`${{i}}`).length >= 0; i++) {{ total += i; {call} }} }} catch {{ return -1 }}\nreturn total"
         ))
     };
     let quiet = looped("");
@@ -198,4 +231,59 @@ fn a_loop_without_a_call_is_checked_before_it() {
     // The check's block is on the loop only when a call is.
     assert!(!check_is_on_a_cycle(&quiet), "{quiet}");
     assert!(check_is_on_a_cycle(&calling), "{calling}");
+}
+
+/// Another element may be foreign, so a read of one is checked on its own.
+#[test]
+fn a_read_of_one_element_does_not_settle_the_list() {
+    let dump = lowered("try { return xs[0] + xs[1] } catch { return 0 }");
+    assert_eq!(checks(&dump), 2, "{dump}");
+    let settled = lowered("try { return xs.join('1').length + xs[1] } catch { return 0 }");
+    assert_eq!(checks(&settled), 1, "{settled}");
+}
+
+/// The length, a push, a store and a test for `undefined` look at no element.
+#[test]
+fn a_use_that_looks_at_no_element_is_not_checked() {
+    let dump = lowered(
+        "try { put(xs); xs.push(1); xs[0] = 2; xs.length = 1; xs.pop(); return xs.length } catch { return 0 }",
+    );
+    assert_eq!(checks(&dump), 0, "{dump}");
+    let guarded = |lowering: &str| {
+        lowering
+            .lines()
+            .any(|line| line.contains("@callback_op") && line.contains(" unwind "))
+    };
+    assert!(!guarded(&dump), "nobody reads what `pop` answers:\n{dump}");
+    let optional = lowered(
+        "const ys: number[] | undefined = xs.length > 9 ? undefined : xs;\n\
+         try { put(xs); return ys?.length ?? 0 } catch { return 0 }",
+    );
+    assert!(optional.contains("== none"), "{optional}");
+    assert_eq!(checks(&optional), 0, "{optional}");
+    let used = lowered("try { put(xs); return xs.pop() ?? 0 } catch { return 0 }");
+    assert!(guarded(&used), "{used}");
+}
+
+/// The two classes the typed pairs below are lists of.
+const PAIR: &str = "class Animal { name = 'a' }\nclass Dog extends Animal { tricks = 1 }\n\
+    function add(xs: Animal[]): void { xs.push(new Animal()) }\n\
+    function g(dogs: Dog[]): void { add(dogs) }";
+
+/// A list of one element type that meets another somewhere can be given a value
+/// it cannot hold with nothing erased, and a `number[]` beside it cannot.
+#[test]
+fn only_the_lists_of_a_typed_pair_are_checked() {
+    let read = |list: &str| {
+        lowered_after(
+            PAIR,
+            &format!(
+                "const dogs: Dog[] = [new Dog()]\nadd(dogs)\ntry {{ go(); return {list} }} catch {{ return 0 }}"
+            ),
+        )
+    };
+    let dogs = read("dogs[0].tricks");
+    assert_eq!(checks(&dogs), 1, "{dogs}");
+    let numbers = read("xs[0]");
+    assert_eq!(checks(&numbers), 0, "{numbers}");
 }

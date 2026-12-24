@@ -237,6 +237,7 @@ mod truthiness;
 mod tuple;
 mod type_facts;
 mod typed_array;
+mod typed_list_link;
 pub(crate) use type_facts::js_map_key_is_typed;
 mod code_unit_locals;
 mod typeof_str_locals;
@@ -362,8 +363,9 @@ pub(crate) struct EmitContext {
     lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
-    /// See [`Self::linked_functions`].
-    linked_functions: HashSet<TypeId>,
+    /// The links the plan settled (`crate::list_links`); `None` while it is
+    /// being made.
+    list_links: Option<std::rc::Rc<crate::list_links::SettledLinks>>,
     /// Which frames must discard the `this` channel's receiver at entry
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
@@ -700,7 +702,7 @@ impl EmitContext {
             union_return: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
-            linked_functions: HashSet::new(),
+            list_links: None,
             slot_functions: ::std::cell::OnceCell::new(),
             lifting_facts: crate::generic_lifting::LiftingFacts::default(),
             generic_functions: RefCell::new(HashSet::new()),
@@ -772,8 +774,13 @@ impl EmitContext {
 
     /// The function types the program converts both ways because a linked list
     /// holds them (`crate::list_links::SettledLinks`).
-    pub(crate) const fn linked_functions(&self) -> &HashSet<TypeId> {
-        &self.linked_functions
+    pub(crate) fn linked_functions(&self) -> Option<&HashSet<TypeId>> {
+        self.list_links().map(|links| &links.functions)
+    }
+
+    /// The links the plan settled; `None` while it is being made.
+    pub(crate) fn list_links(&self) -> Option<&crate::list_links::SettledLinks> {
+        self.list_links.as_deref()
     }
 
     /// Capture everything a body render writes into this shared context, so a
@@ -886,6 +893,38 @@ impl EmitContext {
         );
         let needs = &self.minted.emitted_needs;
         needs.set(needs.get().with_need(need));
+    }
+
+    /// Record that the program being written links lists of `element`s with
+    /// lists of another typed element; `generic`: it names a type parameter.
+    pub(crate) fn note_linked_element(&self, element: &str, generic: bool) {
+        self.minted
+            .linked_elements
+            .borrow_mut()
+            .insert(element.to_owned(), generic);
+    }
+
+    /// `smelt_list_may_link` of a program whose links are all between typed
+    /// lists: only a list of one of those element types asks for its group, and
+    /// the compiler drops the question for every other. A type parameter may
+    /// stand for any type.
+    pub(crate) fn linked_elements_test(&self) -> String {
+        let elements = self.minted.linked_elements.borrow();
+        let test = if elements.values().any(|generic| *generic) {
+            "true".to_owned()
+        } else {
+            let types = elements
+                .keys()
+                .map(|element| format!("::std::any::TypeId::of::<{element}>()"))
+                .collect::<Vec<_>>();
+            format!(
+                "[{}].contains(&::std::any::TypeId::of::<T>())",
+                types.join(", ")
+            )
+        };
+        format!(
+            "/// Whether some list of `T`s may be linked to one of another element type.\n#[inline]\nfn smelt_list_may_link<T: 'static>() -> bool {{ {test} }}\n"
+        )
     }
 
     /// The scan's demand with every need the written program recorded
@@ -1304,11 +1343,15 @@ impl EmitContext {
         self.body_analyses.read_only_arguments(mir)
     }
 
-    /// The list locals of function `id` that its own frame owns: classified
+    /// The list locals of `body` that its own frame owns: classified
     /// `LocalImmutable`, `LocalMutated` or `HandedOff` by
     /// [`smelt_mir::analyze_list_escapes`], which runs once per crate.
-    pub(crate) fn frame_owned_lists(&self, mir: &Mir, id: FuncId) -> Option<&HashSet<LocalId>> {
-        self.body_analyses.frame_owned_lists(mir, id)
+    pub(crate) fn frame_owned_lists(
+        &self,
+        mir: &Mir,
+        body: smelt_mir::BodyKey,
+    ) -> Option<&HashSet<LocalId>> {
+        self.body_analyses.frame_owned_lists(mir, body)
     }
 
     /// Which list element reads may hold their list's borrow across their

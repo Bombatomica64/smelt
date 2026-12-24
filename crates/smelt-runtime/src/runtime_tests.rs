@@ -2682,7 +2682,7 @@ mod list_link_family {
         let after_first_check = conversions.get();
         for _ in 0..100 { let _ = other.len(); }
         assert_eq!(conversions.get(), after_first_check, "a later check converted the buffer again");
-        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len())).expect_err("the typed side still throws");
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.to_vec())).expect_err("the typed side still throws");
         drop(typed);
         let _ = other.len();
         assert!(erased_buffer.upgrade().is_none(), "the refused buffer outlived both lists");
@@ -2728,11 +2728,219 @@ mod list_link_family {
         let (typed, erased) = linked(vec![1.0]);
         erased.push_item(SmeltUnknown::String("text".into()));
         assert_eq!(erased.len(), 2, "the erased side keeps the value");
-        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len()))
+        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.to_vec()))
             .expect_err("the typed side must throw");
         let payload = thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception");
         assert_eq!(payload.class, "TypeError");
         assert_eq!(payload.message, "Smelt list cast: expected number, got string");
+    }
+
+    /// The typed side still knows the array's length and the elements it can
+    /// hold: only a use that meets the foreign value throws.
+    #[test]
+    fn a_foreign_value_hides_nothing_else() {
+        let (typed, erased) = linked(vec![1.0, 2.0]);
+        erased.push_item(SmeltUnknown::String("text".into()));
+        assert_eq!(typed.len(), 3);
+        assert_eq!(smelt_list_item(&typed.values, 1), Some(2.0));
+        assert_eq!(smelt_list_item(&typed.values, 3), None);
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_list_item(&typed.values, 2)))
+            .expect_err("reading the value itself throws");
+        erased.borrow_mut().pop();
+        assert_eq!(typed.to_vec(), vec![1.0, 2.0], "the list is whole again without it");
+    }
+
+    /// The error of a value a test's element cannot hold.
+    fn refusal() -> SmeltPanic { smelt_list_foreign("integer", "fraction") }
+
+    /// `list` at a wider element: `i32` as `f64`, back only where it is whole.
+    fn widened(list: &SmeltList<i32>) -> SmeltList<f64> {
+        #[expect(clippy::cast_possible_truncation, reason = "whole numbers of a test")]
+        smelt_list_link(list.clone(), f64::from, |value| if value.fract() == 0.0 { Ok(value as i32) } else { Err(refusal()) })
+    }
+
+    /// A list left behind by a value it cannot hold, `[1, 2, 2.5, 4]` as `i32`s.
+    fn behind() -> (SmeltList<i32>, SmeltList<f64>) {
+        let narrow = SmeltList::new(vec![1, 2, 3, 4]);
+        let wide = widened(&narrow);
+        wide.set_index(2, 2.5, || 0.0);
+        (narrow, wide)
+    }
+
+    /// What reads no element does not meet the foreign one, which moves and
+    /// leaves with the others.
+    #[test]
+    fn a_change_that_reads_no_element_reaches_the_foreign_one() {
+        let (narrow, wide) = behind();
+        narrow.reverse_items();
+        assert_eq!(wide.to_vec(), vec![4.0, 2.5, 2.0, 1.0]);
+        assert_eq!((narrow.get_index(0), narrow.get_index(3)), (Some(4), Some(1)));
+        narrow.copy_items(2, 0, 2);
+        assert_eq!(wide.to_vec(), vec![4.0, 2.5, 4.0, 2.5]);
+        narrow.replace_items(1, 1, vec![7, 8]);
+        assert_eq!(wide.to_vec(), vec![4.0, 7.0, 8.0, 4.0, 2.5]);
+        assert_eq!(narrow.slice_items(1, 3), vec![7, 8, 4]);
+        assert_eq!(narrow.splice_items(0, 2, vec![9]), vec![4, 7]);
+        narrow.drop_item(true);
+        assert_eq!(narrow.to_vec(), vec![9, 8, 4], "whole again without it");
+        assert_eq!(wide.to_vec(), vec![9.0, 8.0, 4.0]);
+    }
+
+    /// A splice that takes the foreign value out does so before it throws.
+    #[test]
+    fn a_splice_takes_the_foreign_value_out_and_throws() {
+        let (narrow, wide) = behind();
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.splice_items(1, 2, Vec::new())))
+            .expect_err("the answer holds the foreign value");
+        assert_eq!((narrow.to_vec(), wide.to_vec()), (vec![1, 4], vec![1.0, 4.0]));
+    }
+
+    /// A walk throws where it reaches the foreign value and not before, from
+    /// either end, and a search passes it by.
+    #[test]
+    fn a_walk_meets_the_foreign_value_where_it_stands() {
+        let (narrow, _wide) = behind();
+        assert_eq!(narrow.elements().len(), 4);
+        assert_eq!(narrow.elements().iter().enumerate().find(|(_, item)| **item == 2), Some((1, &2)));
+        assert_eq!(narrow.elements().iter().enumerate().rev().find(|(_, item)| **item == 4), Some((3, &4)));
+        let seen = ::std::cell::Cell::new(0);
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.elements().iter().for_each(|_| seen.set(seen.get() + 1))))
+            .expect_err("the third element is foreign");
+        assert_eq!(seen.get(), 2);
+        assert_eq!(narrow.elements().held().map(|(index, item)| (index, *item)).collect::<Vec<_>>(), vec![(0, 1), (1, 2), (3, 4)]);
+    }
+
+    /// Any number of element types, whichever view writes, and in any order.
+    #[test]
+    fn three_views_are_one_array() {
+        let narrow = SmeltList::new(vec![1, 2]);
+        let wide = widened(&narrow);
+        let erased = wide.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        assert_eq!((narrow.id(), wide.id()), (wide.id(), erased.id()));
+        erased.push_item(SmeltUnknown::Number(3.0));
+        narrow.set_index(0, 7, || 0);
+        wide.borrow_mut().reverse();
+        assert_eq!(narrow.to_vec(), vec![3, 2, 7]);
+        assert_eq!(numbers(&erased), vec![3.0, 2.0, 7.0]);
+        erased.borrow_mut().truncate(1);
+        assert_eq!((narrow.len(), wide.len()), (1, 1));
+    }
+
+    /// The view between two others stays while both are used, and goes with
+    /// the first of them: nothing is held after that.
+    #[test]
+    fn the_view_between_two_others_outlives_its_lists() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let middle = ::std::rc::Rc::downgrade(&wide.values);
+        let erased = wide.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        drop(wide);
+        erased.push_item(SmeltUnknown::Number(2.0));
+        assert_eq!(narrow.to_vec(), vec![1, 2]);
+        narrow.borrow_mut().push(3);
+        assert_eq!(numbers(&erased), vec![1.0, 2.0, 3.0]);
+        drop(erased);
+        assert_eq!(narrow.to_vec(), vec![1, 2, 3]);
+        assert!(middle.upgrade().is_none(), "the view between them leaked");
+        assert_eq!(::std::rc::Rc::weak_count(&narrow.values), 0, "a list alone is a plain list");
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0);
+    }
+
+    /// A value one view cannot hold reaches the others and stops only there.
+    #[test]
+    fn a_value_one_view_refuses_reaches_the_others() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let erased = wide.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        erased.push_item(SmeltUnknown::Number(0.5));
+        assert_eq!(wide.to_vec(), vec![1.0, 0.5]);
+        assert_eq!(narrow.len(), 2);
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.to_vec())).expect_err("the narrow view throws");
+        wide.borrow_mut().pop();
+        assert_eq!(narrow.to_vec(), vec![1]);
+    }
+
+    /// A list left behind by a value it cannot hold still writes, at the
+    /// positions the array has, and the value stays where it is.
+    #[test]
+    fn a_view_left_behind_writes_the_array() {
+        let narrow = SmeltList::new(vec![1, 2]);
+        let wide = widened(&narrow);
+        wide.push_item(0.5);
+        narrow.push_item(4);
+        assert_eq!(wide.to_vec(), vec![1.0, 2.0, 0.5, 4.0]);
+        narrow.set_index(1, 7, || 0);
+        narrow.insert_items(0, vec![9]);
+        assert_eq!(wide.to_vec(), vec![9.0, 1.0, 7.0, 0.5, 4.0]);
+        assert_eq!((narrow.take_item(false), narrow.take_item(true)), (Some(9), Some(4)));
+        assert_eq!((wide.to_vec(), narrow.len()), (vec![1.0, 7.0, 0.5], 3));
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.to_vec())).expect_err("the value is still there");
+        narrow.drop_item(true);
+        assert_eq!((wide.to_vec(), narrow.to_vec()), (vec![1.0, 7.0], vec![1, 7]));
+    }
+
+    /// The view that wrote last is the only one with the array's contents: they
+    /// outlive its lists until another view has them, and are let go then.
+    #[test]
+    fn the_last_write_outlives_the_view_that_made_it() {
+        let narrow = SmeltList::new(vec![1, 2, 3]);
+        let wide = widened(&narrow);
+        let buffer = ::std::rc::Rc::downgrade(&wide.values);
+        wide.borrow_mut().reverse();
+        drop(wide);
+        assert!(buffer.upgrade().is_some(), "nobody has the reversed list yet");
+        assert_eq!(narrow.to_vec(), vec![3, 2, 1]);
+        assert_eq!(narrow.len(), 3);
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0);
+    }
+
+    /// A view between two wider ones that cannot hold what both can is not in
+    /// their way: the bridge carries the value, written from either end.
+    #[test]
+    fn a_narrow_view_between_two_wide_ones_blocks_neither() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let halves = smelt_list_link(narrow.clone(), |value| (f64::from(value), 'h'), |(value, _)| format!("{value}").parse().map_err(|_error: ::std::num::ParseIntError| refusal()));
+        smelt_list_bridge::<f64, (f64, char), _>(&narrow, |value| Ok((value, 'h')), |(value, _)| Ok(value));
+        wide.push_item(0.5);
+        assert_eq!(halves.to_vec(), vec![(1.0, 'h'), (0.5, 'h')]);
+        halves.push_item((1.5, 'h'));
+        assert_eq!(wide.to_vec(), vec![1.0, 0.5, 1.5]);
+        assert_eq!((narrow.len(), smelt_list_item(&narrow.values, 0)), (3, Some(1)));
+    }
+
+    /// A write through one view while another is borrowed (a walk over it, a
+    /// comparator that reads) neither fails nor is lost.
+    #[test]
+    fn a_write_during_a_borrow_of_another_view_waits() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let walked = narrow.values.borrow();
+        wide.push_item(2.0);
+        assert_eq!((walked.len(), wide.len()), (1, 2));
+        drop(walked);
+        assert_eq!(narrow.to_vec(), vec![1, 2]);
+    }
+
+    /// Converting one list many times makes one view of it per element type.
+    #[test]
+    fn many_conversions_make_one_view() {
+        let narrow = SmeltList::new(vec![1]);
+        let first = widened(&narrow);
+        for _ in 0..10_000 { assert!(::std::rc::Rc::ptr_eq(&widened(&narrow).values, &first.values)); }
+        assert_eq!(smelt_list_entry(smelt_list_address(&narrow.values)).expect("a group").0.views.borrow().len(), 2);
+    }
+
+    /// Cost requirement: a push seen through the other view on every turn
+    /// converts one element, not the list.
+    #[test]
+    fn an_alternating_loop_converts_each_element_once() {
+        let conversions = ::std::rc::Rc::new(::std::cell::Cell::new(0_usize));
+        let counter = ::std::rc::Rc::clone(&conversions);
+        let narrow = SmeltList::new(Vec::<i32>::new());
+        let wide = smelt_list_link(narrow.clone(), move |value| { counter.set(counter.get() + 1); f64::from(value) }, |_| Err(refusal()));
+        for turn in 0..1000_u16 { narrow.push_item(i32::from(turn)); assert_eq!(wide.len(), usize::from(turn) + 1); }
+        assert_eq!(conversions.get(), 1000);
     }
 
     /// An element with no value for `undefined`, as a generated record has none.
@@ -2759,7 +2967,7 @@ mod list_link_family {
         drop(erased);
         let other = SmeltList::new(vec![0.0]);
         for _ in 0..3 { assert_eq!(other.len(), 1); }
-        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len()))
+        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.to_vec().len()))
             .expect_err("the typed side must throw");
         assert_eq!(thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception").message, "no name");
     }

@@ -46,6 +46,7 @@ mod refused_writes;
 mod regexp_patterns;
 mod repeated_container_arguments;
 mod selected_callbacks;
+mod shared_lists;
 mod stated_type_arguments;
 mod subclass_slots;
 mod text_appends;

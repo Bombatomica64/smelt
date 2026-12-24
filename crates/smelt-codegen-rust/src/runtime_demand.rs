@@ -357,6 +357,10 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// One array seen at several element types: the views and what keeps them
+    /// in step (`smelt_list_sync`). Recorded by the emitter where it links two
+    /// typed lists ([`EMITTED_NEEDS`]).
+    ListGroups,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,
@@ -583,8 +587,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
         Need::ListLinks,
-        &[Need::LiveArrays, Need::Unknown, Need::PanicRaise],
+        &[
+            Need::LiveArrays,
+            Need::Unknown,
+            Need::ListGroups,
+            Need::PanicRaise,
+        ],
     ),
+    (Need::ListGroups, &[Need::PanicRaise]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -868,6 +878,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::AbsentRead,
     Need::UnionArmCopied,
+    Need::ListGroups,
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,

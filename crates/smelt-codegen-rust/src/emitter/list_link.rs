@@ -20,7 +20,11 @@ pub(crate) fn emit_linked_function_impls(
     let scope = RenderScope::lexical(HashSet::new());
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
-    let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
+    let mut functions = context
+        .linked_functions()
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
         let target = host_emitter
@@ -71,6 +75,43 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(target_item)
     }
 
+    /// The erased-element list `list` at a list of `item`s, each `smelt_value`
+    /// converted by `element`: linked to it where the program writes such a
+    /// list (`crate::list_narrows`), else a list of its own.
+    pub(super) fn narrowed_list(
+        &self,
+        list: &RustExpr,
+        item: TypeId,
+        element: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(match self.narrowed_link(item)? {
+            Some((expected, erase)) => {
+                crate::list_links::narrowed_list_expr(list, &expected, element, erase.as_ref())
+            }
+            None => crate::list_links::linked_typed_list_expr(list, element),
+        })
+    }
+
+    /// The JavaScript kind of an `item` and the erasure of one `smelt_value`
+    /// (`None`: its own impl), where a list of them read out of an erased value is linked to it.
+    pub(super) fn narrowed_link(
+        &self,
+        item: TypeId,
+    ) -> Result<Option<(String, Option<RustExpr>)>, EmitError> {
+        let linked = self
+            .context
+            .list_links()
+            .is_some_and(|links| links.narrowed.contains(&item));
+        if !linked {
+            return Ok(None);
+        }
+        let erase = match self.mir.types.get(item) {
+            Some(Type::Bool | Type::Int | Type::Float | Type::String) => None,
+            _ => Some(self.erase_rendered(&RustExpr::path("smelt_value"), item)?),
+        };
+        Ok(Some((self.js_type_name(item), erase)))
+    }
+
     /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
     /// and a union only when it has an enum (one without is stored erased, so
     /// its list is an erased-element list already).
@@ -102,33 +143,71 @@ impl FunctionEmitter<'_> {
         list: &RustExpr,
         item: TypeId,
         element: &RustExpr,
-    ) -> RustExpr {
-        crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
+        target_item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let linked = crate::list_links::linked_list_expr(list, &self.js_type_name(item), element);
+        self.bridged_list(&linked, item, target_item)
     }
 
     /// The check of `list` before a use of it inside a `try`
-    /// ([`Rvalue::ListCheck`]). A list no erased view can be linked to holds
-    /// only its own elements, so its check answers `Ok(())`: every list of a
-    /// program without links, and one kept in a plain `Vec`.
+    /// ([`Rvalue::ListCheck`]). A list of an element type no list is linked at
+    /// holds only its own elements, so its check answers `Ok(())`; so does one
+    /// kept in a plain `Vec`.
     pub(super) fn list_check_call(
         &self,
         list: &Operand,
     ) -> Result<(call::RenderedCall, TypeId), EmitError> {
-        let linked = self.context.demand().has(Need::ListLinks)
-            && !list
-                .local()
-                .is_some_and(|local| self.local_is_vec_list(local));
-        let place = self.operand_borrow_expr(list)?;
-        let ty = self.operand_ty(list)?;
+        // A check of one element names it: `xs[i]`.
+        let (checked, element) = match list.place() {
+            Some(Place::Index {
+                base,
+                index,
+                negative,
+                ..
+            }) => (
+                &Operand::Copy(Place::Local(*base)),
+                Some((index, *negative)),
+            ),
+            _ => (list, None),
+        };
+        let place = self.operand_borrow_expr(checked)?;
+        let ty = self.operand_ty(checked)?;
+        let linked = !checked
+            .local()
+            .is_some_and(|local| self.local_is_vec_list(local))
+            && match self
+                .mir
+                .types
+                .get(crate::classify::strip_optionals(self.mir, ty))
+            {
+                Some(&Type::List(item)) => self.uses_list_group(item)?,
+                _ => false,
+            };
         let is_list = |id| matches!(self.mir.types.get(id), Some(Type::List(_)));
         let is_optional_list = matches!(
             self.mir.types.get(ty),
             Some(Type::Optional(inner, _)) if is_list(*inner)
         );
+        let check_of = |held: &RustExpr| -> Result<String, EmitError> {
+            Ok(match element {
+                None => format!("smelt_list_check({})", held.delimited()),
+                Some((index, negative)) => format!(
+                    "smelt_list_check_item({}, {})",
+                    held.delimited(),
+                    self.normalized_read_index_expr(&held.postfix(".len()"), index, negative)?
+                        .delimited()
+                ),
+            })
+        };
         let text = if linked && is_list(ty) {
-            RustExpr::chain(format!("smelt_list_check(&{})", place.tight()))
-        } else if linked && is_optional_list {
+            RustExpr::chain(check_of(&RustExpr::atom(format!("&{}", place.tight())))?)
+        } else if linked && is_optional_list && element.is_none() {
             place.postfix(".as_ref().map_or(Ok(()), smelt_list_check)")
+        } else if linked && is_optional_list {
+            place.postfix(format!(
+                ".as_ref().map_or(Ok(()), |smelt_list| {})",
+                check_of(&RustExpr::path("smelt_list"))?
+            ))
         } else {
             RustExpr::atom("Ok::<(), Box<dyn ::std::error::Error>>(())")
         };
@@ -137,18 +216,17 @@ impl FunctionEmitter<'_> {
 
     /// The statement appending `item` (bound first, see the push emitters) to
     /// the list `list`, whose mutable borrow is `list_mut`: the buffer's own
-    /// `push`, or, in a program that links typed lists to erased views
-    /// (`crate::list_links`), `push_item`, which keeps a linked view in step
-    /// by that one element.
+    /// `push`, or, where the program links a list of this element type
+    /// `item_ty` (`crate::list_links`), `push_item`, which keeps the other views
+    /// in step by that one element.
     pub(super) fn push_statement(
         &self,
         list: &RustExpr,
         list_mut: &RustExpr,
         item: &RustExpr,
-    ) -> String {
-        // A plain `Vec` list is never linked to an erased view: it is not
-        // shared with anything (`vec_list_locals`).
-        if self.context.demand().has(Need::ListLinks) && !list.is_plain_vec() {
+        item_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        Ok(if self.writes_through_group(list, item_ty)? {
             format!(
                 "let smelt_push_item = {item}; {list}.push_item(smelt_push_item);",
                 item = item.delimited(),
@@ -160,6 +238,139 @@ impl FunctionEmitter<'_> {
                 item = item.delimited(),
                 list_mut = list_mut.tight()
             )
+        })
+    }
+
+    /// Whether a write of `list`, a list of `item_ty`s, goes through its group,
+    /// where another view may hold an element this one cannot.
+    pub(super) fn writes_through_group(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<bool, EmitError> {
+        // A plain `Vec` list is never linked: it is not shared with anything
+        // (`vec_list_locals`).
+        Ok(!list.is_plain_vec() && self.uses_list_group(item_ty)?)
+    }
+
+    /// `list` as the elements an operation hands to code one at a time (its
+    /// `.iter()`): its buffer, or, where the program links a list of `item_ty`s,
+    /// `elements`, which meets a value this list cannot hold only where the
+    /// operation reaches it.
+    pub(super) fn walked_elements(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.writes_through_group(list, item_ty)? {
+            return Ok(list.postfix(".elements()"));
         }
+        Ok(list_read_expr(list))
+    }
+
+    /// The elements of `list` a search for one of its `item_ty`s compares, and
+    /// the pattern binding each as `smelt_item`: nothing is handed to code, and
+    /// a value the list cannot hold equals none of them.
+    pub(super) fn searched_elements(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<(RustExpr, &'static str), EmitError> {
+        if self.writes_through_group(list, item_ty)? {
+            return Ok((list.postfix(".elements().held()"), "(_, smelt_item)"));
+        }
+        Ok((list_read_expr(list).postfix(".iter()"), "smelt_item"))
+    }
+
+    /// The statement of an `xs.pop()`, `xs.shift()` or `xs.splice(..)` whose
+    /// answer nobody reads, where the program links lists like `xs`: no element is looked at, so one
+    /// this view cannot hold leaves without a throw. `None` for anything else.
+    pub(super) fn discarded_list_item(&self, local: LocalId) -> Result<Option<String>, EmitError> {
+        if !matches!(self.local_decl(local)?.kind, LocalKind::Temp)
+            || self.local_assignment_count(local) != 1
+            || self.local_has_uses(local)
+        {
+            return Ok(None);
+        }
+        let statements = || {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+        };
+        let spliced = statements().find_map(|statement| {
+            if let Statement::Assign {
+                dest,
+                value:
+                    Rvalue::ListSplice {
+                        list,
+                        start,
+                        delete_count,
+                        items,
+                        mutate: true,
+                    },
+            } = statement
+                && *dest == local
+            {
+                Some((list, start, delete_count.as_ref(), items))
+            } else {
+                None
+            }
+        });
+        if let Some((list, start, delete_count, items)) = spliced {
+            let list_ty = self.operand_ty(list)?;
+            let Some(&Type::List(item)) = self.mir.types.get(list_ty) else {
+                return Ok(None);
+            };
+            if !self.writes_through_group(&self.operand_expr(list)?, item)? {
+                return Ok(None);
+            }
+            let answer = list::SpliceAnswer::Dropped;
+            let text = self.list_splice_expr(list, start, delete_count, items, answer, list_ty)?;
+            return Ok(Some(format!("{};", text.delimited())));
+        }
+        let taken = statements().find_map(|statement| {
+            if statement.defs() != Some(local) {
+                return None;
+            }
+            if let Some(Rvalue::ListPop {
+                list,
+                raises_when_empty: false,
+            }) = statement.value()
+            {
+                Some((list, true))
+            } else if let Some(Rvalue::ListShift { list }) = statement.value() {
+                Some((list, false))
+            } else {
+                None
+            }
+        });
+        let Some((list, at_end)) = taken else {
+            return Ok(None);
+        };
+        let (Some(base), Some(&Type::List(item))) =
+            (list.local(), self.mir.types.get(self.operand_ty(list)?))
+        else {
+            return Ok(None);
+        };
+        let text = self.local_value(base)?;
+        Ok(self
+            .writes_through_group(&text, item)?
+            .then(|| format!("{}.drop_item({at_end});", text.tight())))
+    }
+
+    /// The element of `list` at `index`, as an `Option`: read from its buffer,
+    /// or, where the program links a list of `item_ty`s, through the group
+    /// (`get_index`), which asks the other views for this one element.
+    pub(super) fn list_item_read(
+        &self,
+        list: &RustExpr,
+        index: &str,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.writes_through_group(list, item_ty)? {
+            return Ok(list.postfix(format!(".get_index({index})")));
+        }
+        Ok(list_read_expr(list).postfix(format!(".get({index}).cloned()")))
     }
 }

@@ -273,11 +273,15 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
-        "list_links" => Some(
-            demand.has(Need::ListLinks)
-                && demand.has(Need::LiveArrays)
-                && demand.has(Need::Unknown),
+        "list_links" => Some(links_erased_lists(demand)),
+        // The tables keyed by an allocation address: of functions and of linked lists.
+        "address_maps" => Some(
+            demand.has(Need::FunctionIdentity)
+                || (demand.has(Need::ListGroups) && demand.has(Need::SmeltList)),
         ),
+        // The views of one array at several element types. The emitter links
+        // only lists the scan already found shared.
+        "list_groups" => Some(demand.has(Need::ListGroups) && demand.has(Need::SmeltList)),
         "write_through" => Some(facts.erased_view_write_through && facts.reference_classes),
         // A live record's map-shaped views read and write the record itself
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
@@ -467,6 +471,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
     })
 }
 
+/// Whether the program links typed lists with their erased views
+/// (`crate::list_links`).
+fn links_erased_lists(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::ListLinks) && demand.has(Need::LiveArrays) && demand.has(Need::Unknown)
+}
+
 /// Emit the runtime prelude: every runtime type and helper the program needs,
 /// up to (not including) the prelude end marker. Also answers whether the
 /// crate carries the erased `SmeltUnknown` carrier.
@@ -498,6 +508,12 @@ pub(crate) fn emit_runtime_prelude(
             demand.has(Need::ErasedFunction),
             context.weak_receivers().has_emitter_fields(),
         );
+    }
+    if demand.has(Need::ListGroups) && demand.has(Need::SmeltList) && !links_erased_lists(demand) {
+        for line in context.linked_elements_test().lines() {
+            writer.line(line);
+        }
+        writer.blank_line();
     }
     Ok((writer.finish(), needs_unknown))
 }

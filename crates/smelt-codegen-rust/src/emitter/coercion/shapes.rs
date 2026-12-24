@@ -330,17 +330,36 @@ impl FunctionEmitter<'_> {
         fields
             .into_iter()
             .map(|mut field| {
-                // A union with a type-parameter member has no Rust generic to
-                // carry it, so the struct declares the field erased whatever the
-                // record is instantiated at: every read and adapter sees that.
-                let stored_erased = self.union_member_is_type_param(field.ty);
-                field.ty = match self.existing_type_id(Type::Unknown) {
-                    Some(unknown) if stored_erased => unknown,
-                    _ => substitute_existing_type(self.mir, field.ty, &substitutions),
-                };
+                let stored = self.stored_field_type(field.ty);
+                field.ty = substitute_existing_type(self.mir, stored, &substitutions);
                 field
             })
             .collect()
+    }
+
+    /// The type a generic struct declares a field of type `ty` at. A union with
+    /// a type-parameter member has no Rust generic to carry it, so it is stored
+    /// erased whatever the record is instantiated at, on its own or as a
+    /// container's element: every read and adapter sees that.
+    fn stored_field_type(&self, ty: TypeId) -> TypeId {
+        if self.union_member_is_type_param(ty) {
+            return self.mir.types.intern_late(Type::Unknown);
+        }
+        let Some(
+            kind @ (Type::List(_)
+            | Type::Set(_)
+            | Type::Tuple(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Optional(..)),
+        ) = self.mir.types.get(ty)
+        else {
+            return ty;
+        };
+        match kind.try_map_children(|child| Some(self.stored_field_type(child))) {
+            Some(stored) if stored != *kind => self.mir.types.intern_late(stored),
+            _ => ty,
+        }
     }
 
     /// Whether `ty` is a union one of whose members is a type parameter.

@@ -19,6 +19,7 @@ mod literal_types;
 mod loops;
 mod method_arguments;
 mod operand_order;
+mod shared_lists;
 mod subclass_slots;
 mod text_appends;
 mod type_parameter_text;

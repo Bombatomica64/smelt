@@ -67,7 +67,7 @@ pub struct SmeltList<T> {
     id: usize,
     values: ::std::rc::Rc<::std::cell::RefCell<Vec<T>>>,
 }
-impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltList<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().fmt(formatter) } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltList<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().fmt(formatter) } }
 impl<T> Clone for SmeltList<T> { fn clone(&self) -> Self { Self { id: self.id, values: ::std::rc::Rc::clone(&self.values) } } }
 #[allow(dead_code)]
 impl<T> SmeltList<T> {
@@ -78,39 +78,39 @@ impl<T> SmeltList<T> {
     //~ Reuse an existing shared buffer, so a re-wrap keeps aliasing the same array.
     fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Self { Self { id, values } }
     //~ Another handle on this array's shared buffer.
-    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<T>>> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/::std::rc::Rc::clone(&self.values) }
+    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<T>>> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/::std::rc::Rc::clone(&self.values) }
     //~ JS reference identity of this list.
     fn id(&self) -> usize { self.id }
     //~ Borrow the backing storage for reading. The guard lives to the end of the
     //~ enclosing statement; never pair it with `borrow_mut` in one expression.
-    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow() }
+    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, false); } /*@end*/self.values.borrow() }
     //~ Borrow the backing storage for writing, through the shared cell — so this
     //~ takes `&self`, and every other handle on the array observes the write.
-    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { /*@if list_links*/smelt_list_sync(&self.values, true);/*@end*/self.values.borrow_mut() }
+    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() { smelt_list_sync(&self.values, true); } /*@end*/self.values.borrow_mut() }
     //~ The element at `index` looked at in place, or `missing()` past the end.
     //~ The list stays borrowed while the reference lives, exactly as long as the
     //~ copying read `borrow().get(index).cloned()` keeps it borrowed.
-    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> /*@if list_groups*/where T: 'static /*@end*/{ ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     //~ Element count, taking its own short-lived borrow.
-    fn len(&self) -> usize { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
+    fn len(&self) -> usize /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if let Some(count) = smelt_list_count(&self.values) { return count; } /*@end*/self.values.borrow().len() }
     //~ Whether the array holds no elements.
-    fn is_empty(&self) -> bool { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().is_empty() }
+    fn is_empty(&self) -> bool /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if let Some(count) = smelt_list_count(&self.values) { return count == 0; } /*@end*/self.values.borrow().is_empty() }
     // @smelt:if list_walks
     //~ Store the elements a JavaScript sort took out and ordered: they go back
     //~ to the first positions, and what the comparator appended stays after them.
-    fn store_sorted(&self, mut sorted: Vec<T>) { let mut values = self.borrow_mut(); if values.len() > sorted.len() { sorted.extend(values.drain(sorted.len()..)); } *values = sorted; }
+    fn store_sorted(&self, mut sorted: Vec<T>) /*@if list_groups*/where T: 'static /*@end*/{ let mut values = self.borrow_mut(); if values.len() > sorted.len() { sorted.extend(values.drain(sorted.len()..)); } *values = sorted; }
     // @smelt:end
     //~ Replace every element in place, so aliases observe the new contents.
-    fn replace_all(&self, values: Vec<T>) { /*@if list_links*/smelt_list_sync(&self.values, true);/*@end*/*self.values.borrow_mut() = values; }
+    fn replace_all(&self, values: Vec<T>) { /*@if list_groups*/smelt_list_sync(&self.values, true);/*@end*/*self.values.borrow_mut() = values; }
 }
 #[allow(dead_code)]
 impl<T: Clone> SmeltList<T> {
     //~ A JS array copy (`[...a]`, `slice`): same contents, a NEW identity AND a
     //~ new buffer. This is the operation that keeps sharing from over-sharing.
-    fn fresh_copy(&self) -> Self { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/Self::new(self.values.borrow().clone()) }
+    fn fresh_copy(&self) -> Self { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/Self::new(self.values.borrow().clone()) }
     //~ Snapshot the elements. This COPIES unless this is the last handle, so
     //~ mutating the result does not write back.
-    fn into_vec(self) -> Vec<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_vec(self) -> Vec<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     //~ The elements of a NEW array built from this one at its last use
     //~ (`[...a]`, `a.concat(b)`, `a.slice(i)`). They MOVE out when this is the
     //~ only handle on the buffer: no other list, erased view or `unknown[]` link
@@ -120,45 +120,71 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
     //~ `into_owned_vec` with room for `additional` more elements (`[...a, ...b]`
     //~ appends `b`), so neither the reused nor the copied buffer regrows.
-    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     //~ `into_owned_vec` of the `count` elements from `start` (`a.slice(i, j)`):
     //~ the reused buffer keeps just that range, and a shared one copies just it.
-    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> /*@if list_groups*/where T: 'static /*@end*/{ if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } /*@if list_groups*/if smelt_list_refusing(&self.values).is_some() { return self.slice_items(start, count); } /*@end*/self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     //~ Snapshot the elements without consuming the handle.
-    fn to_vec(&self) -> Vec<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
+    fn to_vec(&self) -> Vec<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
-    fn get_index(&self, index: usize) -> Option<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
+    fn get_index(&self, index: usize) -> Option<T> /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if smelt_list_may_link::<T>() { return smelt_list_item(&self.values, index); } /*@end*/self.values.borrow().get(index).cloned() }
     //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
     //~ the end, or extend with holes built by `fill`, which runs only in that case.
-    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
-    // @smelt:if list_links
-    //~ Append one element (JS `arr.push(v)`), keeping a linked `unknown[]`
-    //~ view in step by that one element (`smelt_list_sync`).
-    fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    fn set_index(&self, index: usize, value: T, /*@if list_groups*/mut /*@end*/fill: impl FnMut() -> T) /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if let Some(behind) = smelt_list_refusing(&self.values) { let held = self.len(); if index < held { smelt_list_splice_behind(&behind, index, 1, vec![value]); } else { smelt_list_splice_behind(&behind, held, 0, (held..index).map(|_| fill()).chain(::std::iter::once(value)).collect()); } return; } /*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if list_groups*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    // @smelt:if list_groups
+    //~ Append one element (JS `arr.push(v)`), keeping the views at
+    //~ other element types in step by that one element (`smelt_list_sync`).
+    fn push_item(&self, value: T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, usize::MAX, 0, vec![value]); return; } self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    //~ Take out the last element (JS `arr.pop()`), or the first (`arr.shift()`).
+    //~ One the list cannot hold is taken out too, and then throws.
+    fn take_item(&self, last: bool) -> Option<T> where T: Clone + 'static { let count = self.len(); let index = if last { count.checked_sub(1)? } else if count == 0 { return None } else { 0 }; let item = smelt_list_try_item(&self.values, index); self.drop_item(last); item.unwrap_or_else(|error| smelt_list_throw(error)) }
+    //~ `take_item` whose answer nobody reads, so no element is looked at.
+    fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
+    //~ Put `items` at `index` (JS `arr.unshift(v)`), which reads no element.
+    fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { self.replace_items(index, 0, items); }
+    //~ Put `items` in place of the `delete` elements from `start`, which nobody reads (`arr.fill(v)`, an `arr.splice(..)` whose answer is dropped).
+    fn replace_items(&self, start: usize, delete: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, start, delete, items); return; } self.borrow_mut().splice(start..start + delete, items).for_each(drop); }
+    //~ `replace_items` answering the elements taken out (JS `arr.splice(..)`).
+    //~ One the list cannot hold is taken out too, and then throws.
+    fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let mut taken = Vec::new(); taken.extend((start..start + delete).map(|index| smelt_list_try_item(&self.values, index))); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
+    //~ Copies of the `count` elements from `start` (JS `arr.slice(i, j)`), asking for no other.
+    fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.get_index(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    //~ Reverse the elements in place, reading none.
+    fn reverse_items(&self) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |count| (0..count).rev().collect()); return; } self.borrow_mut().reverse(); }
+    //~ Copy the `count` elements from `start` over those from `target`, as far as the list goes (JS `arr.copyWithin(..)`), reading none.
+    fn copy_items(&self, target: usize, start: usize, count: usize) where T: Clone + 'static {
+        if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |len| (0..len).map(|index| if index >= target && index - target < count { start + (index - target) } else { index }).collect()); return; }
+        let copied = self.slice_items(start, count);
+        for (slot, item) in self.borrow_mut().iter_mut().skip(target).zip(copied) { *slot = item; }
+    }
+    //~ The elements read one at a time (`arr.find(..)`), so one the list cannot hold matters only where it is reached.
+    fn elements(&self) -> SmeltListElements<'_, T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { SmeltListElements::Each(self, (0..self.len()).map(|_| ::std::cell::OnceCell::new()).collect()) } else { SmeltListElements::Whole(self.values.borrow()) } }
+    //~ Set the length (JS `arr.length = n`): cut, or grown with holes built by `fill`.
+    fn set_len(&self, len: usize, mut fill: impl FnMut() -> T) where T: 'static { let count = self.len(); if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, len.min(count), count.saturating_sub(len), (count..len).map(|_| fill()).collect()); return; } self.values.borrow_mut().resize_with(len, fill); smelt_list_mirror(&self.values, usize::MAX); }
     // @smelt:end
     // @smelt:if list_walks
     //~ Each index below the length the walk starts with and the element there
     //~ when its turn comes, `None` once it was removed. Nothing is borrowed
     //~ between two steps, so a callback run for one may write the list.
-    fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ { (0..self.len()).map(|index| (index, self.get_index(index))) }
+    fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ /*@if list_groups*/where T: 'static /*@end*/{ (0..self.len()).map(|index| (index, self.get_index(index))) }
     //~ `visit_slots` without the removed elements: what a JavaScript array method
     //~ (`xs.filter(f)`) calls its callback for.
-    fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ { self.visit_slots().filter_map(|(index, slot)| slot.map(|item| (index, item))) }
+    fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ /*@if list_groups*/where T: 'static /*@end*/{ self.visit_slots().filter_map(|(index, slot)| slot.map(|item| (index, item))) }
     //~ The elements as an iterator over the list reads them (`Array.from(xs, f)`,
     //~ Python's `map`): it ends at the first index with no element, so it reaches
     //~ one added meanwhile.
-    fn iterate_entries(&self) -> impl Iterator<Item = (usize, T)> + '_ { (0..).map_while(|index| self.get_index(index).map(|item| (index, item))) }
+    fn iterate_entries(&self) -> impl Iterator<Item = (usize, T)> + '_ /*@if list_groups*/where T: 'static /*@end*/{ (0..).map_while(|index| self.get_index(index).map(|item| (index, item))) }
     // @smelt:end
     //~ Iterate a snapshot of the elements, so the buffer is not borrowed across the loop body.
-    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
 impl<T> ::std::iter::FromIterator<T> for SmeltList<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { Self::new(iter.into_iter().collect()) } }
 impl<T: Clone> IntoIterator for SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() } }
-impl<T: Clone> IntoIterator for &SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() } }
-impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { /*@if list_links*/smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);/*@end*/*self.values.borrow() == *other.values.borrow() } }
+impl<T: Clone> IntoIterator for &SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() } }
+impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { /*@if list_groups*/smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);/*@end*/*self.values.borrow() == *other.values.borrow() } }
 impl<T: PartialEq> Eq for SmeltList<T> {}
-impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().hash(state); } }
+impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().hash(state); } }
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 

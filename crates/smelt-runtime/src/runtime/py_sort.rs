@@ -52,18 +52,18 @@ fn smelt_py_sort_by_key<T: Clone, K: Clone>(
 /// to is reported as modified after the sorted items are back. They are also
 /// put back when the key raises.
 #[allow(dead_code)]
-fn smelt_py_sort_list_by_key<T: Clone, K: Clone>(
+fn smelt_py_sort_list_by_key<T: Clone/*@if list_groups*/ + 'static/*@end*/, K: Clone>(
     list: &SmeltList<T>,
     reverse: bool,
     key: impl FnMut(&T) -> K,
     lt: impl FnMut(&K, &K) -> bool,
 ) -> bool {
     /// The items taken out of the list, stored back when the sort ends.
-    struct Taken<'a, T> {
+    struct Taken<'a, T/*@if list_groups*/: 'static/*@end*/> {
         list: &'a SmeltList<T>,
         items: Vec<T>,
     }
-    impl<T> Drop for Taken<'_, T> {
+    impl<T/*@if list_groups*/: 'static/*@end*/> Drop for Taken<'_, T> {
         fn drop(&mut self) {
             *self.list.borrow_mut() = ::std::mem::take(&mut self.items);
         }

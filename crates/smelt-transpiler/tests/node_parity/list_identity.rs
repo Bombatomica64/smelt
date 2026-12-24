@@ -47,7 +47,7 @@ fn erased_generic_list_foreign_value_throws() -> TestResult {
         &project,
         "erased_generic_list_foreign_value",
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        "erased side 3\ntyped side threw true Smelt list cast: expected number, got string\n",
+        "erased side 3\ntyped length 3\ntyped side threw true Smelt list cast: expected number, got string\n",
     )
 }
 
@@ -61,7 +61,7 @@ fn erased_generic_list_foreign_value_throws() -> TestResult {
 #[test]
 fn list_read_in_try() -> TestResult {
     let program = verified_program("list_read_in_try", &[])?;
-    for expected in ["match smelt_list_check(&xs)", "items: SmeltList<f64>"] {
+    for expected in ["match smelt_list_check", "items: SmeltList<f64>"] {
         ensure(
             program.contains(expected),
             format!("expected `{expected}` in the generated program:\n{program}"),
@@ -74,45 +74,43 @@ fn list_read_in_try() -> TestResult {
 }
 
 /// The same documented divergence as `erased_generic_list_foreign_value_throws`,
-/// for every kind of read: Node keeps the string and goes on, Smelt throws, and
-/// the `try` the read stands in catches it. A list that is only compared,
-/// inspected for its kind or stored is not read, so nothing throws.
+/// for every kind of read that meets the string: Node keeps it and goes on,
+/// Smelt throws, and the `try` the read stands in catches it. A read of another
+/// element, the length and a write do not meet it and are as in Node, and so is
+/// a list that is only compared, inspected for its kind or stored.
 #[test]
 fn list_foreign_read_in_try() -> TestResult {
     let (_, project) = build_fixture("list_foreign_read_in_try", &[])?;
-    let caught = [
-        "index",
-        "length",
-        "cell",
-        "optional index",
-        "optional length",
-        "destructure",
-        "spread",
-        "spread call",
-        "for of",
-        "entries",
-        "map",
-        "set",
-        "sort",
-        "push",
-        "pop",
-        "condition",
-        "template",
-        "nested join",
-        "nested string",
-        "nested flat",
-        "json",
-        "clone",
-        "field",
-        "undefined at null",
-    ]
-    .map(|read| format!("{read} caught\n"))
-    .concat();
     run_in_zone(
         &project,
         "list_foreign_read_in_try",
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        &format!("{caught}identity kept true object true false\nstored kept 2\n"),
+        "index read true\n\
+         length read 2\n\
+         cell read true\n\
+         optional index read true\n\
+         optional length read 2\n\
+         destructure caught\n\
+         spread caught\n\
+         spread call caught\n\
+         for of caught\n\
+         entries caught\n\
+         map caught\n\
+         set caught\n\
+         sort caught\n\
+         push read\n\
+         pop caught\n\
+         condition read\n\
+         template caught\n\
+         nested join caught\n\
+         nested string caught\n\
+         nested flat caught\n\
+         json caught\n\
+         clone caught\n\
+         field read 2\n\
+         undefined at null read 3\n\
+         identity kept true object true false\n\
+         stored kept 2\n",
     )
 }
 

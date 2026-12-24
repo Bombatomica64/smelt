@@ -323,7 +323,7 @@ impl FunctionEmitter<'_> {
                         self.place_ty(place)?,
                         target,
                         callee_emission_scope,
-                    )
+                    )?
                 {
                     return self.place_expr(place);
                 }
@@ -365,19 +365,11 @@ impl FunctionEmitter<'_> {
                     // callee mutate it in place.
                     self.place_expr(place)?
                 } else {
-                    // HAZARD (unfixed): a coercion that has to change the
-                    // element representation collects into a fresh backing
-                    // store, so the callee mutates a temporary and the caller's
-                    // container is left untouched. The pairs that only LOOKED
-                    // like a conversion are handled by the alias arm above;
-                    // what reaches here is a genuine representation change
-                    // (`SmeltList<f64>` into an erased-element parameter --
-                    // three such call sites exist in the es-toolkit corpus).
-                    // Refusing the emit aborts the whole crate, and carrying the
-                    // mutation back needs the temporary-plus-write-back channel
-                    // `mut_list_call::mut_list_adapter_arg` has and this
-                    // single-expression seam does not, so the hazard is named
-                    // here rather than papered over.
+                    // Another element type: the callee gets a view of the
+                    // caller's array (`crate::list_links`), and its writes are
+                    // the caller's. An element with no way back has no view,
+                    // so the callee writes a converted copy there; only
+                    // `mut_list_call::mut_list_adapter_arg` writes one back.
                     self.value_at_type(operand, target)?
                 }
             }
@@ -456,21 +448,26 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a list of type `arg_ty` reaches a `&mut` parameter of type
-    /// `target` as its linked erased view (`crate::list_links`). The view is a
-    /// list of its own that shares the caller's elements, so a reference this
-    /// function was handed is not passed on: it has the other element type.
+    /// `target` as a view at another element type (`crate::list_links`). The
+    /// view is a list of its own that shares the caller's elements, so a
+    /// reference this function was handed is not passed on.
     fn links_mutable_argument(
         &self,
         arg_ty: TypeId,
         target: TypeId,
         callee_emission_scope: Option<&HashSet<Symbol>>,
-    ) -> bool {
+    ) -> Result<bool, EmitError> {
         // A type parameter the callee emits is bound by the argument itself.
         if callee_emission_scope.is_some_and(|scope| self.type_mentions_any(target, scope)) {
-            return false;
+            return Ok(false);
         }
-        matches!(self.mir.types.get(arg_ty), Some(Type::List(item))
-            if self.links_list_to_unknown(*item, target, &self.render_scope()))
+        let Some(Type::List(item)) = self.mir.types.get(arg_ty) else {
+            return Ok(false);
+        };
+        Ok(
+            self.links_list_to_unknown(*item, target, &self.render_scope())
+                || !self.same_rust_repr(arg_ty, target)? && self.list_fits(arg_ty, target)?,
+        )
     }
 
     /// Whether a `&mut` list argument and the callee's list parameter are the

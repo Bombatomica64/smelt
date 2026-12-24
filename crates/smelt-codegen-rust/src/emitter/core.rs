@@ -43,7 +43,7 @@ impl<'mir> FunctionEmitter<'mir> {
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
             code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
             vec_list_locals: context
-                .frame_owned_lists(mir, function.id)
+                .frame_owned_lists(mir, smelt_mir::BodyKey::Function(function.id))
                 .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)

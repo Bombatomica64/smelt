@@ -1084,12 +1084,13 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)"))))
+                Ok(erased_to_list_expr(text, None, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)"))))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
+                    self.narrowed_link(*item)?.as_ref(),
                     &RustExpr::path("smelt_ch"),
                 ))
             }
@@ -1099,6 +1100,7 @@ impl FunctionEmitter<'_> {
                     Some(
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
+                    None,
                     &RustExpr::chain("smelt_ch.to_string()"),
                 ))
             }
@@ -1121,7 +1123,8 @@ impl FunctionEmitter<'_> {
                         scope,
                     )?,
                 };
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text));
+                let link = self.narrowed_link(*item)?;
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), link.as_ref(), &char_text));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {

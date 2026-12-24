@@ -10,9 +10,13 @@
 //!
 //! # Which reads
 //!
-//! None, in a program where no list has erased elements: only a list seen as
-//! `unknown[]` or as a generic's `T[]` can be given a foreign value
-//! ([`has_erased_lists`]).
+//! Those of a list another name of the array can give a foreign value
+//! ([`ForeignWriters`]): any typed list, in a program with lists of erased
+//! elements (`unknown[]`, a generic's `T[]`), and one whose element type meets
+//! another at some slot (`Dog[]` at `Animal[]`). A program with neither has no
+//! check. A read of one element finds only what is there, so it is checked at
+//! its index, and leaves the rest of the list unsettled; the length is right
+//! whatever the elements are.
 //!
 //! A use needs a check when the list may hold a write its typed side has not
 //! taken. Typed code cannot write a foreign value, so a list stays *settled*
@@ -29,6 +33,10 @@
 //! once per iteration.
 //!
 //! A use inside a call needs nothing: the attempt around the call catches it.
+//! An operation that hands the elements to code one at a time (`xs.find(..)`,
+//! `xs.slice(0, 1)`) throws only where it reaches the foreign value, so it is
+//! made such a call as well, and one that hands none over (`xs.reverse()`, a
+//! search for a value of the list's own element type) needs nothing.
 //! An operation that looks inside a value (`rows.join()`, `JSON.stringify(box)`)
 //! can meet a foreign value in a list no place names, so inside a `try` it is
 //! made such a call itself.
@@ -43,9 +51,11 @@ use crate::list_escape::{
     rvalue_value_uses,
 };
 use crate::{
-    BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalKind, Mir, Operand,
-    Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Constant, ExceptionHandler, IndexBounds, LocalDecl, LocalId,
+    LocalKind, Mir, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
+
+use crate::value_flow::{ListElementPairs, RecordTypes, for_each_typed_flow};
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
@@ -80,6 +90,33 @@ impl ListPlace {
     }
 }
 
+/// What a use reads of a list: a place of its own for one element, which finds
+/// a foreign value only there, or the whole list.
+#[derive(Debug, Clone, PartialEq)]
+struct ListUse {
+    /// The list.
+    list: ListPlace,
+    /// The element, as the place `list[index]`; the whole list without it.
+    element: Option<Place>,
+}
+
+impl ListUse {
+    /// The use of all of `list`.
+    const fn whole(list: ListPlace) -> Self {
+        Self {
+            list,
+            element: None,
+        }
+    }
+
+    /// The operand its check reads.
+    fn operand(&self) -> Operand {
+        self.element
+            .clone()
+            .map_or_else(|| self.list.operand(), Operand::Copy)
+    }
+}
+
 /// The lists known to hold no write their typed side has not taken.
 type Settled = HashSet<ListPlace>;
 
@@ -94,10 +131,14 @@ pub(in crate::lower) fn check_list_reads(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
-    if facts.handler_marks.values().all(HandlerMarks::is_empty) || !has_erased_lists(mir) {
+    if facts.handler_marks.values().all(HandlerMarks::is_empty) {
         return Ok(());
     }
     let fields = record_fields(mir);
+    let writers = ForeignWriters::of(mir, &fields);
+    if !writers.erased && writers.pairs.is_empty() {
+        return Ok(());
+    }
     let none_ty = mir.types.intern(Type::UNDEFINED);
     let Mir {
         functions,
@@ -136,6 +177,7 @@ pub(in crate::lower) fn check_list_reads(
             locals,
             private: private_lists(locals, blocks),
             fields: &fields,
+            writers: &writers,
         };
         let sites = check_sites(&body, blocks, entry, marks);
         insert_sites(locals, blocks, marks, sites, none_ty).map_err(|message| LowerError {
@@ -144,6 +186,82 @@ pub(in crate::lower) fn check_list_reads(
         })?;
     }
     Ok(())
+}
+
+/// The lists through which a write can leave a value that another name of the
+/// same array, of another element type, cannot hold.
+struct ForeignWriters {
+    /// Whether the program has lists of erased elements ([`has_erased_lists`]):
+    /// every typed list may then be seen as one.
+    erased: bool,
+    /// The typed element types an array is seen at together: the one it is made
+    /// at, and the slot's.
+    pairs: HashSet<(TypeId, TypeId)>,
+}
+
+impl ForeignWriters {
+    /// Read them off the value flows of `mir`.
+    fn of(mir: &Mir, fields: &RecordFields) -> Self {
+        let records = NamedFields { mir, fields };
+        let mut followed = ListElementPairs::default();
+        for_each_typed_flow(mir, &records, true, |_, _, source, slot| {
+            followed.follow(mir, &records, (source, slot));
+        });
+        let mut pairs = followed.into_found();
+        pairs.retain(|(from, to)| {
+            [from, to].into_iter().all(|item| {
+                is_typed_element(&mir.types, *item)
+                    && !matches!(mir.types.get(*item), Some(Type::TypeParam { .. }))
+            })
+        });
+        Self {
+            erased: has_erased_lists(mir),
+            pairs,
+        }
+    }
+
+    /// Whether a list of `item`s may be given a value it cannot hold.
+    fn reach(&self, item: TypeId) -> bool {
+        self.erased || self.is_paired(item)
+    }
+
+    /// Whether a list of `item`s is also seen at another typed element.
+    fn is_paired(&self, item: TypeId) -> bool {
+        self.pairs
+            .iter()
+            .any(|(from, to)| *from == item || *to == item)
+    }
+}
+
+/// [`RecordFields`] as the value flows read them.
+struct NamedFields<'a> {
+    /// The program.
+    mir: &'a Mir,
+    /// Its records' fields.
+    fields: &'a RecordFields,
+}
+
+impl RecordTypes for NamedFields<'_> {
+    fn field(&self, record: Symbol, field: Symbol) -> Option<TypeId> {
+        self.fields.get(&record)?.get(&field).copied()
+    }
+
+    fn property(&self, record: Symbol, key: &str) -> Option<TypeId> {
+        let fields = self.fields.get(&record)?;
+        fields
+            .iter()
+            .find(|(name, _)| {
+                let spelled = self.mir.names.get(**name);
+                spelled.or_else(|| self.mir.symbols.get(**name)) == Some(key)
+            })
+            .map(|(_, ty)| *ty)
+    }
+
+    fn fields(&self, record: Symbol) -> Vec<(Symbol, TypeId)> {
+        self.fields.get(&record).map_or_else(Vec::new, |fields| {
+            fields.iter().map(|(name, ty)| (*name, *ty)).collect()
+        })
+    }
 }
 
 /// Whether some value of the program is, or holds, a list whose elements may be
@@ -337,6 +455,8 @@ struct ListUses<'a> {
     private: HashSet<LocalId>,
     /// The fields of the program's records.
     fields: &'a RecordFields,
+    /// Who can leave a foreign value in a list.
+    writers: &'a ForeignWriters,
 }
 
 impl ListUses<'_> {
@@ -366,7 +486,8 @@ impl ListUses<'_> {
     fn is_checked(&self, place: ListPlace) -> bool {
         let typed = matches!(
             self.place_ty(place).and_then(|ty| self.types.get(ty)),
-            Some(Type::List(item)) if is_typed_element(self.types, *item)
+            Some(Type::List(item))
+                if is_typed_element(self.types, *item) && self.writers.reach(*item)
         );
         typed && !matches!(place, ListPlace::Local(local) if self.private.contains(&local))
     }
@@ -411,7 +532,11 @@ impl ListUses<'_> {
             return false;
         }
         match self.types.get(ty) {
-            Some(Type::List(item)) if is_typed_element(self.types, *item) => true,
+            Some(Type::List(item))
+                if is_typed_element(self.types, *item) && self.writers.reach(*item) =>
+            {
+                true
+            }
             Some(Type::Function(_)) | None => false,
             Some(Type::Class { name, .. }) => self.fields.get(name).is_some_and(|fields| {
                 fields
@@ -424,40 +549,102 @@ impl ListUses<'_> {
         }
     }
 
-    /// The lists `statement` uses the elements of, in reading order.
-    fn used_by_statement(&self, statement: &Statement) -> Vec<ListPlace> {
-        let mut used = Vec::new();
-        if let Statement::AssignPlace {
-            place: Place::Index { base, .. },
-            ..
-        } = statement
+    /// Whether `statement` hands code single elements of a list that may hold
+    /// a foreign value, which throws only where it is reached: one taken out
+    /// and handed on (`xs.pop()`, `xs.shift()`, `xs.splice(..)`), which `read`
+    /// says of a local, the ones a callback is called with, or a range. The
+    /// statement itself then gets the unwind edge.
+    fn meets_foreign(
+        &self,
+        statement: &Statement,
+        settled: &Settled,
+        read: &impl Fn(LocalId) -> bool,
+    ) -> bool {
+        let Statement::Assign { dest, value } = statement else {
+            return false;
+        };
+        let (list, taken) = if let Rvalue::ListPop { list, .. }
+        | Rvalue::ListShift { list }
+        | Rvalue::ListSplice {
+            list, mutate: true, ..
+        } = value
         {
-            used.push(ListPlace::Local(*base));
-        }
+            (list, true)
+        } else if let Some(list) = walked_list(value) {
+            (list, false)
+        } else {
+            return false;
+        };
+        list.place()
+            .and_then(ListPlace::of)
+            .is_some_and(|place| self.is_checked(place) && !settled.contains(&place))
+            && (!taken || read(*dest))
+    }
+
+    /// What `statement` reads of lists, in reading order. The length alone is
+    /// no read: it is right whatever the elements are.
+    fn used_by_statement(&self, statement: &Statement) -> Vec<ListUse> {
+        let mut used = Vec::new();
         statement.reads(|read| {
             if let Read::Operand(operand) = read {
                 indexed_lists(operand, &mut used);
             }
         });
         if let Some(value) = statement.value() {
+            used.extend(optional_element(value));
             used.extend(
                 element_operands(value)
                     .into_iter()
+                    .filter(|operand| !self.searches_own_kind(value, operand))
                     .filter_map(Operand::place)
-                    .filter_map(ListPlace::of),
+                    .filter_map(ListPlace::of)
+                    .map(ListUse::whole),
             );
         }
-        used.retain(|place| self.is_checked(*place));
+        used.retain(|found| self.is_checked(found.list));
         used
     }
 
-    /// The lists `block` uses whenever it runs, before it does anything a
+    /// Whether `value` searches the list `list` for a value of its own element
+    /// type, which no foreign value is.
+    fn searches_own_kind(&self, value: &Rvalue, list: &Operand) -> bool {
+        let (Rvalue::ListContains {
+            list: searched,
+            item,
+        }
+        | Rvalue::ListSearch {
+            list: searched,
+            item,
+            ..
+        }) = value
+        else {
+            return false;
+        };
+        let element_of = |place: ListPlace| match self.types.get(self.place_ty(place)?) {
+            Some(Type::List(element)) => Some(self.present(*element)),
+            _ => None,
+        };
+        let needle = match item.place() {
+            None => return true,
+            Some(Place::Index { base, .. }) => element_of(ListPlace::Local(*base)),
+            Some(place) => ListPlace::of(place).and_then(|whole| self.place_ty(whole)),
+        };
+        std::ptr::eq(searched, list)
+            && needle.is_some()
+            && needle
+                == searched
+                    .place()
+                    .and_then(ListPlace::of)
+                    .and_then(element_of)
+    }
+
+    /// The lists `block` uses whole whenever it runs, before it does anything a
     /// `catch` could tell from the use having thrown first.
     fn used_first(&self, block: &BasicBlock) -> Vec<ListPlace> {
         let mut used: Vec<ListPlace> = Vec::new();
         let mut defined: HashSet<LocalId> = HashSet::new();
-        let mut add = |places: Vec<ListPlace>, written: &HashSet<LocalId>| {
-            for place in places {
+        let mut add = |uses: Vec<ListUse>, written: &HashSet<LocalId>| {
+            for place in whole_lists(uses) {
                 let (ListPlace::Local(base) | ListPlace::Field(base, _)) = place;
                 if !written.contains(&base) && !used.contains(&place) {
                     used.push(place);
@@ -471,6 +658,7 @@ impl ListUses<'_> {
                     .get(dest.index())
                     .is_some_and(|local| matches!(local.kind, LocalKind::Temp))
             }) && !self.looks_inside(statement)
+                && statement.value().and_then(walked_list).is_none()
                 && !self.may_unsettle(statement)
                 && statement.value().is_some_and(|value| {
                     rvalue_value_uses(value)
@@ -488,8 +676,8 @@ impl ListUses<'_> {
         used
     }
 
-    /// The lists `terminator` uses the elements of, outside a call.
-    fn used_by_terminator(&self, terminator: &Terminator) -> Vec<ListPlace> {
+    /// What `terminator` reads of lists, outside a call.
+    fn used_by_terminator(&self, terminator: &Terminator) -> Vec<ListUse> {
         let mut used = Vec::new();
         match terminator {
             Terminator::Switch { cond: operand, .. }
@@ -500,7 +688,7 @@ impl ListUses<'_> {
             | Terminator::Throw(operand) => indexed_lists(operand, &mut used),
             Terminator::Goto(_) | Terminator::Call { .. } | Terminator::Await { .. } => {}
         }
-        used.retain(|place| self.is_checked(*place));
+        used.retain(|found| self.is_checked(found.list));
         used
     }
 
@@ -529,7 +717,9 @@ impl ListUses<'_> {
             .place_ty(ListPlace::Local(local))
             .and_then(|ty| self.types.get(ty))
         {
-            Some(Type::List(item)) => !is_typed_element(self.types, *item),
+            Some(Type::List(item)) => {
+                !is_typed_element(self.types, *item) || self.writers.is_paired(*item)
+            }
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) | None => true,
             Some(_) => false,
         }
@@ -537,7 +727,7 @@ impl ListUses<'_> {
 
     /// Runs `statement` over the settled lists.
     fn step(&self, statement: &Statement, settled: &mut Settled) {
-        settled.extend(self.used_by_statement(statement));
+        settled.extend(whole_lists(self.used_by_statement(statement)));
         if self.may_unsettle(statement) {
             settled.clear();
         }
@@ -569,17 +759,54 @@ impl ListUses<'_> {
     }
 }
 
-/// Adds the list `operand` reads an element of, and those its index reads.
-fn indexed_lists(operand: &Operand, used: &mut Vec<ListPlace>) {
-    if let Some(Place::Index { base, index, .. }) = operand.place() {
-        used.push(ListPlace::Local(*base));
+/// The lists of `uses` that are read whole.
+fn whole_lists(uses: Vec<ListUse>) -> impl Iterator<Item = ListPlace> {
+    uses.into_iter()
+        .filter(|found| found.element.is_none())
+        .map(|found| found.list)
+}
+
+/// Adds the elements the index of `operand` reads, then the one it reads.
+fn indexed_lists(operand: &Operand, used: &mut Vec<ListUse>) {
+    if let Some(place @ Place::Index { base, index, .. }) = operand.place() {
         indexed_lists(index, used);
+        used.push(ListUse {
+            list: ListPlace::Local(*base),
+            element: Some(place.clone()),
+        });
     }
 }
 
-/// The operands whose elements (or length) `value` looks at or changes. One it
-/// only compares by identity, tests the kind of, stores or hands on keeps its
-/// elements unread.
+/// The element `xs?.[index]` reads, when `xs` is a local.
+fn optional_element(value: &Rvalue) -> Option<ListUse> {
+    let Rvalue::OptionalIndex {
+        receiver,
+        index,
+        from_end,
+    } = value
+    else {
+        return None;
+    };
+    let base = receiver.local()?;
+    Some(ListUse {
+        list: ListPlace::Local(base),
+        element: Some(Place::Index {
+            base,
+            index: Box::new(index.clone()),
+            negative: if *from_end {
+                NegativeIndex::FromEnd
+            } else {
+                NegativeIndex::OutOfRange
+            },
+            bounds: IndexBounds::default(),
+        }),
+    })
+}
+
+/// The operands whose elements `value` looks at. One it only compares by
+/// identity, tests the kind of, stores or hands on keeps its elements unread,
+/// and so does one it adds to or shortens. An element taken out is
+/// [`ListUses::meets_foreign`]'s.
 fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     if matches!(
         value,
@@ -593,7 +820,30 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
             | Rvalue::UnknownIs { .. }
             | Rvalue::UnionArmTest { .. }
             | Rvalue::InstanceOf { .. }
+            | Rvalue::Len { .. }
+            | Rvalue::ListPush { .. }
+            | Rvalue::ListUnshift { .. }
+            | Rvalue::ListInsert { .. }
+            | Rvalue::ListResize { .. }
+            | Rvalue::ListClear { .. }
+            | Rvalue::ListPop { .. }
+            | Rvalue::ListShift { .. }
+            | Rvalue::ListSplice { mutate: true, .. }
+            | Rvalue::ListReverse { .. }
+            | Rvalue::ListFill { .. }
+            | Rvalue::ListCopyWithin { .. }
+            | Rvalue::ListCallback { .. }
+            | Rvalue::ListReduce { .. }
+            | Rvalue::ListSlice { .. }
     ) {
+        return Vec::new();
+    }
+    // `xs == null` asks whether there is a list.
+    if let Rvalue::Binary { lhs, rhs, .. } = value
+        && [lhs, rhs]
+            .iter()
+            .any(|side| matches!(side, Operand::Const(Constant::None | Constant::Undefined)))
+    {
         return Vec::new();
     }
     if let Rvalue::ListContains { list: read, .. }
@@ -604,7 +854,6 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     | Rvalue::ListIterator { list: read, .. }
     | Rvalue::SetUpdate { other: read, .. }
     | Rvalue::DictUpdate { other: read, .. }
-    | Rvalue::OptionalIndex { receiver: read, .. }
     | Rvalue::PrimitiveCast { operand: read, .. } = value
     {
         return vec![read];
@@ -619,6 +868,19 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
         })
         .map(|(operand, _)| operand)
         .collect()
+}
+
+/// The list whose elements `value` hands to code one at a time, each when it
+/// is reached: a callback's, a range's.
+const fn walked_list(value: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::ListCallback { list, .. }
+    | Rvalue::ListReduce { list, .. }
+    | Rvalue::ListSlice { list, .. } = value
+    {
+        Some(list)
+    } else {
+        None
+    }
 }
 
 /// One use to check: before which statement of which block, and which lists.
@@ -636,7 +898,7 @@ struct CheckSite {
 /// What a use of a list needs so that its throw reaches the handler.
 enum CheckNeed {
     /// A check of each of these lists first, in reading order.
-    Settle(Vec<ListPlace>),
+    Settle(Vec<ListUse>),
     /// The statement itself as a call with the handler's unwind edge.
     Guard,
 }
@@ -658,12 +920,24 @@ fn check_sites(
         marks,
     );
     let incoming = settled_at_entry(body, blocks, entry, &edge_checks);
+    let is_read = |local: LocalId| {
+        blocks.iter().any(|block| {
+            let terminator = block.terminator.as_ref();
+            block
+                .statements
+                .iter()
+                .any(|found| found.reads_local(local))
+                || terminator.is_some_and(|found| found.reads_local(local))
+        })
+    };
     let mut sites = Vec::new();
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
         let mut uses: Vec<BlockUse> = Vec::new();
         for (position, statement) in block.statements.iter().enumerate() {
-            let need = if body.looks_inside(statement) {
+            let need = if body.looks_inside(statement)
+                || body.meets_foreign(statement, &settled, &is_read)
+            {
                 Some(CheckNeed::Guard)
             } else {
                 unsettled(body.used_by_statement(statement), &settled)
@@ -689,7 +963,7 @@ fn check_sites(
             sites.push(CheckSite {
                 block: block.id,
                 position: block.statements.len(),
-                need: CheckNeed::Settle(lists.clone()),
+                need: CheckNeed::Settle(lists.iter().copied().map(ListUse::whole).collect()),
                 handler,
             });
         }
@@ -697,15 +971,15 @@ fn check_sites(
     sites
 }
 
-/// The check the lists `used` need where only `settled` ones are safe.
-fn unsettled(used: Vec<ListPlace>, settled: &Settled) -> Option<CheckNeed> {
-    let mut lists: Vec<ListPlace> = Vec::new();
-    for list in used {
-        if !settled.contains(&list) && !lists.contains(&list) {
-            lists.push(list);
+/// The check the uses `used` need where only `settled` lists are safe.
+fn unsettled(used: Vec<ListUse>, settled: &Settled) -> Option<CheckNeed> {
+    let mut checked: Vec<ListUse> = Vec::new();
+    for found in used {
+        if !settled.contains(&found.list) && !checked.contains(&found) {
+            checked.push(found);
         }
     }
-    (!lists.is_empty()).then_some(CheckNeed::Settle(lists))
+    (!checked.is_empty()).then_some(CheckNeed::Settle(checked))
 }
 
 /// The checks to make at the end of a block, before its `goto` to the block
@@ -883,7 +1157,7 @@ fn insert_sites(
         };
         let mut checks = Vec::with_capacity(lists.len());
         for list in lists {
-            let (ListPlace::Local(local) | ListPlace::Field(local, _)) = list;
+            let (ListPlace::Local(local) | ListPlace::Field(local, _)) = list.list;
             let span = locals
                 .get(local.index())
                 .ok_or_else(|| format!("local {} is out of range", local.0))?

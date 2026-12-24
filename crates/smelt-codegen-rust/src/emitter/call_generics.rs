@@ -696,7 +696,7 @@ impl FunctionEmitter<'_> {
             // pins those parameters itself, and the adapter converts the
             // rest (`callback_matches_where_bound`).
             if self.type_mentions_any(*target_ty, own_params)
-                && !self.argument_injects(*target_ty, actual_ty, &bindings)
+                && !self.argument_injects(*target_ty, actual_ty, &bindings)?
                 && !self.enters_generic_union(*target_ty, actual_ty, &bindings)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
@@ -756,12 +756,17 @@ impl FunctionEmitter<'_> {
         declared: TypeId,
         actual: TypeId,
         bindings: &CalleeTypeParamBindings,
-    ) -> bool {
-        crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
-            .is_some_and(|target| {
-                crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
-                    || self.record_fits(actual, target)
-            })
+    ) -> Result<bool, EmitError> {
+        let Some(target) =
+            crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
+        else {
+            return Ok(false);
+        };
+        Ok(
+            crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
+                || self.record_fits(actual, target)
+                || self.list_fits(actual, target)?,
+        )
     }
 
     /// The type a call site renders an argument at, for a callee parameter

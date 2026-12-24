@@ -150,6 +150,7 @@ impl FunctionEmitter<'_> {
             || !self.copy_may_allocate(*item_ty)
             || self.place_reads_through_shared_capture(place)
             || self.local_is_maybe_unbound(*base)?
+            || self.uses_list_group(*item_ty)?
         {
             return Ok(None);
         }
@@ -316,6 +317,7 @@ impl FunctionEmitter<'_> {
             || self.local_is_maybe_unbound(local)?
             || self.local_is_maybe_unbound(list)?
             || self.local_may_be_used_before_assignment(local)?
+            || self.uses_list_group(*item_ty)?
         {
             return Ok(false);
         }

@@ -1,0 +1,18 @@
+wide end 2 2 cat
+erased end 3 last last a
+middle 4 a,cat,last,mid
+push a,b,cat,c 4
+store A,b,cat,c b
+unshift first,A,b,cat,c
+shift first c A,b,cat
+the cat left A,b
+the cat replaced A,b,over
+cut A A
+try 1 a a
+erased q,z
+field 4 a,2,b,3
+grown 3 a,a,a
+in turn 2000 1998 1999
+forward 1 2 2
+handed on 1,2 p,p,p,p,own 1
+starred 5 1,*,*,4,true

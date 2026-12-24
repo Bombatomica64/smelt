@@ -431,8 +431,15 @@ impl FunctionEmitter<'_> {
 
     /// The type a record of type `source` has where it is seen in place as the
     /// record of type `target`: `target`'s record at the source's own type
-    /// arguments for it. `None` when it is not seen so.
+    /// arguments for it. A list of such records is seen as the list of those
+    /// (`crate::list_links`). `None` when it is not seen so.
     pub(super) fn seen_type(&self, source: TypeId, target: TypeId) -> Option<TypeId> {
+        if let (Some(&Type::List(held)), Some(&Type::List(wanted))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        {
+            let item = self.seen_type(held, wanted)?;
+            return Some(self.mir.types.intern_late(Type::List(item)));
+        }
         let (from, to) = self.shape_pair(source, target)?;
         if !self.context.structural_views().converts(from, to) {
             return None;
