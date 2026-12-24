@@ -969,7 +969,7 @@ impl FunctionEmitter<'_> {
         // Reading a value that holds no function is legal; only calling it
         // throws, so the adapter answers a callable that does.
         let default_callback = format!(
-            "{{ let smelt_default_callback: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_default_callback }}"
+            "{{ let smelt_not_callable: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_not_callable }}"
         );
         // A callable OBJECT whose `__smelt_call` is the erasure of a
         // typed callable restores that callable, and the object is then
