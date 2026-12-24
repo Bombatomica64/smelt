@@ -50,18 +50,19 @@ fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
 }
 
 /// An object that TypeScript assigns to an arm, but whose storage has no place
-/// for a property that arm declares, stops with an error that says so: entering
-/// as a copy, it would lose `b.extra = 4` without a word. NOT what Node does
-/// (it prints `{"k":"s","w":"a!","extra":4}`). Making the two types share the
-/// object removes this error and this test.
+/// for a property that arm declares, enters as a copy, as it does alone in a
+/// slot of that arm's type: the callee reads it, and what the callee writes stays
+/// in the copy. NOT what Node does for the write (it prints
+/// `{"k":"s","w":"a!","extra":4}`). Making the two types share the object
+/// removes this test.
 #[test]
-fn an_object_that_would_be_copied_says_so() -> TestResult {
+fn an_object_without_a_place_for_a_property_enters_as_a_copy() -> TestResult {
     let (_, project) = build_fixture("union_arm_would_copy", &[])?;
     run_in_zone(
         &project,
         "union_arm_would_copy",
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        "{\"k\":\"n\",\"v\":1}\nTypeError Smelt union cast: S1 would have to be copied to become N | S2: S1 has no property extra\n",
+        "{\"k\":\"n\",\"v\":1}\n{\"k\":\"s\",\"w\":\"a\"}\n",
     )
 }
 

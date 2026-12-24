@@ -154,3 +154,80 @@ const plain = new Plain();
 const p1 = plainOr(undefined, plain); p1.x += 1;
 const p2 = plainNullish(undefined, plain); p2.x += 1;
 console.log("class", plain.x, JSON.stringify([p1, p2]), p1 === plain, p2 === plain);
+
+// A slot of one declared type takes every operand TypeScript assigns to it, as it
+// takes that operand alone: straight, through a name, and from a union-typed
+// parameter.
+interface Titled { title: string }
+interface Sized { title: string; size?: number }
+interface Counted { title: string; size: number }
+interface Loosely { title: string; size: number | string }
+interface Greets { title: string; hi(): string }
+class Page { size = 4; constructor(public title: string) {} hi(): string { return "hi " + this.title; } }
+const text = (s: Sized): string => `${s.title}:${s.size ?? "-"}`;
+const titled: Titled = { title: "t" };
+const sized: Sized = { title: "s", size: 1 };
+function direct(a: Sized | undefined, b: Titled): Sized { return a ?? b; }
+function directOr(a: Sized | undefined, b: Titled): Sized { return a || b; }
+function directIf(on: boolean, a: Sized, b: Titled): Sized { return on ? a : b; }
+function directAnd(on: Sized | null, b: Titled): Sized | null { return on && b; }
+function directArrow(b: Titled): (a?: Sized) => Sized { return (a) => a ?? b; }
+console.log("slot return", text(direct(undefined, titled)), text(direct(sized, titled)), text(directOr(undefined, titled)), text(directOr(sized, titled)), text(directIf(false, sized, titled)), text(directIf(true, sized, titled)), show(directAnd(sized, titled)), show(directAnd(null, titled)), text(directArrow(titled)()));
+console.log("slot json", JSON.stringify(direct(undefined, { title: "n" })), Object.keys(direct(undefined, titled)).join());
+function named1(a: Sized | undefined, b: Titled): Sized { const x = a ?? b; return x; }
+function named2(a: Sized | undefined, b: Titled): Sized { const x = a || b; return x; }
+function named3(on: boolean, a: Sized, b: Titled): Sized { const x = on ? a : b; return x; }
+function named4(a: Sized | undefined, b: Titled): string { let x = a ?? b; if (x === a) x = b; const l: Sized = x; return text(l); }
+console.log("slot name", text(named1(undefined, titled)), text(named1(sized, titled)), text(named2(undefined, titled)), text(named3(false, sized, titled)), text(named3(true, sized, titled)), named4(sized, titled));
+type Either = Sized | Titled;
+function passed(x: Either): Sized { return x; }
+function argued(x: Either): string { return text(x); }
+function listed(x: Either): Sized[] { return [x, sized]; }
+function stored(x: Either, into: { held: Sized; by: Record<string, Sized> }): void { into.held = x; into.by["k"] = x; }
+function annotated(x: Either): string { const l: Sized = x; return text(l); }
+function asserted(x: Either): string { return text(x as Sized); }
+function narrowed(x: Either | string): Sized { if (typeof x === "string") return { title: x }; return x; }
+function maybe(x: Either | undefined): Sized | undefined { return x; }
+async function later(x: Either): Promise<Sized> { return x; }
+const into: { held: Sized; by: Record<string, Sized> } = { held: sized, by: {} };
+stored(titled, into);
+console.log("slot union", text(passed(titled)), text(passed(sized)), argued(titled), listed(titled).map(text).join(), text(into.held), text(into.by["k"]!), annotated(titled), asserted(titled), text(narrowed(titled)), text(narrowed("own")), show(maybe(titled)), show(maybe(undefined)));
+later(titled).then((l) => console.log("slot promise", text(l)));
+
+// A property at a wider type is the same object there.
+function wideSlot(a: Loosely | undefined, b: Counted): Loosely { return a ?? b; }
+function wideParam(x: Loosely | Counted): Loosely { return x; }
+const counted: Counted = { title: "c", size: 3 };
+const viaSlot = wideSlot(undefined, counted); viaSlot.size = 8;
+console.log("slot wider", counted.size, viaSlot === counted, wideParam(counted) === counted, show(wideParam({ title: "l", size: "big" })));
+
+// A class instance beside an interface: its fields, and its methods.
+function pageSlot(a: Sized | undefined, b: Page): Sized { return a ?? b; }
+function pageParam(x: Sized | Page): Sized { return x; }
+function greetSlot(on: boolean, a: Greets, b: Page): Greets { return on ? a : b; }
+function greetParam(x: Greets | Page): Greets { const y = x; return y; }
+const page = new Page("p");
+class Card { constructor(public title: string) {} hi(): string { return "card " + this.title; } }
+function greetEither(on: boolean, a: Page, b: Card): Greets { const g = on ? a : b; return g; }
+const either = (x: Page | Card): string => { const g: Greets = x; return `${g.title} ${g.hi()}`; };
+console.log("slot classes", greetEither(true, page, new Card("c")).hi(), greetEither(false, page, new Card("c")).hi(), either(page), either(new Card("d")));
+console.log("slot class", text(pageSlot(undefined, page)), text(pageParam(page)), greetSlot(false, page, page).hi(), greetParam(page).hi());
+
+// Neither arm is the slot's type, and a union slot.
+interface Star { k: "star"; title: string }
+interface Dot { k: "dot"; title: string }
+interface AnyShape { k: string; title: string; note?: string }
+interface FullDot { k: "dot"; title: string; note?: string }
+interface FullStar { k: "star"; title: string; note?: string }
+const star: Star = { k: "star", title: "x" };
+const dot: Dot = { k: "dot", title: "y" };
+function shapeSlot(on: boolean, a: Star, b: Dot): AnyShape { const s = on ? a : b; return s; }
+function full(s: FullDot | FullStar): string { return s.k === "dot" ? `dot ${s.title}${s.note ?? ""}` : `star ${s.title}${s.note ?? ""}`; }
+function toFull(s: Star | Dot): string { return full(s); }
+console.log("slot others", show(shapeSlot(true, star, dot)), show(shapeSlot(false, star, dot)), toFull(star), toFull(dot));
+
+// Types that hold themselves.
+interface Leaf { v: number; next?: Leaf | string }
+interface Tree { v: number; next?: Tree | string; tag?: string }
+function tree(x: Leaf | Tree): Tree { return x; }
+console.log("slot recursive", show(tree({ v: 1, next: { v: 2, next: { v: 3, next: "end" } } })));

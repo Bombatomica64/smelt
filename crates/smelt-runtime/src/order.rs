@@ -62,7 +62,6 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_panic_raise"),
     Entry::Item("smelt_throw_absent"),
     Entry::Item("smelt_throw_union_arm"),
-    Entry::Item("smelt_throw_union_copy"),
     Entry::Item("smelt_array_length"),
     Entry::Item("SMELT_DATE_NOW"),
     Entry::Item("SMELT_DATE_TIMEZONE_OFFSET"),

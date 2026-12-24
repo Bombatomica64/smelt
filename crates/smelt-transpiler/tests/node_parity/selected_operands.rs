@@ -16,7 +16,9 @@ fn selected_operands() -> TestResult {
 /// Behaviour, against Node: `??`, `||`, `&&` and `?:` over two declared types,
 /// or one and an object literal, answer the operand's own object. It keeps its
 /// members (none added, dropped or converted), it is `===` to the operand, and
-/// a write through the result reaches it.
+/// a write through the result reaches it. In a slot of one declared type (a
+/// return, an argument, a list element, a field, a `const`) each operand
+/// TypeScript assigns to it runs: straight, through a name, from a union.
 #[test]
 fn selected_records() -> TestResult {
     verified_program("selected_records", &[]).map(drop)
