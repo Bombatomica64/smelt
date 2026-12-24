@@ -180,7 +180,7 @@ impl IntoSmeltUnknown for () {
 //~ A list reachable from itself (`p.friends = [p]`) erases to one cyclic array,
 //~ as JavaScript holds it: the list being erased is registered by id first, so a
 //~ nested visit answers with that array instead of expanding again.
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
+impl<T: IntoSmeltUnknown + Clone/*@if list_groups*/ + 'static/*@end*/> IntoSmeltUnknown for SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown {
     thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltArray>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
     let id = self.id();
     if let Some(array) = SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow().get(&id).cloned()) { return SmeltUnknown::Array(array); }
@@ -211,7 +211,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
 //~ erases as the list it borrows: the same identity-bearing array, each element
 //~ cloned, which building the owned `SmeltArray` does anyway. The twin of the
 //~ `&SmeltUnknown` impl above.
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+impl<T: IntoSmeltUnknown + Clone/*@if list_groups*/ + 'static/*@end*/> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
 
 //~ The explicit boundary adapter for a typed container whose elements the
 //~ emitter erases itself, because an element's erasure is not its storage

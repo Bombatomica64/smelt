@@ -82,7 +82,7 @@ smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
 
 // @smelt:if smelt_list
-impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
+impl<T: SmeltPyRepr/*@if list_groups*/ + 'static/*@end*/> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
 // @smelt:end
 // @smelt:if prim_set
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
@@ -252,7 +252,7 @@ smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
 
 // @smelt:if smelt_list
-impl<T: SmeltPyJson> SmeltPyJson for SmeltList<T> { fn py_json(&self, out: &mut String) { smelt_py_json_items(self.borrow().iter(), out); } }
+impl<T: SmeltPyJson/*@if list_groups*/ + 'static/*@end*/> SmeltPyJson for SmeltList<T> { fn py_json(&self, out: &mut String) { smelt_py_json_items(self.borrow().iter(), out); } }
 // @smelt:end
 
 // @smelt:item-end

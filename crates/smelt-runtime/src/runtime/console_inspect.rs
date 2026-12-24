@@ -420,12 +420,12 @@ smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 1
 
 // @smelt:item impl_SmeltInspect_for_SmeltList when smelt_list
 
-impl<T: SmeltInspect> SmeltInspect for SmeltList<T> {
+impl<T: SmeltInspect/*@if list_groups*/ + 'static/*@end*/> SmeltInspect for SmeltList<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_list_with(self, ctx, depth, &T::smelt_inspect) }
 }
 
 /// A typed array, each element drawn by `inspect`.
-fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+fn smelt_inspect_list_with<T: SmeltInspect/*@if list_groups*/ + 'static/*@end*/>(list: &SmeltList<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
     let values = list.borrow();
     let elements = values.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     //~ Named properties written through an erased view (`(list as any).x = 1`) follow the elements.

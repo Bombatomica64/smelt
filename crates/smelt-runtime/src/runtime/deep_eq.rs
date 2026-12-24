@@ -87,7 +87,7 @@ impl SmeltDeepEq for JsString {
 }
 // @smelt:end
 // @smelt:if smelt_list
-impl<T: SmeltDeepEq> SmeltDeepEq for SmeltList<T> {
+impl<T: SmeltDeepEq/*@if list_groups*/ + 'static/*@end*/> SmeltDeepEq for SmeltList<T> {
     fn smelt_deep_eq(&self, other: &Self, seen: &mut SmeltDeepSeen) -> bool {
         self.len() == other.len() && self.borrow().iter().zip(other.borrow().iter()).all(|(left, right)| left.smelt_deep_eq(right, seen))
     }
