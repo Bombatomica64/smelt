@@ -145,7 +145,9 @@ fn an_erased_value_that_is_no_int32_throws() -> TestResult {
         property("null"),
         "true expected int32, got undefined at Cursor.column".to_owned(),
         property("0.25"),
+        "true expected int32, got 2.5".to_owned(),
         property("2.5"),
+        "true expected int32, got 3.5".to_owned(),
         property("3.5"),
     ];
     run_in_zone(

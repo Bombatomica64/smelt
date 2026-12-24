@@ -95,10 +95,16 @@ impl ModuleBuilder<'_> {
             let Ok(ty) = self.class_field_type(record, field.name) else {
                 return false;
             };
+            // The literal inside first: a dictionary may also be converted to
+            // the record, and would then stay one.
+            let known = found.len();
             let fits = int32_slot(&self.ctx.krate.types, ty).is_some()
-                || (Self::accessor_marker_pairs(body, *part).is_none()
-                    && self.contextual_record_field_assignable(expr_at(body, *part).ty, ty))
-                || self.int32_literal_records(body, *part, ty, found);
+                || self.int32_literal_records(body, *part, ty, found)
+                || {
+                    found.truncate(known);
+                    Self::accessor_marker_pairs(body, *part).is_none()
+                        && self.contextual_record_field_assignable(expr_at(body, *part).ty, ty)
+                };
             if !fits {
                 return false;
             }
