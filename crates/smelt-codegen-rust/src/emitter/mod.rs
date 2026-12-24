@@ -195,6 +195,7 @@ mod numeric;
 mod object_integrity;
 mod operand;
 mod optional_access;
+mod optional_equality;
 mod place;
 mod place_type;
 pub(crate) mod plan;
@@ -255,7 +256,6 @@ mod widened_view;
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
-pub(crate) use core::terminator_successors;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
 pub(crate) use literals::method_mutates_this;
@@ -342,6 +342,8 @@ pub(crate) struct EmitContext {
     /// Every (subclass, ancestor method) pair a `super` call reaches, found
     /// once per crate; see [`Self::super_calls`].
     super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
+    /// The answer of [`Self::initializes_again`].
+    initializes_again: std::cell::OnceCell<bool>,
     /// The generic call whose union-typed result is being converted to its
     /// destination (`FunctionEmitter::call_result_at`): the callee's own
     /// type-parameter arms resolve through its bindings.
@@ -589,6 +591,13 @@ impl EmitContext {
             .get_or_init(|| crate::classes::super_calls(mir, &self.class_layouts))
     }
 
+    /// [`crate::classes::initializes_again`], scanned once.
+    pub(crate) fn initializes_again(&self, mir: &Mir) -> bool {
+        *self
+            .initializes_again
+            .get_or_init(|| crate::classes::initializes_again(mir))
+    }
+
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
         Self::new_with(mir, crate::runtime_demand::GenericsCarrier::Always)
@@ -697,6 +706,7 @@ impl EmitContext {
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
             class_type_names: std::cell::OnceCell::new(),
             super_calls: std::cell::OnceCell::new(),
+            initializes_again: std::cell::OnceCell::new(),
             union_return: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),

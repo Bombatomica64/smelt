@@ -229,6 +229,13 @@ impl Seen {
         }
     }
 
+    /// Whether an object of the record `owner` with the properties `stored` can
+    /// be seen as this: it is this record, at any type arguments, or
+    /// [`Self::holds`] says so.
+    fn shows(&self, types: &TypeInterner, owner: Symbol, stored: &[Property]) -> bool {
+        matches!(self, Self::Record(name, _) if *name == owner) || self.holds(types, stored)
+    }
+
     /// Whether an object with the properties `stored` can be seen as this: it has
     /// every one this declares, at the same type or a narrower one.
     fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
@@ -415,7 +422,7 @@ impl StrayProperties {
                 .filter_map(|held| Some((held, view.property(held)?)))
                 .filter(|(held, wide)| leaves_stray(&self.types, held.ty, *wide))
                 .peekable();
-            if wider.peek().is_none() || !view.holds(&self.types, stored) {
+            if wider.peek().is_none() || !view.shows(&self.types, *name, stored) {
                 continue;
             }
             for (held, wide) in wider {
@@ -487,8 +494,7 @@ impl StrayProperties {
                         .any(|kept| !self.admits(read, *kept))
                 })
             });
-            let own = matches!(view, Seen::Record(name, _) if name == owner);
-            throws && (own || view.holds(&self.types, stored))
+            throws && view.shows(&self.types, *owner, stored)
         })
     }
 

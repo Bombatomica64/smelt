@@ -624,7 +624,7 @@ impl ModuleBuilder<'_> {
                     if self.object_spread_source_erases_to_empty(source_ty)
                         || (!joins_erased
                             && self
-                                .accept_object_spread_source(source_ty, record_ty, spread.span)
+                                .accept_object_spread_source(source_ty, spread.span)
                                 .is_err())
                     {
                         let ty = record_ty.unwrap_or_else(|| {
@@ -654,6 +654,7 @@ impl ModuleBuilder<'_> {
                         record_ty = Some(final_source_ty);
                     } else if self.object_spread_source_needs_unknown_record(final_source_ty) {
                         erased_spread_requires_unknown_record = true;
+                        source = self.inspected_value(body, source);
                     }
                     sources.push(source);
                 }
@@ -736,7 +737,7 @@ impl ModuleBuilder<'_> {
             this.expression_with_hint(&logical.right, body, record_ty)
         })?;
         let source_ty = Self::expr_ty(body, then_expr);
-        self.accept_object_spread_source(source_ty, record_ty, span)?;
+        self.accept_object_spread_source(source_ty, span)?;
         let else_expr = body.push_expr(Expr {
             kind: ExprKind::DictLit(Vec::new()),
             ty: source_ty,
@@ -759,7 +760,9 @@ impl ModuleBuilder<'_> {
         property: &oxc::ast::ast::ObjectProperty<'_>,
         object_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = object_hint?;
+        // A literal is never the absent value of an optional slot: a getter
+        // hinted `number | undefined` for a `number` field fits no record.
+        let hint = self.optional_receiver_inner_type(object_hint?);
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
@@ -791,6 +794,16 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let field_ty = field_ty.ok()?;
+        // A union with an arm that is erased, or that lacks the property, says
+        // nothing of it: the property has its own type.
+        let types = &self.ctx.krate.types;
+        let erased = |ty: smelt_hir::TypeId| types.get(ty) == Some(&Type::Unknown);
+        let answers_erased = erased(field_ty)
+            || matches!(types.get(field_ty), Some(Type::Union(arms)) if arms.iter().any(|arm| erased(*arm)));
+        if answers_erased && matches!(types.get(hint), Some(Type::Union(_))) {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly
@@ -1124,47 +1137,15 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn accept_object_spread_source(
         &mut self,
         source_ty: smelt_hir::TypeId,
-        record_ty: Option<smelt_hir::TypeId>,
         span: oxc::span::Span,
     ) -> Result<(), SmeltError> {
         match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Dict(_, _)) if record_ty.is_none() || record_ty == Some(source_ty) => Ok(()),
-            Some(Type::Dict(source_key, source_value)) => {
-                let Some(record_ty) = record_ty else {
-                    return Ok(());
-                };
-                let Some(Type::Dict(record_key, record_value)) =
-                    self.ctx.krate.types.get(record_ty).cloned()
-                else {
-                    return Ok(());
-                };
-                // A record whose values are the dynamic boundary holds any
-                // source value: `{ ...params }` of a `Record<string, string>`
-                // into an erased record copies the strings. Rejecting it made
-                // the caller replace the source with an EMPTY record, which
-                // silently dropped every copied property (Hono's trie-router
-                // lost a parent node's path params this way).
-                let record_holds_any =
-                    matches!(self.ctx.krate.types.get(record_value), Some(Type::Unknown));
-                if self.map_key_type_compatible(record_key, *source_key)
-                    && (record_value == *source_value
-                        || record_holds_any
-                        || self.numeric_type_compatible(record_value, *source_value)
-                        || self
-                            .non_nullish_type(*source_value)
-                            .is_some_and(|inner| self.numeric_type_compatible(record_value, inner)))
-                {
-                    Ok(())
-                } else {
-                    Err(SmeltError::unsupported(
-                        self.span(span.start, span.end),
-                        "object spread sources must be record, generic object, or unknown values",
-                    ))
-                }
-            }
-            Some(Type::Optional(inner, _)) => {
-                self.accept_object_spread_source(*inner, record_ty, span)
-            }
+            // A record's properties are copied whatever type the result holds
+            // them at: the checker has made sure each value is one of it, and
+            // the copy converts it (`{ ...counts }` of a `Record<string, number>`
+            // at `Record<string, number | string>`).
+            Some(Type::Dict(_, _)) => Ok(()),
+            Some(Type::Optional(inner, _)) => self.accept_object_spread_source(*inner, span),
             Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) => {
                 Ok(())
             }
@@ -1327,8 +1308,12 @@ impl ModuleBuilder<'_> {
     /// `hasMany`). HIR stores literal-typed fields as their primitive, so the
     /// literal values come from the interface's recorded
     /// [`smelt_hir::FieldDecodeFacts`]. A hand port builds the matching
-    /// variant directly; anything other than exactly one fitting arm declines
-    /// and keeps the record path.
+    /// variant directly. A literal that is a value of several arms (`{}` for
+    /// `{ width?: W } | { height?: H }`) is built as the arm declaring the most
+    /// properties, the first of them on a tie: every arm describes it. A
+    /// literal is no instance of a class whose members it has too: beside `A`,
+    /// `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`. No fitting arm
+    /// declines and keeps the record path.
     fn contextual_union_record_literal_member(
         &mut self,
         members: &[smelt_hir::TypeId],
@@ -1349,7 +1334,8 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
-        let mut fitting = Vec::new();
+        let mut fitting: Option<(usize, smelt_hir::TypeId)> = None;
+        let mut classes = Vec::new();
         for member in &flat {
             if !matches!(self.ctx.krate.types.get(*member), Some(Type::Class { .. })) {
                 continue;
@@ -1358,12 +1344,31 @@ impl ModuleBuilder<'_> {
                 && self.record_literal_keys_declared(*member, entries, body)
                 && let Some(fit) = self.contextual_record_literal_member(*member, entries, body)
             {
-                fitting.push(fit);
+                if matches!(self.ctx.krate.types.get(fit), Some(Type::Class { name, .. })
+                    if self.is_program_class(*name))
+                {
+                    classes.push(fit);
+                    continue;
+                }
+                let declared = self.record_property_count(*member);
+                if fitting.is_none_or(|(most, _)| declared > most) {
+                    fitting = Some((declared, fit));
+                }
             }
         }
-        match fitting.as_slice() {
-            [single] => Some(*single),
+        fitting.map(|(_, fit)| fit).or(match classes.as_slice() {
+            [class] => Some(*class),
             _ => None,
+        })
+    }
+
+    /// How many properties the interface `member` declares itself.
+    fn record_property_count(&self, member: smelt_hir::TypeId) -> usize {
+        match self.ctx.krate.types.get(member) {
+            Some(Type::Class { name, .. }) => self
+                .find_interface(*name)
+                .map_or(0, |interface| interface.fields.len()),
+            _ => 0,
         }
     }
 
@@ -1593,8 +1598,37 @@ impl ModuleBuilder<'_> {
         if self.function_value_adapts_generator_to(actual, expected) {
             return true;
         }
-        self.contextual_record_literal_fields(actual).is_some()
-            && self.contextual_record_literal_fields(expected).is_some()
+        self.is_record_beside_dictionary(actual, expected)
+            || self.contextual_record_literal_fields(actual).is_some()
+                && self.contextual_record_literal_fields(expected).is_some()
+    }
+
+    /// Whether a value of one of the two types is the same object at the
+    /// other: a record and a dictionary that holds each of its fields
+    /// (`{ a: number }` and `Record<string, number>`), or lists of them, which
+    /// the backend views as one list (`list_links::shares_elements`).
+    fn is_record_beside_dictionary(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, key, value) = match (types.get(actual), types.get(expected)) {
+            (Some(Type::List(actual)), Some(Type::List(expected))) => {
+                return self.is_record_beside_dictionary(*actual, *expected);
+            }
+            (Some(Type::Class { .. }), Some(Type::Dict(key, value))) => (actual, key, value),
+            (Some(Type::Dict(key, value)), Some(Type::Class { .. })) => (expected, key, value),
+            _ => return false,
+        };
+        matches!(types.get(*key), Some(Type::String))
+            && self
+                .contextual_record_literal_fields(record)
+                .is_some_and(|fields| {
+                    fields.iter().all(|field| {
+                        field.ty == *value || matches!(types.get(*value), Some(Type::Unknown))
+                    })
+                })
     }
 
     /// Collect fields that direct record-literal emission must initialize.

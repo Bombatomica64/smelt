@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14572,
+      "concrete": 14987,
       "generic": 169,
-      "erased": 294
+      "erased": 336
     },
     "reads": {
-      "concrete": 861,
+      "concrete": 866,
       "generic": 6,
       "erased": 17
     },
     "calls": {
-      "concrete": 3996,
+      "concrete": 4059,
       "generic": 41,
-      "erased": 106
+      "erased": 124
     }
   },
   "test_files": [],
@@ -119,6 +119,23 @@
         "concrete": 33,
         "generic": 0,
         "erased": 2
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/any_tuple_keys.py": {
+      "values": {
+        "concrete": 88,
+        "generic": 0,
+        "erased": 42
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 19,
+        "generic": 0,
+        "erased": 18
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/any_values.py": {
@@ -1647,6 +1664,23 @@
       },
       "calls": {
         "concrete": 13,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/tuple_set_members.py": {
+      "values": {
+        "concrete": 327,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 44,
         "generic": 0,
         "erased": 0
       }

@@ -44,6 +44,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Type, TypeId, TypeInterner, UnaryOp};
 
+use crate::flow_graph::FlowGraph;
 use crate::{
     BasicBlock, BlockId, Constant, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, MirBody,
     Operand, Place, Rvalue, Statement, Terminator, int_bools::operand_ty,
@@ -904,39 +905,12 @@ impl Analysis<'_> {
         vec![Some(Value::any()); self.candidates.locals.len()]
     }
 
-    /// Reverse post-order of the blocks reachable from the entry.
-    fn reverse_post_order(&self) -> Vec<usize> {
-        let mut order = Vec::new();
-        let mut visited = vec![false; self.blocks.len()];
-        let mut stack = vec![(self.entry, false)];
-        while let Some((block, expanded)) = stack.pop() {
-            if expanded {
-                order.push(block);
-                continue;
-            }
-            if visited.get(block).copied().unwrap_or(true) {
-                continue;
-            }
-            visited[block] = true;
-            stack.push((block, true));
-            if let Some(terminator) = &self.blocks[block].terminator {
-                for successor in terminator.successors().into_iter().rev() {
-                    let successor = successor.0 as usize;
-                    if visited.get(successor) == Some(&false) {
-                        stack.push((successor, false));
-                    }
-                }
-            }
-        }
-        order.reverse();
-        order
-    }
-
     /// Computes every block's entry state: widened ascending iteration to a
     /// post-fixpoint, then a few descending rounds to recover loop bounds.
     fn solve(&self) -> Vec<State> {
-        let order = self.reverse_post_order();
-        let predecessors = self.predecessors();
+        let graph = FlowGraph::of_terminators(self.blocks, self.entry);
+        let order = graph.reverse_post_order();
+        let predecessors = graph.predecessors();
         let predecessors_of = |block: usize| predecessors.get(block).map_or_default(Vec::as_slice);
         let mut entry_states: Vec<State> = vec![None; self.blocks.len()];
         for round in 0..MAX_ROUNDS {
@@ -977,26 +951,6 @@ impl Analysis<'_> {
             }
         }
         entry_states
-    }
-
-    /// Each block's predecessors along the edges [`Self::edge_states`]
-    /// follows, in ascending order and without repeats.
-    fn predecessors(&self) -> Vec<Vec<usize>> {
-        let mut predecessors = vec![Vec::new(); self.blocks.len()];
-        for (block, data) in self.blocks.iter().enumerate() {
-            let Some(terminator) = &data.terminator else {
-                continue;
-            };
-            for successor in terminator.successors() {
-                if let Some(list) = predecessors.get_mut(successor.index()) {
-                    list.push(block);
-                }
-            }
-        }
-        for list in &mut predecessors {
-            list.dedup();
-        }
-        predecessors
     }
 
     /// Join of every edge state flowing into `block` under `entry_states`.

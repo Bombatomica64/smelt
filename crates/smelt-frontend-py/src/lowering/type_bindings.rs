@@ -260,7 +260,7 @@ impl ModuleBuilder<'_> {
     /// code generator upcasts it to the base's handle, as it does for
     /// `b: Base = Leaf()`). A union is one when each of its arms is, with the
     /// representation the arm already has.
-    fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
+    pub(crate) fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
         if value == target {
             return true;
         }
@@ -273,7 +273,16 @@ impl ModuleBuilder<'_> {
             // declared, as the `float` it equals ([`Self::number_at_slot`]).
             (Some(Type::PyInt), Some(Type::Bool)) | (Some(Type::Float), Some(Type::Bool | Type::PyInt)) => true,
             (Some(Type::Optional(inner, _)), value_ty) => {
-                value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner) || self.has_int_at_float(value, target)
+                value_ty.is_some_and(Type::is_bare_absent)
+                    || self.is_value_of(value, *inner)
+                    || matches!(value_ty, Some(Type::Optional(payload, _))
+                        if self.has_int_at_float(*payload, *inner) && self.is_value_of(*payload, *inner))
+            }
+            // A tuple is one when each of its items is. Asked before the next
+            // arm, which one `int` at a `float` is enough for, whatever the
+            // other items are.
+            (Some(Type::Tuple(slots)), Some(Type::Tuple(items))) => {
+                slots.len() == items.len() && items.iter().zip(slots).all(|(item, slot)| self.is_value_of(*item, *slot))
             }
             _ if self.has_int_at_float(value, target) => true,
             (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
@@ -287,6 +296,20 @@ impl ModuleBuilder<'_> {
             ) => base_args.is_empty() && leaf_args.is_empty() && self.class_extends(*leaf, *base),
             _ => false,
         }
+    }
+
+    /// Whether a value of type `value` equals an item of type `item` exactly
+    /// when the two are the same once converted. An `int` among `float`s is
+    /// not: `2**53 + 1` rounds to a `float` it does not equal.
+    pub(crate) fn is_same_item(&self, value: TypeId, item: TypeId) -> bool {
+        self.is_value_of(value, item) && !self.has_int_at_float(value, item)
+    }
+
+    /// Whether a value of type `needle` can be looked up among items of type
+    /// `item`: it is one, or it is an optional of one, whose `None` is no item.
+    pub(crate) fn is_lookup_of(&self, needle: TypeId, item: TypeId) -> bool {
+        self.is_same_item(needle, item)
+            || matches!(self.ctx.krate.types.get(needle), Some(Type::Optional(inner, _)) if *inner == item)
     }
 
     /// `expr` lowered as a value stored in a container whose items have type

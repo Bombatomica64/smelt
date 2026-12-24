@@ -83,14 +83,13 @@ fn first_of (FuncId(2)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %1 = len copy %0
-    %2 = move %1 == 0
+    %2 = is_empty copy %0
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = "empty"
     goto bb3
   bb2:
-    %3 = primitive_cast_string copy %0[0.0]
+    %3 = primitive_cast_string copy %0[0.0]!inb
     goto bb3
   bb3:
     return move %3

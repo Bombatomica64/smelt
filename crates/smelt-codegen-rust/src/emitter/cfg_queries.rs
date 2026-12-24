@@ -2,7 +2,6 @@
 
 #[cfg(test)]
 use super::core::flow_successors;
-use super::core::terminator_successors;
 use super::*;
 
 impl FunctionEmitter<'_> {
@@ -90,7 +89,8 @@ impl FunctionEmitter<'_> {
             .ok()
             .and_then(|block| block.terminator.as_ref())
             .is_some_and(|terminator| {
-                terminator_successors(terminator)
+                terminator
+                    .successors()
                     .into_iter()
                     .any(|next| self.block_can_reach(next, target, visited))
             })
@@ -123,7 +123,8 @@ impl FunctionEmitter<'_> {
             .ok()
             .and_then(|block| block.terminator.as_ref())
             .is_some_and(|terminator| {
-                terminator_successors(terminator)
+                terminator
+                    .successors()
                     .into_iter()
                     .any(|next| self.block_reaches_within_region(next, target, floor, visited))
             })

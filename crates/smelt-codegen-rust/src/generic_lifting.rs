@@ -744,7 +744,9 @@ fn statement_destination_is_bare(
 )]
 const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
     match rvalue {
-        Rvalue::Len { operand } | Rvalue::FunctionName { operand } => Some(operand),
+        Rvalue::Len { operand }
+        | Rvalue::IsEmpty { operand, .. }
+        | Rvalue::FunctionName { operand } => Some(operand),
         Rvalue::GeneratorDone { result } => Some(result),
         Rvalue::ListPush { list, .. }
         | Rvalue::ListExtend { list, .. }
@@ -793,6 +795,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             | Rvalue::WalkGoesOn { .. }
             | Rvalue::CollectionNext { .. }
             | Rvalue::CheckedCollectionNext { .. }
+            | Rvalue::IsEmpty { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.

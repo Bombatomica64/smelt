@@ -1,0 +1,36 @@
+named t!
+keyed t!
+values t|y
+entries atby
+upper T
+spread t
+fallback t
+forin ty
+widened string t
+named TypeError property 'a' holds 7, which its declared type does not allow
+keyed TypeError property 'a' holds 7, which its declared type does not allow
+values TypeError property 'a' holds 7, which its declared type does not allow
+entries TypeError property 'a' holds 7, which its declared type does not allow
+upper TypeError property 'a' holds 7, which its declared type does not allow
+spread TypeError property 'a' holds 7, which its declared type does not allow
+fallback TypeError property 'a' holds 7, which its declared type does not allow
+forin TypeError property 'a' holds 7, which its declared type does not allow
+widened number 7
+named TypeError property 'a' holds a boolean, which its declared type does not allow
+keyed TypeError property 'a' holds a boolean, which its declared type does not allow
+values TypeError property 'a' holds a boolean, which its declared type does not allow
+entries TypeError property 'a' holds a boolean, which its declared type does not allow
+upper TypeError property 'a' holds a boolean, which its declared type does not allow
+spread TypeError property 'a' holds a boolean, which its declared type does not allow
+fallback TypeError property 'a' holds a boolean, which its declared type does not allow
+forin TypeError property 'a' holds a boolean, which its declared type does not allow
+widened TypeError property 'a' holds a boolean, which its declared type does not allow
+named TypeError property 'a' holds null, which its declared type does not allow
+keyed TypeError property 'a' holds null, which its declared type does not allow
+values TypeError property 'a' holds null, which its declared type does not allow
+entries TypeError property 'a' holds null, which its declared type does not allow
+upper TypeError property 'a' holds null, which its declared type does not allow
+spread TypeError property 'a' holds null, which its declared type does not allow
+fallback TypeError property 'a' holds null, which its declared type does not allow
+forin TypeError property 'a' holds null, which its declared type does not allow
+widened TypeError property 'a' holds null, which its declared type does not allow

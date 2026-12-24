@@ -710,7 +710,7 @@ impl ModuleBuilder<'_> {
             self.walked_iterable(&generator.iter, raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
-        let Some(item_ty) = self.iter_item_type(iter_ty) else {
+        let Some(item_ty) = self.iter_item_type(iter_ty, self.span(generator.iter.range()))? else {
             return Err(SmeltError::unsupported(
                 self.span(generator.iter.range()),
                 "comprehensions can only iterate over a list, set, dict, or string",

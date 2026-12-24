@@ -10,10 +10,10 @@
 //! constructed object's shape is whatever the constructor decided.
 
 use crate::rust::RustExpr;
-use smelt_hir::TypeId;
-use smelt_mir::Operand;
+use smelt_hir::{Type, TypeId};
+use smelt_mir::{Mir, Operand};
 
-use super::{EmitError, FunctionEmitter};
+use super::{EmitContext, EmitError, FunctionEmitter};
 
 impl FunctionEmitter<'_> {
     /// Render JavaScript `new callee(args)` through a function value.
@@ -115,6 +115,92 @@ impl FunctionEmitter<'_> {
             covered.join(","),
             constructor_text = constructor_text.delimited()
         )))
+    }
+
+    /// A class read as a value of type `dest_ty`: a slot of an object type
+    /// whose properties are the class's statics takes a view of the class
+    /// (`crate::structural_views`), any other the runtime constructor object.
+    pub(super) fn class_value_at(
+        &self,
+        class: smelt_hir::Symbol,
+        constructor: Option<&Operand>,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let value = self.class_value(class, constructor)?;
+        let target = match self.mir.types.get(dest_ty) {
+            Some(Type::Unknown) => return Ok(value),
+            Some(Type::Class { name, .. }) => *name,
+            _ => return self.extract_rendered(&value, dest_ty, &self.render_scope()),
+        };
+        if !self
+            .context
+            .structural_views()
+            .views_static_side(class, target)
+        {
+            return self.extract_rendered(&value, dest_ty, &self.render_scope());
+        }
+        let view = format!(
+            "{}({}::of_class())",
+            self.type_rust_name(target)?,
+            crate::structural_views::static_side_name(&self.type_rust_name(class)?)
+        );
+        // The class value the view erases to is one per class, and takes its
+        // constructor from the first read that knows it.
+        Ok(if constructor.is_some() {
+            RustExpr::atom(format!("{{ let _ = {}; {view} }}", value.delimited()))
+        } else {
+            RustExpr::atom(view)
+        })
+    }
+
+    /// The statics of `class` as an object view reaches them
+    /// (`crate::structural_views::static_side_text`), and the class value the
+    /// view erases to.
+    pub(crate) fn static_side(
+        mir: &Mir,
+        context: &EmitContext,
+        class: smelt_hir::Symbol,
+    ) -> Result<(Vec<crate::structural_views::StaticSideField>, String), EmitError> {
+        let host = mir
+            .functions
+            .first()
+            .ok_or_else(|| EmitError::new("a class is viewed in a program without functions"))?;
+        let emitter = FunctionEmitter::new(mir, context, host)?;
+        let found = crate::classes::find_class(mir, class)
+            .ok_or_else(|| EmitError::new("a class viewed as an object is not declared"))?;
+        let mut statics = Vec::new();
+        let stored = RustExpr::path("smelt_stored");
+        for field in &found.static_fields {
+            let (read, store) = if field.inherited.is_some() {
+                let Some((read, store)) = crate::classes::inherited_static_read_text(
+                    mir, context, field,
+                )
+                .zip(crate::classes::inherited_static_write_text(
+                    mir,
+                    context,
+                    field,
+                    "smelt_stored",
+                )) else {
+                    continue;
+                };
+                (read, format!("let _ = {store}"))
+            } else if let Some(global) = field.global {
+                (
+                    emitter.global_get_expr(global)?.delimited().to_owned(),
+                    emitter.global_store_text(global, &stored),
+                )
+            } else {
+                continue;
+            };
+            statics.push(crate::structural_views::StaticSideField {
+                name: field.name,
+                ty: field.ty,
+                read,
+                store,
+            });
+        }
+        let erased = emitter.class_value(class, None)?.delimited().to_owned();
+        Ok((statics, erased))
     }
 
     /// The static-field entries of a class value, besides its methods.

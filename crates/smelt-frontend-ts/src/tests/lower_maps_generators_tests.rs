@@ -1716,8 +1716,8 @@ it("checks", () => {
     Ok(())
 }
 
-/// An async call's result is a `Promise`, so the assertion holds statically: the
-/// failure branch's condition folds to `false`, not `true`.
+/// An async call's result is a `Promise`. The test keeps the call, which runs in
+/// JavaScript too, and the emitter answers it by the type.
 #[test]
 fn a_future_is_an_instance_of_promise() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -1728,13 +1728,19 @@ export function check(): boolean { return run() instanceof Promise; }
 "),
         &mut ctx,
     )?;
-    ensure!(
-        ctx.krate
-            .bodies
-            .iter()
-            .flat_map(|body| &body.exprs)
-            .any(|expr| matches!(expr.kind, ExprKind::Literal(Literal::Bool(true))))
-    );
+    let tests_a_future = ctx.krate.bodies.iter().any(|body| {
+        body.exprs.iter().any(|expr| {
+            let ExprKind::InstanceOf { value, .. } = expr.kind else {
+                return false;
+            };
+            let operand = usize::try_from(value.0)
+                .ok()
+                .and_then(|index| body.exprs.get(index));
+            let tested = operand.map(|held| held.ty);
+            tested.is_some_and(|ty| matches!(ctx.krate.types.get(ty), Some(Type::Future(_))))
+        })
+    });
+    ensure!(tests_a_future);
     Ok(())
 }
 

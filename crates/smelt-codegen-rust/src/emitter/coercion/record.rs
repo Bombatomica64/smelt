@@ -788,6 +788,8 @@ pub(crate) fn record_field_from_unknown_expr(
 /// callable itself, so the interface's own type parameters need no
 /// rendering), erases the result with `IntoSmeltUnknown`, and registers the
 /// typed callable as its origin so converting back yields that same callable.
+/// The adapter is linked to that callable: the two are one JavaScript function,
+/// so `===` and a deep comparison through the view find them equal.
 ///
 /// A parameter the rendered signature borrows (`&T`) gets a reference to the
 /// converted value. Declined: rest, async and mutable-parameter signatures, an
@@ -873,7 +875,7 @@ pub(crate) fn erased_function_field_expr(
     };
     let adapter = |callable: &str| {
         format!(
-            "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {returned}); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
+            "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {returned}); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
         )
     };
     Some(if optional {
