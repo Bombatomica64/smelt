@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: e045888f7d9c368b898d44bbc8adab0045e4f3f1
+          ref: 80f9ddb3c04ca3283004146d41b3b8a51bc64e4c
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
