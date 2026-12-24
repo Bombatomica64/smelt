@@ -3,6 +3,7 @@
 //! its cell, a cast back checks the cell's concrete record, and a property of
 //! a view target is read and written through its trait's accessors.
 
+use super::function_name::signature_length;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::Absence;
@@ -520,10 +521,11 @@ impl FunctionEmitter<'_> {
         let Some(own_args) = self.natural_arguments(source, *to) else {
             return Ok(None);
         };
-        let natural = self.rendered_type(self.type_id(Type::Class {
+        let own_record = self.type_id(Type::Class {
             name: *to,
             args: own_args.clone(),
-        })?)?;
+        })?;
+        let natural = self.rendered_type(own_record)?;
         let wanted = Self::type_text_for_with_scoped_type_params(
             self.mir,
             self.context,
@@ -553,10 +555,12 @@ impl FunctionEmitter<'_> {
             )?
         };
         let handle = wanted.replacen('<', "::<", 1);
-        if !own_args
-            .iter()
-            .chain(args)
-            .any(|arg| mentions_null(self.mir, *arg))
+        let callables = crate::view_retarget::callable_properties(self.mir, *to);
+        if callables.is_empty()
+            && !own_args
+                .iter()
+                .chain(args)
+                .any(|arg| mentions_null(self.mir, *arg))
         {
             return Ok(Some(RustExpr::atom(format!(
                 "{handle}::smelt_retarget({own})"
@@ -570,11 +574,102 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
         };
+        let of_callables = callables
+            .into_iter()
+            .map(|property| {
+                self.callable_conversions(property, (own_record, target), (&own_args, args), &scope)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let conversions = if of_callables.is_empty() {
+            String::new()
+        } else {
+            format!(", ({},)", of_callables.join(", "))
+        };
         Ok(Some(RustExpr::atom(format!(
-            "{handle}::smelt_retarget_as({own}, {}, {})",
+            "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
             codecs(&own_args)?,
             codecs(args)?
         ))))
+    }
+
+    /// The conversions of the function property `field`, declared at
+    /// `declared`: from the record `held` stores it at to the one `wanted`
+    /// does, and back.
+    ///
+    /// Each record type is one generic record at the type arguments beside it.
+    fn callable_conversions(
+        &self,
+        (field, declared): (Symbol, TypeId),
+        (held, wanted): (TypeId, TypeId),
+        (held_args, wanted_args): (&[TypeId], &[TypeId]),
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(wanted) else {
+            return Err(EmitError::new("a view's target is no record"));
+        };
+        let params = crate::structural_views::record_type_params(self.mir, *name);
+        let at = |args: &[TypeId]| {
+            let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+            for (param, arg) in params.iter().zip(args) {
+                bindings.state(*param, *arg);
+            }
+            crate::generic_bindings::substituted_type_id_interning(self.mir, declared, &bindings)
+                .ok_or_else(|| EmitError::new("a function property has no type at its record's"))
+        };
+        let own = (held, at(held_args)?);
+        let seen = (wanted, at(wanted_args)?);
+        // A slot holds its callable at the declared ABI (`record_slot_abi`).
+        let between = |from: (TypeId, TypeId), to: (TypeId, TypeId)| {
+            let read =
+                self.slot_read_at_substituted_abi(RustExpr::path("smelt_value"), from.0, field)?;
+            let converted = self.rendered_at_type(&read, from.1, to.1, scope)?;
+            let stored = self.slot_write_at_declared_abi(converted, to.0, field)?;
+            self.same_function(stored, from.1, to.1)
+        };
+        Ok(format!(
+            "(|smelt_value| {}, |smelt_value| {})",
+            between(own, seen)?.delimited(),
+            between(seen, own)?.delimited()
+        ))
+    }
+
+    /// `converted`, the callable `smelt_value` of type `from` adapted to `to`,
+    /// as the same JavaScript function (`seen.hit === own.hit`): both ends are
+    /// slots of a record, so each is a shared callable or an absent one.
+    fn same_function(
+        &self,
+        converted: RustExpr,
+        from: TypeId,
+        to: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let is_shared = |text: &str| text.starts_with("::std::rc::Rc<dyn Fn");
+        let present = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => (*inner, true),
+            _ => (ty, false),
+        };
+        let ((from_function, optional), (to_function, _)) = (present(from), present(to));
+        if !self.context.demand().has(Need::FunctionIdentity)
+            || !is_shared(self.rendered_type(from_function)?.as_str())
+            || !is_shared(self.rendered_type(to_function)?.as_str())
+        {
+            return Ok(converted);
+        }
+        let length = match self.mir.types.get(from_function) {
+            Some(Type::Function(function)) => signature_length(function),
+            _ => return Ok(converted),
+        };
+        let link = if optional {
+            format!(
+                "if let (Some(smelt_seen), Some(smelt_own)) = (&smelt_converted, &smelt_own_function) {{{link} }}",
+                link = self.same_function_link("*smelt_seen", "*smelt_own", length)
+            )
+        } else {
+            self.same_function_link("smelt_converted", "smelt_own_function", length)
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_own_function = smelt_value.clone(); let smelt_converted = {}; {link} smelt_converted }}",
+            converted.delimited()
+        )))
     }
 
     /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless

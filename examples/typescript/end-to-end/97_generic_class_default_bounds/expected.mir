@@ -90,7 +90,6 @@ fn main (FuncId(4)) -> None throws
     %12 = call fn2<#8 = type 10>(move %11) -> bb8
   bb8:
     %1 = move %12
-    %13 = copy %1.field10
     %14 = call fn1(copy %1.field10, "b") -> bb9
   bb9:
     %15 = call fn3(copy %1) -> bb10

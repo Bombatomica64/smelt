@@ -527,7 +527,6 @@ test("array reference identity", () => {
 let _smelt_tmp_6: bool;
 let _smelt_tmp_7: bool;
 let original: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
-let alias: SmeltUnknown = original.clone();
 let copy: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 let _smelt_tmp_5: bool = !(smelt_js_same_value(&original.clone(), &original));
 if _smelt_tmp_5 {
@@ -584,13 +583,13 @@ fn emits_strict_identity_for_optional_records() {
     // The record must be identity-bearing for `toBe` to read an `id`: a
     // string-keyed dict only uses the `SmeltRecord` container (which carries an
     // object id) when the program emits the `SmeltUnknown` prelude, otherwise it
-    // is a plain `HashMap` with no identity to read. The `unknown` field keeps
+    // is a plain `HashMap` with no identity to read. The `unknown` values keep
     // this program on the identity-bearing representation.
     let source = source_for(
         r#"
 import { expect } from "vitest";
 
-function compare(left?: { a: unknown }, right?: { a: unknown }): void {
+function compare(left?: Record<string, unknown>, right?: Record<string, unknown>): void {
   expect(left).toBe(right);
   expect(left).not.toBe(right);
 }
@@ -684,7 +683,6 @@ test("map identity", () => {
         rust_items(&source, &["fn smelt_test_body_test_map_identity"]),
         r#"fn smelt_test_body_test_map_identity() -> Result<(), Box<dyn std::error::Error>> {
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
-let alias: SmeltJsMap<f64, JsString> = map.clone();
 let _smelt_tmp_3: bool = !(map.clone().id == map.clone().id);
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(map) (<memory>:7:3)".into())));
@@ -716,7 +714,6 @@ test("set identity", () => {
         rust_items(&source, &["fn smelt_test_body_test_set_identity"]),
         r#"fn smelt_test_body_test_set_identity() -> Result<(), Box<dyn std::error::Error>> {
 let values: SmeltJsSet<f64> = SmeltJsSet::from([1.0]);
-let alias: SmeltJsSet<f64> = values.clone();
 let _smelt_tmp_3: bool = !(values.clone().id == values.clone().id);
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(values) (<memory>:7:3)".into())));

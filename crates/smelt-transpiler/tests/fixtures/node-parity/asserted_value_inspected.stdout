@@ -1,0 +1,10 @@
+true true
+true [ { name: 'a', extra: 1 } ]
+true false [ 'name', 'extra' ] [ 'a', 1 ] [ [ 'name', 'a' ], [ 'extra', 1 ] ]
+{"name":"a","extra":1} {"name":"a","extra":1} name,extra
+true { name: 'a', extra: 1 }
+a [ 'name', 'extra' ]
+true
+3
+a2,b4
+false object yes

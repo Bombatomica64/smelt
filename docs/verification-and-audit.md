@@ -30,6 +30,16 @@ qualifier, erasing a generic parameter, or breaking a union-narrowing branch. Re
 implementation before committing. Record which defect the check detects; a passing suite
 alone does not demonstrate that it would catch that defect.
 
+Random TypeScript programs are held to Node by
+`crates/smelt-codegen-rust/tests/random_programs`: each seed draws a well-typed program, and a
+difference is shrunk and traced to the MIR pass whose change caused it
+(`smelt_mir::opt::try_optimize_limited` stops the passes after a number of changes). Seeds
+0..128 run on every pull request, 1000..3048 in full mode. To judge a new optimization or a
+fixed one, break it on purpose and check that some seed fails and names it. A fault that is
+not fixed at once goes in `known.rs` with its smallest program and a rule in `render.rs` that
+keeps its shape out; whoever fixes the fault removes both, which `known_faults_still_fail`
+asks for.
+
 Corpus generation byte-identity is checked by CI on every pull request, labelled or not: the
 `corpus-gen` jobs of `.github/workflows/ci.yml` regenerate each library corpus (remeda,
 radash, ts-pattern, date-fns, hono, es-toolkit) with the change's `smelt`, transpile only,

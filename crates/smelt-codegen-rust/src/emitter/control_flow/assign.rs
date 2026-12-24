@@ -99,7 +99,12 @@ impl FunctionEmitter<'_> {
                 self.rvalue_expr_for_dest(value, dest_ty)
             }
         });
-        let rendered_value = rendered?;
+        let rendered_value = match place {
+            Place::Field { base, field } => {
+                self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
+            }
+            Place::Local(_) | Place::Index { .. } | Place::Global { .. } => rendered?,
+        };
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)
                 || (matches!(self.local_decl(*local)?.kind, LocalKind::Temp)
@@ -558,7 +563,7 @@ impl FunctionEmitter<'_> {
                 // keeps a linked view in step by the one element written.
                 // A plain `Vec` list (`emitter::vec_list_locals`) is linked to
                 // no view, and is written in place below.
-                if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
+                if self.context.demand().has(Need::LinkedLists) && !base_read.is_plain_vec() {
                     out.push_str(&format!(
                         "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),

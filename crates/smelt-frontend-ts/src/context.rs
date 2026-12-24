@@ -520,6 +520,9 @@ pub struct HirCtx {
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
     pub reassignable_globals: HashSet<ItemId>,
+    /// The module slots that hold an assertion view (`const view = erased as
+    /// T`), with the `T` each stands for (`lowering::assertion_views`).
+    pub assertion_view_slots: HashMap<ItemId, TypeId>,
     /// Module bindings lifted from their declaration to a mutable global and
     /// written inside a container they hold (`conf.pair[0] = v`); see
     /// `lowering::module_init::tuple_writes`.
@@ -643,6 +646,10 @@ pub struct HirCtx {
     /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
     /// keeps byte-identical output (pay-for-use).
     pub sets_integrity_levels: bool,
+    /// Whether any source of the crate names `stdout` or `stderr`: only then
+    /// does `process` read as a value carry its streams, which a program that
+    /// asks it for its version does not pay for.
+    pub names_process_streams: bool,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -876,6 +883,7 @@ impl HirCtx {
             identity_slot_log: Vec::new(),
             source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
+            assertion_view_slots: HashMap::new(),
             nested_written_globals: HashSet::new(),
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
@@ -903,6 +911,7 @@ impl HirCtx {
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
+            names_process_streams: false,
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
@@ -1065,6 +1074,7 @@ impl HirCtx {
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
+        self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
         self.erased_item_type_params.retain(|item, _| kept(item));

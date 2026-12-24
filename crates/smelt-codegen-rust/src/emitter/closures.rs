@@ -1,7 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
 use super::catch_region::RegionStart;
-use super::core::terminator_successors;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -1392,16 +1391,14 @@ impl FunctionEmitter<'_> {
             .copied()
             .filter(|candidate| *candidate != block_id)
             .collect::<Vec<_>>();
-        terminator_successors(terminator)
-            .into_iter()
-            .any(|successor| {
-                self.block_reaches_target_avoiding(
-                    successor,
-                    block_id,
-                    &enclosing,
-                    &mut BlockIdSet::default(),
-                )
-            })
+        terminator.successors().into_iter().any(|successor| {
+            self.block_reaches_target_avoiding(
+                successor,
+                block_id,
+                &enclosing,
+                &mut BlockIdSet::default(),
+            )
+        })
     }
 
     /// Emits a closure block, structuring its loops.

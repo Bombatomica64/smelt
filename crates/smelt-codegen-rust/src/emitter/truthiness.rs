@@ -50,6 +50,12 @@ impl FunctionEmitter<'_> {
                     "match {operand_expr}.map(|smelt_value| smelt_value.into_smelt_unknown()) {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.present_tag_arms(bigint::TagReading::Truth), operand_expr = operand_expr.cloned_value().tight()
                 ))))
             }
+            // A present value of a type with no layout (`then?: Function`) is
+            // whatever the object held there, `null` included.
+            Some(Type::Class { .. }) if self.is_erased_class_type(inner_ty) => {
+                let unknown_ty = self.type_id(Type::Unknown)?;
+                self.optional_truthy_expr(operand_expr, unknown_ty)
+            }
             Some(Type::Unknown | Type::IndexedAccess { .. } | Type::TypeParam { .. } | Type::Never) => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {operand_expr} {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.present_tag_arms(bigint::TagReading::Truth), operand_expr = operand_expr.cloned_value().tight()

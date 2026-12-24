@@ -21,6 +21,7 @@ use crate::lowering::decls::types_iface::StructuralMembers;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use oxc::ast::ast::{Argument, CallExpression, Expression, TSType};
 use smelt_hir::{Field, FieldDecodeFacts, Item, Symbol, Type, TypeId, TypeParamDef, Visibility};
+use smelt_ts_model::model::TsTupleElementKind;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
@@ -135,7 +136,11 @@ impl ModuleBuilder<'_> {
 
     /// Append the property names checker type `id` denotes; `false` when it
     /// denotes something other than a fixed set of keys.
-    fn collect_literal_keys(&self, id: TsTypeId, found: &mut Vec<String>) -> bool {
+    pub(in crate::lowering) fn collect_literal_keys(
+        &self,
+        id: TsTypeId,
+        found: &mut Vec<String>,
+    ) -> bool {
         let Some(facts) = self.ts_facts else {
             return false;
         };
@@ -173,20 +178,32 @@ impl ModuleBuilder<'_> {
         let id = self
             .ts_facts
             .and_then(|facts| facts.type_id_at(&self.path, call.span.start, call.span.end));
-        self.shaped_by_checker_type(result, id, &Self::literal_key_arguments(call), span)
+        let named = self.literal_key_arguments(call);
+        let mut open = self.keys_left_to_run_time(call, &named);
+        if matches!(self.ctx.krate.types.get(result), Some(Type::Dict(..)))
+            && !id.is_some_and(|id| self.call_keeps_properties_given(call, id))
+        {
+            open.clear();
+        }
+        self.shaped_by_checker_type(result, id, &named, &open, span)
     }
 
-    /// Each array-literal argument of `call` made only of string literals.
+    /// The property names each argument of `call` fixes: an array literal made
+    /// only of string literals, a value the checker types as a tuple of them,
+    /// or as one of them.
     ///
     /// The checker's property list follows its union ordering, while the object
     /// such a call builds has its keys in the order the array names them, so an
     /// argument naming exactly the result's properties fixes that order.
-    fn literal_key_arguments(call: &CallExpression<'_>) -> Vec<Vec<String>> {
+    fn literal_key_arguments(&self, call: &CallExpression<'_>) -> Vec<Vec<String>> {
         call.arguments
             .iter()
             .filter_map(|argument| {
                 let Argument::ArrayExpression(array) = argument else {
-                    return None;
+                    let span = oxc::span::GetSpan::span(argument);
+                    let facts = self.ts_facts?;
+                    let ty = facts.type_id_at(&self.path, span.start, span.end)?;
+                    return self.names_fixed_by(ty);
                 };
                 array
                     .elements
@@ -200,6 +217,26 @@ impl ModuleBuilder<'_> {
                     .collect()
             })
             .collect()
+    }
+
+    /// The property names a value of checker type `id` holds: a string literal,
+    /// or a tuple of them.
+    fn names_fixed_by(&self, id: TsTypeId) -> Option<Vec<String>> {
+        let facts = self.ts_facts?;
+        let name = |named: TsTypeId| match &facts.types.get(named)?.kind {
+            TsTypeKind::StringLiteral(name) => Some(name.clone()),
+            _ => None,
+        };
+        match &facts.types.get(id)?.kind {
+            TsTypeKind::Tuple { elements, .. } => elements
+                .iter()
+                .map(|element| match element.kind {
+                    TsTupleElementKind::Required => name(element.ty),
+                    _ => None,
+                })
+                .collect(),
+            _ => Some(vec![name(id)?]),
+        }
     }
 
     /// `alias_ty`, the body of a generic alias instantiated at a reference
@@ -216,16 +253,21 @@ impl ModuleBuilder<'_> {
         let id = self
             .ts_facts
             .and_then(|facts| facts.type_node_id_at(&self.path, start, end));
-        self.shaped_by_checker_type(alias_ty, id, &[], span)
+        self.shaped_by_checker_type(alias_ty, id, &[], &[], span)
     }
 
     /// `result` reshaped to checker type `id`, when that is an object type
     /// whose properties are all properties of the record `result` names.
+    ///
+    /// The value may hold or lack each property in `open`
+    /// ([`Self::keys_left_to_run_time`]), whether the checker counts it in
+    /// (`Pick`) or out (`Omit`).
     fn shaped_by_checker_type(
         &mut self,
         result: TypeId,
         id: Option<TsTypeId>,
         key_lists: &[Vec<String>],
+        open: &[String],
         span: smelt_hir::Span,
     ) -> Result<TypeId, SmeltError> {
         let Some(facts) = self.ts_facts else {
@@ -254,11 +296,24 @@ impl ModuleBuilder<'_> {
             }
             _ => result,
         };
-        // An anonymous object type is a dictionary here, whose keys are exactly
-        // the ones the definition left: no property set to narrow.
-        if matches!(self.ctx.krate.types.get(base), Some(Type::Dict(..))) {
-            return Ok(base);
-        }
+        // A dictionary's keys are exactly the ones the definition left: no
+        // property set to narrow. Where the call left out some of those it was
+        // given, a read of one may find none, which the dictionary's value type
+        // does not say and the record of the checker's properties does.
+        let base = if matches!(self.ctx.krate.types.get(base), Some(Type::Dict(..))) {
+            let record = id
+                .filter(|_| open.iter().any(|key| properties.contains_key(key.as_str())))
+                .and_then(|named| self.checker_type_spelled(named))
+                .filter(|spelled| {
+                    matches!(self.ctx.krate.types.get(*spelled), Some(Type::Class { .. }))
+                });
+            match record {
+                Some(record) => record,
+                None => return Ok(base),
+            }
+        } else {
+            base
+        };
         let Some(source) = self.record_source(base, span)? else {
             return Ok(result);
         };
@@ -281,6 +336,9 @@ impl ModuleBuilder<'_> {
         });
         let derived =
             self.derived_record(base, "Pick", span, order.map(Vec::as_slice), |name, _| {
+                if open.iter().any(|key| key == name) {
+                    return Some(true);
+                }
                 properties.get(name).copied()
             })?;
         Ok(derived.unwrap_or(result))

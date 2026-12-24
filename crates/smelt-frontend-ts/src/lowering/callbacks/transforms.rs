@@ -72,7 +72,7 @@ impl ModuleBuilder<'_> {
             None
         };
         let ty = self.ctx.krate.types.intern(Type::Float);
-        Ok(Some(body.push_expr(Expr {
+        let found = Expr {
             kind: ExprKind::ListSearch {
                 op,
                 list,
@@ -81,7 +81,14 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        };
+        let missing = smelt_hir::Literal::Float(-1.0);
+        Ok(Some(self.found_or_missing(
+            (list, item, item_ty),
+            missing,
+            found,
+            body,
+        )))
     }
 
     /// Build `receiver.at(index)` on a list or string whose element type is

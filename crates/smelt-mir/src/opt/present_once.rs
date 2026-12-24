@@ -23,8 +23,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::Pass;
-use super::proven_unwrap::{Dominators, rename_reads};
+use super::proven_unwrap::rename_reads;
 use super::shared_locals::SharedLocals;
+use crate::flow_graph::FlowGraph;
 use crate::{BlockId, LocalId, LocalInit, LocalKind, Mir, MirBody, Rvalue, Statement};
 
 /// See the module docs. Runs once, before the fixpoint passes.
@@ -107,7 +108,7 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
     let counts = view.assignment_counts();
     let once =
         |local: LocalId, declared: usize| counts.get(&local).copied().unwrap_or(0) == declared;
-    let dominators = Dominators::of(body);
+    let dominators = FlowGraph::with_yields(body.blocks, body.entry.index()).dominators();
     let mut aliases = HashMap::new();
     for (local, mut found) in checks {
         let steady = view.local_decl(local).is_some_and(|decl| {
@@ -121,7 +122,10 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
             continue;
         }
         found.retain(|check| view.is_temp(check.temp) && once(check.temp, 1));
-        found.sort_by_key(|check| (dominators.position(check.block), check.at));
+        found.sort_by_key(|check| {
+            let span = dominators.span(check.block.index());
+            (span.map(|walk| walk.enter), check.at)
+        });
         let mut first: Vec<Check> = Vec::new();
         for check in found {
             let earlier = first.iter().find(|earlier| {
@@ -129,7 +133,7 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
                     && if earlier.block == check.block {
                         earlier.at < check.at
                     } else {
-                        dominators.dominates(earlier.block, check.block)
+                        dominators.dominates(earlier.block.index(), check.block.index())
                     }
             });
             if let Some(kept) = earlier {

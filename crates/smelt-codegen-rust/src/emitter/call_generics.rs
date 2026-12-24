@@ -760,6 +760,7 @@ impl FunctionEmitter<'_> {
             .is_some_and(|target| {
                 crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
                     || self.record_fits(actual, target)
+                    || self.is_one_object_at(actual, target)
             })
     }
 

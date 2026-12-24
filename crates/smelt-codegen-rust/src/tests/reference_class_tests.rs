@@ -284,6 +284,24 @@ function run(ps: P[]): unknown {{ {body} }}
 }
 
 #[test]
+fn an_erased_operand_lifts_the_type_of_the_values_put_into_it() {
+    // Rule: `x` has no record type, but what it was assigned has.
+    for body in [
+        "const x: unknown = ps[0]; const y: unknown = name; return x === y;",
+        "const x: unknown = h.either; const y: unknown = x; const z: unknown = name; return y == z;",
+    ] {
+        assert_eq!(compared_records(body), vec!["P".to_owned()], "{body}");
+    }
+    // Negative: the other side cannot be an object.
+    for body in [
+        "const x: unknown = ps[0]; return x === undefined;",
+        "const x: unknown = h.either; return x == name;",
+    ] {
+        assert!(compared_records(body).is_empty(), "{body}");
+    }
+}
+
+#[test]
 fn an_operation_that_asks_no_identity_lifts_nothing() {
     // Negative: a presence or kind test, a search by predicate, a field read.
     for body in [

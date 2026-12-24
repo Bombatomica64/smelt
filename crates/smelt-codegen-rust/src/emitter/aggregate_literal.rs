@@ -266,7 +266,8 @@ impl FunctionEmitter<'_> {
 
     /// The value an assignment of `value` to `dest` renders: the ordinary
     /// rendering at the destination type, unless `dest` is held in a plain
-    /// `Vec<T>` (`emitter::vec_list_locals`). Every path that writes a whole
+    /// `Vec<T>` (`emitter::vec_list_locals`) or takes a callable off a record
+    /// slot ([`Self::slot_copy_at_local_abi`]). Every path that writes a whole
     /// local goes through here, so a `Vec` local never receives a
     /// `SmeltList` value.
     pub(super) fn local_value_expr(
@@ -278,7 +279,8 @@ impl FunctionEmitter<'_> {
         if self.local_is_vec_list(dest) {
             self.vec_list_assignment_expr(value, dest_ty)
         } else {
-            self.rvalue_expr_for_dest(value, dest_ty)
+            let rendered = self.rvalue_expr_for_dest(value, dest_ty)?;
+            self.slot_copy_at_local_abi(rendered, dest, value)
         }
     }
 
@@ -798,6 +800,12 @@ impl FunctionEmitter<'_> {
                 let default = self.default_value(field.ty)?;
                 if accessor {
                     crate::accessor_prelude::constant_expr(&default)
+                } else if self
+                    .record_slot_abi_adapter(&default, dest_ty, &field)?
+                    .is_some()
+                {
+                    // The slot's own type is not the one `default` spells.
+                    RustExpr::path("None")
                 } else {
                     default
                 }

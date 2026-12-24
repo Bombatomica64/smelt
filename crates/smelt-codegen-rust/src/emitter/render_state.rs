@@ -288,7 +288,7 @@ pub(super) struct AnalysisCaches {
     /// The indices into `catch_entries` of the entries rooted at each block.
     pub(super) catch_roots: std::cell::OnceCell<HashMap<smelt_mir::BlockId, Vec<usize>>>,
     /// Each block's predecessors along the control-flow edges.
-    pub(super) block_predecessors: std::cell::OnceCell<Vec<Vec<smelt_mir::BlockId>>>,
+    pub(super) block_predecessors: std::cell::OnceCell<Vec<Vec<usize>>>,
     /// The function's dominator tree (see `catch_region`).
     pub(super) dominator_tree: std::cell::OnceCell<super::catch_region::DominatorTree>,
     /// The blocks that lie on some cycle of the control-flow graph.

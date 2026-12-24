@@ -2447,16 +2447,18 @@ fn smelt_reflected_construct(kind: &'static str, args: Vec<SmeltUnknown>) -> Sme
         "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" => { let mut fields = Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(kind.into()))]); let mut it = args.into_iter(); let errors = if kind == "AggregateError" { it.next() } else { None }; if let Some(message) = it.next() { fields.push(("message".to_owned(), message)); } fields.push(("stack".to_owned(), SmeltUnknown::Undefined)); let cause = match it.next() { Some(SmeltUnknown::Object(options)) => options.get("cause").unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined }; fields.push(("cause".to_owned(), cause)); if let Some(errors) = errors { fields.push(("errors".to_owned(), errors)); } SmeltUnknown::Object(SmeltObject::new(fields)) }
         "arraybuffer" | "sharedarraybuffer" | "int8array" | "uint8array" | "uint8clampedarray" | "int16array" | "uint16array" | "int32array" | "uint32array" | "float32array" | "float64array" | "bigint64array" | "biguint64array" | "buffer" | "dataview" => { let marker = [("arraybuffer", "__smelt_arraybuffer"), ("sharedarraybuffer", "__smelt_sharedarraybuffer"), ("int8array", "__smelt_int8array"), ("uint8array", "__smelt_uint8array"), ("uint8clampedarray", "__smelt_uint8clampedarray"), ("int16array", "__smelt_int16array"), ("uint16array", "__smelt_uint16array"), ("int32array", "__smelt_int32array"), ("uint32array", "__smelt_uint32array"), ("float32array", "__smelt_float32array"), ("float64array", "__smelt_float64array"), ("bigint64array", "__smelt_bigint64array"), ("biguint64array", "__smelt_biguint64array"), ("buffer", "__smelt_buffer"), ("dataview", "__smelt_dataview")].into_iter().find(|(entry, _)| *entry == kind).map_or("__smelt_arraybuffer", |(_, marker)| marker); smelt_host_buffer_construct(marker, args) }
         "blob" | "file" => { let mut it = args.into_iter(); let parts = it.next().unwrap_or(SmeltUnknown::Undefined); let (name, options) = if kind == "file" { let name = it.next().map(|value| value.to_string()); (name, it.next()) } else { (None, it.next()) }; let option_field = |field: &str| match &options { Some(SmeltUnknown::Object(map)) => map.get(field), _ => None }; let blob_type = match option_field("type") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() }; let last_modified = match option_field("lastModified") { Some(SmeltUnknown::Number(value)) => Some(value), _ => None }; smelt_blob_record_from_parts(parts, blob_type, name, last_modified) }
+        "object" => match args.into_iter().next() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), Some(value) => value },
+        "array" => match args.as_slice() { [SmeltUnknown::Number(length)] => SmeltUnknown::Array(SmeltArray::from(vec![SmeltUnknown::Undefined; *length as usize])), _ => SmeltUnknown::Array(SmeltArray::from(args)) },
         _ => smelt_fresh_identity(args.into_iter().next().unwrap_or(SmeltUnknown::Undefined)),
     }
 }
 fn smelt_reflected_prototype(class: String) -> SmeltUnknown { smelt_builtin_prototype_object(&class) }
 /// The kind a global constructor name constructs, when it names a modeled host
 /// identity.
-fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
+fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("Object", "object"), ("Array", "array"), ("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
 /// The interned value for a global builtin *name* used as a value.
 thread_local! { static SMELT_BUILTIN_NAMESPACES: ::std::cell::RefCell<::std::collections::HashMap<String, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
-fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok(smelt_reflected_construct(kind, args))))); } SmeltUnknown::Object(record) }).clone()) }
+fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if kind == "array" && let [SmeltUnknown::Number(length)] = args.as_slice() && (!(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid array length".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); } Ok(smelt_reflected_construct(kind, args)) }))); } SmeltUnknown::Object(record) }).clone()) }
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
 /// Whether an `Object.create` prototype has to be recorded to stay observable.
 fn smelt_prototype_slot_is_observable(prototype: &SmeltUnknown) -> bool { !matches!(prototype, SmeltUnknown::String(sentinel) if *sentinel == "__smelt_proto:object" || *sentinel == "__smelt_proto:class") }
@@ -2903,8 +2905,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5936,6 +5940,38 @@ impl SmeltFromUnknown for SmeltRequest {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
 #[derive(Default)]
 struct SmeltInspectContext {
@@ -6463,22 +6499,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_4: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://user:pw@example.com:8080/a/b/?x=1&y=2#frag"), None)?;
     url = _smelt_tmp_4;
     _smelt_tmp_5 = JsString::from(url.href());
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = JsString::from(url.origin());
     _smelt_tmp_8 = JsString::from(url.protocol());
     _smelt_tmp_9 = JsString::from(url.username());
     _smelt_tmp_10 = JsString::from(url.password());
-    let _ = { println!("{} {} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10)); };
     _smelt_tmp_12 = JsString::from(url.host());
     _smelt_tmp_13 = JsString::from(url.hostname());
     _smelt_tmp_14 = JsString::from(url.port());
     _smelt_tmp_15 = JsString::from(url.pathname());
     _smelt_tmp_16 = JsString::from(url.search());
     _smelt_tmp_17 = JsString::from(url.hash());
-    let _ = { println!("{} {} {} {} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14, _smelt_tmp_15, _smelt_tmp_16, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14, _smelt_tmp_15, _smelt_tmp_16, _smelt_tmp_17)); };
     let _ = move_through_alias(url.clone());
     _smelt_tmp_20 = JsString::from(url.href());
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = url.search_params();
     _smelt_tmp_23 = _smelt_tmp_22.append(&JsString::from("z"), &JsString::from("3"));
     _smelt_tmp_24 = url.search_params();
@@ -6487,42 +6523,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_27 = url.search_params();
     _smelt_tmp_28 = (_smelt_tmp_27.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_29 = _smelt_tmp_28.unwrap_or(JsString::from("null"));
-    let _ = { println!("{} {}", _smelt_tmp_26, _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_26, _smelt_tmp_29)); };
     _smelt_tmp_31 = JsString::from({ let smelt_url_value: JsString = JsString::from("?q=hello+world"); url.set_search(&smelt_url_value); smelt_url_value });
     _smelt_tmp_32 = url.search_params();
     _smelt_tmp_33 = (_smelt_tmp_32.get(&JsString::from("q"))).map(JsString::from);
     _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(JsString::from("null"));
     _smelt_tmp_35 = url.search_params();
     _smelt_tmp_36 = _smelt_tmp_35.has(&JsString::from("y"));
-    let _ = { println!("{} {}", _smelt_tmp_34, _smelt_tmp_36); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_34, _smelt_tmp_36)); };
     _smelt_tmp_38 = JsString::from({ let smelt_url_value: JsString = JsString::from("443"); url.set_port(&smelt_url_value); smelt_url_value });
     _smelt_tmp_39 = JsString::from({ let smelt_url_value: JsString = JsString::from("http:"); url.set_protocol(&smelt_url_value); smelt_url_value });
     _smelt_tmp_40 = JsString::from(url.href());
-    let _ = { println!("{}", _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40)); };
     _smelt_tmp_42 = JsString::from(url.href());
     _smelt_tmp_43 = SmeltRecord::from([(JsString::from("location"), _smelt_tmp_42)]);
     _smelt_tmp_44 = JsString::from(smelt_json_stringify(&_smelt_tmp_43.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_44); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
     let _smelt_tmp_46: JsString = trim_trailing_slash(JsString::from("https://example.com/the/endpoint/?k=v"))?;
-    let _ = { println!("{}", _smelt_tmp_46); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_46)); };
     let _smelt_tmp_48: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://example.com/dir"), None)?;
     let _smelt_tmp_49: SmeltUrl = append_slash(_smelt_tmp_48);
     _smelt_tmp_50 = JsString::from(_smelt_tmp_49.pathname());
-    let _ = { println!("{}", _smelt_tmp_50); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
     let _smelt_tmp_52: SmeltUrl = smelt_url_new_throwing(&JsString::from("../c?d=1"), Some(JsString::from("https://example.com/a/b/").to_string().as_str()))?;
     relative = _smelt_tmp_52;
     _smelt_tmp_53 = JsString::from(relative.href());
-    let _ = { println!("{}", _smelt_tmp_53); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     _smelt_tmp_55 = JsString::from(relative.href());
     let _smelt_tmp_56: SmeltUrl = smelt_url_new_throwing(&_smelt_tmp_55, None)?;
     _smelt_tmp_57 = JsString::from(_smelt_tmp_56.pathname());
-    let _ = { println!("{}", _smelt_tmp_57); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_57)); };
     _smelt_tmp_59 = JsString::from(relative.href());
     _smelt_tmp_60 = SmeltRequest::from_parts_with_init(&_smelt_tmp_59, (JsString::from("GET")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), SmeltRequestInit::default());
     _smelt_tmp_61 = JsString::from(_smelt_tmp_60.url());
-    let _ = { println!("{}", _smelt_tmp_61); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_61)); };
     _smelt_tmp_63 = JsString::new() + &JsString::from(relative.href());
-    let _ = { println!("{}", _smelt_tmp_63); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_63)); };
     let error;
     'smelt_catch_24: {
     'smelt_try_24: {
@@ -6537,7 +6573,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_24;
         }
     };
-    let _smelt_tmp_66: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("parsed")); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_66: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", JsString::from("parsed"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error = smelt_panic_error_value(&*__smelt_panic);
@@ -6548,7 +6584,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_67 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     if _smelt_tmp_67 {
-    let _ = { println!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone())); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone()))); };
     }
     }
     let error_1;
@@ -6565,7 +6601,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_32;
         }
     };
-    let _smelt_tmp_70: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("assigned")); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_70: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", JsString::from("assigned"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error_1 = smelt_panic_error_value(&*__smelt_panic);
@@ -6576,7 +6612,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_71 = matches!(error_1.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     _smelt_tmp_72 = JsString::from(url.pathname());
-    let _ = { println!("{} {}", _smelt_tmp_71, _smelt_tmp_72); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_71, _smelt_tmp_72)); };
     }
     return Ok(());
 }
@@ -6617,7 +6653,6 @@ pub(crate) fn append_slash(url: SmeltUrl) -> SmeltUrl {
 }
 
 pub(crate) fn move_through_alias(target: SmeltUrl) -> () {
-    let alias: SmeltUrl = target.clone();
     let _smelt_tmp_2: JsString = JsString::from({ let smelt_url_value: JsString = JsString::from("/moved"); target.set_pathname(&smelt_url_value); smelt_url_value });
     let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = JsString::new(); target.set_hash(&smelt_url_value); smelt_url_value });
     return;

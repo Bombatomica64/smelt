@@ -1048,6 +1048,38 @@ impl SmeltTextDecoder {
     pub fn decode(&self, input: &SmeltUint8Array) -> String { String::from_utf8_lossy(&input.to_bytes()).into_owned() }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let decoder: SmeltTextDecoder;
@@ -1070,31 +1102,31 @@ fn main() {
     let encoder: SmeltTextEncoder = SmeltTextEncoder::new();
     let bytes: SmeltTypedArray = encoder.clone().encode(&JsString::from("héllo"));
     let _smelt_tmp_6: f64 = bytes.clone().length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = bytes.clone().byte_length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     _smelt_tmp_10 = JsString::from(encoder.encoding());
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     decoder = SmeltTextDecoder::from_label(&JsString::from("UTF8"));
     _smelt_tmp_13 = JsString::from(decoder.clone().decode(&bytes));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = JsString::from(decoder.encoding());
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = SmeltTextEncoder::new();
     _smelt_tmp_18 = _smelt_tmp_17.encode(&JsString::new());
     _smelt_tmp_19 = _smelt_tmp_18.length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     _smelt_tmp_21 = SmeltTextDecoder::new();
     _smelt_tmp_22 = SmeltTextEncoder::new();
     _smelt_tmp_23 = _smelt_tmp_22.encode(&JsString::from("round trip"));
     _smelt_tmp_24 = JsString::from(_smelt_tmp_21.decode(&_smelt_tmp_23));
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = SmeltTextEncoder::new();
     emoji = _smelt_tmp_26.encode(&JsString::from("😀"));
     _smelt_tmp_28 = emoji.clone().length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_28)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
     _smelt_tmp_30 = SmeltTextDecoder::new();
     _smelt_tmp_31 = JsString::from(_smelt_tmp_30.decode(&emoji));
-    let _ = { println!("{}", _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     return;
 }

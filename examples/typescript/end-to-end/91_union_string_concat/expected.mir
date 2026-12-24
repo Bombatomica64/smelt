@@ -43,7 +43,7 @@ async fn main (FuncId(1)) -> None throws
     %29 temp: None
   bb0:
     %0 = ["head"]
-    %6 = copy %0[0.0] + "-tail"
+    %6 = copy %0[0.0]!inb + "-tail"
     %0[0.0] = move %6
     %7 = copy %0[0.0] + "!"
     %0[0.0] = move %7
@@ -57,7 +57,7 @@ async fn main (FuncId(1)) -> None throws
   bb3:
     %13 = async_resolve(0.0, "second")
     %2 = ["first", move %13]
-    %15 = "tagged:" + copy %2[1.0]
+    %15 = "tagged:" + copy %2[1.0]!inb
     %16 = call @console_log(move %15) -> bb4
   bb4:
     %3 = "n="

@@ -162,12 +162,7 @@ impl ModuleBuilder<'_> {
             Some(Type::PyStr) => {
                 let ty = self.intern_type(Type::PyStr);
                 Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::StringSlice {
-                        operand: receiver,
-                        start: lower,
-                        end: upper,
-                        kind: smelt_hir::StringSliceKind::Slice,
-                    },
+                    kind: ExprKind::PyStrSlice { text: receiver, start: lower, end: upper },
                     ty,
                     span: self.span(sub.range),
                 })))

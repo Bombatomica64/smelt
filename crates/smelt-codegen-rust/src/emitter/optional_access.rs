@@ -173,6 +173,13 @@ impl FunctionEmitter<'_> {
             dest_inner,
             &self.render_scope(),
         )?;
+        // A payload with no layout of its own (`then?: Function`) keeps the
+        // `null` the object holds: only an absent property is `None`.
+        if self.is_erased_class_type(dest_inner) {
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "match {value_text} {{ SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
+            )))));
+        }
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "match {value_text} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
         )))))
@@ -541,12 +548,20 @@ impl FunctionEmitter<'_> {
             && !self.is_bare_absent(base)
             && (!self.has_dynamic_shape(base) || self.concrete_union_members(base).is_some())
         {
-            let present_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
-                base,
-                dest_ty,
-                &self.render_scope(),
-            )?;
+            // The present value is the operand itself, not a copy of it.
+            let present_text = if matches!(
+                self.mir.types.get(dest_ty),
+                Some(Type::Optional(inner, _)) if *inner == base
+            ) {
+                RustExpr::chain("Some(smelt_value)")
+            } else {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    base,
+                    dest_ty,
+                    &self.render_scope(),
+                )?
+            };
             let fallback_text = self.value_at_type(fallback, dest_ty)?;
             return Ok(RustExpr::atom(format!(
                 "match {optional}.flatten() {{ Some(smelt_value) => {present_text}, None => {fallback_text} }}",

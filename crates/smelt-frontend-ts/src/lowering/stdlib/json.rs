@@ -89,6 +89,7 @@ impl ModuleBuilder<'_> {
             string_ty
         };
         let span = self.span(call.span.start, call.span.end);
+        let value = self.inspected_value(body, value);
         let text = body.push_expr(Expr {
             kind: ExprKind::JsonStringify { value, replacer },
             ty,

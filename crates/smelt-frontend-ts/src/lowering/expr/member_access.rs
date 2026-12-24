@@ -897,10 +897,22 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.http_property_read(member, body)? {
             return Ok(expr);
         }
-        // A member of `(erased as { .. })` is the erased value's own: the record
-        // view would drop every inherited member of a read, and a write would
-        // land in the view. See `lowering::asserted_member_read`.
-        if let Some(expr) = self.asserted_erased_member_read(member, body)? {
+        // A read through `(erased as { .. })` is a read off the erased value:
+        // the record view would drop every inherited member. See
+        // `lowering::asserted_member_read`.
+        let asserted = if is_assignment_target {
+            self.asserted_erased_member_target(member, body)?
+        } else if !absent_list_field_is_undefined {
+            // A callee: the method runs with the object as its `this`, which
+            // the converted object's bound slot supplies.
+            None
+        } else {
+            self.asserted_erased_member_read(member, body)?
+        };
+        if let Some(expr) = asserted {
+            return Ok(expr);
+        }
+        if !is_assignment_target && let Some(expr) = self.asserted_host_member_read(member, body)? {
             return Ok(expr);
         }
         // `args.length` on a tuple rest with optional elements counts the
@@ -1906,6 +1918,14 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
+        if let Some(stderr) = self.process_stream_member(member) {
+            let ty = self.erase_with(ErasureReason::ByName, "process stream");
+            return Some(body.push_expr(Expr {
+                kind: ExprKind::ProcessStream { stderr },
+                ty,
+                span: self.span(member.span.start, member.span.end),
+            }));
+        }
         if self.is_process_env_member(member) {
             // `process.env.X` is `string | undefined` in TypeScript, typed here
             // as `Optional(String)` so `process.env.PORT ?? 3000` keeps both
@@ -1944,6 +1964,21 @@ impl ModuleBuilder<'_> {
         };
         matches!(&member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
             && member.property.name == "version"
+    }
+
+    /// Whether `member` is `process.stdout` (`Some(false)`) or
+    /// `process.stderr` (`Some(true)`).
+    pub(in crate::lowering) fn process_stream_member(
+        &self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+    ) -> Option<bool> {
+        let stderr = match member.property.name.as_str() {
+            "stdout" => false,
+            "stderr" => true,
+            _ => return None,
+        };
+        matches!(&member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
+            .then_some(stderr)
     }
 
     /// Return true for any static `process.env.<field>` member expression.
