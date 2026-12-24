@@ -146,7 +146,7 @@ def run() -> None:
         rust_fn(&source, "run"),
         r#"fn run() -> () {
 let mut mapping: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([("a".to_owned(), SmeltPyInt::Small(1))]);
-let value: SmeltPyInt = { if let Some(smelt_value) = mapping.get(&"b".to_owned()) { smelt_value } else { mapping.insert("b".to_owned(), SmeltPyInt::Small(2).clone()); SmeltPyInt::Small(2) } };
+let value: SmeltPyInt = { if let Some(smelt_value) = mapping.get(&"b".to_owned()) { smelt_value } else { let smelt_default = SmeltPyInt::Small(2); mapping.insert("b".to_owned(), smelt_default.clone()); smelt_default } };
 return;
 }"#
     );

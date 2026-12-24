@@ -1,5 +1,6 @@
 //! List ordering and slicing emission helpers.
 
+use super::list_query::{in_block, search_needle};
 use super::*;
 use crate::rust::RustExpr;
 
@@ -446,11 +447,14 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().position(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(RustExpr::opaque(format!(
-            "{list_text}.iter().position(|smelt_item| smelt_item == &{item_text}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\"))",
-            list_text = list_text.tight(),
-            item_text = item_text.tight()
-        )))
+        let (binding, needle) = search_needle(&item_text);
+        Ok(in_block(
+            &binding,
+            RustExpr::opaque(format!(
+                "{list_text}.iter().position(|smelt_item| smelt_item == {needle}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\"))",
+                list_text = list_text.tight()
+            )),
+        ))
     }
 
     /// Validates that an optional slice index is numeric.

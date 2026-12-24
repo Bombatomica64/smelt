@@ -6898,7 +6898,7 @@ use super::*;
 
 pub(crate) async fn body_text(init: SmeltUnion6) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_1: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), match init { SmeltUnion6::M0(smelt_body_arm) => SmeltBody::from_text(&smelt_body_arm), SmeltUnion6::M1(smelt_body_arm) => SmeltBody::from_bytes(smelt_body_arm.to_bytes()) });
-    let _smelt_tmp_2: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_1.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_2: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_1; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     let _smelt_tmp_3: JsString = _smelt_tmp_2.await?;
     return Ok(_smelt_tmp_3);
 }

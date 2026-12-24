@@ -6589,7 +6589,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     return _smelt_tmp_7;
         }
         Err(e) => {
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
+    _smelt_tmp_8 = matches!(e, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
     _smelt_tmp_9 = JsString::from("rejected ") + &JsString::from(_smelt_tmp_8.to_string());
     return _smelt_tmp_9;
         }

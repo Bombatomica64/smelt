@@ -5893,7 +5893,7 @@ fn main() {
     let _smelt_tmp_7: JsString = encode(SmeltUnion3::M2(_smelt_tmp_6));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     counts = SmeltRecord::from([(JsString::from("hits"), 3.0), (JsString::from("ratio"), 0.5)]);
-    _smelt_tmp_10 = JsString::from(smelt_json_stringify(&counts.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_10 = JsString::from(smelt_json_stringify(&counts.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = JsString::from(smelt_json_stringify(&SmeltUnknown::Number(4.0 as f64)).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
@@ -5928,6 +5928,6 @@ fn main() {
 use super::*;
 
 pub(crate) fn encode(value: SmeltUnion3) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from(smelt_json_stringify(&value.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    let _smelt_tmp_1: JsString = JsString::from(smelt_json_stringify(&value.into_smelt_unknown()).expect("JSON serialization failed"));
     return _smelt_tmp_1;
 }

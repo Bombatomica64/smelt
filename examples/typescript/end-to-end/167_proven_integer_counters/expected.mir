@@ -310,7 +310,7 @@ fn from_start (FuncId(9)) -> Float
     %2 = move %2 + 1
     goto bb1
   bb3:
-    %9 = primitive_cast_float copy %2
+    %9 = primitive_cast_float move %2
     %8 = move %3 + move %9
     return move %8
 

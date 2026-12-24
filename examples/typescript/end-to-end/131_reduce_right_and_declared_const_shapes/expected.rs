@@ -5872,10 +5872,10 @@ fn main() {
     SMELT_GLOBAL_PATHS_0.with(|_| ());
     let replacement: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items });
     let _smelt_tmp_3: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/users/:id/posts/:post"));
-    _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/tags/:tag"));
-    _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_10: JsString = visit_order(_smelt_tmp_9);

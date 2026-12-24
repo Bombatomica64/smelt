@@ -6089,7 +6089,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_8: SmeltFuture<SmeltResponse> = match _smelt_tmp_7 { SmeltUnion3::M0(value) => SmeltFuture::<SmeltResponse>::resolved(value), SmeltUnion3::M1(value) => value };
     reply = _smelt_tmp_8.await?;
     _smelt_tmp_10 = reply.clone().status();
-    let _smelt_tmp_11: SmeltFuture<JsString> = { let smelt_response = reply.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_11: SmeltFuture<JsString> = { let smelt_response = reply; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_12 = _smelt_tmp_11.await?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_10), _smelt_tmp_12)); };
     let _smelt_tmp_14: f64 = fact__module_main(5.0);

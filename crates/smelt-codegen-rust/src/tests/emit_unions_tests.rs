@@ -414,7 +414,7 @@ function pick(opts: { flag?: boolean | number }): boolean {
         "flag should keep its concrete-union storage: {source}"
     );
     assert!(
-        source.contains("match flag.clone().into_smelt_unknown()"),
+        source.contains("match flag.into_smelt_unknown()"),
         "a concrete-union operand must be erased before the truthiness match: {source}"
     );
 }

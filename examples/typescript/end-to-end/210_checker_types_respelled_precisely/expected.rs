@@ -6108,7 +6108,7 @@ pub(crate) fn tally(words: SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     word = words.borrow()[_smelt_tmp_4].clone();
-    { let mut smelt_slot = counts.entry_or_insert(word.clone(), || 0.0); let _smelt_tmp_7: f64 = (*smelt_slot).clone(); *smelt_slot = _smelt_tmp_7 + 1.0; }
+    { let mut smelt_slot = counts.entry_or_insert(word, || 0.0); let _smelt_tmp_7: f64 = (*smelt_slot).clone(); *smelt_slot = _smelt_tmp_7 + 1.0; }
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return counts;

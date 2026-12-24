@@ -584,7 +584,8 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Array(vec![{values}].into())"))))
             }
             Some(Type::Optional(inner, _)) => {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *inner)?;
+                let value_wrap =
+                    self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
                 Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
                     "{}.map_or({absent}, |smelt_value| {value_wrap})",

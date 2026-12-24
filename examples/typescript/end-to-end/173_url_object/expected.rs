@@ -6864,7 +6864,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40)); };
     _smelt_tmp_42 = JsString::from(url.href());
     _smelt_tmp_43 = SmeltRecord::from([(JsString::from("location"), _smelt_tmp_42)]);
-    _smelt_tmp_44 = JsString::from(smelt_json_stringify(&_smelt_tmp_43.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_44 = JsString::from(smelt_json_stringify(&_smelt_tmp_43.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
     let _smelt_tmp_46: JsString = trim_trailing_slash(JsString::from("https://example.com/the/endpoint/?k=v"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_46)); };
@@ -6937,7 +6937,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     break 'smelt_catch_32;
     }
-    _smelt_tmp_71 = matches!(error_1.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
+    _smelt_tmp_71 = matches!(error_1, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     _smelt_tmp_72 = JsString::from(url.pathname());
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_71, _smelt_tmp_72)); };
     }

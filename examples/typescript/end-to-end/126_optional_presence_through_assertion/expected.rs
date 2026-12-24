@@ -6152,7 +6152,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     SMELT_GLOBAL_BASE_0.with(|_| ());
     _smelt_tmp_35 = SMELT_GLOBAL_BASE_0.with(|smelt_value| smelt_value.borrow().clone());
-    full = { let smelt_struct_value = _smelt_tmp_35.clone(); HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) };
+    full = { let smelt_struct_value = _smelt_tmp_35; HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) };
     _smelt_tmp_37 = SmeltRecord::from([]);
     full.0.borrow_mut().params = _smelt_tmp_37;
     _smelt_tmp_38 = full.0.borrow().params.clone();

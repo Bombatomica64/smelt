@@ -5477,7 +5477,7 @@ pub(crate) fn decoded_brand(value: JsString) -> bool {
     return false;
         }
         Err(error) => {
-    _smelt_tmp_3 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_domexception"));
+    _smelt_tmp_3 = matches!(error, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_domexception"));
     return _smelt_tmp_3;
         }
     }

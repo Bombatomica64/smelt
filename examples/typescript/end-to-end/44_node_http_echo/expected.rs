@@ -7411,7 +7411,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_17 = (closure_arg_1.clone().get_header(&JsString::from("x-set-first"))).map(JsString::from);
     _smelt_tmp_18 = _smelt_tmp_17.unwrap_or(JsString::new());
     _smelt_tmp_19 = SmeltRecord::from([(JsString::from("method"), _smelt_tmp_10), (JsString::from("url"), _smelt_tmp_11), (JsString::from("body"), ((*smelt_capture_received.borrow())).clone()), (JsString::from("status"), _smelt_tmp_14), (JsString::from("sentType"), _smelt_tmp_16), (JsString::from("kept"), _smelt_tmp_18)]);
-    _smelt_tmp_20 = JsString::from(smelt_json_stringify(&_smelt_tmp_19.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_20 = JsString::from(smelt_json_stringify(&_smelt_tmp_19.into_smelt_unknown()).expect("JSON serialization failed"));
     _smelt_tmp_21 = closure_arg_1.clone().end(Some((_smelt_tmp_20).to_string()));
     ()
     }
@@ -7442,7 +7442,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     posted = _smelt_tmp_20.await?;
     _smelt_tmp_22 = posted.clone().status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_22))); };
-    let _smelt_tmp_24: SmeltFuture<JsString> = { let smelt_response = posted.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_24: SmeltFuture<JsString> = { let smelt_response = posted; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_25 = _smelt_tmp_24.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
     _smelt_tmp_27 = JsString::new() + &base;
@@ -7451,7 +7451,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     plain = _smelt_tmp_29.await?;
     _smelt_tmp_31 = plain.clone().status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_31))); };
-    let _smelt_tmp_33: SmeltFuture<JsString> = { let smelt_response = plain.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_33: SmeltFuture<JsString> = { let smelt_response = plain; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_34 = _smelt_tmp_33.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     _smelt_tmp_36 = server.clone().close()?;

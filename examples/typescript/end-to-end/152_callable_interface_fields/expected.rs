@@ -5809,7 +5809,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _ = c.header(JsString::from("x-one"), Some(JsString::from("1")), None::<SetHeaderOptions>);
     _smelt_tmp_14 = SmeltRecord::from([(JsString::from("append"), true)]);
-    let _ = c.header(JsString::from("x-one"), Some(JsString::from("2")), Some({ let smelt_record_map = _smelt_tmp_14.clone(); SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
+    let _ = c.header(JsString::from("x-one"), Some(JsString::from("2")), Some({ let smelt_record_map = _smelt_tmp_14; SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
     let _ = c.header(JsString::from("x-two"), Some(JsString::from("2")), None::<SetHeaderOptions>);
     let _ = c.header(JsString::from("x-two"), None::<JsString>, None::<SetHeaderOptions>);
     _smelt_tmp_18 = c.0.borrow().headers.clone().get(&JsString::from("x-one"));

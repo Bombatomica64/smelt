@@ -6244,8 +6244,8 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     form = SmeltFormData::new();
     _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
-    _smelt_tmp_21 = SmeltBlob::from_string_parts((_smelt_tmp_20).clone().into(), (JsString::from("text/plain")).clone(), Some((JsString::from("note.txt")).clone()), None);
-    _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value((_smelt_tmp_21).clone(), None::<String>));
+    _smelt_tmp_21 = SmeltBlob::from_string_parts(_smelt_tmp_20.into(), JsString::from("text/plain").clone(), Some(JsString::from("note.txt").clone()), None);
+    _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
     _smelt_tmp_23 = form.clone().append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));
     entry = form.clone().get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) });
     _smelt_tmp_25 = match &entry.clone() { Some(SmeltUnion14::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };

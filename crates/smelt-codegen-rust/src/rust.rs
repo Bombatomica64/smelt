@@ -380,9 +380,10 @@ impl RustExpr {
 
     /// This binding, recorded as read for the last time: MIR moves its value
     /// here, so [`Self::cloned_value`] answers the binding itself. A template
-    /// that needs the value twice binds it first ([`Self::is_trivial_place`] is
-    /// false). Only a bare binding that owns its value carries the fact, and a
-    /// binding with another fact keeps that one.
+    /// may still borrow it before it takes it; one that takes it twice binds it
+    /// first, or the generated program does not compile. Only a bare binding
+    /// that owns its value carries the fact, and a binding with another fact
+    /// keeps that one.
     #[must_use]
     pub fn given_up(mut self) -> Self {
         if self.fact == ExprFact::Plain && self.precedence == Precedence::Path {
@@ -478,8 +479,7 @@ impl RustExpr {
     /// re-evaluating anything or moving it twice.
     #[must_use]
     pub fn is_trivial_place(&self) -> bool {
-        self.fact != ExprFact::GivenUp
-            && (self.precedence == Precedence::Path || self.fact == ExprFact::IndexedPlace)
+        self.precedence == Precedence::Path || self.fact == ExprFact::IndexedPlace
     }
 
     /// How tightly this expression binds.
@@ -818,14 +818,13 @@ mod tests {
 
     /// An owned copy is taken once: a chain that already ends in `.clone()` is not
     /// cloned again, and a form that cannot take a postfix is parenthesised.
-    /// A binding read for the last time is owned as it is, and it is no place to
-    /// read twice; what is built on it is an ordinary expression again.
+    /// A binding read for the last time is owned as it is; what is built on it is
+    /// an ordinary expression again.
     #[test]
     fn a_binding_given_up_is_never_cloned() {
         let last = RustExpr::path("items").given_up();
         assert_eq!(last.cloned_value().as_str(), "items");
         assert_eq!(last.cloned_value().cloned_value().as_str(), "items");
-        assert!(!last.is_trivial_place());
         assert_eq!(
             last.postfix(".name").cloned_value().as_str(),
             "items.name.clone()"
