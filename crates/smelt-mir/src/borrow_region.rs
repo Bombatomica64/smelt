@@ -54,11 +54,14 @@ use crate::{
 /// The field a temporary names: the local it is read from, and the member.
 pub type NamedField = (LocalId, Symbol);
 
+/// The temporaries of one body that only name a field, each with the field.
+pub type BodyNames = HashMap<LocalId, NamedField>;
+
 /// The temporaries of a program that only name a field; see the module docs.
 #[derive(Debug, Clone, Default)]
 pub struct FieldNames {
     /// Per body, each such temporary with its field.
-    names: HashMap<BodyOwner, HashMap<LocalId, NamedField>>,
+    names: HashMap<BodyOwner, BodyNames>,
 }
 
 impl FieldNames {
@@ -83,7 +86,7 @@ impl FieldNames {
 
     /// The temporaries of `body` that only name a field, each with the field.
     #[must_use]
-    pub fn of(&self, body: BodyOwner) -> Option<&HashMap<LocalId, NamedField>> {
+    pub fn of(&self, body: BodyOwner) -> Option<&BodyNames> {
         self.names.get(&body)
     }
 }
@@ -109,10 +112,10 @@ struct Names<'a> {
 
 impl Names<'_> {
     /// Every temporary of the body that only names a field.
-    fn collect(&self) -> HashMap<LocalId, NamedField> {
+    fn collect(&self) -> BodyNames {
         let view = self.body.view();
         let single_use = view.single_use_temps();
-        let mut found: HashMap<LocalId, NamedField> = HashMap::new();
+        let mut found = BodyNames::new();
         for block in self.body.blocks {
             for (position, statement) in block.statements.iter().enumerate() {
                 let Some((temp, field)) = field_read(statement) else {

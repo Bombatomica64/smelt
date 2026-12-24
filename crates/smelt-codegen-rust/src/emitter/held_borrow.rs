@@ -70,10 +70,18 @@ impl FunctionEmitter<'_> {
         self.field_in_place_expr(*base, *field).map(Some)
     }
 
-    /// `base.0.borrow().field`.
+    /// `base.0.borrow().field`, or `(*base.smelt_read_field())` where the
+    /// object may be a view: the accessor answers a guard, and an operator does
+    /// not look through one.
     fn field_in_place_expr(&self, base: LocalId, field: Symbol) -> Result<RustExpr, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
-        self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)
+        let read =
+            self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
+        Ok(if self.field_goes_through_accessors(base, base_ty) {
+            RustExpr::atom(format!("(*{})", read.tight()))
+        } else {
+            read
+        })
     }
 
     /// Whether reading `field` of `base` is a copy out of the object's cell and
@@ -98,7 +106,8 @@ impl FunctionEmitter<'_> {
     /// The temporaries of this body written as the field they are read from.
     ///
     /// [`smelt_mir::borrow_region`] answers for the program. The Rust text adds
-    /// its own conditions: the read is a plain one, the temporary has the
+    /// its own conditions: the read is a plain one, of an object that is no view
+    /// (a view may convert what it reads, each time), the temporary has the
     /// field's type and an ordinary binding, and no local keeps a view of an
     /// element of it, which would outlive the guard.
     fn named_fields(&self) -> &HashMap<LocalId, NamedField> {
@@ -126,6 +135,7 @@ impl FunctionEmitter<'_> {
         (base, field): NamedField,
     ) -> Result<bool, EmitError> {
         Ok(self.field_is_read_in_place(base, field)?
+            && !self.field_goes_through_accessors(base, self.local_decl(base)?.ty)
             && self.field_place_ty(base, field)? == self.local_decl(local)?.ty
             && self.union_projection(local).is_none()
             && !self.local_is_vec_list(local)
