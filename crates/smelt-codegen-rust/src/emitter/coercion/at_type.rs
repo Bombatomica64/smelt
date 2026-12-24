@@ -1782,7 +1782,16 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot_text = value_text.postfix(format!(".{SMELT_CALL}")).cloned_value();
+        // A callable interface that is a handle (one that holds itself) keeps
+        // the slot in its cell.
+        let slot_text = if self.is_reference_class_type(source) {
+            RustExpr::atom(format!(
+                "{{ let smelt_callable = {value}; let smelt_call = smelt_callable.0.borrow().{SMELT_CALL}.clone(); smelt_call }}",
+                value = value_text.cloned_value().delimited()
+            ))
+        } else {
+            value_text.postfix(format!(".{SMELT_CALL}")).cloned_value()
+        };
         Ok(Some(
             self.rendered_at_type(&slot_text, call_ty, target, scope)?,
         ))
