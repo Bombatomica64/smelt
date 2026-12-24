@@ -1,0 +1,22 @@
+name: Scratch fixtures
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-fixtures.yml' ]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/instance-views
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: ./.github/actions/setup-test-tools
+      # round 1
+      - run: cargo test -p smelt-transpiler --test node_parity_tests -- instance_view nested_record undeclared_optional class_instance_views

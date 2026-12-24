@@ -2,6 +2,7 @@ name: Scratch int32 comparison
 on:
   push:
     branches: [ scratch/captures-916-924 ]
+    paths: [ 'scratch/nv/**', '.github/workflows/scratch-int32.yml' ]
 permissions:
   contents: read
   actions: read
