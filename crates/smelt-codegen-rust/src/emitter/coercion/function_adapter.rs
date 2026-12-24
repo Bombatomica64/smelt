@@ -1063,6 +1063,31 @@ impl FunctionEmitter<'_> {
         Ok((substituted != erased).then_some(substituted.into_string()))
     }
 
+    /// Whether `source`, in the caller's scope, and `target`, under
+    /// `substitution`, are one Rust function type.
+    ///
+    /// Two TypeScript types can differ and still render the same (a callee's
+    /// `(value: T) => boolean` where this call fills `T` with `unknown`). Then
+    /// the slot takes the function itself, and an adapter would only call it.
+    fn is_same_rust_function(
+        &self,
+        source: &FunctionType,
+        target: &FunctionType,
+        caller_scope: &HashSet<Symbol>,
+        substitution: &TypeSubstitution<'_>,
+    ) -> Result<bool, EmitError> {
+        if source.rest != target.rest {
+            return Ok(false);
+        }
+        let lexical = TypeSubstitution::lexical(caller_scope);
+        Ok(
+            self.callback_arg_decls(source, &lexical, MutablePrefix::Apply)?
+                == self.callback_arg_decls(target, substitution, MutablePrefix::Apply)?
+                && self.function_value_return_type(source, &lexical)?
+                    == self.function_value_return_type(target, substitution)?,
+        )
+    }
+
     /// Adapt a callback to a compatible target callback shape.
     pub(in crate::emitter) fn function_shape_adapter(
         &self,
@@ -1182,6 +1207,14 @@ impl FunctionEmitter<'_> {
         // agree. See `callee_substitution`.
         let caller_scope = self.current_function_type_params();
         let substitution = callee_substitution(&caller_scope, callee_bindings);
+        if !borrowed
+            && !throws_mismatch
+            && declared_source.is_none()
+            && !self.is_function_parameter_place(place)?
+            && self.is_same_rust_function(source, target_function, &caller_scope, &substitution)?
+        {
+            return Ok(Some(RustExpr::chain(function_owned)));
+        }
         // A target slot whose parameters are `&mut` (`FunctionType::
         // mutable_params`: a callback that mutates and returns its state, as
         // date-fns' `set(date, flags, ..)`) is called with `&mut` arguments,

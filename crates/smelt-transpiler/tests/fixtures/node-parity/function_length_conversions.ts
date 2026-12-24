@@ -51,4 +51,4 @@ console.log("stored", list.map((f) => f.length).join(), map.get("one")!.length, 
 // The converted function is the one it was made from.
 const wide: Two = one;
 const callable: Callback = one;
-console.log("same", same(one, one), same(wide, one), wide === callable, same(one, dflt), count(wide), callable.length);
+console.log("same", same(one, one), same(wide, one), same(wide, callable), same(one, dflt), count(wide), callable.length);
