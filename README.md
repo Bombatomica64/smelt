@@ -103,15 +103,15 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9423 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14638 | 471 | 6313 | 29.5% |
-|  | reads | 399 | 58 | 941 | 67.3% |
-|  | calls | 2328 | 77 | 1044 | 30.3% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14904 | 521 | 6400 | 29.3% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14594 | 471 | 6276 | 29.4% |
+|  | reads | 397 | 58 | 940 | 67.4% |
+|  | calls | 2322 | 77 | 1043 | 30.3% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14946 | 520 | 6384 | 29.2% |
 |  | reads | 335 | 33 | 782 | 68.0% |
-|  | calls | 2840 | 65 | 1685 | 36.7% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13651 | 315 | 4007 | 22.3% |
-|  | reads | 2173 | 115 | 690 | 23.2% |
-|  | calls | 2065 | 19 | 1493 | 41.7% |
+|  | calls | 2856 | 65 | 1670 | 36.4% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13682 | 334 | 4002 | 22.2% |
+|  | reads | 2175 | 115 | 690 | 23.2% |
+|  | calls | 2064 | 19 | 1501 | 41.9% |
 <!-- results:typedness:end -->
 
 The examples corpus is almost fully typed. The libraries are not: see the

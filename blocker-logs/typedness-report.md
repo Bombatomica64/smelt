@@ -287,6 +287,27 @@ generic, a separate project.
 - **Why the guarantee is preserved**: no value lost a type it had: the tuple type the predicate
   was read at was not its type. Any other rise still blocks.
 
+### Assignments count like declarations (2026-12-24)
+
+A change of what is counted, not a corrected expectation: no type changed.
+
+- **Old requirement**: a statement's read or call counted only in `Statement::Assign`, the form of a
+  declaration. `Statement::AssignPlace` to a local, the form of a later assignment, did not count.
+- **Evidence**: which of the two MIR holds depends on where a declaration is placed. #897 turns
+  `let req; req = create_request(..)` into `let req = create_request(..)`; eight erased calls of
+  hono's `body.test.ts` then entered the count although their types were the same before.
+- **New requirement**: both count (`Statement::assigned_local`). A value stored straight into a
+  field or an entry still does not.
+- **Accepted records** (erased, both numbers on main at e7021f3d7): es-toolkit
+  `src/compat/array/reduce.ts` and `reduceRight.ts` calls 0 -> 1, `src/function/flow.ts` calls
+  1 -> 2, `src/function/retry.ts` reads 2 -> 3; remeda `src/pipe.ts` calls 3 -> 4; hono
+  `src/router/trie-router/node.test.ts` reads 396 -> 397, `src/utils/body.test.ts` calls 57 -> 65.
+  The examples' and Python baselines hold no erased count that moves. The three library baselines
+  were re-snapshotted whole at that commit, so records that main had already lowered are tightened
+  too.
+- **Why the guarantee is preserved**: the count only gains entries. The generated crates are
+  byte-identical, and no count of any program falls.
+
 | Baseline | Corpus | CI |
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |
