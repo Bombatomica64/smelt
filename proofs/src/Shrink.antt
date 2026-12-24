@@ -1,0 +1,377 @@
+-- `x = a % b`, `Math.floor(a / b)`, `a >> k` and `a & b`: the operators that make a number that is not
+-- negative no larger. None is a difference bound, but where the operands have the right signs the result
+-- lies between 0 and an operand, and that is two of them.
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌ as ◌%ₙ◌, ◌+◌ as ◌+ₙ◌, ◌<◌, ◌^◌ as ◌^ₙ◌
+from native.Bits use bit_and-le_left, bit_and-le_right
+use native.Bool as Bool
+from native.Bool use eqb-eq-false_iff
+from native.Int use
+    abs_of_nonneg, eqb-eq-false_iff as eqbℤ-eq-false_iff, linear, ltb-eq-false_iff,
+    mod-eq-sub-mul-div, mod-eq_of_<, mod-lt-abs, mod_nonneg, mul-le-mul_left, mul-one, mul_nonneg,
+    neg, of_nat, of_nat-up, up, zero-mul, ℤ, ≤-div_iff_mul-≤, ≤_of_<, ≤_refl, 𝟘, 𝟙, ◌%◌, ◌*◌, ◌+◌, ◌-◌,
+    ◌/◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from smelt.Closure use State
+from smelt.Fact use Operand, value
+from smelt.Forget use set, set_other, set_same
+from smelt.Int32 use
+    Number, bits, int32, int32_bits, js_and, js_rem, js_shr, js_ushr, power_pos, signed, to_int32,
+    whole, ◌∈◌
+from smelt.Integers use unsigned_form
+from smelt.Point use At, Point, havoc, implies, implies_sound, step, step_sound
+from smelt.Sum use assume_bound, assume_bound_sound, move, move_sound, slide
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Operation : Type 0 where
+  remainder : Operation  -- `a % b`
+  quotient : Operation  -- `Math.floor(a / b)`, and `Math.trunc` of it
+  shift : Operation  -- `a >> b`
+  mask : Operation  -- `a & b`
+
+-- ── What each operator gives
+
+-- a number as a machine integer of `half + half` values holds it, and back
+unfoldable pub word : ℕ → ℤ → ℕ
+word half x = up (x % of_nat (half +ₙ half))
+
+unfoldable pub unword : ℕ → ℕ → ℤ
+unword half n = cond (Bool.ltb n half) (of_nat n) (of_nat n - of_nat (half +ₙ half))
+
+unfoldable pub machine_and : ℕ → ℤ → ℤ → ℤ
+machine_and half x y = unword half (bit_and (word half x) (word half y))
+
+abbrev pub Fits : ℕ → ℤ → Type 0
+Fits half x = (𝟘 - of_nat half ≤ x) × (x <ℤ of_nat half)
+
+-- `r` is what `x o y` gives. `%` is JavaScript's. A quotient is known only for the operands that
+-- `Integers.quotient_sound` is about. A shift is by some count, whichever 5 bits are taken of it. `&` is
+-- that of machine integers of any width that holds both operands.
+abbrev pub Gives : Operation → ℤ → ℤ → ℤ → Type 0
+Gives remainder x y r = js_rem (whole x) (whole y) ≡ whole r
+Gives quotient x y r = 𝟘 ≤ x → 𝟙 ≤ y → r ≡ x / y
+Gives shift x y r = (k : ℕ) × (r ≡ x / of_nat (2 ^ₙ k))
+Gives mask x y r = (half : ℕ) × Fits half x × Fits half y × (r ≡ machine_and half x y)
+
+-- JavaScript's `>>` of an int32, `>>>` of a uint32 and `&` of two int32s are among them
+pub shr_gives : (x y : ℤ) (n : Number)
+    → x ∈ int32
+    → (r : ℤ) × (js_shr (whole x) n ≡ whole r) × Gives shift x y r
+unfolding js_shr
+shr_gives x y n h =
+    (x / of_nat (2 ^ₙ (bits n %ₙ 32)), rw (int32_bits x h) refl, (bits n %ₙ 32, refl))
+
+pub ushr_gives : (x y : ℤ) (n : Number)
+    → 𝟘 ≤ x
+    → x ≤ of_nat 4294967295
+    → (r : ℤ) × (js_ushr (whole x) n ≡ whole r) × Gives shift x y r
+ushr_gives x y n l h =
+    (x / of_nat (2 ^ₙ (bits n %ₙ 32)),
+      unsigned_form x n
+      ∙ ap (λ z. whole (z / of_nat (2 ^ₙ (bits n %ₙ 32)))) (mod-eq_of_< l (omega (linear, h))),
+      (bits n %ₙ 32, refl))
+
+pub and_gives : (x y : ℤ)
+    → x ∈ int32
+    → y ∈ int32
+    → (r : ℤ) × (js_and (whole x) (whole y) ≡ whole r) × Gives mask x y r
+unfolding js_and bits machine_and word unword signed
+and_gives x y h k =
+    (machine_and 2147483648 x y, refl,
+      (2147483648, (omega (linear, h.0), omega (linear, h.1)),
+        (omega (linear, k.0), omega (linear, k.1)), refl))
+
+-- ── What the result is not above
+
+-- `least ≤ a` at the point
+unfoldable pub at_least : Point → Operand → ℤ → Bool
+at_least p (x, c) least = implies p 0 x (c - least)
+
+unfoldable pub limits : Operation → Point → Operand → Operand → List Operand
+limits remainder p a b =
+    cond (at_least p a 𝟘 && at_least p b 𝟙) (a ∷ (b.0, b.1 - 𝟙) ∷ []) []
+limits quotient p a b = cond (at_least p a 𝟘 && at_least p b 𝟙) [ a ] []
+limits shift p a b = cond (at_least p a 𝟘) [ a ] []
+limits mask p a b = cond (at_least p a 𝟘) [ a ] [] ++ cond (at_least p b 𝟘) [ b ] []
+
+-- r is from 0 up to each of them
+abbrev pub Below : State → ℤ → List Operand → Type 0
+Below σ r [] = Unit
+Below σ r (l ∷ ls) = (𝟘 ≤ r) × (r ≤ value σ l) × Below σ r ls
+
+Below-++ : (σ : State) (r : ℤ) (ks ls : List Operand)
+    → Below σ r ks → Below σ r ls → Below σ r (ks ++ ls)
+Below-++ σ r [] ls h k = k
+Below-++ σ r (l ∷ ks) ls (a, b, h) k = (a, b, Below-++ σ r ks ls h k)
+
+at_least_sound : (n : ℕ) (p : Point) (a : Operand) (least : ℤ) (σ : State)
+    → 0 < n
+    → a.0 < n
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → at_least p a least ≡ true
+    → least ≤ value σ a
+unfolding at_least
+at_least_sound n p (x, c) least σ o l z h e =
+    omega (linear, z, implies_sound n p 0 x (c - least) σ o l e h)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+-- a positive number divides one that is not negative into a smaller one
+divided : (x d : ℤ) → 𝟘 ≤ x → 𝟘 <ℤ d → (𝟘 ≤ x / d) × (x / d ≤ x)
+divided x d h p =
+    let q : 𝟘 ≤ x / d = (≤-div_iff_mul-≤ p).1 (rw zero-mul h) in
+    let m : x / d * d ≤ x = (≤-div_iff_mul-≤ p).0 (≤_refl (x / d)) in
+    let t : x / d * 𝟙 ≤ x / d * d = mul-le-mul_left (omega (linear, p)) q in
+    (q, omega (linear, m, t, mul-one (x / d)))
+
+remainder_between : (x y r : ℤ)
+    → 𝟘 ≤ x
+    → 𝟙 ≤ y
+    → Gives remainder x y r
+    → (𝟘 ≤ r) × (r ≤ x) × (r ≤ y - 𝟙)
+unfolding js_rem
+remainder_between x y r a o g =
+    let b : 𝟘 <ℤ y = omega (linear, o) in
+    let n : y ≢ 𝟘 = λ z. omega (linear, z, b) in
+    let e : r ≡ x % y =
+      same (x % y) (subst (◌≡ whole r)
+          (rw ((eqbℤ-eq-false_iff y 𝟘).1 n, (ltb-eq-false_iff x 𝟘).1 a,
+              abs_of_nonneg {a = y} (≤_of_< b)) refl) g) in
+    let s : x % y <ℤ y =
+      subst (x % y <ℤ◌) (abs_of_nonneg {a = y} (≤_of_< b)) (mod-lt-abs x n) in
+    let m : 𝟘 ≤ y * (x / y) = mul_nonneg (≤_of_< b) (divided x y a b).0 in
+    let t : x % y ≤ x = rw (mod-eq-sub-mul-div x y) (omega (linear, m)) in
+    (omega (linear, e, mod_nonneg x n), omega (linear, e, t), omega (linear, e, s))
+  where
+    same : (z : ℤ) → whole z ≡ whole r → r ≡ z
+    same z e = grind_qf e
+
+-- an operand that is not negative has a word equal to it
+word_small : (half : ℕ) (x : ℤ) → 𝟘 ≤ x → x <ℤ of_nat half → of_nat (word half x) ≡ x
+unfolding word
+word_small half x l h =
+    let e : x % of_nat (half +ₙ half) ≡ x = mod-eq_of_< l (omega (linear, h)) in
+    rw e (of_nat-up l)
+
+-- a word that is not above a small number is that number of bits, read without a sign
+unword_small : (half n : ℕ) (x : ℤ)
+    → of_nat n ≤ x
+    → x <ℤ of_nat half
+    → (𝟘 ≤ unword half n) × (unword half n ≤ x)
+unfolding unword
+unword_small half n x h l =
+    let k : n < half = omega (linear, h, l) in
+    rw ((Bool.ltb-eq-true_iff n half).1 k) (omega linear, h)
+
+mask_left : (half : ℕ) (x y : ℤ)
+    → 𝟘 ≤ x
+    → x <ℤ of_nat half
+    → (𝟘 ≤ machine_and half x y) × (machine_and half x y ≤ x)
+unfolding machine_and
+mask_left half x y a l =
+    unword_small half (bit_and (word half x) (word half y)) x
+      (omega (linear, word_small half x a l, bit_and-le_left (word half x) (word half y))) l
+
+mask_right : (half : ℕ) (x y : ℤ)
+    → 𝟘 ≤ y
+    → y <ℤ of_nat half
+    → (𝟘 ≤ machine_and half x y) × (machine_and half x y ≤ y)
+unfolding machine_and
+mask_right half x y a l =
+    unword_small half (bit_and (word half x) (word half y)) y
+      (omega (linear, word_small half y a l, bit_and-le_right (word half x) (word half y))) l
+
+pub limits_sound : (n : ℕ) (o : Operation) (p : Point) (a b : Operand) (σ : State) (r : ℤ)
+    → 0 < n
+    → a.0 < n
+    → b.0 < n
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → Gives o (value σ a) (value σ b) r
+    → Below σ r (limits o p a b)
+unfolding limits
+limits_sound n remainder p a b σ r z l m e h g = go (at_least p a 𝟘 && at_least p b 𝟙) refl
+  where
+    go : (c : Bool)
+        → (at_least p a 𝟘 && at_least p b 𝟙) ≡ c
+        → Below σ r (cond c (a ∷ (b.0, b.1 - 𝟙) ∷ []) [])
+    go false k = tt
+    go true k =
+        let t = both (at_least p a 𝟘) (at_least p b 𝟙) k in
+        let q =
+          remainder_between (value σ a) (value σ b) r (at_least_sound n p a 𝟘 σ z l e h t.0)
+            (at_least_sound n p b 𝟙 σ z m e h t.1) g in
+        (q.0, q.1, (q.0, omega (linear, q.2), tt))
+limits_sound n quotient p a b σ r z l m e h g = go (at_least p a 𝟘 && at_least p b 𝟙) refl
+  where
+    go : (c : Bool)
+        → (at_least p a 𝟘 && at_least p b 𝟙) ≡ c
+        → Below σ r (cond c [ a ] [])
+    go false k = tt
+    go true k =
+        let t = both (at_least p a 𝟘) (at_least p b 𝟙) k in
+        let x = at_least_sound n p a 𝟘 σ z l e h t.0 in
+        let y = at_least_sound n p b 𝟙 σ z m e h t.1 in
+        let q = divided (value σ a) (value σ b) x (omega (linear, y)) in
+        (omega (linear, g x y, q.0), omega (linear, g x y, q.1), tt)
+limits_sound n shift p a b σ r z l m e h (k, g) = go (at_least p a 𝟘) refl
+  where
+    go : (c : Bool) → at_least p a 𝟘 ≡ c → Below σ r (cond c [ a ] [])
+    go false t = tt
+    go true t =
+        let q =
+          divided (value σ a) (of_nat (2 ^ₙ k)) (at_least_sound n p a 𝟘 σ z l e h t) (power_pos k) in
+        (omega (linear, g, q.0), omega (linear, g, q.1), tt)
+limits_sound n mask p a b σ r z l m e h (half, f, k, g) =
+    Below-++ σ r (cond (at_least p a 𝟘) [ a ] []) (cond (at_least p b 𝟘) [ b ] [])
+      (left (at_least p a 𝟘) refl)
+      (right (at_least p b 𝟘) refl)
+  where
+    left : (c : Bool) → at_least p a 𝟘 ≡ c → Below σ r (cond c [ a ] [])
+    left false t = tt
+    left true t =
+        let q =
+          mask_left half (value σ a) (value σ b) (at_least_sound n p a 𝟘 σ z l e h t) f.1 in
+        (omega (linear, g, q.0), omega (linear, g, q.1), tt)
+
+    right : (c : Bool) → at_least p b 𝟘 ≡ c → Below σ r (cond c [ b ] [])
+    right false t = tt
+    right true t =
+        let q =
+          mask_right half (value σ a) (value σ b) (at_least_sound n p b 𝟘 σ z m e h t) k.1 in
+        (omega (linear, g, q.0), omega (linear, g, q.1), tt)
+
+-- ── The point after it
+
+-- `x` itself first, since the others are asked about before it changes and it only as it does
+unfoldable pub own_first : ℕ → List Operand → List Operand
+own_first x (a ∷ b ∷ []) = cond (Bool.eqb b.0 x) (b ∷ a ∷ []) (a ∷ b ∷ [])
+own_first x ls = ls
+
+own_first_sound : (σ : State) (r : ℤ) (x : ℕ) (ls : List Operand)
+    → Below σ r ls → Below σ r (own_first x ls)
+unfolding own_first
+own_first_sound σ r x [] h = h
+own_first_sound σ r x (a ∷ []) h = h
+own_first_sound σ r x (a ∷ b ∷ []) (p, q, (s, t, u)) = go (Bool.eqb b.0 x)
+  where
+    go : (c : Bool) → Below σ r (cond c (b ∷ a ∷ []) (a ∷ b ∷ []))
+    go true = (s, t, (p, q, tt))
+    go false = (p, q, (s, t, tt))
+own_first_sound σ r x (a ∷ b ∷ c ∷ ls) h = h
+
+-- a limit on `x` itself is about the value it had
+unfoldable pub tighten : ℕ → ℕ → List Operand → Point → Point
+tighten n x [] p = p
+tighten n x (l ∷ ls) p =
+    tighten n x ls (cond (Bool.eqb l.0 x) p (assume_bound n x l.0 (some l.1) p))
+
+unfoldable pub below : ℕ → ℕ → List Operand → Point → Point
+below n x [] p = step n (havoc x) p
+below n x (l ∷ ls) p =
+    tighten n x ls (assume_bound n 0 x (some 𝟘) (move n x l.0 (some l.1) none p))
+
+tighten_sound : (n x : ℕ) (ls : List Operand) (p : Point) (σ : State) (r : ℤ)
+    → Below σ r ls
+    → At n p (set σ x r)
+    → At n (tighten n x ls p) (set σ x r)
+unfolding tighten
+tighten_sound n x [] p σ r b h = h
+tighten_sound n x ((y, c) ∷ ls) p σ r (z, l, b) h =
+    tighten_sound n x ls (cond (Bool.eqb y x) p (assume_bound n x y (some c) p)) σ r b
+      (go (Bool.eqb y x) refl)
+  where
+    go : (d : Bool)
+        → Bool.eqb y x ≡ d
+        → At n (cond d p (assume_bound n x y (some c) p)) (set σ x r)
+    go true e = h
+    go false e =
+        assume_bound_sound n x y (some c) p (set σ x r) h
+          (rw (set_same σ x r x refl, set_other σ x r y ((eqb-eq-false_iff y x).0 e))
+            (omega (linear, l)))
+
+pub below_sound : (n x : ℕ) (ls : List Operand) (p : Point) (σ : State) (r : ℤ)
+    → 0 ≢ x
+    → σ 0 ≡ 𝟘
+    → Below σ r ls
+    → At n p σ
+    → At n (below n x ls p) (set σ x r)
+unfolding below
+below_sound n x [] p σ r o e b h =
+    step_sound n (havoc x) p σ (set σ x r) h (λ i ne. set_other σ x r i ne)
+below_sound n x ((y, c) ∷ ls) p σ r o e (z, l, b) h =
+    tighten_sound n x ls (assume_bound n 0 x (some 𝟘) moved) σ r b
+      (assume_bound_sound n 0 x (some 𝟘) moved (set σ x r) first
+        (rw (set_same σ x r x refl, set_other σ x r 0 o) (omega (linear, z, e))))
+  where
+    moved : Point
+    moved = move n x y (some c) none p
+
+    first : At n moved (set σ x r)
+    first =
+        let e : σ y + (r - σ y) ≡ r = omega linear in
+        subst (λ v. At n moved (set σ x v)) e
+          (move_sound n x y (some c) none p σ (r - σ y) h (omega (linear, l)) tt)
+
+-- `x = a o b`
+unfoldable pub shrink : ℕ → Operation → ℕ → Operand → Operand → Point → Point
+shrink n o x a b p = below n x (own_first x (limits o p a b)) p
+
+pub shrink_sound : (n : ℕ) (o : Operation) (x : ℕ) (a b : Operand) (p : Point) (σ : State) (r : ℤ)
+    → 0 < n
+    → a.0 < n
+    → b.0 < n
+    → 0 ≢ x
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → Gives o (value σ a) (value σ b) r
+    → At n (shrink n o x a b p) (set σ x r)
+unfolding shrink
+shrink_sound n o x a b p σ r z l m ne e h g =
+    below_sound n x (own_first x (limits o p a b)) p σ r ne e
+      (own_first_sound σ r x (limits o p a b) (limits_sound n o p a b σ r z l m e h g)) h
+
+-- ── `x = a | 0`, the low 32 bits
+-- A value known to be an int32 stays what it is.
+unfoldable pub is_int32 : Point → Operand → Bool
+is_int32 p (y, c) = implies p 0 y (c - int32.lo) && implies p y 0 (int32.hi - c)
+
+unfoldable pub cut : ℕ → ℕ → Operand → Point → Point
+cut n x a p =
+    cond (is_int32 p a) (move n x a.0 (some a.1) (some (neg a.1)) p) (step n (havoc x) p)
+
+pub cut_sound : (n x : ℕ) (a : Operand) (p : Point) (σ : State)
+    → 0 < n
+    → a.0 < n
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → At n (cut n x a p) (set σ x (to_int32 (whole (value σ a))))
+unfolding cut is_int32
+cut_sound n x (y, c) p σ z l e h =
+    go (implies p 0 y (c - int32.lo) && implies p y 0 (int32.hi - c)) refl
+  where
+    v : ℤ
+    v = to_int32 (whole (σ y + c))
+
+    go : (d : Bool)
+        → (implies p 0 y (c - int32.lo) && implies p y 0 (int32.hi - c)) ≡ d
+        → At n (cond d (move n x y (some c) (some (neg c)) p) (step n (havoc x) p)) (set σ x v)
+    go false k = step_sound n (havoc x) p σ (set σ x v) h (λ i ne. set_other σ x v i ne)
+    go true k =
+        let t = both (implies p 0 y (c - int32.lo)) (implies p y 0 (int32.hi - c)) k in
+        let low = implies_sound n p 0 y (c - int32.lo) σ z l t.0 h in
+        let high = implies_sound n p y 0 (int32.hi - c) σ l z t.1 h in
+        let q : v ≡ σ y + c =
+          int32_bits (σ y + c) (omega (linear, e, low), omega (linear, e, high)) in
+        subst (λ w. At n (move n x y (some c) (some (neg c)) p) (set σ x w)) (sym q)
+          (move_sound n x y (some c) (some (neg c)) p σ c h (omega linear) (omega linear))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding at_least limits own_first tighten below shrink is_int32 cut assume_bound move slide
+runs = tt

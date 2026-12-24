@@ -46,6 +46,8 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len`. `constant_in_bounds_sound`: the same for a constant index |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
+| `Shrink` | `index_bounds/shrink.rs`: `x = a % b`, `Math.floor(a / b)`, `a >> k`, `a >>> k`, `a & b` | `limits_sound`: under the signs that `limits` asks for, the result is not negative and not above each operand it lists. `%` is JavaScript's, `&` that of machine integers of any width. `shr_gives`, `ushr_gives`, `and_gives`: JavaScript's operators are among the ones it is about. `shrink_sound`: every state after the assignment is kept. `cut_sound`: a cast to `i32` copies a value known to be an int32. No precision is claimed |
+| `Store` | the store rule of `Vars::store` | `store_keeps`, `constant_store_keeps`: a store that `in_bounds` allows changes the length of no list, whatever other names it has. `store_grows`: one at the length or past it always does |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to dicts and sets, whether a loop over a Python `dict` or `set` can drop its size check |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
@@ -97,7 +99,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   the largest `i64` would claim a bound that is not true;
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
-- **the kill rules**: that every statement that can change a value or a length forgets it;
+- **the kill rules**: that every statement that can change a value or a length forgets it, and that a store
+  to an element changes no length;
+- for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
+  dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
@@ -152,14 +157,18 @@ Start with nothing known, take in the `facts`, run the steps in `then` (optional
   - `{"assign": [x, y, c]}`: `x = y + c`. `x = c` is `[x, "zero", c]`, and `x` may be `y`;
   - `{"forget": x}`: `x` now has some unknown value;
   - `{"guard": [a, op, b, taken]}`: the edge where `a op b` came out as `taken`. An operand is a
-    variable, an integer, or `[variable, offset]`.
+    variable, an integer, or `[variable, offset]`;
+  - `{"make": [x, a, op, b]}`: `x = a op b` between machine integers, with `op` one of `%`, `/` (rounded),
+    `>>` and `&`, and operands as in a guard;
+  - `{"int32": [x, a]}`: `x` is the low 32 bits of `a`, read with their sign.
 - `"join": [{"facts": …, "then": …}, …]`, in place of `facts` and `then`, gives the paths that meet
   before the query.
 - `answer`:
   - `"proved"`: the end can be reached, and the fact holds each time;
-  - `"unproved"`: the end can be reached in a state where the fact is false. The one exception is a
-    `!=` guard, which gives a fact only where one side is known not to be larger, so an answer after it
-    only says that the facts do not suffice;
+  - `"unproved"`: the end can be reached in a state where the fact is false. The exceptions are a
+    `!=` guard, which gives a fact only where one side is known not to be larger, and `make` and `int32`,
+    which keep the bounds and not the exact result. An answer after one of them only says that the facts
+    do not suffice;
   - `"unreachable"`: the facts contradict each other on every path.
 
 By the theorems in `Answer`, exactly one answer is right for a case, however it is computed. So a
@@ -292,6 +301,38 @@ Planted defects (2026-12-23, each restored after):
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
+
+In `Shrink` and `Store` (2026-12-24):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| `%` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 2; 3 |
+| `%` two below the divisor | `limits_sound` | 1 |
+| `/` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 1; 1 |
+| `>>` of a value that may be negative | `limits_sound` | 1 |
+| `&` with a mask that may be negative | `limits_sound` | 4 |
+| `at_least` with the sign of the offset swapped | `at_least_sound` | 16 |
+| a limit on `x` itself, applied after `x` changed | `tighten_sound` | 0, so `mask_of_itself_and_one_less_is_reached` was added |
+| a result above 0 | `below_sound` | 2 |
+| `x` not taken first among the limits, which is sound | `own_first_sound`, a lemma about the order | 2 |
+| a cast of a value that may be below `int32`; of one that may be one above it | `cut_sound`, both | 1; 1 |
+| a store at `i <= len` that changes no length | `longer_same`, `store_grows` | 0: the unit tests cover it |
+
+And in the Rust of `shrink.rs`, `zone.rs`, `transfer.rs` and `flow.rs`, where only the shared cases and the unit
+tests can see it. "Seen by" names what failed; the last four were seen by nothing, and each got the unit test named.
+
+| Planted | Seen by |
+| --- | --- |
+| `%`, and `/`, of a dividend that may be negative; both by a divisor that may be 0 | shared cases, all three |
+| `>>` of a value that may be negative | shared cases |
+| `%` up to the divisor; `&` with a mask that may be negative; `at_least` with the sign swapped; a result above 0 | shared cases and unit tests, all four |
+| a limit on `x` itself, applied after `x` changed; `x` not taken first among the limits | shared cases, both |
+| a cast that is always a copy; `i32::MAX` one too high | shared cases, both |
+| an index, and a constant index, up to the length | unit tests, both |
+| a store that never forgets a length | unit tests |
+| a store whose own value resizes the list, not looked at; one asked before that value | `store_whose_own_value_resizes_the_list_stays_total`, both |
+| the length of a list made with a negative length, taken as that length | `list_made_with_another_length_stays_total`, one more program |
+| a temporary that holds any `number`, taken as an integer | `length_less_an_unproven_number_bounds_nothing` |
 
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 
