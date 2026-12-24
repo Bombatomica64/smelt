@@ -27,3 +27,8 @@ class Held {
 }
 function listed(fs: F[], xs: number[]): number { let s = 0; for (let i = 0; i < fs[0].length; i++) s += xs[i] ?? 100; return s; }
 console.log(new Held(add).count([7]), listed([add], [7]));
+interface Base { f: F }
+interface Derived extends Base { name: string }
+function inherited(h: Derived, xs: number[]): number { let s = 0; for (let i = 0; i < h.f.length; i++) s += xs[i] ?? 100; return s; }
+function paired(pair: [F, string], xs: number[]): number { let s = 0; for (let i = 0; i < pair[0].length; i++) s += xs[i] ?? 100; return s; }
+console.log(inherited({ f: add, name: "n" }, [7]), paired([add, "n"], [7]));
