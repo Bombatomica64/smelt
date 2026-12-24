@@ -400,7 +400,9 @@ impl ModuleBuilder<'_> {
             let Statement::ExpressionStatement(expr_stmt) = statement else {
                 continue;
             };
-            let Expression::AssignmentExpression(assign) = &expr_stmt.expression else {
+            let Expression::AssignmentExpression(assign) =
+                expr_stmt.expression.without_parentheses()
+            else {
                 continue;
             };
             if assign.operator != oxc::syntax::operator::AssignmentOperator::Assign {
@@ -443,7 +445,9 @@ impl ModuleBuilder<'_> {
             let Statement::ExpressionStatement(expr_stmt) = branch_statement else {
                 continue;
             };
-            let Expression::AssignmentExpression(assign) = &expr_stmt.expression else {
+            let Expression::AssignmentExpression(assign) =
+                expr_stmt.expression.without_parentheses()
+            else {
                 continue;
             };
             for name in crate::lowering::stmt::statements::assigned_names(&assign.left) {

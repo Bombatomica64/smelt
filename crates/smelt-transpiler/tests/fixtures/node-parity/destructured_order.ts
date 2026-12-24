@@ -47,16 +47,15 @@ console.log(p, q, log.join());
 // The pattern writes the variable its value is read from.
 interface Link {
   value: number;
-  next: Link;
+  next?: Link;
 }
 function walk(): string {
-  const last = { value: 3 } as Link;
-  last.next = last;
-  let link: Link = { value: 1, next: { value: 2, next: last } };
+  const end: Link = { value: 0 };
+  let link: Link = { value: 1, next: { value: 2, next: { value: 3 } } };
   let value = 0;
   const seen: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    ({ next: link, value } = link);
+  for (let i = 0; i < 4; i++) {
+    ({ next: link = end, value } = link);
     seen.push(value);
   }
   return seen.join();
