@@ -96,7 +96,10 @@ impl ModuleBuilder<'_> {
     /// that its implementations override, rather than as a virtual slot (a
     /// stored callable each subclass fills).
     ///
-    /// Only a method with an UNCONSTRAINED own type parameter (`map<U>`): a
+    /// An abstract `get`/`set` does: a read or write of the property is a call
+    /// of its accessor, which the class handle dispatches to the subclass's.
+    ///
+    /// Of the methods, only one with an UNCONSTRAINED own type parameter (`map<U>`): a
     /// stored `Rc<dyn Fn>` cannot be generic, so no slot can hold it, and the
     /// polymorphic class handle dispatches the call to the override with the
     /// parameter kept. A method whose own parameters are all constrained
@@ -109,12 +112,15 @@ impl ModuleBuilder<'_> {
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> bool {
         method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
-            && method.kind == MethodDefinitionKind::Method
-            && method
-                .value
-                .type_parameters
-                .as_ref()
-                .is_some_and(|params| params.params.iter().any(|param| param.constraint.is_none()))
+            && match method.kind {
+                MethodDefinitionKind::Get | MethodDefinitionKind::Set => true,
+                MethodDefinitionKind::Constructor => false,
+                MethodDefinitionKind::Method => {
+                    method.value.type_parameters.as_ref().is_some_and(|params| {
+                        params.params.iter().any(|param| param.constraint.is_none())
+                    })
+                }
+            }
     }
 
     /// Return whether a bodyless class overload has a matching runtime method.
