@@ -6,7 +6,7 @@ DEFECTS = {
  # the pair rule: a view no object can answer stays in the plan
  'unanswered-pair': (V, '        drop_unanswered(mir, &mut edges, &asked, &name_at, &answers);\n', '        drop_unanswered(mir, &mut edges, &BTreeSet::new(), &name_at, &answers);\n        drop(asked);\n'),
  # the pair rule for nested records
- 'unanswered-nested': (V, '        records.drop_unanswered(&mut edges);\n', ''),
+ 'unanswered-nested': (V, '        records.drop_unanswered(&mut edges);\n', '        records.drop_unanswered(&mut edges.clone());\n'),
  # a record pair that needs its nested pair does not ask for it
  'no-nested-edges': (V, 'if records.add_edges(&mut edges) {', 'if false && records.add_edges(&mut edges) {'),
  # an assignment to a property with a getter alone is lost instead of thrown
