@@ -872,7 +872,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
         let argument = self.expression(&unary.argument, body)?;
-        let operand = self.present_bigint_operand(argument, body);
+        let operand = self.numeric_operand(argument, body);
         let span = self.span(unary.span.start, unary.span.end);
         if let Some(not) = self.bigint_bitwise_not(operand, span, body) {
             return Ok(not);

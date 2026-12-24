@@ -984,7 +984,7 @@ fn exported_bindings_are_initialized_once() -> TestResult {
         ("S", "::std::cell::RefCell<JsString>"),
         (
             "SMELT_IDENTITY__O",
-            "::std::cell::RefCell<SmeltRecord444fcca50317754c>",
+            "::std::cell::RefCell<SmeltRecord708c88751cb8083e>",
         ),
         ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
         (

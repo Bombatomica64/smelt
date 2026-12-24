@@ -111,21 +111,40 @@ impl ModuleBuilder<'_> {
     }
 
     /// Record the members and the base of each class that `statements` of a body
-    /// declare below a statement that names it.
+    /// declare below a statement that names it, or that such a class names.
     ///
     /// JavaScript binds a class for its whole block, so a method or closure above
     /// the declaration may take an instance and read its fields.
     pub(in crate::lowering) fn declare_body_classes_ahead(&mut self, statements: &[Statement<'_>]) {
         let mut above = NamesRead::default();
         let mut classes = Vec::new();
+        let mut waiting = Vec::new();
         for statement in statements {
             if let Statement::ClassDeclaration(class) = statement
                 && let Some(id) = &class.id
-                && above.names.contains(id.name.as_str())
             {
-                classes.push(&**class);
+                if above.names.contains(id.name.as_str()) {
+                    classes.push(&**class);
+                } else {
+                    waiting.push((id.name.as_str(), &**class));
+                }
             }
             above.visit_statement(statement);
+        }
+        // A class needed above its declaration needs its base and the classes its
+        // members name.
+        let mut visited = 0;
+        while let Some(class) = classes.get(visited).copied() {
+            let mut needed = NamesRead::default();
+            needed.visit_class(class);
+            waiting.retain(|&(name, declared)| {
+                let named = needed.names.contains(name);
+                if named {
+                    classes.push(declared);
+                }
+                !named
+            });
+            visited += 1;
         }
         // A member may name another of the classes, so every name is bound first.
         for class in &classes {
