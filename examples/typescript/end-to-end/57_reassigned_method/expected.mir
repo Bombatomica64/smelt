@@ -33,8 +33,8 @@ fn route (FuncId(1)) -> String throws
     %7 = copy %0.field5
     %8 = call fn0(copy %0, move %1) -> bb1
   bb1:
-    %9 = move %7 + move %8
-    %0.field5 = move %9
+    %0.field5 = move %7
+    %0.field5 = copy %0.field5 + move %8
     %10 = move %2 + ","
     %11 = move %10 + move %3
     return move %11

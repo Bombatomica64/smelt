@@ -124,6 +124,10 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(then_ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         );
+        // `const l: { x: number } = c ? cursor : { x: 1.5 }`: an int32 record
+        // must not type the other arm. The whole is what was asked for, and
+        // both arms are seen as that.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx
             .krate
@@ -133,6 +137,7 @@ impl ModuleBuilder<'_> {
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
+            || number_view.is_some()
         {
             type_hint
         } else if self.match_array_absences(then_ty).is_some() {
@@ -149,14 +154,26 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
-        let ty = self.ternary_branch_type(
-            body,
-            then_expr,
-            else_expr,
-            type_hint,
-            conditional.span.start,
-            conditional.span.end,
-        )?;
+        let else_ty = Self::expr_ty(body, else_expr);
+        // Only where that can hold what the other arm gives. Otherwise the arms
+        // join as any others do, and the int32 record enters as itself.
+        let whole_view = match number_view {
+            Some(view) => self.view_holding(view, else_ty),
+            None => type_hint
+                .filter(|hint| self.int32_narrower_than(else_ty, *hint))
+                .and_then(|view| self.view_holding(view, then_ty)),
+        };
+        let ty = match whole_view {
+            Some(view) => view,
+            None => self.ternary_branch_type(
+                body,
+                then_expr,
+                else_expr,
+                type_hint,
+                conditional.span.start,
+                conditional.span.end,
+            )?,
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
@@ -203,6 +220,42 @@ impl ModuleBuilder<'_> {
         }
         members.dedup();
         self.ctx.krate.types.intern(Type::Union(members))
+    }
+
+    /// The join of an optional class instance with an arm of another type: the
+    /// union of what the two hold when present, with the absences of both.
+    /// `c ? part : text` over `Part | null` and `string` is
+    /// `Part | string | null`.
+    ///
+    /// `None` when neither arm is optional, or neither holds a class that has a
+    /// Rust type of its own.
+    fn optional_class_arm_join(
+        &mut self,
+        then_ty: smelt_hir::TypeId,
+        else_ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        let (then_base, then_undefined, then_null) =
+            smelt_hir::type_normalize::peel_optional(types, then_ty);
+        let (else_base, else_undefined, else_null) =
+            smelt_hir::type_normalize::peel_optional(types, else_ty);
+        let absent = then_undefined || then_null || else_undefined || else_null;
+        let erased = [then_base, else_base]
+            .iter()
+            .any(|&base| types.get(base) == Some(&Type::Unknown));
+        let class = [then_base, else_base]
+            .iter()
+            .any(|&base| self.declared_class_type(base) || self.concrete_stdlib_class_type(base));
+        if !absent || erased || !class {
+            return None;
+        }
+        let union = self.union_of_branch_types(then_base, else_base);
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            union,
+            then_undefined || else_undefined,
+            then_null || else_null,
+        ))
     }
 
     /// Whether `ty` is a function type whose declared return is `never`.
@@ -452,6 +505,8 @@ impl ModuleBuilder<'_> {
             // opaque unresolved name — and would unify a
             // `Headers`/`Headers | undefined` join to `String`.
             unified
+        } else if let Some(joined) = self.optional_class_arm_join(then_ty, else_ty) {
+            joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {

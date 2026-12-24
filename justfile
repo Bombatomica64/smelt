@@ -13,7 +13,7 @@ test dir:
 	@echo "## Generated Rust Code" >> output.md
 	@echo '```rust' >> output.md
 	@rm -rf .tmp_test && mkdir -p .tmp_test/src
-	@if [ -f {{dir}}/input.ts ]; then cp {{dir}}/input.ts .tmp_test/src/main.ts && entry='src/main.ts'; else cp {{dir}}/input.py .tmp_test/src/main.py && entry='src/main.py'; fi; printf '%s\n' '[project]' 'name = "test-app"' 'version = "0.1.0"' '' '[sources]' "entries = [\"$entry\"]" '' '[output]' 'target = "./dist"' 'crate-name = "test_app"' 'build = true' '' '[runtime]' 'clone-strategy = "aggressive"' > .tmp_test/Smelt.toml
+	@if [ -f {{dir}}/input.ts ]; then cp {{dir}}/input.ts .tmp_test/src/main.ts && entry='src/main.ts'; else cp {{dir}}/input.py .tmp_test/src/main.py && entry='src/main.py'; fi; printf '%s\n' '[project]' 'name = "test-app"' 'version = "0.1.0"' '' '[sources]' "entries = [\"$entry\"]" '' '[output]' 'target = "./dist"' 'crate-name = "test_app"' 'build = true' > .tmp_test/Smelt.toml
 	@{{smelt}} --manifest-path .tmp_test/Smelt.toml build
 	@cat .tmp_test/dist/src/main.rs >> output.md
 	@echo '```' >> output.md
@@ -70,7 +70,7 @@ test-modules:
 try-modules:
 	@rm -rf {{module_demo}}
 	@mkdir -p {{module_demo}}/src
-	@printf '%s\n' '[project]' 'name = "cross-run"' 'version = "0.1.0"' '' '[sources]' 'entries = ["src/math.ts", "src/main.py"]' '' '[output]' 'target = "./dist"' 'crate-name = "cross_run"' 'build = true' '' '[runtime]' 'clone-strategy = "aggressive"' > {{module_demo}}/Smelt.toml
+	@printf '%s\n' '[project]' 'name = "cross-run"' 'version = "0.1.0"' '' '[sources]' 'entries = ["src/math.ts", "src/main.py"]' '' '[output]' 'target = "./dist"' 'crate-name = "cross_run"' 'build = true' > {{module_demo}}/Smelt.toml
 	@printf '%s\n' 'export function add(a: number, b: number): number {' '  return a + b;' '}' > {{module_demo}}/src/math.ts
 	@printf '%s\n' 'from math import add' 'result: float = add(2.0, 3.0)' 'print(result)' > {{module_demo}}/src/main.py
 	@{{smelt}} --manifest-path {{module_demo}}/Smelt.toml build

@@ -230,9 +230,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "{crate_name}"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#
         ),
     )?;

@@ -6,8 +6,7 @@ fn stash (FuncId(0)) -> None
     %1 param value: String
     %2 temp: String
   bb0:
-    %2 = copy %0.field6 + move %1
-    %0.field6 = move %2
+    %0.field6 = copy %0.field6 + move %1
     return undefined
 
 fn keep (FuncId(1)) -> None
@@ -16,8 +15,7 @@ fn keep (FuncId(1)) -> None
     %1 param value: String
     %2 temp: String
   bb0:
-    %2 = copy %0.field5 + move %1
-    %0.field5 = move %2
+    %0.field5 = copy %0.field5 + move %1
     return undefined
 
 fn add (FuncId(2)) -> None

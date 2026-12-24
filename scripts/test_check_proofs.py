@@ -12,7 +12,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_proofs
 
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
-
+CALLS = {"name": "a", "functions": [[{"call": [1, [1, 0]]}, "closure"], [{"write": 0}]], "ask": 1, "answer": "writes"}
+INT32 = {"name": "a", "op": "add", "left": [0, 1], "right": None, "result": None}
+NARROWING = {"name": "a", "test": ["&&", ["<", "i", 5], ["!", [">", None, "n"]]], "taken": True, "local": "n",
+             "range": [-1, 2]}
+COUNTER = {"name": "a", "op": "counter", "left": [0, 1], "up": True, "down": False, "result": [0, 5]}
 
 
 def cycle(**changes):
@@ -38,8 +42,7 @@ class Render(unittest.TestCase):
     """The shared cases as AnTT text."""
 
     def test_the_committed_cases_render(self):
-        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"),
-                            check_proofs.load_cases("cycles"))
+        check_proofs.render(*(check_proofs.load_cases(name) for name in check_proofs.CASE_FILES))
 
     def test_a_case_keeps_its_facts_steps_and_answer(self):
         case = zone(then=[{"assign": ["i", "i", 1]}, {"forget": "j"}, {"guard": [["i", 2], ">=", 5, False]}])
@@ -54,12 +57,39 @@ class Render(unittest.TestCase):
     def test_an_open_end_is_no_bound(self):
         self.assertTrue(check_proofs.render_interval(INTERVAL).startswith("add (interval (some (of_nat 0)) none)"))
 
+    def test_an_int32_operation_or_test_keeps_its_operands(self):
+        self.assertEqual(check_proofs.render_int32(INT32),
+                         "Int32.add (some (Int32.range (of_nat 0) (of_nat 1))) none ≡ none")
+        self.assertEqual(
+            check_proofs.render_int32(NARROWING),
+            "Int32.refine (λ n. Int32.int32) (Int32.conjunction "
+            "(Int32.compare lt (Int32.local 0) (Int32.value 1 (some (Int32.range (of_nat 5) (of_nat 5))))) "
+            "(Int32.negation (Int32.compare gt (Int32.value 2 none) (Int32.local 1)))) true (λ n. Int32.int32) 1 "
+            "≡ Int32.range (neg_of_nat 1) (of_nat 2)")
+        before = "(λ n. cond (Bool.eqb n 0) (Int32.range (of_nat 0) (of_nat 9)) (Int32.int32))"
+        self.assertEqual(
+            check_proofs.render_int32({"name": "a", "before": {"i": [0, 9]}, "test": "opaque", "taken": False,
+                                       "local": "i", "range": [0, 9]}),
+            f"Int32.refine {before} Int32.opaque false {before} 0 ≡ Int32.range (of_nat 0) (of_nat 9)")
+        self.assertEqual(check_proofs.render_int32(COUNTER),
+                         "Int32.counter (Int32.range (of_nat 0) (of_nat 1)) true false "
+                         "≡ Int32.range (of_nat 0) (of_nat 5)")
+
+    def test_an_int32_case_outside_the_format_is_refused(self):
+        for case in (INT32 | {"op": "xor"}, INT32 | {"shift": 1}, INT32 | {"left": [0, None]},
+                     {"name": "a", "op": "shr", "left": None, "shift": 1, "result": None},
+                     NARROWING | {"taken": 1}, NARROWING | {"test": ["!", True, True]},
+                     NARROWING | {"test": ["<", "i"]}, NARROWING | {"test": ["~", True]},
+                     NARROWING | {"before": {"i": None}}, COUNTER | {"up": 1}, COUNTER | {"left": None}):
+            with self.subTest(case), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [CALLS], [case], CYCLES)
+
     def test_a_case_outside_the_format_is_refused(self):
         for change in ({"fact": []}, {"answer": "maybe"}, {"query": ["i", "len", 0.5]}, {"query": ["i", "len", True]},
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL], CYCLES)
+                check_proofs.render(zones(zone(**change)), [INTERVAL], [CALLS], [INT32], CYCLES)
 
     def test_a_cycle_case_numbers_types_and_components_in_order(self):
         self.assertEqual(check_proofs.render_cycle(cycle()),
@@ -69,17 +99,33 @@ class Render(unittest.TestCase):
         for change in ({"answer": "maybe"}, {"edges": [["node", "other", "late"]]}, {"type": "other"},
                        {"edges": [["node", "leaf", "later"]]}, {"components": [["node"], ["node"]]}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(), [INTERVAL], [*CYCLES, cycle(**change)])
+                check_proofs.render(zones(), [INTERVAL], [CALLS], [INT32], [*CYCLES, cycle(**change)])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [INTERVAL], CYCLES[:1])
+            check_proofs.render(zones(), [INTERVAL], [CALLS], [INT32], CYCLES[:1])
+
+    def test_a_call_passes_position_0_on(self):
+        self.assertEqual(
+            check_proofs.render_calls(CALLS),
+            "may_write 7 [ [ call 1 [ 0, 2, 1 ], write 0 ], [ write 1 ] ] 0 2 ≡ writes")
+        self.assertIn("] 0 0 ≡", check_proofs.render_calls({**CALLS, "ask": "closure"}))
+
+    def test_a_calls_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"functions": [[{"call": [2, [1, 0]]}]]},
+                       {"functions": [[{"call": [0, [1]]}]]}, {"functions": [[{"wait": 1}]]}, {"lists": 2}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [{**CALLS, **change}], [INT32], CYCLES)
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL], CYCLES)
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], [CALLS], [INT32], CYCLES)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL], CYCLES)
+            check_proofs.render([zone()], [INTERVAL], [CALLS], [INT32], CYCLES)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [], CYCLES)
+            check_proofs.render(zones(), [], [CALLS], [INT32], CYCLES)
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [], [INT32], CYCLES)
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [CALLS], [], CYCLES)
 
 
 class Verdict(unittest.TestCase):

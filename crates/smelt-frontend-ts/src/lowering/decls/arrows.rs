@@ -293,7 +293,7 @@ impl ModuleBuilder<'_> {
                     // bodies) so a literal array/tuple body keeps its own value
                     // type rather than being coerced to the future type.
                     let body_hint = this.return_statement_value_hint();
-                    match this.expression_with_hint(body_expression, &mut body, body_hint) {
+                    match this.expression_at_slot(body_expression, &mut body, body_hint) {
                         Ok(value) => {
                             inferred_return_ty = Some(Self::expr_ty(&body, value));
                             body.push_stmt(Stmt::Return(Some(value)));

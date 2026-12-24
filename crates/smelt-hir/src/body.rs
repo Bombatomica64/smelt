@@ -329,7 +329,8 @@ pub enum Stmt {
         cond: ExprId,
         /// The loop body.
         body: BlockId,
-        /// The update block, run after the body and on every `continue`.
+        /// The update block, run after the body and on every `continue`; a
+        /// `break` in it leaves the loop (the test of a `do`/`while`).
         update: BlockId,
     },
     /// For-in loop with pattern, iterator, and body.
@@ -340,6 +341,8 @@ pub enum Stmt {
         iter: ExprId,
         /// The loop body.
         body: BlockId,
+        /// Where the loop stops when its body changes the iterable.
+        walk: crate::ListWalk,
     },
     /// Match statement with scrutinee, arms, and optional default.
     Match {

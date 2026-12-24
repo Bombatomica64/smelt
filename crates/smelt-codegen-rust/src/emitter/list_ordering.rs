@@ -3,6 +3,14 @@
 use super::*;
 use crate::rust::RustExpr;
 
+/// What a Python sort sorts.
+pub(super) enum PySortTarget {
+    /// The `Vec` behind this `&mut` expression.
+    Items(String),
+    /// The list behind this `&` expression, which its key may look at.
+    List(String),
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a Python `sorted(..)` to Rust text.
     ///
@@ -34,8 +42,12 @@ impl FunctionEmitter<'_> {
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
         if key.is_some() || crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty)
         {
-            let (prefix, call) =
-                self.py_sort_call("&mut smelt_sorted", key, reverse, element_ty)?;
+            let (prefix, call) = self.py_sort_call(
+                &PySortTarget::Items("&mut smelt_sorted".to_owned()),
+                key,
+                reverse,
+                element_ty,
+            )?;
             return Ok(RustExpr::atom(format!(
                 "{{ {prefix}let mut smelt_sorted = {list_text}; {call}; smelt_sorted }}",
                 list_text = list_text.cloned_value().tight()
@@ -81,9 +93,8 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The call that sorts the `Vec` that `target` (a `&mut` expression)
-    /// reaches as `CPython`'s `list.sort(key=.., reverse=..)` does, with the
-    /// binding it needs first: `smelt_py_sort` comparing items with Python's
+    /// The call that sorts what `target` reaches as `CPython`'s
+    /// `list.sort(key=.., reverse=..)` does, with the binding it needs first: `smelt_py_sort` comparing items with Python's
     /// `<`, or with a key `smelt_py_sort_by_key`, which calls the key once
     /// per item, in list order, before comparing (`runtime/py_sort.rs`). A
     /// raising key re-raises through the panic route a raising callback of a
@@ -91,12 +102,13 @@ impl FunctionEmitter<'_> {
     /// for numbers, strings, booleans and tuples of them.
     pub(super) fn py_sort_call(
         &self,
-        target: &str,
+        target: &PySortTarget,
         key: Option<&Operand>,
         reverse: bool,
         element_ty: TypeId,
     ) -> Result<(String, String), EmitError> {
         let less = "|smelt_left, smelt_right| smelt_left < smelt_right";
+        let (PySortTarget::Items(target_text) | PySortTarget::List(target_text)) = target;
         let Some(key_operand) = key else {
             if !self.py_orders_natively(element_ty) {
                 return Err(EmitError::new(
@@ -105,7 +117,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok((
                 String::new(),
-                format!("smelt_py_sort({target}, {reverse}, {less})"),
+                format!("smelt_py_sort({target_text}, {reverse}, {less})"),
             ));
         };
         let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(key_operand)?)
@@ -141,7 +153,11 @@ impl FunctionEmitter<'_> {
         Ok((
             format!("let mut smelt_sort_key = {}; ", closure_expr.delimited()),
             format!(
-                "smelt_py_sort_by_key({target}, {reverse}, |smelt_item| (smelt_sort_key)({item_arg}){unwrap_throw}, {less})",
+                "{sort}({target_text}, {reverse}, |smelt_item| (smelt_sort_key)({item_arg}){unwrap_throw}, {less})",
+                sort = match target {
+                    PySortTarget::Items(_) => "smelt_py_sort_by_key",
+                    PySortTarget::List(_) => "smelt_py_sort_list_by_key",
+                },
                 item_arg = item_arg.delimited()
             ),
         ))
