@@ -157,12 +157,12 @@ impl ModuleBuilder<'_> {
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         // The checker types the whole expression; one arm of it may still add two
         // numbers where the others join text.
-        let ty = if let Some(place_ty) = stored {
-            place_ty
-        } else if self.is_countable(lhs_ty) && self.is_countable(rhs_ty) {
-            self.binary_result_type(op, lhs_ty, rhs_ty)
-        } else {
-            self.operator_value_type(op, lhs_ty, rhs_ty, span)
+        let ty = match stored {
+            Some(place_ty) => place_ty,
+            None if self.is_countable(lhs_ty) && self.is_countable(rhs_ty) => {
+                self.binary_result_type(op, lhs_ty, rhs_ty)
+            }
+            None => self.operator_value_type(op, lhs_ty, rhs_ty, span),
         };
         self.bigint_fallible_binary(op, lhs, rhs, at, body)
             .unwrap_or_else(|| {
@@ -379,8 +379,8 @@ impl ModuleBuilder<'_> {
         if !joins_text {
             return None;
         }
-        let tail = self.text_arm(right, place.span, body)?;
-        let head = body.push_expr(Expr {
+        let joined = self.text_arm(right, place.span, body)?;
+        let union_text = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToString,
                 operand: held,
@@ -388,7 +388,7 @@ impl ModuleBuilder<'_> {
             ty: string_ty,
             span: self.span(place.span.start, place.span.end),
         });
-        Some(self.operator_value(op, (head, tail), None, place.span, body))
+        Some(self.operator_value(op, (union_text, joined), None, place.span, body))
     }
 
     /// `operation` on an arm that has no rule: it throws, as a read at the type
@@ -469,9 +469,9 @@ impl ModuleBuilder<'_> {
                 .into_iter()
                 .any(|side| !self.is_countable(Self::expr_ty(body, side)))
         {
-            let head = self.text_arm(left, span, body)?;
-            let tail = self.text_arm(right, span, body)?;
-            return Some(self.operator_value(op, (head, tail), None, span, body));
+            let union_text = self.text_arm(left, span, body)?;
+            let joined = self.text_arm(right, span, body)?;
+            return Some(self.operator_value(op, (union_text, joined), None, span, body));
         }
         let lhs = self.numeric_arm(left, span, body)?;
         let rhs = self.numeric_arm(right, span, body)?;
