@@ -3,8 +3,12 @@
 //! `smelt-transpiler`.
 
 use super::super::testing::{dump_of_f, optimized};
-use super::is_valid_regexp;
-use crate::{Constant, Operand};
+use std::collections::HashSet;
+
+use smelt_hir::{BinOp, FileId, Language, Span, SymbolInterner, Type, TypeInterner};
+
+use super::{Effects, StoredFields, is_valid_regexp};
+use crate::{Constant, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue};
 
 /// Asserts that `f` of `source` contains `text` exactly when `kept`.
 #[track_caller]
@@ -268,6 +272,7 @@ fn an_operator_on_primitives_goes() {
         "const t = big % big;",
         "const t = big ** big;",
         "const t = big + 1n;",
+        "const t = 1n / 0n;",
         "const t = (big as any) + n;",
         "const t = -big;",
         "const t = r + n;",
@@ -325,4 +330,51 @@ fn a_literal_of_a_binding_read_too_early_stays() {
         "const h = () => late; const t = [late]; let late = \"a\"; h();",
         true,
     );
+}
+
+/// Python asks a key for its hash and an operand for its operator, either of
+/// which can raise; JavaScript does neither to the same values. A bigint
+/// constant divides by zero in a `RangeError`.
+#[test]
+fn python_hashes_and_operators_stay() {
+    let mut types = TypeInterner::default();
+    let int = types.intern(Type::Int);
+    let ints = types.intern(Type::List(int));
+    let set = types.intern(Type::Set(ints));
+    let locals: Vec<LocalDecl> = [int, ints, set]
+        .into_iter()
+        .map(|ty| LocalDecl {
+            ty,
+            kind: LocalKind::Temp,
+            span: Span::new(FileId(0), 0, 0),
+            init: LocalInit::Definite,
+        })
+        .collect();
+    let symbols = SymbolInterner::default();
+    let fields = StoredFields(HashSet::new());
+    let goes = |language: Language, dest: u32, value: &Rvalue| {
+        let effects = Effects {
+            types: &types,
+            symbols: &symbols,
+            captures: &[],
+            fields: &fields,
+            locals: &locals,
+            language,
+        };
+        effects.none(LocalId(dest), value)
+    };
+    let read = |local: u32| Operand::Copy(Place::Local(LocalId(local)));
+    let divide = |by: Operand| Rvalue::Binary {
+        op: BinOp::Div,
+        lhs: read(0),
+        rhs: by,
+    };
+    let set_of_lists = Rvalue::Set(vec![read(1)]);
+    let zero = divide(Operand::Const(Constant::Int(0)));
+    for value in [(2, &set_of_lists), (0, &zero)] {
+        assert!(goes(Language::TypeScript, value.0, value.1), "{value:?}");
+        assert!(!goes(Language::Python, value.0, value.1), "{value:?}");
+    }
+    let bigint = divide(Operand::Const(Constant::BigInt("0".to_owned())));
+    assert!(!goes(Language::TypeScript, 0, &bigint));
 }
