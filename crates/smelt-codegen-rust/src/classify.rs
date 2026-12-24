@@ -42,6 +42,8 @@
 //!   dictionary type (see [`collect_view_flow_triggers`]), or
 //! - it is an object shape converted to, or from, another object shape that
 //!   shares its properties (see `crate::structural_views`), or
+//! - its instances are converted to an interface compared by identity (see
+//!   [`collect_compared_instance_triggers`]), or
 //! - its instances are THROWN (see [`collect_thrown_class_triggers`]), or it
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
@@ -114,8 +116,10 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
-    references.extend(crate::record_identity::identity_compared_records(mir));
-    references.extend(identity_keyed_classes(mir));
+    let mut compared = crate::record_identity::identity_compared_records(mir);
+    compared.extend(identity_keyed_classes(mir));
+    collect_compared_instance_triggers(mir, &compared, &mut references);
+    references.extend(compared);
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // A value such a property cannot hold is kept beside the object's cell.
@@ -181,6 +185,25 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // regression from prior behavior.
     references.retain(|name| !class_has_index_store(mir, *name));
     references
+}
+
+/// The classes whose instances become a record in `compared`, the record types
+/// told apart by identity.
+///
+/// The interface's record is another Rust value that stands for the instance,
+/// and it names it by the address of the instance's cell
+/// (`crate::function_identity`). A by-value instance has no cell, so two records
+/// built from one instance would be two objects.
+fn collect_compared_instance_triggers(
+    mir: &Mir,
+    compared: &HashSet<Symbol>,
+    references: &mut HashSet<Symbol>,
+) {
+    crate::class_getter_slots::for_each_instance_into_interface(mir, |class, record| {
+        if compared.contains(&record) {
+            references.insert(class);
+        }
+    });
 }
 
 /// The subclasses Python's `isinstance` or `type(x).__name__` can find in a
@@ -1239,6 +1262,19 @@ pub(crate) fn record_field_type(
         .map(|candidate| candidate.ty)
 }
 
+/// The type a read of the property `property` answers on the record type named
+/// `record`: a field's declared type, or what an instance getter returns.
+pub(crate) fn property_read_type(
+    mir: &Mir,
+    record: Symbol,
+    property: Symbol,
+) -> Option<smelt_hir::TypeId> {
+    record_field_type(mir, record, property).or_else(|| {
+        crate::class_getter_slots::instance_getter(mir, record, property)
+            .map(|getter| getter.read_ty)
+    })
+}
+
 /// The property spelled `key` in source of the record type named `record`.
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
@@ -1555,7 +1591,9 @@ fn scan_value_flows(
                     // element, handed on without a local of its own.
                     Place::Field { base, field } if parts => {
                         match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                            Some(Type::Class { name, .. }) => {
+                                property_read_type(mir, *name, *field)
+                            }
                             _ => None,
                         }
                     }

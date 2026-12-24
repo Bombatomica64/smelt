@@ -116,3 +116,53 @@ fn an_int32_read_of_a_fraction_throws() -> TestResult {
         &format!("{}\n", lines.join("\n")),
     )
 }
+
+/// Behaviour, against Node: an `int32` read out of a value whose type says
+/// less. A literal with a string beside the `int32`, `any`, `unknown`, a parsed
+/// text, and a record that is one arm of a union with a text.
+#[test]
+fn int32_from_erased() -> TestResult {
+    verify_node_parity("int32_from_erased")
+}
+
+/// On purpose not what Node prints. A value that is no `int32`, read as one out
+/// of `any` or `unknown`, throws a catchable `TypeError`: a fraction is not cut
+/// and `-0` does not become `0`.
+#[test]
+fn an_erased_value_that_is_no_int32_throws() -> TestResult {
+    let name = "int32_erased_refusals";
+    let (_, project) = build_fixture(name, &[])?;
+    let property = |held: &str| {
+        format!("true property 'column' holds {held}, which its declared type does not allow")
+    };
+    let lines = [
+        "read 2".to_owned(),
+        property("1.5"),
+        property("-0"),
+        property("NaN"),
+        property("2147483648"),
+        property("a string"),
+        property("null"),
+        "true expected int32, got undefined at Cursor.column".to_owned(),
+        property("0.25"),
+        "true expected int32, got 2.5".to_owned(),
+        property("2.5"),
+        "true expected int32, got 3.5".to_owned(),
+        property("3.5"),
+    ];
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("{}\n", lines.join("\n")),
+    )
+}
+
+/// Behaviour, against Node: a record with an `int32` rebuilt from an erased
+/// value by its own conversion. The conversion left the `int32` out, so in
+/// `store.push(a).push(b)` the second record arrived with `0`. A method taking an
+/// `int32` could not be called on an erased receiver at all.
+#[test]
+fn int32_rebuilt_records() -> TestResult {
+    verify_node_parity("int32_rebuilt_records")
+}

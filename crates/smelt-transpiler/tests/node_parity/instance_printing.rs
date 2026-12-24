@@ -65,3 +65,45 @@ fn getter_slots_seen_erased() -> TestResult {
         format!("the computed property lost its type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an object found inside itself prints as
+/// `[Circular *n]` and starts with `<ref *n>`, whether the cycle runs through
+/// class instances, interface records, lists, maps, sets or `unknown` values.
+/// It used to be drawn again, level after level, down to the depth limit.
+///
+/// Type preservation, on the same source: the instances are drawn from their
+/// typed fields.
+#[test]
+fn circular_printing() -> TestResult {
+    let program = verified_program("circular_printing", &[])?;
+    for expected in ["next: Option<Node1>", "impl SmeltInspect for Node1 {"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: an instance read back through a getter typed as an
+/// interface is that instance, for `===`, `Object.is`, the list searches and
+/// the keyed collections. `link.next === link` used to be `false` unless
+/// something else in the program made `Link` a shared object, and `includes`
+/// never found an instance in a list of the interface.
+///
+/// Type preservation, on the same source: the getter answers the interface's
+/// record, and the class is one shared cell.
+#[test]
+fn getter_instance_identity() -> TestResult {
+    let program = verified_program("getter_instance_identity", &[])?;
+    for expected in [
+        "fn __smelt_get_next(&self) -> Ring",
+        "struct Link(::std::rc::Rc<::std::cell::RefCell<LinkInner>>);",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

@@ -65,6 +65,14 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether converting a value of type `source` to `target` keeps which
+    /// object it is: the record is seen in place (`crate::structural_views`),
+    /// or a class instance becomes a record that names it.
+    pub(super) fn keeps_identity_at(&self, source: TypeId, target: TypeId) -> bool {
+        self.sees_in_place(source, target)
+            || (self.token_record(target).is_some() && self.instance_cell_class(source))
+    }
+
     /// Whether `ty` is a reference class: a class instance with a shared cell,
     /// whose address is its identity.
     fn instance_cell_class(&self, ty: TypeId) -> bool {
