@@ -70,7 +70,6 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visibility: FreeFunctionVisibility,
     ) -> Result<(), EmitError> {
-        let name = self.symbol_name(self.function.name)?;
         // A test is not a libtest `#[test]` itself: its module's test runner
         // calls it, and the `#[test]` libtest finds is the runner's report
         // stub of the same name (`crate::test_plan`).

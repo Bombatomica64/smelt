@@ -25,22 +25,26 @@ fn a_burst_is_printed_whole() -> TestResult {
     verify_python_parity("print_burst")
 }
 
-/// The end of a burst is written while the program computes, not with the next
-/// line. `CPython` holds it, so only the generated program is run.
+/// The end of each burst is written while the program computes, not with the
+/// next line. `CPython` holds it, so only the generated program is run.
 #[test]
 fn a_burst_does_not_wait_for_the_next_print() -> TestResult {
     with_fixture_binary("print_burst", |binary| {
         let mut program = Command::new(binary).stdout(Stdio::piped()).spawn()?;
         let mut stdout = program.stdout.take().ok_or("no stdout")?;
-        let mut seen = Vec::new();
+        let mut seen = String::new();
         let mut chunk = [0; 1 << 16];
-        while !seen.ends_with(b"line 199\n") {
-            let read = stdout.read(&mut chunk)?;
+        for part in 0..2 {
+            let last = format!("part {part} line 199\n");
+            while !seen.contains(&last) {
+                let read = stdout.read(&mut chunk)?;
+                ensure(read > 0, "the program ended before its last burst")?;
+                seen.push_str(std::str::from_utf8(chunk.get(..read).unwrap_or_default())?);
+            }
             ensure(
-                read > 0 && !seen.windows(8).any(|text| text == b"computed"),
-                "the last line of the burst came with the line after the computation",
+                seen.matches("computed").count() == part,
+                format!("burst {part} came with the line after the computation"),
             )?;
-            seen.extend_from_slice(chunk.get(..read).unwrap_or_default());
         }
         std::io::copy(&mut stdout, &mut std::io::sink())?;
         ensure(program.wait()?.success(), "the program failed")
