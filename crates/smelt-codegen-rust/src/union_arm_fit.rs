@@ -19,9 +19,9 @@
 //! - An arm that does not fit is one the program narrowed away.
 //!
 //! `crate::structural_views` plans the shared objects by this answer, and the
-//! emitter (`emitter::union`) converts by it where the value stays the object it
-//! is. Where it could only enter as a copy, the emitted arm throws: a copy would
-//! lose the writes made through it.
+//! emitter (`emitter::union`) converts by it: a value enters the arm as it enters
+//! a slot of that type alone, as the object it is where the two types share one,
+//! else as a copy.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"

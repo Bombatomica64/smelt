@@ -1076,58 +1076,19 @@ impl FunctionEmitter<'_> {
             .is_some())
     }
 
-    /// What keeps a value of type `source` from entering `target` as the object
-    /// it is, for the error that says so.
-    fn copied_because(&self, source: TypeId, target: TypeId) -> String {
-        let properties = |ty: TypeId| self.structural_record_fields(ty).unwrap_or_default();
-        let held = properties(source);
-        let mut lacking = Vec::new();
-        let mut retyped = Vec::new();
-        for wanted in properties(target) {
-            let Ok(name) = self.symbol_source_name(wanted.name) else {
-                continue;
-            };
-            match held.iter().find(|field| field.name == wanted.name) {
-                None => lacking.push(name.to_owned()),
-                Some(field)
-                    if crate::structural_views::field_access(self.mir, field.ty, wanted.ty)
-                        .is_none() =>
-                {
-                    retyped.push(name.to_owned());
-                }
-                Some(_) => {}
-            }
-        }
-        let actual = self.js_type_name(source);
-        if !lacking.is_empty() {
-            format!("{actual} has no property {}", lacking.join(", "))
-        } else if !retyped.is_empty() {
-            format!(
-                "{actual} has property {} at another type",
-                retyped.join(", ")
-            )
-        } else {
-            self.record_copy_reason(source, target).map_or_else(
-                || "its parts are stored at other types".to_owned(),
-                |reason| reason.replace('-', " "),
-            )
-        }
-    }
-
     /// The `match` arms of arm `index` of the union `source_name`, a value of
-    /// type `member`, for each of `entered`: converted and spelled by `wrap`
-    /// where it stays the value it is, thrown where it would be a copy.
+    /// type `member`, for each of `entered`: converted as a value of type
+    /// `member` alone is in a slot of that type, and spelled by `wrap`.
     fn converted_arms(
         &self,
         (source_name, index, member): (&str, usize, TypeId),
-        target: TypeId,
         entered: &[EnteredArm],
         wrap: impl Fn(&ArmFit, &str) -> String,
     ) -> Result<String, EmitError> {
         let value = RustExpr::path("value");
         let arms = entered
             .iter()
-            .map(|EnteredArm { fit, kept }| {
+            .map(|EnteredArm { fit, .. }| {
                 let tests = fit
                     .tests
                     .iter()
@@ -1138,21 +1099,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!(" if {}", tests.join(" && "))
                 };
-                if *kept {
-                    let converted =
-                        self.rendered_at_type(&value, member, fit.arm, &self.render_scope())?;
-                    return Ok(format!(
-                        "{source_name}::M{index}(value){guard} => {}",
-                        wrap(fit, converted.delimited())
-                    ));
-                }
-                self.context.note_emitted_need(Need::UnionArmCopied);
-                let binder = if guard.is_empty() { "_" } else { "value" };
+                let converted =
+                    self.rendered_at_type(&value, member, fit.arm, &self.render_scope())?;
                 Ok(format!(
-                    "{source_name}::M{index}({binder}){guard} => smelt_throw_union_copy(\"{}\", \"{}\", \"{}\")",
-                    self.js_type_name(target).escape_default(),
-                    self.js_type_name(member).escape_default(),
-                    self.copied_because(member, fit.arm).escape_default(),
+                    "{source_name}::M{index}(value){guard} => {}",
+                    wrap(fit, converted.delimited())
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
@@ -1385,7 +1336,6 @@ impl FunctionEmitter<'_> {
                 }
                 let converted = self.converted_arms(
                     (&source_name, source_index, member),
-                    target,
                     &entered,
                     |fit, value| format!("{target_name}::M{index}({value})", index = fit.index),
                 )?;
@@ -1570,12 +1520,9 @@ impl FunctionEmitter<'_> {
             .iter()
             .filter(|(index, ..)| !erased.contains(index))
             .map(|(index, member, entered)| {
-                self.converted_arms(
-                    (&source_name, *index, *member),
-                    target,
-                    entered,
-                    |_, value| value.to_owned(),
-                )
+                self.converted_arms((&source_name, *index, *member), entered, |_, value| {
+                    value.to_owned()
+                })
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         let erased_arms = erased

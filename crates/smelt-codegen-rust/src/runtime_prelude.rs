@@ -343,7 +343,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
-        "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "py_list_sort" => Need::PyListSort,

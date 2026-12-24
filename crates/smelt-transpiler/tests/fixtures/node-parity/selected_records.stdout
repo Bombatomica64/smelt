@@ -30,3 +30,12 @@ other representation s {"x":"s","m":"m"} true
 other representation 5 {"x":5,"m":"m"} true
 generic class 3 [{"value":"v","x":3},{"value":"v","x":3}] true true
 class 3 [{"x":3,"name":"plain"},{"x":3,"name":"plain"}] true true
+slot return t:- s:1 t:- s:1 t:- s:1 {"title":"t"} null t:-
+slot json {"title":"n"} title
+slot name t:- s:1 t:- t:- s:1 t:-
+slot union t:- s:1 t:- t:-,s:1 t:- t:- t:- t:- t:- own:- {"title":"t"} undefined
+slot wider 8 true true {"title":"l","size":"big"}
+slot class p:4 p:4 hi p hi p
+slot others {"k":"star","title":"x"} {"k":"dot","title":"y"} star x dot y
+slot recursive {"v":1,"next":{"v":2,"next":{"v":3,"next":"end"}}}
+slot promise t:-
