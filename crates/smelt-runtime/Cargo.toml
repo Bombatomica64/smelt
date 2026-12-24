@@ -112,6 +112,7 @@ compiled = [
     "dep:regress",
     "dep:reqwest",
     "dep:rusqlite",
+    "dep:ryu-js",
     "dep:serde",
     "dep:serde_json",
     "dep:sha1",
@@ -149,6 +150,7 @@ regex = { version = "1", optional = true }
 regress = { version = "0.10", features = ["utf16"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+ryu-js = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
 sha1 = { version = "0.10", optional = true }

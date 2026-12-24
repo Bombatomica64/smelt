@@ -1,12 +1,8 @@
-// Index-heavy list benchmark for `[build] certified-bounds` (docs/certified-bounds.md).
+// Index-heavy list benchmark for in-bounds reads (docs/in-bounds-reads.md).
 //
 // A forward sum, a reverse scan and an adjacent-pairs pass over a list of
-// 10^6 numbers, ROUNDS times. With the flag on, every read below is proven in
-// bounds and emitted as `xs.borrow()[i].clone()`; with it off, as the total
-// `get(i).cloned().unwrap_or_else(..)`. Both builds and Node must print the
-// same checksum. Measured by building the generated crate in release mode
-// with and without the flag and timing alternating runs (procedure in
-// docs/certified-bounds.md, "Measured").
+// 10^6 numbers, ROUNDS times. Every read below is proven in bounds and emitted
+// as `xs.borrow()[i].clone()`. Node must print the same checksum.
 
 const SIZE = 1000000;
 const ROUNDS = 100;

@@ -21,6 +21,7 @@ pub enum Entry {
 /// Every runtime item, in emission order.
 pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_number_to_string"),
+    Entry::Item("smelt_shortest_digits"),
     Entry::Item("smelt_number_format_checked"),
     Entry::Item("smelt_number_format"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltAccessor_T"),
@@ -105,6 +106,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_js_member_hash_key"),
     Entry::Item("SmeltJsKeyEq"),
     Entry::Item("impl_SmeltJsKeyEq_for_SmeltList"),
+    Entry::Item("impl_SmeltJsKeyEq_for_tuples"),
     Entry::Item("SmeltObject"),
     Entry::Item("impl_SmeltRecord_JsString_V"),
     Entry::Item("SmeltObjectKey"),
@@ -173,7 +175,9 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_view_store"),
     Entry::Item("SmeltCodec"),
     Entry::Item("smelt_stray_get"),
+    Entry::Item("smelt_admitting"),
     Entry::Item("smelt_stray_clone"),
+    Entry::Item("smelt_stray_clone_view"),
     Entry::Item("smelt_widened_view_storage"),
     Entry::Item("smelt_widened_cold"),
     Entry::Blank("vitest_mock"),
@@ -260,6 +264,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltMatch"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltMatch"),
     Entry::Item("smelt_erased_regexp_method"),
+    Entry::Item("smelt_held_regexp"),
     Entry::Item("smelt_erased_pattern_call"),
     Entry::Item("SmeltHeaders"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltHeaders"),

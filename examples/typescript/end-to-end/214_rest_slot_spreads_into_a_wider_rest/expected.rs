@@ -25,53 +25,28 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
 fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let value = *value.borrow(); if value == 0.0 && value.is_sign_negative() { return "-0".to_owned(); } smelt_number_to_string(value) }
+
+/// The shortest decimal digits that read back as `magnitude`, a finite number
+/// above zero, and the exponent that puts it at `d.ddd × 10^exponent`.
+fn smelt_shortest_digits(magnitude: f64) -> (String, i32) {
+    let mut buffer = ::ryu_js::Buffer::new();
+    let text = buffer.format_finite(magnitude);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let written = [whole, fraction].concat();
+    let digits = written.trim_start_matches('0');
+    let point = i32::try_from(whole.len()).unwrap_or(0) - i32::try_from(written.len() - digits.len()).unwrap_or(0);
+    (digits.trim_end_matches('0').to_owned(), exponent.parse::<i32>().unwrap_or(0) + point - 1)
+}
 
 /// The digits of a positive finite `value` rounded to `count` significant
 /// digits the way `Number.prototype.toPrecision` rounds: to nearest, an
@@ -97,24 +72,8 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
 fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() || value.abs() >= 1e21 { return smelt_number_to_string(value); }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let magnitude = value.abs();
-    let probe = format!("{magnitude:.probe_digits$}", probe_digits = digits + 1);
-    if !probe.ends_with('5') { return format!("{sign}{magnitude:.digits$}"); }
-    let exact = format!("{magnitude:.1100}");
-    let (whole, fraction) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
-    let mut kept: Vec<u8> = whole.bytes().chain(fraction.bytes().take(digits)).collect();
-    if fraction.as_bytes()[digits] >= b'5' {
-        let mut carry = true;
-        for digit in kept.iter_mut().rev() {
-            if *digit == b'9' { *digit = b'0'; } else { *digit += 1; carry = false; break; }
-        }
-        if carry { kept.insert(0, b'1'); }
-    }
-    let point = kept.len() - digits;
-    let text = String::from_utf8_lossy(&kept);
-    if digits == 0 { format!("{sign}{text}") } else { format!("{sign}{}.{}", &text[..point], &text[point..]) }
+    if !value.is_finite() { return smelt_number_to_string(value); }
+    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -128,9 +87,8 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = smelt_shortest_exponential(magnitude);
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-        (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
+        let (digits, exponent) = smelt_shortest_digits(magnitude);
+        (digits.into_bytes(), exponent)
     };
     let mantissa = String::from_utf8_lossy(&mantissa);
     let point = if mantissa.len() > 1 { format!("{}.{}", &mantissa[..1], &mantissa[1..]) } else { mantissa.into_owned() };
@@ -5278,8 +5236,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0, 3.0]; smelt_list_items }));
     _smelt_tmp_20 = (box_.later.clone())(JsString::from("later3"), 1.0, _smelt_tmp_19);
     let _ = { println!("{}", _smelt_tmp_20); };
-    _smelt_tmp_22 = __smelt_fn_typed_5_0();
-    record = SmeltRecord::from([(JsString::from("k"), Callable { __smelt_call: { let smelt_callback = _smelt_tmp_22.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (smelt_callback)(smelt_arg0, { let mut smelt_rest_items = vec![]; smelt_rest_items.extend(smelt_arg1.borrow().iter().cloned().map(|smelt_rest_item| SmeltUnion6::M1(smelt_rest_item))); SmeltList::from(smelt_rest_items) })); smelt_adapted } })]);
+    _smelt_tmp_22 = __smelt_fn_typed_4_0();
+    record = SmeltRecord::from([(JsString::from("k"), Callable { __smelt_call: { let smelt_identity_source = _smelt_tmp_22.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_22.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable } })]);
     from_record = record.get(&JsString::from("k"));
     _smelt_tmp_25 = from_record.unwrap_or_else(|| smelt_throw_absent("fromRecord is not a function"));
     _smelt_tmp_26 = _smelt_tmp_25.__smelt_call.clone();
@@ -5292,26 +5250,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl Box_ {
     fn new() -> Self {
     let mut this: Self = Box_ { call: Default::default(), later: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| -> JsString { JsString::new() }); smelt_default_callback } };
-    let _smelt_tmp_1 = __smelt_fn_typed_5_0();
-    this.call = Callable { __smelt_call: { let smelt_callback = _smelt_tmp_1.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (smelt_callback)(smelt_arg0, { let mut smelt_rest_items = vec![]; smelt_rest_items.extend(smelt_arg1.borrow().iter().cloned().map(|smelt_rest_item| SmeltUnion6::M1(smelt_rest_item))); SmeltList::from(smelt_rest_items) })); smelt_adapted } };
-    let _smelt_tmp_2 = __smelt_fn_typed_5_0();
+    let _smelt_tmp_1 = __smelt_fn_typed_4_0();
+    this.call = Callable { __smelt_call: { let smelt_identity_source = _smelt_tmp_1.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_1.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable } };
+    let _smelt_tmp_2 = __smelt_fn_typed_4_0();
     this.later = { let smelt_identity_source = _smelt_tmp_2.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let mut smelt_forwarded_args = Vec::new(); smelt_forwarded_args.push(SmeltUnion6::M1(smelt_arg1)); smelt_forwarded_args.extend(smelt_arg2.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value))); Into::<SmeltList<_>>::into(smelt_forwarded_args) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };
     return this;
     }
 }
 
-fn __smelt_fn_identity_5() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_4() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::default().named("impl"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped5_0 = ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion6>) -> JsString>;
-fn __smelt_fn_typed_5_0() -> SmeltFnTyped5_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped5_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped5_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: SmeltList<SmeltUnion6>| {
+type SmeltFnTyped4_0 = ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion6>) -> JsString>;
+fn __smelt_fn_typed_4_0() -> SmeltFnTyped4_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped4_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped4_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: SmeltList<SmeltUnion6>| {
     let _smelt_tmp_2: JsString = impl__module_main(closure_arg_0, closure_arg_1);
     _smelt_tmp_2
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_5()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_4()); smelt_function }).clone())
 }
 
 // ==== source_main.rs

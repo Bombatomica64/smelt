@@ -314,6 +314,19 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(expected), Some(Type::PropKey)) {
             return true;
         }
+        // A key that may be absent (`Map<Row | undefined, string>`) is looked up
+        // by an absence or by a present value, which codegen puts at the key type.
+        if matches!(self.ctx.krate.types.get(expected), Some(Type::Optional(..))) {
+            let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
+            let present = peel(actual);
+            return self
+                .ctx
+                .krate
+                .types
+                .get(present)
+                .is_some_and(Type::is_bare_absent)
+                || self.map_key_type_compatible(peel(expected), present);
+        }
         if let Some(Type::Union(items)) = self.ctx.krate.types.get(expected) {
             return items
                 .iter()
@@ -409,7 +422,31 @@ impl ModuleBuilder<'_> {
             return false;
         };
         let name = *name;
-        self.class_by_symbol(name).is_some() || self.find_interface(name).is_some()
+        self.is_program_class(name) || self.find_interface(name).is_some()
+    }
+
+    /// Whether `name` is a class the program declares, lowered yet or not.
+    pub(in crate::lowering) fn is_program_class(&self, name: smelt_hir::Symbol) -> bool {
+        self.class_by_symbol(name).is_some() || self.class_lowers_later(name)
+    }
+
+    /// Whether `name` is a class of this module whose item does not exist yet:
+    /// the class whose body is being lowered, or one declared further down.
+    fn names_class_ahead(&self, name: smelt_hir::Symbol) -> bool {
+        self.ctx
+            .krate
+            .symbols
+            .get(name)
+            .is_some_and(|source_name| self.classes.is_known(source_name))
+    }
+
+    /// Whether `name` is a class whose item does not exist yet: one of this module,
+    /// or one an import cycle lowers after it, known by its predeclared members.
+    pub(in crate::lowering) fn class_lowers_later(&self, name: smelt_hir::Symbol) -> bool {
+        self.class_by_symbol(name).is_none()
+            && self.find_interface(name).is_none()
+            && self.find_type_alias(name).is_none()
+            && (self.names_class_ahead(name) || self.types.alias_fields(name).is_some())
     }
 
     /// Return whether a type comes from an erased JavaScript surface.

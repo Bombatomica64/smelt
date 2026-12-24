@@ -1,0 +1,22 @@
+{ a: { n: 7 }, b: { n: 2 } }
+printed {"a":{"n":7},"b":{"n":2}}
+{ a: { n: 7 }, b: { n: 2 } }
+cloned 2
+removed {"b":{"n":2}}2
+rewritten {"a":{"n":5},"b":{"n":2}}5
+keys a,btrue
+{ a: { n: 7 }, b: { n: 2 } }
+wider {"a":{"n":7},"b":{"n":2}}
+handed object{"a":{"n":7},"b":{"n":2}}
+{ a: 't', b: { n: 2 } }
+printed {"a":"t","b":{"n":2}}
+{ a: 't', b: { n: 2 } }
+cloned 2
+removed {"b":{"n":2}}2
+rewritten {"a":{"n":5},"b":{"n":2}}5
+keys a,btrue
+{ a: 't', b: { n: 2 } }
+wider {"a":"t","b":{"n":2}}
+handed string{"a":"t","b":{"n":2}}
+literal {"a":"s","b":2}2
+dictionary {"a":"s","b":2}a,b

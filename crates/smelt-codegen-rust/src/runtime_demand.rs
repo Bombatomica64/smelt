@@ -31,7 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -66,6 +66,8 @@ declare_needs! {
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
+    /// A `Map` whose key may be absent (`Map<Row | undefined, string>`).
+    OptionalKeys,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
@@ -91,6 +93,13 @@ declare_needs! {
     UnionArmCopied,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
+    /// The walks over a typed list that hold no borrow while a callback runs
+    /// (`SmeltList::visit_slots`), recorded by the emitter when it writes one
+    /// ([`EMITTED_NEEDS`]): only it knows which walks may keep the borrow.
+    ListWalks,
+    /// `list.sort(key=..)` whose key may reach the list, which raises when the
+    /// key changed it; recorded like the one above.
+    PyListSort,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -153,6 +162,8 @@ declare_needs! {
     PyRepr,
     /// `smelt_erased_pattern_call`: `.match`/`.search` on an erased receiver.
     ErasedPatternCall,
+    /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
+    HeldRegexp,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -394,6 +405,8 @@ declare_needs! {
     Int32Values,
     /// Python's number formatting.
     PythonNumberFormat,
+    /// The shortest digits of a number, apart from any layout.
+    ShortestDigits,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
     /// `toExponential`, `toString(radix)`).
     NumberMethods,
@@ -459,6 +472,8 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    // The length a function was created with is on its identity.
+    (Need::FunctionLengths, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -483,11 +498,17 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::SmeltList, &[Need::ObjectIds]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
+    (Need::PythonNumberFormat, &[Need::ShortestDigits]),
+    (Need::NumberMethods, &[Need::ShortestDigits]),
     (Need::PyRepr, &[Need::PythonNumberFormat]),
-    (Need::ErasedPatternCall, &[Need::Unknown, Need::DepRegress]),
+    (
+        Need::ErasedPatternCall,
+        &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
+    ),
     (Need::PyException, &[Need::PyRepr]),
     (Need::Record, &[Need::ObjectIds]),
     (Need::PythonDivision, &[Need::PyException]),
@@ -562,6 +583,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::UnionArmCopied, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
+    (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -853,6 +875,12 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,
+    Need::ListWalks,
+    Need::PyListSort,
+    Need::PyException,
+    Need::PyRepr,
+    Need::PythonNumberFormat,
+    Need::ShortestDigits,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -1411,6 +1439,11 @@ impl RuntimeDemand {
             self.add(Need::NestedAbsence);
         }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
+            if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
+                && matches!(mir.types.get(*key), Some(Type::Optional(..)))
+            {
+                self.add(Need::OptionalKeys);
+            }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
                 // entries without interning `Unknown`. A deferred `T[K]` the
@@ -1418,6 +1451,16 @@ impl RuntimeDemand {
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                    // A Python union of numbers is a key by its exact value
+                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    if let Type::Union(arms) = ty
+                        && has_python(mir)
+                        && arms.iter().any(|arm| {
+                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                        })
+                    {
+                        self.add(Need::PyInt);
+                    }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {
@@ -1654,6 +1697,15 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        if let Rvalue::StringSplit {
+            separator: pattern, ..
+        }
+        | Rvalue::StringReplace { pattern, .. } = value
+            && crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| pattern_may_be_erased(mir, ty))
+        {
+            self.add(Need::HeldRegexp);
+        }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
             && host_value_coerces_to_collection(mir, locals, operand, dest_ty)
@@ -1683,9 +1735,7 @@ impl RuntimeDemand {
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
         if let Rvalue::Len { operand } = value
-            && operand
-                .local()
-                .and_then(|local| local_type(locals, local))
+            && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
@@ -1997,6 +2047,8 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     ]
     .into_iter()
     .filter_map(|(need, dependency)| demand.has(need).then_some(dependency))
+    // The number helper has no need of its own: every crate holds it.
+    .chain([BackendDependency::RyuJs])
     .fold(Vec::new(), |mut dependencies, dependency| {
         // Two needs may link one crate (a JavaScript `bigint` and a Python
         // `int` both link `num-bigint`); the manifest names it once.
@@ -2124,6 +2176,17 @@ impl RuntimeDemand {
         else {
             return;
         };
+        let local_ty = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
+            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+        {
+            return;
+        }
         let typed = |operand: &Operand| match operand {
             Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
@@ -2248,6 +2311,22 @@ fn class_read_with_a_runtime_key(mir: &Mir, locals: &[LocalDecl], place: &Place)
         Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
     };
     base_is_class && key_is_text
+}
+
+/// Whether a pattern of type `ty` can be an erased value, whose `RegExp` only
+/// the runtime recognizes. A text, a `RegExp` and a union with arms of its own
+/// never are.
+fn pattern_may_be_erased(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    match mir.types.get(crate::classify::strip_optionals(mir, ty)) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Union(_)) => !crate::union_storage::union_is_concrete(
+            mir,
+            crate::classify::strip_optionals(mir, ty),
+            &|_| false,
+        ),
+        Some(Type::Class { name, .. }) => mir.symbols.get(*name) != Some("RegExp"),
+        _ => false,
+    }
 }
 
 /// Whether `base` is a bigint typed-array view (`BigInt64Array`,

@@ -534,8 +534,9 @@ impl ModuleBuilder<'_> {
         }
         let iter = self.for_iterable(raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
+        let span_of_iter = self.span(for_stmt.iter.range());
         let item_ty = self
-            .iter_item_type(iter_ty)
+            .iter_item_type(iter_ty, span_of_iter)?
             .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
         // A loop variable a nested function or lambda reads is one variable
         // of the enclosing scope, assigned each iteration: the closure sees
@@ -569,7 +570,7 @@ impl ModuleBuilder<'_> {
                 }
                 Ok::<(), SmeltError>(())
             })?;
-            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block });
+            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
             return Ok(());
         }
         let pat = self.binding_pattern_from_target(&for_stmt.target, body, Some(item_ty))?;
@@ -581,6 +582,7 @@ impl ModuleBuilder<'_> {
                 pat,
                 iter,
                 body: loop_block,
+                walk: smelt_hir::ListWalk::Iterator,
             },
         );
         Ok(())

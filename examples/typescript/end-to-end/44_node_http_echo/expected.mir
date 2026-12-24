@@ -51,24 +51,21 @@ async fn main (FuncId(0)) -> None throws
     %8 = closure ClosureId(3) []
     %9 = http_server_listen copy %0 0.0 "127.0.0.1" move %8
     %1 = http_server_address copy %0
-    switch true ? bb1 : bb2
+    goto bb1
   bb1:
     %12 = unknown_is Null copy %1
     %11 = !move %12
-    goto bb3
+    goto bb2
   bb2:
-    %11 = false
-    goto bb3
+    switch move %11 ? bb3 : bb4
   bb3:
-    switch move %11 ? bb4 : bb5
-  bb4:
     %15 = move %1
-    %2 = copy %15.field20
-    goto bb6
-  bb5:
+    %2 = copy %15.field14
+    goto bb5
+  bb4:
     %2 = 0.0
-    goto bb6
-  bb6:
+    goto bb5
+  bb5:
     %3 = "http://127.0.0.1:" + move %2
     %17 = "" + copy %3
     %18 = move %17 + "/echo?q=1"
@@ -76,29 +73,29 @@ async fn main (FuncId(0)) -> None throws
     %20 = async_http_fetch(move %19)
     %4 = await move %20
     %22 = response_status copy %4
-    %23 = call @console_log(move %22) -> bb7
-  bb7:
+    %23 = call @console_log(move %22) -> bb6
+  bb6:
     %24 = response_text move %4
     %25 = await move %24
-    %26 = call @console_log(move %25) -> bb8
-  bb8:
+    %26 = call @console_log(move %25) -> bb7
+  bb7:
     %27 = "" + move %3
     %28 = move %27 + "/again"
     %29 = async_http_fetch(move %28)
     %5 = await move %29
     %31 = response_status copy %5
-    %32 = call @console_log(move %31) -> bb9
-  bb9:
+    %32 = call @console_log(move %31) -> bb8
+  bb8:
     %33 = response_text move %5
     %34 = await move %33
-    %35 = call @console_log(move %34) -> bb10
-  bb10:
+    %35 = call @console_log(move %34) -> bb9
+  bb9:
     %36 = http_server_close copy %0
     %37 = http_server_address move %0
     %38 = -1.0
     %39 = move %37 ?? move %38
-    %40 = call @console_log(move %39) -> bb11
-  bb11:
+    %40 = call @console_log(move %39) -> bb10
+  bb10:
     %41 = async_exit_drain()
     %42 = await move %41
     return undefined
@@ -127,8 +124,7 @@ closure ClosureId(1) -> None
     %2 temp: String
     %3 temp: String
   bb0:
-    %3 = copy %1 + move %0
-    %1 = move %3
+    %1 = copy %1 + move %0
     return undefined
 
 closure ClosureId(2) -> None

@@ -93,7 +93,7 @@ fn length_or (FuncId(5)) -> Float
     %3 temp: Bool
     %4 temp: Bool
     %5 temp: String
-    %6 temp: Float
+    %6 temp: usize
     %7 temp: Bool
     %8 temp: String
     %9 temp: Float
@@ -116,7 +116,7 @@ fn length_or (FuncId(5)) -> Float
   bb5:
     %5 = unknown_cast copy %0 as t4
     %6 = len move %5
-    %4 = move %6 > 2.0
+    %4 = move %6 > 2
     goto bb7
   bb6:
     %4 = false

@@ -167,17 +167,31 @@ impl ModuleBuilder<'_> {
             .map_err(|_err| SmeltError::unsupported(span, "tuple index is out of range"))
     }
 
-    /// Infer one item type from a Python iterable type.
-    fn iter_item_type(&self, iter_ty: TypeId) -> Option<TypeId> {
-        match self.ctx.krate.types.get(iter_ty) {
+    /// The type of what a loop over an `iter_ty` binds, `None` for what has no
+    /// items. The items of a tuple may be of several types: it binds their
+    /// union, as a loop over a list of them does.
+    fn iter_item_type(&mut self, iter_ty: TypeId, span: Span) -> Result<Option<TypeId>, SmeltError> {
+        Ok(match self.ctx.krate.types.get(iter_ty) {
             Some(Type::List(elem) | Type::Set(elem)) => Some(*elem),
             Some(Type::Dict(key, _)) => Some(*key),
-            Some(Type::Tuple(items)) => items.first().copied(),
+            Some(Type::Tuple(items)) => {
+                let mut distinct = Vec::new();
+                for item in items {
+                    if !distinct.contains(item) {
+                        distinct.push(*item);
+                    }
+                }
+                match distinct.as_slice() {
+                    [] => None,
+                    [only] => Some(*only),
+                    _ => Some(self.union_from_types(distinct, span)?),
+                }
+            }
             Some(Type::PyStr) => Some(iter_ty),
             Some(Type::Generator { yield_ty, .. }) => Some(*yield_ty),
             Some(Type::Class { .. }) => self.py_collection_item_type(iter_ty),
             _ => None,
-        }
+        })
     }
 
     /// Return the indexed element type for fixed-size tuple hints.

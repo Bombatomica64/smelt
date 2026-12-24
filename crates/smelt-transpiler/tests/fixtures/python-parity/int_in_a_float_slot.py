@@ -173,6 +173,9 @@ def steps() -> Iterator[float]:
 print("yielded", list(steps()))
 
 
+pairs: dict[tuple[float, str], int] = {}
+
+
 def check(k: int, n: int) -> None:
     """An `int` past the range of a `float` raises, as `float(n)` does."""
     try:
@@ -193,12 +196,14 @@ def check(k: int, n: int) -> None:
             turn(gauge, n)
         if k == 7:
             print("made", Fine.of(n).level, Refused(n).code)
+        if k == 8:
+            pairs[(n, "n")] = k
         print("no error", k)
     except OverflowError as error:
         print(k, error)
 
 
-for case in range(8):
+for case in range(9):
     check(case, 7)
     check(case, 10**400)
 print(len(xs), len(d))

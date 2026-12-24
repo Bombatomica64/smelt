@@ -1,0 +1,13 @@
+regexp a|b|c|d a|b|c|d a|b a-b-c-d a-b-c-d a-b-c-d a-b-c-d
+text a,b;c|d a,b;c|d a,b;c|d a,b;c-d a,b;c-d a,b;c-d a,b;c-d
+3 a_b1 1 1 a_b_ /\d/g 2 x/_/gy /b/g
+a|b|c.d a-b;c.d
+a undefined b a undefined b
+a - b a - b
+1 3
+xn|||1 xn---1 xn---1 xnu||1 xnu-l1 xnu--1 x|1 x-1 x-1 xnull1 xnull1 xnull1 xnull| xnull- xnull-
+a|b
+[ 'a', 'b' ] [ 'a,b', 'c' ] [ 'a' ] [ 'a' ]
+a-a-a+a+3 a-aba+ab3
+cot c|t receiver,pattern,replacement,receiver,pattern
+cot c|t receiver,replacement,receiver

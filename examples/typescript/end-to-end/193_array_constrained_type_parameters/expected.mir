@@ -5,40 +5,44 @@ fn drop_while (FuncId(0)) -> List<T>
     %2 user __smelt_for_item: (Int, T)
     %3 user index: Int
     %4 user item: T
-    %5 temp: List<(Int, T)>
+    %5 temp: Int
     %6 temp: usize
     %7 temp: usize
     %8 temp: Bool
     %9 temp: Int
     %10 temp: T
-    %11 temp: Bool
-    %12 temp: Bool
-    %13 temp: List<T>
-    %14 temp: List<T>
+    %11 temp: Int
+    %12 temp: T
+    %13 temp: Bool
+    %14 temp: Bool
+    %15 temp: List<T>
+    %16 temp: List<T>
   bb0:
-    %5 = list_entries copy %0
+    %5 = 0
     %6 = 0
     goto bb1
   bb1:
-    %7 = len copy %5
+    %7 = len copy %0
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %2 = copy %5[copy %6]
+    %10 = copy %0[copy %6]!inb
+    %2 = (copy %5, move %10)
     %3 = tuple_index copy %2, 0
     %4 = tuple_index move %2, 1
-    %11 = closure_call copy %1(move %4, copy %3, copy %0)
-    %12 = !move %11
-    switch move %12 ? bb5 : bb6
+    %13 = closure_call copy %1(move %4, copy %3, copy %0)
+    %14 = !move %13
+    switch move %14 ? bb5 : bb6
   bb3:
     %6 = copy %6 + 1
+    %5 = copy %5 + 1
     goto bb1
   bb4:
-    %14 = []
-    return move %14
+    %16 = []
+    return move %16
   bb5:
-    %13 = list_slice move %0, move %3, _
-    return move %13
+    %15 = list_slice move %0, move %3, _
+    return move %15
   bb6:
     goto bb3
 

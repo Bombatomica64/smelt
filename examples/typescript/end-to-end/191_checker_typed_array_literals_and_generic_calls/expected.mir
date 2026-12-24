@@ -63,7 +63,7 @@ fn keep (FuncId(2)) -> List<T>
     %7 = copy %5 < move %6
     switch move %7 ? bb2 : bb4
   bb2:
-    %3 = copy %0[copy %5]
+    %3 = copy %0[copy %5]!inb
     %8 = closure_call copy %1(copy %3)
     switch move %8 ? bb5 : bb6
   bb3:

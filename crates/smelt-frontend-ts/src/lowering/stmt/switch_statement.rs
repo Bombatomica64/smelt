@@ -7,6 +7,43 @@ use oxc::ast::ast::Statement;
 use smelt_hir::{Body, MatchArm, Stmt};
 
 impl ModuleBuilder<'_> {
+    /// Lower the statements of a case, and those of a block among them in a
+    /// scope of their own, up to the first that leaves the case. Answers whether
+    /// one does; a plain `break` emits nothing.
+    fn case_statements(
+        &mut self,
+        statements: &[Statement<'_>],
+        body: &mut Body,
+        case_block: smelt_hir::BlockId,
+    ) -> Result<bool, SmeltError> {
+        for statement in statements {
+            let ends = match statement {
+                Statement::BreakStatement(exit) if exit.label.is_none() => true,
+                Statement::BlockStatement(block_stmt) => {
+                    let saved = self.scope.snapshot_bindings();
+                    self.predeclare_block_forward_reads(&block_stmt.body, body, case_block)?;
+                    let ends = self.case_statements(&block_stmt.body, body, case_block)?;
+                    self.scope.close_lexical_block(
+                        &saved,
+                        &Self::lexically_declared_names(&block_stmt.body),
+                    );
+                    ends
+                }
+                other => {
+                    self.statement_in_block(other, body, case_block)?;
+                    matches!(
+                        other,
+                        Statement::BreakStatement(_) | Statement::ContinueStatement(_)
+                    )
+                }
+            };
+            if ends {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Lower a `switch` whose cases each end (no fallthrough) and whose labels
     /// are literals the scrutinee compares with as a HIR `Match`, one arm per
     /// case. With `switch_break_label` set (a `break` below a
@@ -116,58 +153,19 @@ impl ModuleBuilder<'_> {
             };
             let case_block = body.push_block(self.span(case.span.start, case.span.end));
             // A case body ends at the first statement that leaves it.
-            // The two ways differ in what they LOWER: a JS `break`
+            // The two ways differ in what they LOWER: a plain `break`
             // exits the switch, which the match arm does by simply
-            // ending, so it emits nothing; a `continue` targets the
-            // ENCLOSING LOOP and has to be emitted, exactly as Rust
+            // ending, so it emits nothing; a `continue` or a labelled
+            // `break` leaves the switch for an ENCLOSING statement and
+            // has to be emitted, exactly as Rust
             // spells `continue` inside a `match` arm inside a loop.
             // Rejecting the second was the only reason Hono's HTML
             // escaper (`utils/html.ts`, `default: continue` inside the
             // scan loop) was a blocker. The `===` chain used for real
             // fallthrough emits it the same way.
-            let case_ends =
-                self.with_narrowing(case_narrowing, |this| -> Result<bool, SmeltError> {
-                    let mut case_ends = false;
-                    for case_statement in &case.consequent {
-                        if let Statement::BlockStatement(block_stmt) = case_statement {
-                            let saved = this.scope.snapshot_bindings();
-                            this.predeclare_block_forward_reads(
-                                &block_stmt.body,
-                                body,
-                                case_block,
-                            )?;
-                            for nested_statement in &block_stmt.body {
-                                if matches!(nested_statement, Statement::BreakStatement(_)) {
-                                    case_ends = true;
-                                    break;
-                                }
-                                this.statement_in_block(nested_statement, body, case_block)?;
-                                if matches!(nested_statement, Statement::ContinueStatement(_)) {
-                                    case_ends = true;
-                                    break;
-                                }
-                            }
-                            this.scope.close_lexical_block(
-                                &saved,
-                                &Self::lexically_declared_names(&block_stmt.body),
-                            );
-                            if case_ends {
-                                break;
-                            }
-                            continue;
-                        }
-                        if matches!(case_statement, Statement::BreakStatement(_)) {
-                            case_ends = true;
-                            break;
-                        }
-                        this.statement_in_block(case_statement, body, case_block)?;
-                        if matches!(case_statement, Statement::ContinueStatement(_)) {
-                            case_ends = true;
-                            break;
-                        }
-                    }
-                    Ok(case_ends)
-                })?;
+            let case_ends = self.with_narrowing(case_narrowing, |this| {
+                this.case_statements(&case.consequent, body, case_block)
+            })?;
             let saw_break = case_ends;
             let is_last_case = case_index + 1 == case_count;
             if !saw_break && !is_last_case && !case.consequent.iter().any(statement_terminates) {

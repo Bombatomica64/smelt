@@ -269,7 +269,15 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
         // An `Option` method that reads its payload by value clones it.
-        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NestedAbsence)),
+        "optional_clones" => Some(
+            demand.has(Need::JsonTyped)
+                || demand.has(Need::NestedAbsence)
+                || demand.has(Need::PyDictOrder),
+        ),
+        // An optional compares its value as a set member by the value's own rule.
+        "optional_members" => {
+            Some(demand.has(Need::NestedAbsence) || demand.has(Need::PyDictOrder))
+        }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -300,6 +308,10 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A Python program's dicts keep insertion order; JavaScript's own-key
         // order moves array-index keys to the front.
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),
+        // A Python program's tuples are set members and dict keys by value.
+        "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
+        // Both a tuple's JSON text and its member test read items by borrow.
+        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
     }
 }
@@ -311,6 +323,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "smelt_list" => Need::SmeltList,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
+        "optional_keys" => Need::OptionalKeys,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,
@@ -320,6 +333,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "union_arm_excluded" => Need::UnionArmExcluded,
         "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
+        "list_walks" => Need::ListWalks,
+        "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
         "symbol" => Need::Symbol,
@@ -346,6 +361,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
+        "held_regexp" => Need::HeldRegexp,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,
@@ -443,6 +459,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
+        "shortest_digits" => Need::ShortestDigits,
         "dep_tokio" => Need::DepTokio,
         "dep_genawaiter" => Need::DepGenawaiter,
         "dep_reqwest" => Need::DepReqwest,

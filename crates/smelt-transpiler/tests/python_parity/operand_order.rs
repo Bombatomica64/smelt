@@ -28,3 +28,32 @@ fn getter_order() -> TestResult {
         format!("a property is held ahead of an `int`:\n{beside}"),
     )
 }
+
+/// An attribute read through a union runs the property of the class that has one
+/// and reads the attribute of the class that stores it. It was refused.
+#[test]
+fn union_attributes() -> TestResult {
+    verify_python_parity("union_attributes")
+}
+
+/// A class body that names a class declared further down, or its own: the
+/// conditional it returns is the object made, at the declared union.
+#[test]
+fn classes_ahead_of_their_declaration() -> TestResult {
+    verify_python_parity("classes_ahead")
+}
+
+/// `a if p else b if q else None` has the union of its members beside one
+/// `None`. The inner `b | None` made the outer conditional an erased value.
+#[test]
+fn nested_conditionals() -> TestResult {
+    let program = verified_program("nested_conditionals")?;
+    for name in ["pet", "none_first", "both", "word"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("SmeltUnknown"),
+            format!("`{name}` erases a branch:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

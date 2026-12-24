@@ -86,7 +86,7 @@ fn compact (FuncId(6)) -> List<T>
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %4]
+    %2 = copy %0[copy %4]!inb
     %7 = primitive_cast_bool copy %2
     switch move %7 ? bb5 : bb6
   bb3:
@@ -119,7 +119,7 @@ fn count_strings (FuncId(7)) -> Float
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %3]
+    %2 = copy %0[copy %3]!inb
     %6 = unknown_is String move %2
     switch move %6 ? bb5 : bb6
   bb3:
@@ -164,7 +164,7 @@ fn tally (FuncId(9)) -> String
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %4]
+    %2 = copy %0[copy %4]!inb
     %7 = typeof move %2
     %8 = list_push copy %1, move %7
     goto bb3

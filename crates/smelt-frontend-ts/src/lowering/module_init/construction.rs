@@ -25,7 +25,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         specialization: Option<SpecializationData>,
         excluded_modules: Vec<String>,
     ) -> Self {
-        let module_key = crate::context::ModuleKey::of_path(&path);
+        let module_key = ctx.module_key(&path);
         let type_alias_fields = ctx.type_alias_fields.clone();
         let interface_extends = ctx.interface_extends.clone();
         let interface_index_values = ctx.interface_index_values.clone();
@@ -155,6 +155,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.ctx
             .declared_member_names
             .extend(facts.declared_members().cloned());
+        self.ctx
+            .declared_getter_names
+            .extend(facts.declared_getters().cloned());
         self.source_facts = facts;
     }
 }
