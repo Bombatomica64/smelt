@@ -11,27 +11,38 @@
     reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
 )]
 
-use crate::{format_compact, lower_hir, opt, validate};
+use super::InBoundsReads;
+use crate::{Mir, Operand, Place, Rvalue, Statement, format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
-/// The MIR text of the function `name` of `source`, optimized.
-fn optimized_function(source: &str, name: &str) -> String {
+/// `source`, lowered and optimized.
+fn optimized(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
     let mut mir =
         lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
     opt::optimize(&mut mir);
-    let errors = validate(&mir);
+    mir
+}
+
+/// The text of the function `name` of `mir`, which has to be valid.
+fn function_text(mir: &Mir, name: &str) -> String {
+    let errors = validate(mir);
     assert!(errors.is_empty(), "invalid MIR: {errors:?}");
-    let text = format_compact(&mir);
+    let text = format_compact(mir);
     let header = format!("fn {name} ");
     let body = text
         .split("\n\n")
         .find(|chunk| chunk.trim_start().starts_with(&header))
         .unwrap_or_else(|| panic!("no function {name} in:\n{text}"));
     body.to_owned()
+}
+
+/// The MIR text of the function `name` of `source`, optimized.
+fn optimized_function(source: &str, name: &str) -> String {
+    function_text(&optimized(source), name)
 }
 
 /// Asserts the function `name` of `source` has exactly `expected` proven reads.
@@ -589,6 +600,48 @@ fn store_asks_after_its_value_is_computed() {
     assert_marks(&program("i"), 0, 1);
 }
 
+/// The same where one statement does both. Lowering computes such a value in a
+/// temporary first, so the test puts it into the store.
+#[test]
+fn store_whose_own_value_resizes_the_list_stays_total() {
+    let mut mir = optimized(
+        "export function run(xs: (number | undefined)[]): void { for (let i = 0; i < xs.length; i++) xs[i] = xs.pop(); }\n",
+    );
+    let mut joined = 0;
+    for block in mir
+        .functions
+        .iter_mut()
+        .flat_map(|function| &mut function.blocks)
+    {
+        let Some(position) = block.statements.windows(2).position(|pair| {
+            matches!(
+                pair,
+                [
+                    Statement::Assign { dest, .. },
+                    Statement::AssignPlace {
+                        place: Place::Index { .. },
+                        value: Rvalue::Use(Operand::Move(Place::Local(moved))),
+                    },
+                ] if dest == moved
+            )
+        }) else {
+            continue;
+        };
+        let before = block.statements.remove(position);
+        if let Statement::Assign { value: popped, .. } = before
+            && let Some(Statement::AssignPlace { value, .. }) = block.statements.get_mut(position)
+        {
+            *value = popped;
+            joined += 1;
+        }
+    }
+    assert_eq!(joined, 1);
+    InBoundsReads.run(&mut mir);
+    let text = function_text(&mir, "run");
+    assert!(text.contains("] = list_pop"), "{text}");
+    assert!(!text.contains("!inb"), "{text}");
+}
+
 /// `%`, `&`, `>>`, `>>>` and a rounded `/` stay below an operand that is not
 /// negative.
 #[test]
@@ -687,9 +740,22 @@ fn list_made_with_another_length_stays_total() {
         "const zs = new Array<number>(xs.length); zs.pop(); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
         "const zs = new Array<number>(xs.length); xs.push(1); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
         "const zs: number[] = Array.from({ length: xs.length - 3 }); for (let i = 3; i < xs.length; i++) zs[i] = 1;",
+        // `zs` is empty where `k` is negative, and its length does not say that `k` is not.
+        "const k = xs.length - 3; const zs: number[] = Array.from({ length: k }); n = zs.length + xs[k];",
     ] {
         assert_marks(body, 0, 0);
     }
+}
+
+/// Negative control: a temporary that holds any `number` may be negative, so
+/// what is left after taking it off is not below the length.
+#[test]
+fn length_less_an_unproven_number_bounds_nothing() {
+    let program = |taken: &str| {
+        format!("for (let i = 0; i < 9; i++) if (i < xs.length - {taken}) n += xs[i];")
+    };
+    assert_marks(&program("n * 2"), 0, 0);
+    assert_marks(&program("2"), 1, 0);
 }
 
 /// Negative control: an object behind `any` has any `length`, a negative one

@@ -274,6 +274,22 @@ In `Shrink` and `Store` (2026-12-24):
 | a cast of a value that may be below `int32`; of one that may be one above it | `cut_sound`, both | 1; 1 |
 | a store at `i <= len` that changes no length | `longer_same`, `store_grows` | 0: the unit tests cover it |
 
+And in the Rust of `shrink.rs`, `zone.rs`, `transfer.rs` and `flow.rs`, where only the shared cases and the unit
+tests can see it. "Seen by" names what failed; the last four were seen by nothing, and each got the unit test named.
+
+| Planted | Seen by |
+| --- | --- |
+| `%`, and `/`, of a dividend that may be negative; both by a divisor that may be 0 | shared cases, all three |
+| `>>` of a value that may be negative | shared cases |
+| `%` up to the divisor; `&` with a mask that may be negative; `at_least` with the sign swapped; a result above 0 | shared cases and unit tests, all four |
+| a limit on `x` itself, applied after `x` changed; `x` not taken first among the limits | shared cases, both |
+| a cast that is always a copy; `i32::MAX` one too high | shared cases, both |
+| an index, and a constant index, up to the length | unit tests, both |
+| a store that never forgets a length | unit tests |
+| a store whose own value resizes the list, not looked at; one asked before that value | `store_whose_own_value_resizes_the_list_stays_total`, both |
+| the length of a list made with a negative length, taken as that length | `list_made_with_another_length_stays_total`, one more program |
+| a temporary that holds any `number`, taken as an integer | `length_less_an_unproven_number_bounds_nothing` |
+
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 
 | Planted | Refused at | Cases |
