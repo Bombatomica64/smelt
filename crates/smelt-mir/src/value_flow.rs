@@ -49,6 +49,17 @@ pub enum SlotOwner {
     Declaration,
 }
 
+/// What the flows of one body are read off.
+#[derive(Clone, Copy, Debug)]
+pub struct FlowBody<'mir> {
+    /// Its locals.
+    pub locals: &'mir [LocalDecl],
+    /// Its blocks.
+    pub blocks: &'mir [BasicBlock],
+    /// The type it returns.
+    pub return_ty: TypeId,
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -57,11 +68,15 @@ pub enum SlotOwner {
 pub fn for_each_operand_flow(
     mir: &Mir,
     records: &impl RecordTypes,
-    (locals, blocks): (&[LocalDecl], &[BasicBlock]),
-    return_ty: TypeId,
+    body: FlowBody<'_>,
     parts: bool,
     mut hand: impl FnMut(&Operand, TypeId, SlotOwner),
 ) {
+    let FlowBody {
+        locals,
+        blocks,
+        return_ty,
+    } = body;
     let strip = |ty| strip_optionals(mir, ty);
     let local_ty = declared_local_type;
     for block in blocks {
@@ -222,107 +237,112 @@ pub fn for_each_typed_flow(
 ) {
     let strip = |ty| strip_optionals(mir, ty);
     let local_ty = declared_local_type;
-    let mut scan = |body: BodyKey,
-                    locals: &[LocalDecl],
-                    blocks: &[BasicBlock],
-                    return_ty: TypeId| {
-        for_each_operand_flow(
-            mir,
-            records,
-            (locals, blocks),
-            return_ty,
-            parts,
-            |operand, slot, _| {
-                let (Operand::Copy(place) | Operand::Move(place)) = operand else {
-                    return;
-                };
-                let handed = match place {
-                    Place::Local(local) => local_ty(locals, *local),
-                    // A value read out of a record's field or a container's
-                    // element, handed on without a local of its own.
-                    Place::Field { base, field } if parts => {
-                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => records.field(*name, *field),
-                            _ => None,
-                        }
+    let mut scan = |key: BodyKey, body: FlowBody<'_>| {
+        let locals = body.locals;
+        for_each_operand_flow(mir, records, body, parts, |operand, slot, _| {
+            let (Operand::Copy(place) | Operand::Move(place)) = operand else {
+                return;
+            };
+            let handed = match place {
+                Place::Local(local) => local_ty(locals, *local),
+                // A value read out of a record's field or a container's
+                // element, handed on without a local of its own.
+                Place::Field { base, field } if parts => {
+                    match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
+                        Some(Type::Class { name, .. }) => records.field(*name, *field),
+                        _ => None,
                     }
-                    Place::Index { base, .. } if parts => {
-                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
-                            _ => None,
-                        }
-                    }
-                    Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
-                };
-                if let Some(source) = handed {
-                    flow(body, operand, source, slot);
                 }
-            },
-        );
+                Place::Index { base, .. } if parts => {
+                    match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
+                        Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
+                        _ => None,
+                    }
+                }
+                Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
+            };
+            if let Some(source) = handed {
+                flow(key, operand, source, slot);
+            }
+        });
     };
     for function in &mir.functions {
         scan(
             BodyKey::Function(function.id),
-            &function.locals,
-            &function.blocks,
-            function.return_ty,
+            FlowBody {
+                locals: &function.locals,
+                blocks: &function.blocks,
+                return_ty: function.return_ty,
+            },
         );
     }
     for closure in &mir.closures {
         scan(
             BodyKey::Closure(closure.id),
-            &closure.locals,
-            &closure.blocks,
-            closure.return_ty,
+            FlowBody {
+                locals: &closure.locals,
+                blocks: &closure.blocks,
+                return_ty: closure.return_ty,
+            },
         );
     }
 }
 
-/// The element types of the lists inside a value of type `source` and of the
-/// list slots they land in where it is seen as `target`, at any depth, each
-/// pair once (`seen` holds the type pairs already followed).
-pub fn list_element_pairs(
-    mir: &Mir,
-    records: &impl RecordTypes,
-    (source, target): (TypeId, TypeId),
-    seen: &mut HashSet<(TypeId, TypeId)>,
-    found: &mut HashSet<(TypeId, TypeId)>,
-) {
-    let mut work = vec![(source, target)];
-    while let Some((from, to)) = work.pop() {
-        let (from, to) = (strip_optionals(mir, from), strip_optionals(mir, to));
-        if from == to || !seen.insert((from, to)) {
-            continue;
-        }
-        match (mir.types.get(from), mir.types.get(to)) {
-            (Some(Type::List(source_item)), Some(Type::List(target_item))) => {
-                if source_item != target_item {
-                    found.insert((*source_item, *target_item));
+/// The element types an array is seen at together: those of the lists inside
+/// the values followed and of the list slots they land in, at any depth.
+#[derive(Debug, Default)]
+pub struct ListElementPairs {
+    /// The type pairs already followed.
+    seen: HashSet<(TypeId, TypeId)>,
+    /// The pairs of different element types.
+    found: HashSet<(TypeId, TypeId)>,
+}
+
+impl ListElementPairs {
+    /// The pairs `(held, slot)` found.
+    #[must_use]
+    pub fn into_found(self) -> HashSet<(TypeId, TypeId)> {
+        self.found
+    }
+
+    /// Follow a value of the first type of `pair` seen as the second.
+    pub fn follow(&mut self, mir: &Mir, records: &impl RecordTypes, pair: (TypeId, TypeId)) {
+        let mut work = vec![pair];
+        while let Some((from, to)) = work.pop() {
+            let (held, wanted) = (strip_optionals(mir, from), strip_optionals(mir, to));
+            if held == wanted || !self.seen.insert((held, wanted)) {
+                continue;
+            }
+            match (mir.types.get(held), mir.types.get(wanted)) {
+                (Some(Type::List(source_item)), Some(Type::List(target_item))) => {
+                    if source_item != target_item {
+                        self.found.insert((*source_item, *target_item));
+                    }
+                    work.push((*source_item, *target_item));
                 }
-                work.push((*source_item, *target_item));
-            }
-            (Some(Type::Dict(_, source_item)), Some(Type::Dict(_, target_item))) => {
-                work.push((*source_item, *target_item));
-            }
-            (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) => {
-                work.extend(
-                    source_items
-                        .iter()
-                        .copied()
-                        .zip(target_items.iter().copied()),
-                );
-            }
-            (Some(Type::Class { name: own, .. }), Some(Type::Class { name: seen_as, .. })) => {
-                for (field, ty) in records.fields(*seen_as) {
-                    if let Some(held) = records.field(*own, field) {
-                        work.push((held, ty));
+                (Some(Type::Dict(_, source_item)), Some(Type::Dict(_, target_item))) => {
+                    work.push((*source_item, *target_item));
+                }
+                (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) => {
+                    work.extend(
+                        source_items
+                            .iter()
+                            .copied()
+                            .zip(target_items.iter().copied()),
+                    );
+                }
+                (Some(Type::Class { name: own, .. }), Some(Type::Class { name: seen_as, .. })) => {
+                    for (field, ty) in records.fields(*seen_as) {
+                        if let Some(own_ty) = records.field(*own, field) {
+                            work.push((own_ty, ty));
+                        }
                     }
                 }
+                (_, Some(Type::Union(arms))) => {
+                    work.extend(arms.iter().map(|arm| (held, *arm)));
+                }
+                _ => {}
             }
-            (_, Some(Type::Union(arms))) => {
-                work.extend(arms.iter().map(|arm| (from, *arm)));
-            }
-            _ => {}
         }
     }
 }

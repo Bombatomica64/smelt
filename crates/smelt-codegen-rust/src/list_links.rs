@@ -343,8 +343,7 @@ fn typed_pairs(
     grouped: impl Fn(TypeId) -> Result<bool, EmitError>,
 ) -> Result<HashSet<(TypeId, TypeId)>, EmitError> {
     let mut failed = None;
-    let mut found = HashSet::new();
-    let mut seen = HashSet::new();
+    let mut pairs = smelt_mir::value_flow::ListElementPairs::default();
     crate::classify::for_each_typed_flow(mir, true, |body, operand, source, slot| {
         let (source, slot) = (present(mir, source), present(mir, slot));
         // A converted list needs no link, and the lists inside it still do.
@@ -367,9 +366,9 @@ fn typed_pairs(
             _ => (source, slot),
         };
         let records = crate::classify::DeclaredRecords(mir);
-        smelt_mir::value_flow::list_element_pairs(mir, &records, pair, &mut seen, &mut found);
+        pairs.follow(mir, &records, pair);
     });
-    failed.map_or(Ok(found), Err)
+    failed.map_or_else(|| Ok(pairs.into_found()), Err)
 }
 
 /// The function types a value of type `ty` holds in its own representation: a

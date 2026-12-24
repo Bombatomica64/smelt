@@ -1272,13 +1272,18 @@ impl smelt_mir::value_flow::RecordTypes for DeclaredRecords<'_> {
 /// [`smelt_mir::value_flow::for_each_operand_flow`] over [`DeclaredRecords`].
 pub(crate) fn for_each_operand_flow(
     mir: &Mir,
-    body: (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
     return_ty: smelt_hir::TypeId,
     parts: bool,
     hand: impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
 ) {
     let records = DeclaredRecords(mir);
-    smelt_mir::value_flow::for_each_operand_flow(mir, &records, body, return_ty, parts, hand);
+    let body = smelt_mir::value_flow::FlowBody {
+        locals,
+        blocks,
+        return_ty,
+    };
+    smelt_mir::value_flow::for_each_operand_flow(mir, &records, body, parts, hand);
 }
 
 /// [`smelt_mir::value_flow::for_each_typed_flow`] over [`DeclaredRecords`].

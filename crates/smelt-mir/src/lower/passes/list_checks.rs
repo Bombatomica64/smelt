@@ -51,7 +51,7 @@ use crate::{
     Mir, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
-use crate::value_flow::{RecordTypes, for_each_typed_flow, list_element_pairs};
+use crate::value_flow::{ListElementPairs, RecordTypes, for_each_typed_flow};
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
@@ -199,10 +199,11 @@ impl ForeignWriters {
     /// Read them off the value flows of `mir`.
     fn of(mir: &Mir, fields: &RecordFields) -> Self {
         let records = NamedFields { mir, fields };
-        let (mut seen, mut pairs) = (HashSet::new(), HashSet::new());
+        let mut followed = ListElementPairs::default();
         for_each_typed_flow(mir, &records, true, |_, _, source, slot| {
-            list_element_pairs(mir, &records, (source, slot), &mut seen, &mut pairs);
+            followed.follow(mir, &records, (source, slot));
         });
+        let mut pairs = followed.into_found();
         pairs.retain(|(from, to)| {
             [from, to].into_iter().all(|item| {
                 is_typed_element(&mir.types, *item)

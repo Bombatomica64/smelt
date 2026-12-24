@@ -36,25 +36,20 @@ pub(crate) fn written_elements(mir: &Mir, context: &EmitContext) -> HashSet<Type
     }
     let mut read = HashSet::new();
     let mut seen = HashSet::new();
+    let mut pairs = smelt_mir::value_flow::ListElementPairs::default();
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
         if is_erased(mir, source) {
             collect_elements(mir, slot, &mut seen, &mut read);
         }
-        let mut pairs = HashSet::new();
-        smelt_mir::value_flow::list_element_pairs(
-            mir,
-            &DeclaredRecords(mir),
-            (source, slot),
-            &mut HashSet::new(),
-            &mut pairs,
-        );
-        read.extend(
-            pairs
-                .into_iter()
-                .filter(|(from, _)| is_stored_erased(mir, *from))
-                .map(|(_, to)| to),
-        );
+        pairs.follow(mir, &DeclaredRecords(mir), (source, slot));
     });
+    read.extend(
+        pairs
+            .into_found()
+            .into_iter()
+            .filter(|(from, _)| is_stored_erased(mir, *from))
+            .map(|(_, to)| to),
+    );
     for (_, _, blocks) in bodies(mir) {
         for statement in blocks.iter().flat_map(|block| &block.statements) {
             if let Some(Rvalue::UnknownCast { target, .. }) = statement.value() {
