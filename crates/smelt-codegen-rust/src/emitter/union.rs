@@ -252,11 +252,18 @@ impl FunctionEmitter<'_> {
                 can_throw,
             } = self.union_member_method(member, method)?;
             // Each arm declares its own parameters, so each converts the
-            // arguments to them.
+            // arguments to them, and takes `None` for a trailing parameter the
+            // call leaves to its default.
+            let omitted = params
+                .iter()
+                .skip(args.len())
+                .filter(|param| matches!(self.mir.types.get(**param), Some(Type::Optional(..))))
+                .map(|_| Ok(RustExpr::atom("None")));
             let args_text = args
                 .iter()
                 .enumerate()
                 .map(|(position, arg)| self.union_method_argument(arg, params.get(position)))
+                .chain(omitted)
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", ");
             // An arm's method that can throw returns `Result`. Its error leaves
