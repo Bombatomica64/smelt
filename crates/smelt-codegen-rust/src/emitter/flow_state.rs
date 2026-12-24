@@ -327,6 +327,24 @@ pub(crate) struct ControlFlowState {
     /// `try` statements whose labelled blocks are being emitted, innermost
     /// last.
     open_catches: RefCell<Vec<OpenCatch>>,
+    /// The other labelled blocks being written (around a loop and the code up
+    /// to its exit join, around a branch), each as the number of loops open
+    /// where it opened.
+    labelled_blocks: RefCell<Vec<usize>>,
+}
+
+/// One labelled block entered by [`ControlFlowState::enter_labelled_block`],
+/// left on drop.
+pub(crate) struct LabelledBlockScope<'a> {
+    /// The state whose stack this scope pushed onto.
+    state: &'a ControlFlowState,
+}
+
+impl Drop for LabelledBlockScope<'_> {
+    /// Leave the block.
+    fn drop(&mut self) {
+        self.state.labelled_blocks.borrow_mut().pop();
+    }
 }
 
 /// Holds one level of a recursion-depth counter and releases it on drop.
@@ -509,11 +527,21 @@ impl ControlFlowState {
             .borrow()
             .iter()
             .any(|open| open.loops == Some(loops))
+            || self.labelled_blocks.borrow().contains(&loops)
+    }
+
+    /// Record that the text written while the returned scope lives is inside a
+    /// labelled block, so a jump to the loop around the block names that loop.
+    pub(crate) fn enter_labelled_block(&self) -> LabelledBlockScope<'_> {
+        self.labelled_blocks
+            .borrow_mut()
+            .push(self.open_loops.borrow().len());
+        LabelledBlockScope { state: self }
     }
 
     /// Whether text of the innermost loop's body, which iterates at
     /// `continue_target`, follows the region being written: it is inside the
-    /// labelled blocks of a `try` opened in that body, or ahead of a join
+    /// labelled block opened in that body, or ahead of a join
     /// pending there.
     pub(crate) fn body_continues_after(&self, continue_target: smelt_mir::BlockId) -> bool {
         self.innermost_loop_needs_label(self.open_loops.borrow().len())
@@ -725,5 +753,6 @@ impl ControlFlowState {
         self.loop_join_violation.set(false);
         self.open_loops.borrow_mut().clear();
         self.open_catches.borrow_mut().clear();
+        self.labelled_blocks.borrow_mut().clear();
     }
 }

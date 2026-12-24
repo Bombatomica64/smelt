@@ -44,9 +44,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "utf16_index"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 """
 
 

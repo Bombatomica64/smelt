@@ -111,13 +111,13 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut _smelt_tmp_5: bool;
-    let mut _smelt_tmp_6: bool;
+    let _smelt_tmp_6: bool;
     let ready: bool = true;
     let blocked: bool = false;
     let value: f64 = -3.0;
     let _smelt_tmp_4: bool = !(blocked);
     let _smelt_tmp_5: bool = if _smelt_tmp_4 { ready } else { false };
-    let _smelt_tmp_6: bool = if _smelt_tmp_5 { ready } else { false };
+    _smelt_tmp_6 = _smelt_tmp_5 || false;
     let _ = { println!("{} {}", _smelt_tmp_6, smelt_console_number(value)); };
     return;
 }
