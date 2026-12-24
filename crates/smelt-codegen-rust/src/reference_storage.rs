@@ -1032,6 +1032,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
             "fn into_smelt_unknown(self) -> SmeltUnknown".to_owned(),
         )
     };
+    let slot_reads =
+        emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
@@ -1132,6 +1134,14 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
+                    let read = match slot_reads.get(&field.name) {
+                        Some(adapted) => RustExpr::atom(format!(
+                            "{{ let smelt_slot = {read}; {adapted} }}",
+                            read = read.delimited(),
+                            adapted = adapted.delimited()
+                        )),
+                        None => read,
+                    };
                     let value = emitter::record_coercion::erased_function_field_expr(
                         mir,
                         context,

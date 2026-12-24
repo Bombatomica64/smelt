@@ -667,6 +667,37 @@ pub(crate) fn function_field_text(
     Ok(Some(converted.into_string()))
 }
 
+/// The function fields of `class` that it stores at a generic base's ABI, each with
+/// `smelt_slot`, the stored function, as the field's type says
+/// (`emitter::record_slot_abi`).
+pub(crate) fn slot_reads(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    class: smelt_hir::Symbol,
+    fields: &[smelt_mir::MirField],
+) -> Result<HashMap<smelt_hir::Symbol, RustExpr>, EmitError> {
+    let mut reads = HashMap::new();
+    let (Some(record), Some(host)) = (
+        crate::classes::class_self_type(mir, class),
+        mir.functions.first(),
+    ) else {
+        return Ok(reads);
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?;
+    let stored = RustExpr::path("smelt_slot");
+    for field in fields
+        .iter()
+        .filter(|field| is_callback_field(mir, field.ty))
+    {
+        if let Some(read) = emitter.record_slot_read_at_substituted_abi(&stored, record, field)? {
+            reads.insert(field.name, read);
+        }
+    }
+    Ok(reads)
+}
+
 /// [`function_field_text`] of each of `fields` that has one, by name.
 pub(crate) fn function_field_texts(
     mir: &Mir,
@@ -676,7 +707,10 @@ pub(crate) fn function_field_texts(
     fields: &[smelt_mir::MirField],
 ) -> Result<HashMap<smelt_hir::Symbol, String>, EmitError> {
     let mut texts = HashMap::new();
-    for field in fields.iter().filter(|field| field.visibility.is_own_property()) {
+    for field in fields
+        .iter()
+        .filter(|field| field.visibility.is_own_property())
+    {
         if let Some(text) = function_field_text(mir, context, scoped_type_params, class, field)? {
             texts.insert(field.name, text);
         }
