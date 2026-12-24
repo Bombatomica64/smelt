@@ -100,3 +100,21 @@ fn generator_methods_of_a_union() -> TestResult {
         format!("`listed` calls the method of an erased value:\n{listed}"),
     )
 }
+
+/// Behaviour, against Node: `"respondWith" in this.#ctx` after a presence test
+/// asks the arm the value holds, and a class for its method.
+///
+/// Type preservation: the optional value is read as present, so the union
+/// answers from its arms instead of from an erased copy.
+#[test]
+fn present_receivers_of_in() -> TestResult {
+    let program = verified_program("present_in_receivers", &[])?;
+    for name in ["__smelt_get_event", "kind", "has"] {
+        let text = generated_method(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown") && !text.contains("smelt_has_property"),
+            format!("`{name}` asks an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
