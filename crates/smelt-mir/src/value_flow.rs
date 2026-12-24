@@ -193,7 +193,8 @@ pub fn for_each_operand_flow(
                 // `(arguments, parameter types)`: a base initializer's
                 // first argument is the derived receiver, and the rest are
                 // the base constructor's own arguments (`super(record)`).
-                let (handed, params): (&[Operand], Vec<TypeId>) = match callee {
+                let args = args.as_slice();
+                let (handed, params) = match callee {
                     Callee::Static(function, _) => (args, static_params(function)),
                     Callee::BaseInit(function) => {
                         (args.get(1..).unwrap_or_default(), static_params(function))

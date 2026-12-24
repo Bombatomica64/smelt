@@ -572,6 +572,7 @@ fn smelt_list_join<T: Clone + 'static>(group: &::std::rc::Rc<SmeltListGroup>, va
 /// may, in a program that also links lists of erased elements. A program that
 /// links typed lists only answers it by element type.
 #[inline]
+#[allow(clippy::extra_unused_type_parameters)]
 const fn smelt_list_may_link<T: 'static>() -> bool { true }
 // @smelt:item-end
 

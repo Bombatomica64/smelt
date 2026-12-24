@@ -2900,7 +2900,7 @@ mod list_link_family {
     fn a_narrow_view_between_two_wide_ones_blocks_neither() {
         let narrow = SmeltList::new(vec![1]);
         let wide = widened(&narrow);
-        let halves = smelt_list_link(narrow.clone(), |value| (f64::from(value), 'h'), |(value, _)| format!("{value}").parse().or_else(|_: ::std::num::ParseIntError| Err(refusal())));
+        let halves = smelt_list_link(narrow.clone(), |value| (f64::from(value), 'h'), |(value, _)| format!("{value}").parse().map_err(|_: ::std::num::ParseIntError| refusal()));
         smelt_list_bridge::<f64, (f64, char), _>(&narrow, |value| Ok((value, 'h')), |(value, _)| Ok(value));
         wide.push_item(0.5);
         assert_eq!(halves.to_vec(), vec![(1.0, 'h'), (0.5, 'h')]);
