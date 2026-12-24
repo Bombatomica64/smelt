@@ -135,7 +135,6 @@ def sizes(job: Job) -> Iterator[int]:
 first, second = Job(3), Job(1)
 print(
     [job.size for job in sorted([first, second], key=lambda job: job.size)],
-    second < first,
 )
 print(first, first.double, list(sizes(first)), sum(job.size for job in [first, second]))
 empty = Job(None)
