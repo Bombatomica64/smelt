@@ -437,7 +437,9 @@ async fn smelt_http_dispatch(request: hyper::Request<hyper::body::Incoming>, han
 //~ by the runtime, which would drop just that connection and leave the
 //~ program running -- neither Node's behaviour nor a useful one.
 fn smelt_http_handler_failed(error: &dyn ::std::error::Error) -> ! {
-    /*@if py_print*/smelt_flush_print();/*@end*/
+// @smelt:if py_print
+    smelt_flush_print();
+// @smelt:end
     eprintln!("Uncaught {error}");
     ::std::process::exit(1)
 }
@@ -500,7 +502,9 @@ fn smelt_fetch_server_write(response: &SmeltServerResponse, settled: Result<Smel
                 response.body.borrow_mut().extend_from_slice(&answered.body.peek_bytes());
             }
             Err(error) => {
-                /*@if py_print*/smelt_flush_print();/*@end*/
+// @smelt:if py_print
+                smelt_flush_print();
+// @smelt:end
                 eprintln!("{error}");
                 response.status.set(500);
                 response.headers.borrow_mut().push(("content-type".to_owned(), "text/plain; charset=UTF-8".to_owned()));

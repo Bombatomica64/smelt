@@ -153,7 +153,9 @@ impl Drop for SmeltIoGuard { fn drop(&mut self) { let _ = SMELT_IO_IN_FLIGHT.try
 //~ reported and the process exits 1. Under `cargo test` it is only reported.
 #[allow(dead_code)]
 fn smelt_report_unhandled_rejection(error: &(dyn ::std::error::Error + 'static)) {
-    /*@if py_print*/smelt_flush_print();/*@end*/
+// @smelt:if py_print
+    smelt_flush_print();
+// @smelt:end
     eprintln!("{error:?}");
     if !cfg!(test) { ::std::process::exit(1); }
 }
@@ -217,7 +219,9 @@ async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
 //~ `await`; under `cargo test` the awaiting test fails with this error instead.
 fn smelt_unsettled_await() -> Box<dyn std::error::Error> {
     if !cfg!(test) {
-        /*@if py_print*/smelt_flush_print();/*@end*/
+// @smelt:if py_print
+        smelt_flush_print();
+// @smelt:end
         eprintln!("Warning: Detected unsettled top-level await");
         ::std::process::exit(13);
     }
