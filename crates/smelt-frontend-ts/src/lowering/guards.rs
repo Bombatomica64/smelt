@@ -280,13 +280,16 @@ impl ModuleBuilder<'_> {
         self.evaluated_in_place(body, at, [Stmt::Expr(value)], literal)
     }
 
-    /// Whether `value` is a plain read of a variable, or of fields from one.
+    /// Whether `value` is a plain read of a variable, narrowed or not, or of
+    /// fields from one.
     fn only_reads(value: smelt_hir::ExprId, body: &Body) -> bool {
         match body.expr_at(value).map(|expr| &expr.kind) {
             Some(ExprKind::Local(_) | ExprKind::Literal(_) | ExprKind::GlobalGet { .. }) => true,
-            Some(ExprKind::Field { receiver: base, .. } | ExprKind::TypeAssert { value: base }) => {
-                Self::only_reads(*base, body)
-            }
+            Some(
+                ExprKind::Field { receiver: base, .. }
+                | ExprKind::TypeAssert { value: base }
+                | ExprKind::UnknownCast { value: base, .. },
+            ) => Self::only_reads(*base, body),
             _ => false,
         }
     }
