@@ -265,3 +265,19 @@ run("forEach optional", () => {
   });
   return o;
 });
+function pick<T>(m: Map<string, T>, keep: (v: T) => boolean): T[] {
+  const out: T[] = [];
+  m.forEach((v: T) => {
+    if (keep(v)) out.push(v);
+  });
+  return out;
+}
+run("forEach generic", () => {
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  const kept = pick(m, (v) => {
+    m.delete("b");
+    if (v === 1) m.set("d", 4);
+    return v > 1;
+  });
+  return kept.join() + "|" + pick(m, (v) => v > 1).join();
+});

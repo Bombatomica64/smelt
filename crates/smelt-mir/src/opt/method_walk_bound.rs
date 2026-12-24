@@ -57,58 +57,46 @@ fn clear_marks(blocks: &mut [BasicBlock]) {
     }
 }
 
-/// Give the loop at `header` the starting length as a second bound.
-fn bound(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], header: BlockId) {
-    let Some((length, more, index)) = blocks
+/// Give the loop at `header` the starting length as a second bound: a block of
+/// its own between the header and the body, so each test stands on its own exit.
+fn bound(locals: &mut Vec<LocalDecl>, blocks: &mut Vec<BasicBlock>, header: BlockId) {
+    let Some(head) = blocks.iter().find(|block| block.id == header) else {
+        return;
+    };
+    let Some((length, more, index)) = header_parts(head) else {
+        return;
+    };
+    let Some(walked) = head.statements.first().and_then(Statement::value).cloned() else {
+        return;
+    };
+    let Some(test) = head.terminator.clone() else {
+        return;
+    };
+    let span = head.span;
+    let Some(start_block) = blocks
         .iter()
-        .find(|block| block.id == header)
-        .and_then(header_parts)
+        .map(|block| block.id.0)
+        .max()
+        .and_then(|last| last.checked_add(1))
+        .map(BlockId)
     else {
         return;
     };
-    let start = push_temp(locals, length);
-    let in_list = push_temp(locals, more);
-    let in_start = push_temp(locals, more);
-    let (Some(start_length), Some(in_live), Some(in_starting)) = (start, in_list, in_start) else {
-        return;
-    };
-    let read = |local: LocalId| Operand::Copy(Place::Local(local));
-    let Some(walked) = blocks
-        .iter()
-        .find(|block| block.id == header)
-        .and_then(|block| block.statements.first()?.value().cloned())
+    let (Some(start_length), Some(in_starting)) =
+        (push_temp(locals, length), push_temp(locals, more))
     else {
         return;
     };
-    for block in blocks {
+    let mut start_test = test;
+    let Terminator::Switch { cond, .. } = &mut start_test else {
+        return;
+    };
+    *cond = Operand::Copy(Place::Local(in_starting));
+    for block in blocks.iter_mut() {
         if block.id == header {
-            block.statements.pop();
-            block.statements.extend([
-                Statement::Assign {
-                    dest: in_live,
-                    value: Rvalue::Binary {
-                        op: BinOp::Lt,
-                        lhs: read(index),
-                        rhs: read(length),
-                    },
-                },
-                Statement::Assign {
-                    dest: in_starting,
-                    value: Rvalue::Binary {
-                        op: BinOp::Lt,
-                        lhs: read(index),
-                        rhs: read(start_length),
-                    },
-                },
-                Statement::Assign {
-                    dest: more,
-                    value: Rvalue::Binary {
-                        op: BinOp::And,
-                        lhs: read(in_live),
-                        rhs: read(in_starting),
-                    },
-                },
-            ]);
+            if let Some(Terminator::Switch { then_block, .. }) = &mut block.terminator {
+                *then_block = start_block;
+            }
         } else if enters(block, header, index) {
             block.statements.push(Statement::Assign {
                 dest: start_length,
@@ -116,6 +104,20 @@ fn bound(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], header: BlockId
             });
         }
     }
+    blocks.push(BasicBlock {
+        id: start_block,
+        statements: vec![Statement::Assign {
+            dest: in_starting,
+            value: Rvalue::Binary {
+                op: BinOp::Lt,
+                lhs: Operand::Copy(Place::Local(index)),
+                rhs: Operand::Copy(Place::Local(start_length)),
+            },
+        }],
+        terminator: Some(start_test),
+        method_walk: false,
+        span,
+    });
 }
 
 /// The length, the condition and the index of a loop's header.

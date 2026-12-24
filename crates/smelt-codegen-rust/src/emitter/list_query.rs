@@ -479,7 +479,7 @@ impl FunctionEmitter<'_> {
                     "{list}.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot {{ Some(smelt_item) => {mapped}, None => {missing} }}).collect::<Vec<_>>()",
                     list = list_iteration.iter_text,
                     mapped = list_iteration.over_item(mapped_text.delimited()),
-                    missing = self.element_missing_value(*dest_item_ty)?.delimited()
+                    missing = self.removed_element_value(*dest_item_ty)?.delimited()
                 ),
                 (ElementBorrow::Hold, _) | (ElementBorrow::Release, ListWalk::Iterator) => format!(
                     "{}.map(|(smelt_index, smelt_item)| {{ {} }}).collect::<Vec<_>>()",
@@ -639,6 +639,23 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The element of type `item_ty` a walk that holds no borrow reads where the
+    /// callback removed one ([`Self::element_missing_value`]). The value beside
+    /// it fixes the type, so the absent one does not spell it again.
+    fn removed_element_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
+        if matches!(self.mir.types.get(item_ty), Some(Type::Optional(..))) {
+            return Ok(RustExpr::path("None"));
+        }
+        let has_default = matches!(
+            self.mir.types.get(item_ty),
+            Some(Type::String | Type::List(_) | Type::Float | Type::Bool)
+        );
+        if self.indexes_utf16() && (has_default || self.missing_element_is_carried(item_ty)?) {
+            return Ok(RustExpr::chain("smelt_missing()"));
+        }
+        self.element_missing_value(item_ty)
+    }
+
     /// The `Option` of the first entry `call_text` accepts, for the `find`
     /// family.
     ///
@@ -664,7 +681,7 @@ impl FunctionEmitter<'_> {
                 }
             ),
             (ElementBorrow::Release, _) => {
-                let missing = self.element_missing_value(element_ty)?;
+                let missing = self.removed_element_value(element_ty)?;
                 let (item, answer, flatten) = match found {
                     FoundEntry::Item => ("smelt_slot.clone()", "smelt_slot", ".flatten()"),
                     FoundEntry::Index => ("smelt_slot", "smelt_index as f64", ""),

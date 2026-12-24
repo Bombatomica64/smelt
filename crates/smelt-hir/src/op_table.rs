@@ -1259,6 +1259,7 @@ macro_rules! op_group_transcribed {
                 /// Operation arguments (name; name and value; or a callback).
                 args: many,
             }
+                fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             /// `new Response(body?, init?)`.
             ///

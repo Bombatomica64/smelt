@@ -717,7 +717,19 @@ impl ModuleBuilder<'_> {
         let bound = body
             .block_at_mut(before_call)
             .map_or_default(|entry| std::mem::take(&mut entry.stmts));
-        if !bound.is_empty() {
+        // A list in a `const` is the same one afterwards. A parameter counts
+        // as immutable even where the function assigns it.
+        let settled = body.expr_at(list).is_some_and(|expr| {
+            matches!(expr.kind, ExprKind::Local(local)
+                if !body.params.contains(&local)
+                    && body.local_at(local).is_some_and(|decl| !decl.mutable))
+        });
+        if !bound.is_empty() && settled {
+            let sink = self.stmt_sink_block(body);
+            if let Some(entry) = body.block_at_mut(sink) {
+                entry.stmts.extend(bound);
+            }
+        } else if !bound.is_empty() {
             let sink = self.stmt_sink_block(body);
             let receiver = self.evaluated_once("__smelt_receiver", list, span, body, sink);
             list = body.push_expr(Expr {
