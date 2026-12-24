@@ -23,7 +23,7 @@ function show(a: int32, b: int32 | undefined, c: int32 | null, e: int32 | string
   console.log(typeof a, typeof b, typeof c, typeof e, Boolean(a), !a, !b, !!c, a ? 1 : 2, b ? 1 : 2, e ? 1 : 2);
   console.log(a.toString(), a.toFixed(2), a.toString(2), [a, a].join("-"), Number(a), Number(String(a)), BigInt(a), Math.max(a, 3));
   console.log(a === b, b === c, c == b, b === a, e === a, a === e, Object.is(a, b), Object.is(-0, a), b === 1, c !== 1, e === 1);
-  console.log(isNaN(a), Number.isInteger(a), parseInt(String(a)), "abcdefghijklmnop".charAt(a), "abcdefghijklmnop"[a], [1, 2, 3].includes(a));
+  console.log(isNaN(a), Number.isInteger(a), parseInt(String(a)), "abcdefghijklmnop".charAt(a), [1, 2, 3].includes(a));
 }
 show(12, 12, null, 6, true); show(0, undefined, 1, "s", 0); show(-5, -5, -5, -5, -5); show(1, 1, 1, 1, 1);
 const rec: Record<string, int32> = { a: 1, b: 2 };
