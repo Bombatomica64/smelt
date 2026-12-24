@@ -18,7 +18,7 @@ fn as_big_int (FuncId(0)) -> BigInt throws
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %3]
+    %2 = copy %0[copy %3]!inb
     %6 = call @bigint_shl(move %1, 8n) -> bb5
   bb3:
     %3 = copy %3 + 1

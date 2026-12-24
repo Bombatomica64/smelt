@@ -142,7 +142,7 @@ fn main (FuncId(1)) -> None
     %30 = copy %28 < move %29
     switch move %30 ? bb9 : bb11
   bb9:
-    %9 = copy %7[copy %28]
+    %9 = copy %7[copy %28]!inb
     %8 = move %8 | move %9
     goto bb10
   bb10:
