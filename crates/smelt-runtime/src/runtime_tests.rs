@@ -1969,7 +1969,7 @@ mod live_view_family {
         erased.insert("x", SmeltUnknown::Number(1.0));
         let copy = point(1.0, "a");
         erased.smelt_adopt(&copy);
-        assert_eq!(json(&view(&copy)), Ok(r#"{"label":"a","more":true,"x":1}"#.to_owned()));
+        assert_eq!(smelt_json_stringify(&SmeltUnknown::Object(view(&copy))), Ok(r#"{"label":"a","more":true,"x":1}"#.to_owned()));
     }
 
     /// `Record<string, number>` over a record: reads and writes convert at
