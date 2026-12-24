@@ -14,7 +14,6 @@ jobs:
       matrix:
         include:
           - { who: pr926, ref: scratch/faults-926 }
-          - { who: pr922, ref: scratch/aliased-922 }
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,7 +36,6 @@ jobs:
       matrix:
         include:
           - { who: pr926, set: faults, shard: 0, of: 1 }
-          - { who: pr922, set: fields, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
