@@ -1,0 +1,13 @@
+property TypeError property 'a' holds a string, which its declared type does not allow
+dictionary TypeError property 'a' holds a string, which its declared type does not allow
+dictionary b 2
+sum 6
+added 85
+added text TypeError property 'c' holds a string, which its declared type does not allow
+printed {"a":1,"b":2,"c":"x"}
+optional 3 some
+optional TypeError property 'a' holds a string, which its declared type does not allow
+optional TypeError property 'a' holds null, which its declared type does not allow
+optional undefined none
+record 72
+record text TypeError property 'a' holds a string, which its declared type does not allow

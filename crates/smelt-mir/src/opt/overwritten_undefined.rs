@@ -36,7 +36,7 @@
 use std::collections::HashSet;
 
 use super::Pass;
-use super::move_on_last_use::LivePoints;
+use super::liveness::{Liveness, Point};
 use crate::{
     BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Place, Rvalue,
     Statement, Terminator,
@@ -78,32 +78,33 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
                 .get(local.index())
                 .is_some_and(|decl| decl.init != LocalInit::MaybeUnbound)
     };
-    let stores: Vec<(Site, LocalId)> = blocks
+    let has_store = blocks
         .iter()
-        .enumerate()
-        .flat_map(|(position, block)| {
-            block
-                .statements
-                .iter()
-                .enumerate()
-                .filter_map(move |(index, statement)| {
-                    Some(((position, index), undefined_store(statement)?))
-                })
-        })
-        .filter(|(_, local)| removable(*local))
-        .collect();
-    if stores.is_empty() {
+        .flat_map(|block| &block.statements)
+        .filter_map(undefined_store)
+        .any(removable);
+    if !has_store {
         return false;
     }
-    let live = LivePoints::of(blocks);
+    let liveness = Liveness::of(blocks, locals.len());
+    let mut unread: Vec<(Site, LocalId)> = Vec::new();
+    for (position, block) in blocks.iter_mut().enumerate() {
+        liveness.walk_back(block, |point, live| {
+            if let Point::Statement(index, statement) = point
+                && let Some(local) = undefined_store(statement)
+                && removable(local)
+                && !live.contains(local)
+            {
+                unread.push(((position, index), local));
+            }
+        });
+    }
     // Read off the unmodified body. Removing a store of a dead local makes no
     // other local live, so the verdicts stay true as the stores go.
     let mut dead: HashSet<Site> = HashSet::new();
     let mut undeclared: HashSet<LocalId> = HashSet::new();
-    for ((position, index), local) in stores {
-        if !live.is_live_after(position, index, local)
-            && !capture_reaches(blocks, local, position, index)
-        {
+    for ((position, index), local) in unread {
+        if !capture_reaches(blocks, local, position, index) {
             dead.insert((position, index));
             undeclared.insert(local);
         }

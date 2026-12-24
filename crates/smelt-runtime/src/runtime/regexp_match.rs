@@ -12,7 +12,7 @@
 //   optional group is `None`, matching JavaScript `undefined`).
 // * `named` — named capture groups keyed by their original name (and a
 //   snake_case alias so generated snake_cased field reads still resolve).
-// * `match_index` — the zero-based match offset (`.index`).
+// * `match_index` — the zero-based match offset (`.index`), none for a global `match`.
 // * `input` — the full searched string (`.input`).
 //
 // The payload (`groups`, `named`, `input`) sits behind `Rc` because a match is
@@ -40,7 +40,7 @@ pub struct SmeltMatch {
     //~ Named capture groups keyed by name (plus a snake_case alias).
     named: ::std::rc::Rc<::std::collections::HashMap<String, Option<JsString>>>,
     //~ Zero-based UTF-16 offset of the match within `input` (`.index`).
-    match_index: usize,
+    match_index: Option<usize>,
     //~ The full string that was searched (`.input`).
     input: JsString,
     //~ Each numbered group's UTF-16 `[start, end)` (`.indices`), kept only
@@ -77,19 +77,18 @@ impl SmeltMatch {
             }
             named.insert(snake, value);
         }
-        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: found.start(), input: input.to_js_string(), spans }
+        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: Some(found.start()), input: input.to_js_string(), spans }
     }
     //~ Build the array a GLOBAL `String.prototype.match` answers.
     //~
     //~ JavaScript returns a plain array of every whole match there, with no
     //~ capture groups, `index`, `input` or `groups`. It is carried as a
     //~ match value so both spellings of `match` share one type: the numbered
-    //~ entries are the whole matches (all present), there are no named
-    //~ groups, and `index` is 0 with `input` the searched string, which a
-    //~ global match's reader does not consult.
+    //~ entries are the whole matches (all present) and there are no named
+    //~ groups. Without a position it erases and prints as the plain array.
     fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
         let input = input.as_js_str();
-        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: 0, input: input.to_js_string(), spans: None }
+        Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: None, input: input.to_js_string(), spans: None }
     }
 // @smelt:if smelt_list
     //~ The array view names `SmeltList`, which only exists when the
@@ -135,7 +134,7 @@ impl SmeltMatch {
     }
     //~ The zero-based match offset (`match.index`).
     pub fn index(&self) -> f64 {
-        self.match_index as f64
+        self.match_index.map_or(0.0, smelt_units_to_number)
     }
     //~ The full searched string (`match.input`).
     fn input(&self) -> JsStr<'_> {
@@ -189,10 +188,11 @@ impl IntoSmeltUnknown for SmeltMatch {
         let elements = self.groups.iter().map(|value| value.clone().map_or(SmeltUnknown::Undefined, SmeltUnknown::String)).collect::<Vec<_>>();
         let groups = self.named.iter().map(|(name, value)| (name.clone(), value.clone().map_or(SmeltUnknown::Undefined, SmeltUnknown::String))).collect::<Vec<_>>();
         let array = SmeltArray::with_id(self.id, elements);
+        let Some(match_index) = self.match_index else { return SmeltUnknown::Array(array) };
         //~ Derived from this match, and rewritten by its every erasure.
         //~ `groups` is `undefined` for a regex without named groups.
         let groups = if self.named.is_empty() { SmeltUnknown::Undefined } else { SmeltUnknown::Object(SmeltObject::new(groups)) };
-        smelt_array_store_named_properties(&array, [("index", SmeltUnknown::Number(self.match_index as f64)), ("input", SmeltUnknown::String(self.input)), ("groups", groups)], true);
+        smelt_array_store_named_properties(&array, [("index", SmeltUnknown::Number(smelt_units_to_number(match_index))), ("input", SmeltUnknown::String(self.input)), ("groups", groups)], true);
         SmeltUnknown::Array(array)
     }
 }
@@ -212,7 +212,7 @@ impl SmeltFromUnknown for SmeltMatch {
             SmeltUnknown::Array(values) => {
                 let mut named = ::std::collections::HashMap::new();
                 if let Some(SmeltUnknown::Object(entries)) = values.named_property("groups") { for (name, entry) in entries.iter() { named.insert(name.to_string_lossy(), group_of(entry)); } }
-                let match_index = match values.named_property("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => index as usize, _ => 0 };
+                let match_index = match values.named_property("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => Some(index as usize), _ => None };
                 let input = match values.named_property("input") { Some(SmeltUnknown::String(input)) => input, _ => JsString::new() };
                 let id = values.id();
                 Self { id, groups: ::std::rc::Rc::new(values.into_vec().into_iter().map(group_of).collect()), named: ::std::rc::Rc::new(named), match_index, input, spans: None }
@@ -222,7 +222,7 @@ impl SmeltFromUnknown for SmeltMatch {
                 while let Some(entry) = map.get(&groups.len().to_string()) { groups.push(group_of(entry)); }
                 let mut named = ::std::collections::HashMap::new();
                 if let Some(SmeltUnknown::Object(entries)) = map.get("groups") { for (name, entry) in entries.iter() { named.insert(name.to_string_lossy(), group_of(entry)); } }
-                let match_index = match map.get("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => index as usize, _ => 0 };
+                let match_index = match map.get("index") { Some(SmeltUnknown::Number(index)) if index.is_finite() && index >= 0.0 => Some(index as usize), _ => None };
                 let input = match map.get("input") { Some(SmeltUnknown::String(input)) => input, _ => JsString::new() };
                 Self { id: map.id, groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index, input, spans: None }
             }
@@ -257,7 +257,8 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         if name == "toString" { return Ok(SmeltUnknown::String(JsString::from(format!("/{}/{}", regexp.source, regexp.flags)))); }
         let haystack = smelt_erased_to_js_string(&args.into_iter().next().unwrap_or(SmeltUnknown::Undefined));
         let found = regexp.exec(&haystack);
-        object.insert("lastIndex", SmeltUnknown::Number(smelt_units_to_number(*regexp.last_index.borrow())));
+        let last_index = *regexp.last_index.borrow();
+        object.insert("lastIndex", SmeltUnknown::Number(smelt_units_to_number(last_index)));
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
@@ -271,6 +272,14 @@ fn smelt_held_regexp(value: &SmeltUnknown) -> Option<SmeltRegExp> {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_regexp") => Some(SmeltRegExp::smelt_from_unknown(value.clone())),
         _ => None,
     }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_global_regexp when global_regexp & unknown & dep_regress
+/// `regexp`, which `replaceAll` and `matchAll` take only with the `g` flag (`TypeError` otherwise).
+fn smelt_global_regexp(regexp: SmeltRegExp, method: &str) -> Result<SmeltRegExp, Box<dyn ::std::error::Error>> {
+    if regexp.has_flag('g') { return Ok(regexp); }
+    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(format!("String.prototype.{method} called with a non-global RegExp argument").into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
 }
 // @smelt:item-end
 

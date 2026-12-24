@@ -10,46 +10,35 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::flow_graph::{blocks_into, successors_with_yields};
 use crate::{BasicBlock, BlockId, Constant, Mir, Operand, Rvalue, Terminator};
 
 /// Every block reachable from `entry`: through terminator edges and through
 /// the generator-command edges of a `yield` (see the module docs).
 #[must_use]
 pub fn reachable_blocks(blocks: &[BasicBlock], entry: BlockId) -> HashSet<BlockId> {
-    reachable_avoiding(blocks, entry, None)
+    let reached = reached_avoiding(blocks, entry, None);
+    let live = blocks.iter().zip(reached);
+    live.filter_map(|(block, is_reached)| is_reached.then_some(block.id))
+        .collect()
 }
 
-/// [`reachable_blocks`] over the paths that never enter `avoided`; `entry`
-/// itself is always reached.
-fn reachable_avoiding(
-    blocks: &[BasicBlock],
-    entry: BlockId,
-    avoided: Option<BlockId>,
-) -> HashSet<BlockId> {
-    let mut seen = HashSet::from([entry]);
-    let mut stack = vec![entry];
-    while let Some(block_id) = stack.pop() {
-        let Some(block) = blocks.get(block_id.index()) else {
+/// Whether each block is reachable from `entry` over the paths that never enter
+/// `avoided`; `entry` itself always is.
+fn reached_avoiding(blocks: &[BasicBlock], entry: BlockId, avoided: Option<BlockId>) -> Vec<bool> {
+    let mut reached = vec![false; blocks.len()];
+    let mut pending = vec![entry];
+    while let Some(id) = pending.pop() {
+        let (Some(seen), Some(block)) = (reached.get_mut(id.index()), blocks.get(id.index()))
+        else {
             continue;
         };
-        let mut targets: Vec<BlockId> = Vec::new();
-        for statement in &block.statements {
-            targets.extend(
-                crate::definite_assignment::yield_edges(statement)
-                    .into_iter()
-                    .map(|(target, _)| target),
-            );
-        }
-        if let Some(terminator) = &block.terminator {
-            targets.extend(terminator.successors());
-        }
-        for target in targets {
-            if Some(target) != avoided && seen.insert(target) {
-                stack.push(target);
-            }
+        if !std::mem::replace(seen, true) {
+            let targets = successors_with_yields(block).into_iter();
+            pending.extend(targets.filter(|target| Some(*target) != avoided));
         }
     }
-    seen
+    reached
 }
 
 /// Replaces every branch on a literal by a jump to the arm it takes, in every
@@ -122,10 +111,12 @@ fn settle_switch(blocks: &mut [BasicBlock], entry: BlockId, at: BlockId, holds: 
     };
     let latches = latches_of(blocks, entry, at);
     let repeats = |arm: BlockId| {
-        arm == at
-            || reachable_avoiding(blocks, arm, Some(at))
+        arm == at || {
+            let reached = reached_avoiding(blocks, arm, Some(at));
+            latches
                 .iter()
-                .any(|block| latches.contains(block))
+                .any(|latch| reached.get(latch.index()) == Some(&true))
+        }
     };
     if !latches.is_empty() && repeats(taken) && !repeats(dropped) {
         return false;
@@ -139,22 +130,16 @@ fn settle_switch(blocks: &mut [BasicBlock], entry: BlockId, at: BlockId, holds: 
 /// The blocks that jump back to `header` from inside a loop it heads: its
 /// reachable predecessors that no path reaches without passing it.
 fn latches_of(blocks: &[BasicBlock], entry: BlockId, header: BlockId) -> HashSet<BlockId> {
-    let reached = reachable_blocks(blocks, entry);
+    let reached = reached_avoiding(blocks, entry, None);
     let around = if header == entry {
-        HashSet::new()
+        Vec::new()
     } else {
-        reachable_avoiding(blocks, entry, Some(header))
+        reached_avoiding(blocks, entry, Some(header))
     };
-    blocks
-        .iter()
-        .filter(|block| reached.contains(&block.id) && !around.contains(&block.id))
-        .filter(|block| {
-            block
-                .terminator
-                .as_ref()
-                .is_some_and(|terminator| terminator.successors().contains(&header))
-        })
+    let holds = |flags: &[bool], block: BlockId| flags.get(block.index()) == Some(&true);
+    blocks_into(blocks, header)
         .map(|block| block.id)
+        .filter(|block| holds(&reached, *block) && !holds(&around, *block))
         .collect()
 }
 
@@ -179,14 +164,14 @@ pub fn remove_unreachable_blocks(mir: &mut Mir) {
 
 /// [`remove_unreachable_blocks`] for one body's blocks and entry.
 fn remove_unreachable(blocks: &mut Vec<BasicBlock>, entry: &mut BlockId) {
-    let reachable = reachable_blocks(blocks, *entry);
-    if reachable.len() == blocks.len() {
+    let reached = reached_avoiding(blocks, *entry, None);
+    if !reached.contains(&false) {
         return;
     }
     let mut renumbered: HashMap<BlockId, BlockId> = HashMap::new();
-    let mut kept: Vec<BasicBlock> = Vec::with_capacity(reachable.len());
-    for block in std::mem::take(blocks) {
-        if !reachable.contains(&block.id) {
+    let mut kept: Vec<BasicBlock> = Vec::with_capacity(blocks.len());
+    for (block, is_reached) in std::mem::take(blocks).into_iter().zip(reached) {
+        if !is_reached {
             continue;
         }
         let new_id = BlockId(u32::try_from(kept.len()).unwrap_or(u32::MAX));

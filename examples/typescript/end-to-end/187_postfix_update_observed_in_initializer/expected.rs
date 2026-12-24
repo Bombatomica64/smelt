@@ -158,6 +158,38 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,21 +210,21 @@ fn main() {
     _smelt_tmp_23 = __smelt_update_tmp as f64;
     top = _smelt_tmp_23 + _smelt_tmp_5;
     let _smelt_tmp_7: f64 = later_call_argument(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_7)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7))); };
     let _smelt_tmp_9: f64 = later_read(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
     let _smelt_tmp_11: f64 = two_updates(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_11)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
     let _smelt_tmp_13: f64 = callee_reads_captured_variable(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_13)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
     let _smelt_tmp_15: f64 = indexed_read(1.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_15)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: f64 = later_element_read(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_17)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19: f64 = trailing_update_still_defers(5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     _smelt_tmp_24 = g as f64;
-    let _ = { println!("{} {}", smelt_console_number(top), smelt_console_number(_smelt_tmp_24)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(top), smelt_console_number(_smelt_tmp_24))); };
     return;
 }
 
@@ -288,8 +320,8 @@ pub(crate) fn later_element_read(n: f64) -> f64 {
     let __smelt_update_tmp: f64 = i;
     i = i + 1.0;
     let pair: Vec<f64> = vec![__smelt_update_tmp, i];
-    let _smelt_tmp_6: f64 = pair.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 100.0;
-    let _smelt_tmp_7: f64 = pair.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
+    let _smelt_tmp_6: f64 = pair[0] * 100.0;
+    let _smelt_tmp_7: f64 = pair[1] * 10.0;
     let _smelt_tmp_8: f64 = _smelt_tmp_6 + _smelt_tmp_7;
     let _smelt_tmp_9: f64 = _smelt_tmp_8 + i;
     return _smelt_tmp_9;

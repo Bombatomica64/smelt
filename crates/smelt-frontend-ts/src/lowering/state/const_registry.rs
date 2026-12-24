@@ -34,6 +34,10 @@ pub(in crate::lowering) struct ConstRegexp {
     /// builds, so every read shares its slot, `lastIndex` included (see
     /// `lowering::module_init::identity_slots`).
     pub(in crate::lowering) site: smelt_hir::Span,
+    /// Whether a function of the module, or another module, reads the constant.
+    /// The module body then reads the shared slot as well, and its declaration
+    /// makes no local.
+    pub(in crate::lowering) is_shared: bool,
 }
 
 /// Every folded constant visible to the module being lowered. It starts empty:
@@ -113,6 +117,14 @@ impl ConstRegistry {
     /// Return the `RegExp` literal constant named `name`.
     pub(in crate::lowering) fn regexp(&self, name: &str) -> Option<&ConstRegexp> {
         self.regexps.get(name)
+    }
+
+    /// Record that `name`, if it is a `RegExp` constant, is read outside the
+    /// module body.
+    pub(in crate::lowering) fn share_regexp(&mut self, name: &str) {
+        if let Some(regexp) = self.regexps.get_mut(name) {
+            regexp.is_shared = true;
+        }
     }
 
     /// Record a `RegExp` literal constant.

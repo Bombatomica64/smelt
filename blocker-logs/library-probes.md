@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-23 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-24 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -19,7 +19,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [hono](https://github.com/honojs/hono) | TS | **yes** | 451 / 3 | — | — | — |
 | [radash](https://github.com/sodiray/radash) | TS | **yes** | 381 / 6 | — | — | — |
 | [ts-pattern](https://github.com/gvergnaud/ts-pattern) | TS | **yes** | 437 / 1 | — | — | — |
-| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalMessage/globalMessage.ts` | 10 | unsupported-lowering 23, type-constraint 6, missing-stdlib 4 |
+| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalMessage/globalMessage.ts` | 9 | unsupported-lowering 22, type-constraint 6, missing-stdlib 4 |
 | [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 3 | unsupported-lowering 3 |
 | [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 6 | unresolved-reference 63, unsupported-lowering 7 |
 | [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 15 | unresolved-reference 170, missing-stdlib 116, unsupported-lowering 23 |
@@ -66,7 +66,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 - Source: `fabian-hiller/valibot` @ `1f9b18338ad5`
 - Transpile: **no** — `smelt build` aborts at `library/src/storages/globalMessage/globalMessage.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 1083 · with blockers: 30
+- Source files: 1083 · with blockers: 29
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
@@ -79,7 +79,6 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 1 | 1 | unsupported-lowering | describe blocks only support direct it/test/describe calls for now |
 | 1 | 1 | unsupported-lowering | empty nested arrays require an explicit type annotation |
 | 1 | 1 | unsupported-lowering | expect(…).resolves/rejects actual value must be a Promise<T> |
-| 1 | 1 | unsupported-lowering | string normalize requires a literal normalization form |
 
 ## neverthrow
 

@@ -357,6 +357,46 @@ fn smelt_path_extname(path: &(impl SmeltHostText + ?Sized)) -> String { let path
 
 // @smelt:item-end
 
+// @smelt:item smelt_encoded_text_bytes when text_encoding
+/// The bytes a string means under a Node `Buffer` encoding name.
+//~
+//~ `utf8` (and any name Node does not decode specially) is the string's UTF-8;
+//~ `latin1`/`binary`/`ascii` keep the low byte of each UTF-16 code unit;
+//~ `utf16le`/`ucs2` are the code units little-endian; `hex` reads byte pairs
+//~ up to the first pair that is not hex; `base64`/`base64url` are Node's
+//~ lenient decoder (either alphabet, other characters skipped, `=` ends it).
+//~ `None` is an odd-length `hex` string, which Node rejects.
+fn smelt_encoded_text_bytes(text: &str, encoding: &str) -> Option<Vec<u8>> {
+    match encoding.to_ascii_lowercase().as_str() {
+        "latin1" | "binary" | "ascii" => Some(text.encode_utf16().map(|unit| unit as u8).collect()),
+        "utf16le" | "utf-16le" | "ucs2" | "ucs-2" => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        "hex" => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            if units.len() % 2 == 1 { return None; }
+            let digit = |unit: u16| char::from_u32(u32::from(unit)).and_then(|ch| ch.to_digit(16));
+            let mut bytes = Vec::new();
+            for pair in units.chunks(2) {
+                match (digit(pair[0]), digit(pair[1])) { (Some(high), Some(low)) => bytes.push((high * 16 + low) as u8), _ => break }
+            }
+            Some(bytes)
+        }
+        "base64" | "base64url" => {
+            let mut bytes = Vec::new();
+            let (mut buffer, mut bits) = (0u32, 0u32);
+            for ch in text.chars() {
+                let value = match ch { 'A'..='Z' => ch as u32 - 'A' as u32, 'a'..='z' => ch as u32 - 'a' as u32 + 26, '0'..='9' => ch as u32 - '0' as u32 + 52, '+' | '-' => 62, '/' | '_' => 63, '=' => break, _ => continue };
+                buffer = (buffer << 6) | value;
+                bits += 6;
+                if bits >= 8 { bits -= 8; bytes.push((buffer >> bits) as u8); buffer &= (1 << bits) - 1; }
+            }
+            Some(bytes)
+        }
+        _ => Some(text.as_bytes().to_vec()),
+    }
+}
+
+// @smelt:item-end
+
 // Emit the `SmeltHash` runtime type and its helpers.
 //
 // Only called where the crate carries the thrown-value ABI (the frontend's
@@ -434,47 +474,10 @@ fn smelt_hash_update_bytes(hash: &SmeltHash, bytes: &[u8]) -> Result<SmeltHash, 
     Ok(hash.clone())
 }
 
-/// The bytes a string means under a Node `Buffer` encoding name.
-//~
-//~ `utf8` (and any name Node does not decode specially) is the string's UTF-8;
-//~ `latin1`/`binary`/`ascii` keep the low byte of each UTF-16 code unit;
-//~ `utf16le`/`ucs2` are the code units little-endian; `hex` reads byte pairs
-//~ up to the first pair that is not hex; `base64`/`base64url` are Node's
-//~ lenient decoder (either alphabet, other characters skipped, `=` ends it).
-//~ `None` is an odd-length `hex` string, which Node rejects.
-fn smelt_hash_text_bytes(text: &str, encoding: &str) -> Option<Vec<u8>> {
-    match encoding.to_ascii_lowercase().as_str() {
-        "latin1" | "binary" | "ascii" => Some(text.encode_utf16().map(|unit| unit as u8).collect()),
-        "utf16le" | "utf-16le" | "ucs2" | "ucs-2" => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
-        "hex" => {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            if units.len() % 2 == 1 { return None; }
-            let digit = |unit: u16| char::from_u32(u32::from(unit)).and_then(|ch| ch.to_digit(16));
-            let mut bytes = Vec::new();
-            for pair in units.chunks(2) {
-                match (digit(pair[0]), digit(pair[1])) { (Some(high), Some(low)) => bytes.push((high * 16 + low) as u8), _ => break }
-            }
-            Some(bytes)
-        }
-        "base64" | "base64url" => {
-            let mut bytes = Vec::new();
-            let (mut buffer, mut bits) = (0u32, 0u32);
-            for ch in text.chars() {
-                let value = match ch { 'A'..='Z' => ch as u32 - 'A' as u32, 'a'..='z' => ch as u32 - 'a' as u32 + 26, '0'..='9' => ch as u32 - '0' as u32 + 52, '+' | '-' => 62, '/' | '_' => 63, '=' => break, _ => continue };
-                buffer = (buffer << 6) | value;
-                bits += 6;
-                if bits >= 8 { bits -= 8; bytes.push((buffer >> bits) as u8); buffer &= (1 << bits) - 1; }
-            }
-            Some(bytes)
-        }
-        _ => Some(text.as_bytes().to_vec()),
-    }
-}
-
 /// `hash.update(text, inputEncoding)`.
 #[allow(dead_code)]
 fn smelt_hash_update_text(hash: &SmeltHash, text: &(impl SmeltHostText + ?Sized), encoding: &(impl SmeltHostText + ?Sized)) -> Result<SmeltHash, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; let encoding = encoding.host_text(); let encoding: &str = &encoding;
-    let Some(bytes) = smelt_hash_text_bytes(text, encoding) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The argument 'encoding' is invalid for data of odd length. Received 'hex'".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
+    let Some(bytes) = smelt_encoded_text_bytes(text, encoding) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The argument 'encoding' is invalid for data of odd length. Received 'hex'".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
     smelt_hash_update_bytes(hash, &bytes)
 }
 

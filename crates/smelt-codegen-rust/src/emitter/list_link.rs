@@ -71,6 +71,27 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(target_item)
     }
 
+    /// The list `list` of `source_item`s at a list slot of `target_item`s,
+    /// rendered in `scope`, linked to it (`crate::list_links::shares_elements`);
+    /// `forward` converts one `smelt_value`. `None` for elements that are not
+    /// the same objects at the two types.
+    pub(super) fn linked_record_list(
+        &self,
+        list: &RustExpr,
+        (source_item, target_item): (TypeId, TypeId),
+        forward: &RustExpr,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.context.demand().has(Need::RecordListLinks)
+            || !crate::list_links::shares_elements(self.mir, source_item, target_item)
+        {
+            return Ok(None);
+        }
+        let back = self.list_element_at(target_item, source_item, &self.render_scope())?;
+        Ok(Some(crate::list_links::linked_record_list_expr(
+            list, forward, &back,
+        )))
+    }
+
     /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
     /// and a union only when it has an enum (one without is stored erased, so
     /// its list is an erased-element list already).
@@ -148,7 +169,7 @@ impl FunctionEmitter<'_> {
     ) -> String {
         // A plain `Vec` list is never linked to an erased view: it is not
         // shared with anything (`vec_list_locals`).
-        if self.context.demand().has(Need::ListLinks) && !list.is_plain_vec() {
+        if self.context.demand().has(Need::LinkedLists) && !list.is_plain_vec() {
             format!(
                 "let smelt_push_item = {item}; {list}.push_item(smelt_push_item);",
                 item = item.delimited(),

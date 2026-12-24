@@ -394,7 +394,7 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> ReadTally
     )]
     let (receivers, handed_off): (Vec<&Operand>, Vec<&Operand>) = match value {
         Rvalue::ListPush { list, item } => (vec![list], vec![item]),
-        Rvalue::Len { operand } => (vec![operand], Vec::new()),
+        Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => (vec![operand], Vec::new()),
         Rvalue::Use(operand) => (Vec::new(), vec![operand]),
         Rvalue::List(items) | Rvalue::Tuple(items) => (Vec::new(), items.iter().collect()),
         Rvalue::Struct { fields, .. } => {

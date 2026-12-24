@@ -15,7 +15,7 @@ use proptest::test_runner::RngSeed;
 use serde_json::Value;
 use smelt_hir::BinOp;
 
-use super::transfer::comparison_facts;
+use super::transfer::assume_comparison;
 use super::zone::{Fact, Reached, Unreachable, Var, ZERO, Zone, fact};
 
 /// The numbers of a case's variables.
@@ -98,10 +98,12 @@ impl Names {
         let holds = guard[3] == Value::Bool(true);
         let tested = if holds { Some(op) } else { op.negated() }
             .unwrap_or_else(|| panic!("no negation of {op:?}"));
-        comparison_facts(tested, self.operand(&guard[0]), self.operand(&guard[2]))
-            .into_iter()
-            .flatten()
-            .try_for_each(|known| zone.assume(known))
+        assume_comparison(
+            zone,
+            tested,
+            self.operand(&guard[0]),
+            self.operand(&guard[2]),
+        )
     }
 
     /// The state after one path's `facts` and `then`.

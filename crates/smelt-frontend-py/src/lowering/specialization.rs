@@ -359,15 +359,27 @@ impl ModuleBuilder<'_> {
             })
     }
 
-    /// Merges metaclass/generated concrete fields into the source class shape.
+    /// Merges the concrete fields a metaclass or a decorator generated into the
+    /// source class shape. A field `class`'s body annotates itself has the type
+    /// written there, which the manifest may only have as text (`str | None`).
+    #[expect(clippy::too_many_arguments, reason = "the source class and its materialized one")]
     fn merge_materialized_class_fields(
         &mut self,
+        class: &StmtClassDef,
         class_name: &str,
         materialized: &smelt_specialize::ClassDefinition,
         fields: &mut Vec<Field>,
         span: Span,
     ) {
-        for field in materialized.fields.iter().filter(|field| !field.is_static) {
+        let annotated = class
+            .body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::AnnAssign(declaration) => expr_simple_name(&declaration.target),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        for field in materialized.fields.iter().filter(|field| !field.is_static && !annotated.contains(field.name.as_str())) {
             let name = self.intern_name(&field.name);
             let ty = self.materialized_static_type(&field.ty);
             // Keep the optional flag in sync with the interned type: a
@@ -375,7 +387,7 @@ impl ModuleBuilder<'_> {
             // data field, matching how the ordinary `AnnAssign` path records
             // `Optional[T]` / `T | None` fields.
             let optional = matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..)));
-            let lowered = Field {
+            let declared = Field {
                 name,
                 ty,
                 visibility: if field.is_private {
@@ -386,6 +398,7 @@ impl ModuleBuilder<'_> {
                 optional,
                 span,
             };
+            let lowered = self.kept_field(class_name, &declared);
             if let Some(existing) = fields.iter_mut().find(|existing| existing.name == name) {
                 *existing = lowered.clone();
             } else {
@@ -431,21 +444,44 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .map(|provenance| self.source_item_for_provenance(provenance, span))
             .transpose()?;
+        // A property's type is what its own accessors declare. The manifest
+        // carries an annotation's text under `from __future__ import
+        // annotations`, which names no class.
+        let read_ty = getter
+            .and_then(|item| {
+                let accessor = self.property_accessor(item, "get", &descriptor.name)?;
+                Some(accessor.return_ty)
+            })
+            .unwrap_or_else(|| self.materialized_static_type(&descriptor.read_type));
+        let written = setter
+            .and_then(|item| self.property_accessor(item, "set", &descriptor.name))
+            .and_then(|accessor| accessor.params.get(1))
+            .map(|value| value.ty);
         let value_fields = self.materialized_descriptor_value_fields(descriptor.value, span)?;
         self.merge_materialized_descriptor_state_class(descriptor.value, &value_fields, span)?;
         Ok(smelt_hir::Descriptor {
             name: self.intern_name(&descriptor.name),
-            read_ty: self.materialized_static_type(&descriptor.read_type),
+            read_ty,
             write_ty: descriptor
                 .write_type
                 .as_ref()
-                .map(|ty| self.materialized_static_type(ty)),
+                .map(|ty| written.unwrap_or_else(|| self.materialized_static_type(ty))),
             getter,
             setter,
             data_descriptor: descriptor.data_descriptor,
             is_static: descriptor.is_static,
             value_fields,
         })
+    }
+
+    /// The function `item` when it is the `@property` (`half` `get`) or
+    /// setter (`set`) method of the property `name`
+    /// ([`Self::rename_materialized_descriptor_callable`]).
+    fn property_accessor(&self, item: ItemId, half: &str, name: &str) -> Option<&Function> {
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        (self.ctx.krate.symbols.get(function.name)? == format!("__smelt_{half}_{name}")).then_some(function)
     }
 
     /// Resolves callable provenance to the nearest already-lowered source item.

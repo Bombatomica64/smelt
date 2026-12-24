@@ -1,0 +1,37 @@
+'Square' object has no attribute 'side'
+grow: 'Square' object has no attribute 'side'
+3.5
+'Base' object has no attribute 'size'
+'Sub' object has no attribute 'size'
+size 4
+tile 4.0
+circle 3.5
+eager: 'Eager' object has no attribute 'count'
+1
+[1, 3]
+<3> 6 [0, 3] 4
+no label
+0 'Job' object has no attribute 'size'
+1 'Job' object has no attribute 'size'
+2 'Job' object has no attribute 'size'
+3 'Job' object has no attribute 'size'
+4 'Job' object has no attribute 'label'
+size 0
+5 'Job' object has no attribute 'size'
+LATE {'late': 3}
+other 3
+one
+no size
+'Bag' object has no attribute 'items'
+[2, 2, 5, 9] 4 True {'n': 2}
+'Bag' object has no attribute 'note'
+None -
+TEXT
+'Bag' object has no attribute 'pair'
+(3,)
+7
+'Node' object has no attribute 'next'
+7 True
+2 1
+no 'Failure' object has no attribute 'code'
+4

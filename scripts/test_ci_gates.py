@@ -345,6 +345,11 @@ jobs:
   runtime-tiers:
     steps:
       - run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary_id(smelt-codegen-rust::runtime_tiers)'
+  random-programs:
+    steps:
+      - env:
+          SMELT_REQUIRE_SANDBOX: "1"
+        run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary_id(smelt-codegen-rust::random_programs)'
   package:
     steps:
       - run: scripts/publish-crates.sh
@@ -548,7 +553,7 @@ class CiGates(unittest.TestCase):
         self.assertIn("job `lint` no longer runs the clippy ratchet", found[0])
 
     def test_a_nextest_run_outside_the_archive_is_refused(self):
-        text = GOOD_CI.replace("--run-ignored only", "").replace("run $NEXTEST_META", "run", 1)
+        text = GOOD_CI.replace("--run-ignored only", "", 1).replace("run $NEXTEST_META", "run", 1)
         found = check_ci_gates.workflow_violations("ci.yml", text)
         self.assertEqual(len(found), 1, found)
         self.assertIn("without the archive", found[0])
@@ -579,6 +584,11 @@ class CiGates(unittest.TestCase):
                        GOOD_CI.replace("--run-ignored only", ""),
                        GOOD_CI.replace("  runtime-tiers:", "  tiers:")):
             self.assertIn("no longer runs every", tiers(["a_runtime"], broken)[0])
+
+    def test_the_large_random_program_run_is_kept(self):
+        for lost in ("binary_id(smelt-codegen-rust::random_programs)", "  random-programs:"):
+            found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(lost, "  gone:"))
+            self.assertTrue(any("random-programs" in violation for violation in found), found)
 
     def test_an_undeclared_test_module_is_refused(self):
         undeclared = check_ci_gates.undeclared_test_modules

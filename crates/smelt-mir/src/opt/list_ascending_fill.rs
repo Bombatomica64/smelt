@@ -59,6 +59,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::Type;
 
 use super::Pass;
+use crate::flow_graph::FlowGraph;
 use crate::{
     BasicBlock, BlockId, Body, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand,
     Place, Rvalue, Statement, Terminator,
@@ -412,41 +413,15 @@ impl Graph<'_> {
         Some(seen)
     }
 
-    /// Whether the edges inside `region` form no cycle (Kahn's algorithm).
+    /// Whether the edges inside `region` form no cycle.
     fn is_acyclic(&self, region: &HashSet<usize>) -> Option<bool> {
-        let mut inside: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut in_degree: HashMap<usize, usize> = region.iter().map(|&index| (index, 0)).collect();
+        let mut inside = vec![Vec::new(); self.body.blocks.len()];
         for &index in region {
-            let targets: Vec<usize> = self
-                .successors(index)?
-                .into_iter()
-                .filter(|target| region.contains(target))
-                .collect();
-            for target in &targets {
-                if let Some(degree) = in_degree.get_mut(target) {
-                    *degree = degree.saturating_add(1);
-                }
-            }
-            inside.insert(index, targets);
+            let mut targets = self.successors(index)?;
+            targets.retain(|target| region.contains(target));
+            *inside.get_mut(index)? = targets;
         }
-        let mut ready: Vec<usize> = in_degree
-            .iter()
-            .filter(|(_, degree)| **degree == 0)
-            .map(|(index, _)| *index)
-            .collect();
-        let mut removed = 0_usize;
-        while let Some(index) = ready.pop() {
-            removed = removed.saturating_add(1);
-            for target in inside.get(&index).into_iter().flatten() {
-                if let Some(degree) = in_degree.get_mut(target) {
-                    *degree = degree.saturating_sub(1);
-                    if *degree == 0 {
-                        ready.push(*target);
-                    }
-                }
-            }
-        }
-        Some(removed == region.len())
+        Some(!FlowGraph::new(0, inside).on_cycle().contains(&true))
     }
 
     /// Proves the module docs' shape for `list = list_from_length length` at

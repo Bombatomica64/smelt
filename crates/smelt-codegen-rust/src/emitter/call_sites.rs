@@ -10,7 +10,9 @@
 //!
 //! `CallSite::counted` says how the typedness metric classifies a call. The
 //! metric counts call terminators and the closure calls and bound-method calls
-//! assigned to a local; lowering picks between the terminator and the
+//! assigned to a local, by its declaration or by a later assignment
+//! ([`Statement::assigned_local`](smelt_mir::Statement::assigned_local));
+//! lowering picks between the terminator and the
 //! statement by context alone (a `try` needs the unwind edge). It does not
 //! count a call through a union's or an optional's method, a construction
 //! through a value, or a call whose result is stored straight into a field or
@@ -18,9 +20,7 @@
 //! enumerated and marked, never dropped.
 
 use smelt_hir::{Span, Symbol, TypeArguments};
-use smelt_mir::{
-    BasicBlock, BuiltinFn, Callee, FuncId, LocalId, Operand, Rvalue, Statement, Terminator,
-};
+use smelt_mir::{BasicBlock, BuiltinFn, Callee, FuncId, LocalId, Operand, Rvalue, Terminator};
 
 /// What one call calls, as MIR spells it.
 #[derive(Clone, Copy)]
@@ -195,11 +195,7 @@ pub(super) fn for_each_call<'mir>(
             let Some((callable, args, through)) = statement.value().and_then(rvalue_call) else {
                 continue;
             };
-            let dest = if let Statement::Assign { dest, .. } = statement {
-                Some(*dest)
-            } else {
-                None
-            };
+            let dest = statement.assigned_local();
             visit(CallSite {
                 callable,
                 args,

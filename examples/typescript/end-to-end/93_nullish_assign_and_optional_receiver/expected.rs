@@ -166,24 +166,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -311,21 +310,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -1251,6 +1244,38 @@ impl SmeltResponse {
     pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
@@ -1313,15 +1338,16 @@ fn main() {
     let _smelt_tmp_13: Bag = Bag::new();
     bag = _smelt_tmp_13;
     let _smelt_tmp_14: JsString = bag.peek(JsString::from("x"));
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     let _ = bag.write(JsString::from("x"), JsString::from("1"));
     let _smelt_tmp_17: JsString = bag.peek(JsString::from("x"));
     let _smelt_tmp_18: JsString = bag.read(JsString::from("x"));
-    let _ = { println!("{} {}", _smelt_tmp_17, _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_17, _smelt_tmp_18)); };
     let _ = bag.append_to(JsString::from("x"), JsString::from("2"));
     let _smelt_tmp_21: JsString = bag.read(JsString::from("x"));
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     maybe = None::<SmeltHeaders>;
+    __smelt_logical_2 = SmeltHeaders::new();
     _smelt_tmp_23 = maybe.is_none();
     if _smelt_tmp_23 {
     __smelt_logical_value_3 = SmeltHeaders::new();
@@ -1337,7 +1363,8 @@ fn main() {
     _smelt_tmp_28 = maybe.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_29 = (_smelt_tmp_28.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_30 = _smelt_tmp_29.unwrap_or(JsString::from("absent"));
-    let _ = { println!("{} {}", _smelt_tmp_27, _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_27, _smelt_tmp_30)); };
+    __smelt_logical_5 = SmeltHeaders::new();
     _smelt_tmp_32 = maybe.is_none();
     if _smelt_tmp_32 {
     __smelt_logical_value_6 = SmeltHeaders::new();
@@ -1349,8 +1376,9 @@ fn main() {
     again = __smelt_logical_5;
     _smelt_tmp_34 = (again.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_35 = _smelt_tmp_34.unwrap_or(JsString::from("absent"));
-    let _ = { println!("{}", _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     text = JsString::new();
+    __smelt_logical_9 = JsString::new();
     _smelt_tmp_37 = text != "";
     _smelt_tmp_38 = !(_smelt_tmp_37);
     if _smelt_tmp_38 {
@@ -1361,7 +1389,7 @@ fn main() {
     __smelt_logical_9 = text.clone();
     }
     filled = __smelt_logical_9;
-    let _ = { println!("{} {}", filled, text); };
+    let _ = { smelt_console_log(format_args!("{} {}", filled, text)); };
     _smelt_tmp_40 = SmeltRecord::from([(JsString::from("x-from"), JsString::from("response"))]);
     response = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_40.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("body")));
     _smelt_tmp_42 = response.headers();
@@ -1369,7 +1397,7 @@ fn main() {
     let _ = bag.write(JsString::from("x-added"), JsString::from("4"));
     let _smelt_tmp_45: JsString = bag.peek(JsString::from("x-from"));
     let _smelt_tmp_46: JsString = bag.peek(JsString::from("x-added"));
-    let _ = { println!("{} {}", _smelt_tmp_45, _smelt_tmp_46); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_45, _smelt_tmp_46)); };
     return;
 }
 
@@ -1389,6 +1417,7 @@ impl Bag {
     if _smelt_tmp_6 {
     headers = self.0.borrow().current.clone();
     } else {
+    __smelt_logical_3 = SmeltHeaders::new();
     _smelt_tmp_9 = self.0.borrow().prepared.clone().is_none();
     if _smelt_tmp_9 {
     __smelt_logical_value_4 = SmeltHeaders::new();
@@ -1412,6 +1441,7 @@ impl Bag {
     let _smelt_tmp_3: bool = !(self.0.borrow().current.clone().is_none());
     let headers: Option<SmeltHeaders> = if _smelt_tmp_3 { self.0.borrow().current.clone() } else { self.0.borrow().prepared.clone() };
     _smelt_tmp_5 = !(headers.is_none());
+    let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
     _smelt_tmp_7 = headers.expect("optional value was absent after narrowing");
     _smelt_tmp_8 = (_smelt_tmp_7.get(&name)).map(JsString::from);
