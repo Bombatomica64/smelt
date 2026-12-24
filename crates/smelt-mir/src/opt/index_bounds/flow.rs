@@ -69,8 +69,8 @@ impl<'body> Flow<'body> {
     /// iteration did not settle.
     pub(super) fn solve(&self, entry: BlockId) -> States {
         let first = entry.index();
-        let edges = (0..self.blocks.len()).map(|block| self.targets(block));
-        let graph = FlowGraph::new(first, edges.collect());
+        let targets = (0..self.blocks.len()).map(|block| self.targets(block));
+        let graph = FlowGraph::new(first, targets.collect());
         let order = graph.reverse_post_order();
         let heads = graph.loop_heads(&order);
         let predecessors = graph.predecessors();
