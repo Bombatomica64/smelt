@@ -19,6 +19,15 @@
 //! Records that key a `Map` or a `Set` are found by their collection's type
 //! (`crate::classify::identity_keyed_classes`).
 //!
+//! # Erased operands
+//!
+//! `const x: unknown = rows[0]; x === y` compares the row, though `x` has no
+//! record type: an object reaches an erased local at the type of the value put
+//! there. So an erased operand is followed back to those values, the ones its
+//! body assigns to it and, for a parameter, the arguments of the program's
+//! direct calls. What reached it through an erased container or an indirect
+//! call has no type to read, and lifts nothing here.
+//!
 //! # Generic code
 //!
 //! `same<T>(l: T, r: T) { return l === r; }` compares whatever its callers
@@ -31,11 +40,13 @@
     reason = "crate-private helper, called from `classify`"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, Language, Symbol, Type, TypeId};
 use smelt_hir::{TypeArgumentValue, TypeArguments};
-use smelt_mir::{BasicBlock, Callee, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Terminator};
+use smelt_mir::{
+    BasicBlock, Callee, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 use crate::classify::{is_record_type_symbol, record_field_type, strip_optionals};
 use crate::function_identity::{block_operations, identity_operands};
@@ -51,14 +62,18 @@ struct Compared {
     records: HashSet<Symbol>,
     /// The type parameters, standing for what their uses bind them to.
     params: HashSet<Symbol>,
+    /// The locals of an erased type, each with the body that declares it (its
+    /// index in [`bodies`]), standing for the values put into them.
+    erased: Vec<(usize, LocalId)>,
 }
 
 /// The record types whose instances some body compares by identity.
 pub(crate) fn identity_compared_records(mir: &Mir) -> HashSet<Symbol> {
     let mut compared = Compared::default();
-    for (locals, blocks, language) in bodies(mir) {
-        collect_body(mir, locals, blocks, language, &mut compared);
+    for (body, (locals, blocks, language)) in bodies(mir).enumerate() {
+        collect_body(mir, (body, locals), blocks, language, &mut compared);
     }
+    follow_erased_locals(mir, &mut compared);
     let held = held_types(mir);
     #[expect(
         clippy::iter_over_hash_type,
@@ -171,10 +186,114 @@ fn type_parameter_bindings(mir: &Mir, held: &HashSet<TypeId>) -> Vec<(Symbol, Ty
     bindings
 }
 
-/// Add what one body compares by identity.
+/// Add the record types of the values put into the compared erased locals.
+///
+/// A generic record is left out: its erased view is a snapshot whatever its
+/// representation (`crate::emitter::live_view`), so a handle would share
+/// nothing there.
+fn follow_erased_locals(mir: &Mir, compared: &mut Compared) {
+    if compared.erased.is_empty() {
+        return;
+    }
+    let bodies: Vec<_> = bodies(mir).collect();
+    let mut arguments: HashMap<usize, Vec<(usize, &[Operand])>> = HashMap::new();
+    for (body, (_, blocks, _)) in bodies.iter().enumerate() {
+        for block in *blocks {
+            if let Some(Terminator::Call {
+                callee: Callee::Static(function, _),
+                args,
+                ..
+            }) = &block.terminator
+                && let Ok(called) = usize::try_from(function.0)
+            {
+                arguments.entry(called).or_default().push((body, args));
+            }
+        }
+    }
+    let mut followed = HashSet::new();
+    while let Some((body, local)) = compared.erased.pop() {
+        if !followed.insert((body, local)) {
+            continue;
+        }
+        let Some((_, blocks, _)) = bodies.get(body) else {
+            continue;
+        };
+        let mut sources: Vec<(usize, &Operand)> = blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(|statement| {
+                if let Statement::Assign {
+                    dest,
+                    value: Rvalue::Use(operand),
+                } = statement
+                    && *dest == local
+                {
+                    Some((body, operand))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        // The functions come first in `bodies`, each at its own id.
+        if let Some(parameter) = mir
+            .functions
+            .get(body)
+            .and_then(|function| function.params.iter().position(|param| *param == local))
+            && let Some(calls) = arguments.get(&body)
+        {
+            sources.extend(
+                calls
+                    .iter()
+                    .filter_map(|(caller, args)| Some((*caller, args.get(parameter)?))),
+            );
+        }
+        for (source_body, operand) in sources {
+            let Some(ty) = bodies
+                .get(source_body)
+                .and_then(|(locals, _, _)| operand_type(mir, locals, operand))
+            else {
+                continue;
+            };
+            if is_erased(mir, ty) {
+                compared
+                    .erased
+                    .extend(operand.local().map(|source| (source_body, source)));
+            } else {
+                let mut found = Compared::default();
+                collect_records(mir, ty, 0, &mut found);
+                compared.params.extend(found.params);
+                compared.records.extend(
+                    found
+                        .records
+                        .into_iter()
+                        .filter(|name| !is_generic(mir, *name)),
+                );
+            }
+        }
+    }
+}
+
+/// Whether a value of type `ty` is held erased.
+fn is_erased(mir: &Mir, ty: TypeId) -> bool {
+    matches!(mir.types.get(strip_optionals(mir, ty)), Some(Type::Unknown))
+}
+
+/// Whether the record type `name` declares type parameters.
+fn is_generic(mir: &Mir, name: Symbol) -> bool {
+    mir.class_named(name).map_or_else(
+        || {
+            mir.interfaces
+                .iter()
+                .any(|interface| interface.name == name && !interface.type_params.is_empty())
+        },
+        |class| !class.type_params.is_empty(),
+    )
+}
+
+/// Add what one body, the `body`th of [`bodies`], compares by identity.
 fn collect_body(
     mir: &Mir,
-    locals: &[LocalDecl],
+    (body, locals): (usize, &[LocalDecl]),
     blocks: &[BasicBlock],
     language: Language,
     compared: &mut Compared,
@@ -210,6 +329,13 @@ fn collect_body(
         if may_hold_object(mir, left_ty, 0) && may_hold_object(mir, right_ty, 0) {
             collect_records(mir, left_ty, 0, compared);
             collect_records(mir, right_ty, 0, compared);
+            for operand in [left, right] {
+                if let Some(local) = operand.local()
+                    && operand_type(mir, locals, operand).is_some_and(|ty| is_erased(mir, ty))
+                {
+                    compared.erased.push((body, local));
+                }
+            }
         }
     }
 }

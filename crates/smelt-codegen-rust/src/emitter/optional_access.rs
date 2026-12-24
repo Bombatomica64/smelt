@@ -102,12 +102,8 @@ impl FunctionEmitter<'_> {
         // The read sits in a closure over the present value, which returns no
         // `Result`.
         if let Some(read) = self.descriptor_getter_on(receiver, receiver_ty, field, false)?
-            && let Some((_, descriptor)) = self.descriptor_for_field(receiver_ty, field)
+            && let Some(ty) = self.getter_read_ty(receiver_ty, field)
         {
-            let getter = descriptor.getter.and_then(|id| self.function_by_id(id));
-            let ty = getter.map_or(descriptor.read_ty, |function| {
-                self.source_method_substituted_ty(receiver_ty, function, function.return_ty)
-            });
             return Ok((read, ty));
         }
         let read = self.slot_read_at_substituted_abi(
@@ -116,6 +112,15 @@ impl FunctionEmitter<'_> {
             field,
         )?;
         Ok((read, self.field_access_type(receiver_ty, field)?))
+    }
+
+    /// The type a read of `field` answers when a getter of `receiver_ty` runs.
+    pub(super) fn getter_read_ty(&self, receiver_ty: TypeId, field: Symbol) -> Option<TypeId> {
+        let (_, descriptor) = self.descriptor_for_field(receiver_ty, field)?;
+        let function = self.function_by_id(descriptor.getter?);
+        Some(function.map_or(descriptor.read_ty, |getter| {
+            self.source_method_substituted_ty(receiver_ty, getter, getter.return_ty)
+        }))
     }
 
     /// Emits an `Option<T>` for a *dynamically* read field whose static type is
@@ -168,6 +173,13 @@ impl FunctionEmitter<'_> {
             dest_inner,
             &self.render_scope(),
         )?;
+        // A payload with no layout of its own (`then?: Function`) keeps the
+        // `null` the object holds: only an absent property is `None`.
+        if self.is_erased_class_type(dest_inner) {
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "match {value_text} {{ SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
+            )))));
+        }
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "match {value_text} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
         )))))
@@ -468,6 +480,11 @@ impl FunctionEmitter<'_> {
         self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
     }
 
+    /// Whether every value of `ty` is `null` or `undefined`.
+    fn is_only_absent(&self, ty: TypeId) -> bool {
+        self.is_bare_absent(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
     /// Emits TypeScript nullish coalescing for optional operands.
     pub(super) fn optional_coalesce_expr(
         &self,
@@ -476,6 +493,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let optional_ty = self.operand_ty(optional)?;
+        // A value that can only be absent always takes the fallback.
+        if self.is_only_absent(optional_ty) {
+            return self.value_at_type(fallback, dest_ty);
+        }
         if self.has_dynamic_shape(optional_ty) {
             // The nullish `match` operates on the erased `SmeltUnknown` form. A
             // concrete-union operand stores a tagged enum, so both the scrutinee
@@ -526,12 +547,20 @@ impl FunctionEmitter<'_> {
             && !self.is_bare_absent(base)
             && (!self.has_dynamic_shape(base) || self.concrete_union_members(base).is_some())
         {
-            let present_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
-                base,
-                dest_ty,
-                &self.render_scope(),
-            )?;
+            // The present value is the operand itself, not a copy of it.
+            let present_text = if matches!(
+                self.mir.types.get(dest_ty),
+                Some(Type::Optional(inner, _)) if *inner == base
+            ) {
+                RustExpr::chain("Some(smelt_value)")
+            } else {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    base,
+                    dest_ty,
+                    &self.render_scope(),
+                )?
+            };
             let fallback_text = self.value_at_type(fallback, dest_ty)?;
             return Ok(RustExpr::atom(format!(
                 "match {optional}.flatten() {{ Some(smelt_value) => {present_text}, None => {fallback_text} }}",
@@ -618,6 +647,11 @@ impl FunctionEmitter<'_> {
                 // (`Some(value.unwrap_or(0.0))`), or dropped the value entirely
                 // for an inner type with no default (a function).
                 if matches!(self.mir.types.get(fallback_ty), Some(Type::None(_))) {
+                    return self.value_at_type(optional, dest_ty);
+                }
+                // The same for a fallback typed `undefined` under an absence of
+                // its own (`error?: undefined`).
+                if self.is_only_absent(fallback_ty) {
                     return self.value_at_type(optional, dest_ty);
                 }
                 if self.has_dynamic_shape(fallback_ty) {

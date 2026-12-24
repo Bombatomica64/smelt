@@ -37,6 +37,32 @@
 //   its Python text (`StopIteration.value` is `Any`; see
 //   `exception_attribute_expr`).
 
+/// Whether calling `function` makes a generator: its body, outside nested
+/// functions, contains `yield`.
+fn is_generator_function(function: &StmtFunctionDef) -> bool {
+    /// Finds a `yield` outside nested functions and lambdas.
+    struct Finder(bool);
+    impl<'a> ruff_python_ast::visitor::Visitor<'a> for Finder {
+        fn visit_stmt(&mut self, stmt: &'a Stmt) {
+            if !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+                ruff_python_ast::visitor::walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'a Expr) {
+            match expr {
+                Expr::Yield(_) | Expr::YieldFrom(_) => self.0 = true,
+                Expr::Lambda(_) => {}
+                _ => ruff_python_ast::visitor::walk_expr(self, expr),
+            }
+        }
+    }
+    let mut finder = Finder(false);
+    for stmt in &function.body {
+        ruff_python_ast::visitor::Visitor::visit_stmt(&mut finder, stmt);
+    }
+    finder.0
+}
+
 impl ModuleBuilder<'_> {
     /// `Iterator[Y]` / `Generator[Y, S, R]` (`Generator[Y]` and
     /// `Generator[Y, S]` default the rest to `None`): the generator carrier
@@ -77,27 +103,7 @@ impl ModuleBuilder<'_> {
     /// function (its body, outside nested functions, contains `yield`), read
     /// from its return annotation; `None` for an ordinary function.
     fn generator_signature(&mut self, func: &StmtFunctionDef) -> Result<Option<(TypeId, GeneratorScope)>, SmeltError> {
-        /// Finds a `yield` outside nested functions and lambdas.
-        struct Finder(bool);
-        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Finder {
-            fn visit_stmt(&mut self, stmt: &'a Stmt) {
-                if !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
-                    ruff_python_ast::visitor::walk_stmt(self, stmt);
-                }
-            }
-            fn visit_expr(&mut self, expr: &'a Expr) {
-                match expr {
-                    Expr::Yield(_) | Expr::YieldFrom(_) => self.0 = true,
-                    Expr::Lambda(_) => {}
-                    _ => ruff_python_ast::visitor::walk_expr(self, expr),
-                }
-            }
-        }
-        let mut finder = Finder(false);
-        for stmt in &func.body {
-            ruff_python_ast::visitor::Visitor::visit_stmt(&mut finder, stmt);
-        }
-        if !finder.0 {
+        if !is_generator_function(func) {
             return Ok(None);
         }
         if func.is_async {

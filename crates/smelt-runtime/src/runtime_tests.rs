@@ -1178,9 +1178,9 @@ mod regexp_family {
     #[test]
     fn a_global_regexp_matches_every_occurrence() {
         let regexp = SmeltRegExp::new("a".to_owned(), "g".to_owned());
-        assert_eq!(regexp.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonono", "`g` replaces all");
+        assert_eq!(regexp.replace_string(JsString::from("banana"), JsString::from("o")), "bonono", "`g` replaces all");
         let once = SmeltRegExp::new("a".to_owned(), String::new());
-        assert_eq!(once.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonana", "without `g` only the first");
+        assert_eq!(once.replace_string(JsString::from("banana"), JsString::from("o")), "bonana", "without `g` only the first");
     }
 
     /// Case folding is the `i` flag's job.
@@ -1199,8 +1199,8 @@ mod regexp_family {
         let dot = SmeltRegExp::new("^.$", "");
         assert!(!dot.test(JsString::from("😀")), "without `u`, `.` is one code unit");
         assert!(SmeltRegExp::new("^.$", "u").test(JsString::from("😀")), "with `u`, `.` is a code point");
-        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(JsString::from("a😀b😀"), JsString::from("[$&]"), false), "a[😀]b[😀]", "an astral literal matches its halves");
-        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, JsString::from("#"), false);
+        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(JsString::from("a😀b😀"), JsString::from("[$&]")), "a[😀]b[😀]", "an astral literal matches its halves");
+        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, JsString::from("#"));
         assert_eq!(cut.units(), &[u16::from(b'#'), 0xDE00, u16::from(b'x')], "replacing one unit leaves the lone low half");
         assert_eq!(SmeltRegExp::new("x", "").search_index(&emoji), Some(2), "a search answers a code unit index");
         let lone = JsString::from_units(&[0xD83D, u16::from(b'a')]);
@@ -1978,6 +1978,32 @@ mod live_view_family {
         assert!(object(&[("x", SmeltUnknown::Number(1.0))]).smelt_typed_view(|_| 0.0, |number: &f64| SmeltUnknown::Number(*number)).is_none(), "a plain object is its own store");
     }
 
+    /// A typed dictionary view of an object that keeps another type's value:
+    /// the value is no entry of the view's type, and a reader that carries the
+    /// entries away gets it as it is.
+    #[test]
+    fn a_typed_dictionary_view_carries_another_types_value() {
+        let record = point(1.0, "a");
+        view(&record).insert("x", text("s"));
+        let numbers = |fits: bool| {
+            let seen: SmeltRecord<JsString, f64> = view(&record)
+                .smelt_typed_view(|value| match value { SmeltUnknown::Number(number) => number, _ => 0.0 }, |number| SmeltUnknown::Number(*number))
+                .expect("a view of a record gives a typed view of it");
+            if fits { seen.smelt_admitting(|value| matches!(value, SmeltUnknown::Number(_))) } else { seen }
+        };
+        for dictionary in [numbers(true), numbers(false)] {
+            let kept = dictionary.store.live_kept().expect("the object keeps a value");
+            assert_eq!(kept.iter().find(|(key, _)| key.eq_str("x")).map(|(_, seen)| seen.clone()), Some(Err(text("s"))));
+            let carried = dictionary.smelt_carried().collect::<Vec<_>>();
+            assert_eq!(carried.len(), 2, "every entry is carried");
+            assert!(carried.iter().any(|(_, seen)| *seen == Err(text("s"))));
+            assert_eq!(dictionary.keys().len(), 2, "keys read no value");
+        }
+        view(&record).insert("x", SmeltUnknown::Number(4.0));
+        assert_eq!(numbers(true).get(&JsString::from("x")), Some(4.0), "a number is the record's again");
+        assert!(numbers(true).store.live_kept().is_none());
+    }
+
     /// Property names that share storage (one literal is a slice of another)
     /// are still distinct keys: the interned key is the name's own text.
     #[test]
@@ -2219,6 +2245,9 @@ mod py_int_family {
         let odd = int("9007199254740993");
         assert!(!odd.eq_f64(9_007_199_254_740_992.0));
         assert_eq!(odd.cmp_f64(9_007_199_254_740_992.0), Some(::std::cmp::Ordering::Greater));
+        assert_eq!(odd.exact_f64(), None);
+        assert_eq!(int("9007199254740992").exact_f64(), Some(9_007_199_254_740_992.0));
+        assert_eq!(big.exact_f64(), None);
         assert!(SmeltPyInt::from(1_i64).eq_f64(1.0));
         assert_eq!(SmeltPyInt::from(1_i64).cmp_f64(1.5), Some(::std::cmp::Ordering::Less));
         assert_eq!(SmeltPyInt::from(-1_i64).cmp_f64(-1.5), Some(::std::cmp::Ordering::Greater));
@@ -2631,6 +2660,76 @@ mod list_link_family {
         typed.borrow_mut().reverse();
         assert_eq!(typed.to_vec(), vec![4.0, 3.0, 2.0, 10.0]);
         assert_eq!(numbers(&erased), vec![4.0, 3.0, 2.0, 10.0]);
+    }
+
+    /// A `number[]` seen at a second typed element, and that view seen erased:
+    /// the chain `{ a: number }[]`, `Record<string, number>[]`, `unknown[]`.
+    fn chained(values: Vec<f64>) -> (SmeltList<f64>, SmeltList<JsString>, SmeltList<SmeltUnknown>) {
+        let first = SmeltList::new(values);
+        let middle = first.clone().into_linked_list(
+            |value: f64| JsString::from(smelt_number_to_string(value)),
+            |text: JsString| text.to_string().parse().unwrap_or(f64::NAN),
+        );
+        let last = middle.clone().into_linked_unknown_list("string", |text| SmeltUnknown::String(text.into()));
+        (first, middle, last)
+    }
+
+    /// The JavaScript strings of an erased list.
+    fn texts(list: &SmeltList<SmeltUnknown>) -> Vec<String> {
+        list.to_vec().into_iter().map(|value| match value { SmeltUnknown::String(text) => text.to_string(), _ => "?".to_owned() }).collect()
+    }
+
+    /// Two typed views: whole-buffer and element writes through either one are
+    /// read through the other, and each way back is the list it came from.
+    #[test]
+    fn two_typed_views_are_one_array() {
+        let (first, middle, last) = chained(vec![1.0, 2.0]);
+        drop(last);
+        assert_eq!(middle.id(), first.id(), "the view is the same array");
+        middle.push_item("3".into());
+        middle.borrow_mut().reverse();
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        first.borrow_mut().truncate(1);
+        first.set_index(0, 8.0, || 0.0);
+        assert_eq!(middle.to_vec(), vec![JsString::from("8")]);
+        let back = middle.into_linked_list(|_| f64::NAN, |_| JsString::from("?"));
+        assert!(::std::rc::Rc::ptr_eq(&back.values, &first.values), "the way back is the first list");
+    }
+
+    /// Three views in a chain: a write through either end crosses the middle,
+    /// one element or the whole buffer, and the last write wins.
+    #[test]
+    fn a_write_crosses_the_view_between() {
+        let (first, middle, last) = chained(vec![1.0, 2.0]);
+        last.push_item(SmeltUnknown::String("3".into()));
+        assert_eq!(first.to_vec(), vec![1.0, 2.0, 3.0]);
+        last.borrow_mut().reverse();
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        first.borrow_mut().remove(0);
+        assert_eq!(texts(&last), vec!["2", "1"]);
+        first.borrow_mut().push(5.0);
+        last.set_index(0, SmeltUnknown::String("7".into()), || SmeltUnknown::Undefined);
+        assert_eq!(first.to_vec(), vec![7.0, 1.0, 5.0]);
+        assert_eq!(middle.to_vec(), ["7", "1", "5"].map(JsString::from));
+    }
+
+    /// The view between two others keeps them one array after its own last
+    /// handle is gone, and is let go with them.
+    #[test]
+    fn the_view_between_outlives_its_handles() {
+        let (first, middle, last) = chained(vec![1.0]);
+        let between = ::std::rc::Rc::downgrade(&middle.values);
+        drop(middle);
+        last.borrow_mut().push(SmeltUnknown::String("2".into()));
+        assert_eq!(first.to_vec(), vec![1.0, 2.0]);
+        first.push_item(3.0);
+        assert_eq!(texts(&last), vec!["1", "2", "3"]);
+        last.borrow_mut().reverse();
+        drop(last);
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        let _ = first.len();
+        assert!(between.upgrade().is_none(), "the view between outlived one of its sides");
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0, "an end is still held");
     }
 
     /// A second conversion of the same array hands out the same erased

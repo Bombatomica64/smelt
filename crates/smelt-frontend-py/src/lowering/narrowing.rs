@@ -821,8 +821,7 @@ impl ModuleBuilder<'_> {
             Some(ty) => self.narrowed_local_read(local, ty, span, body),
             None => body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: receiver_ty, span }),
         };
-        let field_ty = self.field_type(receiver_ty, field).ok()?;
-        let read = body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty: field_ty, span });
+        let read = self.attribute_read(receiver, field, span, body).ok()?;
         Some(body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target: narrowed }, ty: narrowed, span }))
     }
 

@@ -1,0 +1,40 @@
+json {"a":1,"b":2}
+nested {"d":{"a":1,"b":2},"list":[{"a":1,"b":2}]}
+{ a: 1, b: 2 }
+[ { a: 1, b: 2 } ]
+print printed
+cloned {"a":1,"b":2}
+cloneRead 2
+handed number11|2
+spreadWide number12
+spreadUnknown number1
+spreadMore {"z":"z","a":1,"b":7}
+assignWide number1
+assignEmpty number1
+assignUnknown number1
+has truetrue2
+removed {"b":2}2
+removeOther {"a":1}a
+rewritten {"a":4,"b":2}4,2
+other b2
+same true
+json {"a":"s","b":2}
+nested {"d":{"a":"s","b":2},"list":[{"a":"s","b":2}]}
+{ a: 's', b: 2 }
+[ { a: 's', b: 2 } ]
+print printed
+cloned {"a":"s","b":2}
+cloneRead 2
+handed stringss|2
+spreadWide strings2
+spreadUnknown strings
+spreadMore {"z":"z","a":"s","b":7}
+assignWide strings
+assignEmpty strings
+assignUnknown strings
+has truetrue2
+removed {"b":2}2
+removeOther {"a":"s"}a
+rewritten {"a":4,"b":2}4,2
+other b2
+same true

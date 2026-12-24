@@ -574,6 +574,9 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            if self.declares_shared_regexp(declarator) {
+                continue;
+            }
             // A pattern the module body stores in module slots is not evaluated
             // again where a test replays the declaration.
             let stored_pattern = self.is_stored_pattern(declarator);
@@ -1194,8 +1197,32 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The value of the module slot `item` where the program uses it: what the
+    /// slot holds, at the type it stands for when it is an assertion view
+    /// (`lowering::assertion_views`).
+    pub(in crate::lowering) fn module_binding_value(
+        &mut self,
+        item: smelt_hir::ItemId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.module_global_read(item, ty, span, body);
+        let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
+            return value;
+        };
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::UnknownCast {
+                value,
+                target: asserted,
+            },
+            ty: asserted,
+            span,
+        })
+    }
+
     /// Whether a slot of type `slot` can hold an absent value.
-    fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
         self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),

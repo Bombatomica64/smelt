@@ -32,7 +32,7 @@ use super::{
     scan_written_host_globals,
 };
 use crate::manifest::ManifestSource;
-use crate::python::{PyEnumMembers, PyModuleNamespaces};
+use crate::python::{PyEnumMembers, PyModuleNamespaces, PyProgramClasses};
 
 /// Crate-wide facts computed once, before predeclaration, from every source.
 pub(super) struct ManifestSeed {
@@ -42,6 +42,9 @@ pub(super) struct ManifestSeed {
     /// Whether any source sets an object integrity level; see
     /// `HirCtx::sets_integrity_levels`.
     sets_integrity_levels: bool,
+    /// Whether any source names a stream of `process`; see
+    /// `HirCtx::names_process_streams`.
+    names_process_streams: bool,
     /// Project source files the dependency closure did not reach; see
     /// `HirCtx::project_sources_outside_crate`.
     project_sources_outside_crate: HashSet<String>,
@@ -70,6 +73,12 @@ impl ManifestSeed {
         Self {
             written_host_globals: scan_written_host_globals(sources),
             sets_integrity_levels: scan_sets_integrity_levels(sources),
+            names_process_streams: sources.iter().any(|source| {
+                source.lang.is_typescript()
+                    && ["stdout", "stderr"]
+                        .iter()
+                        .any(|name| source.source.contains(name))
+            }),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
             top_level_type_names: declared.into_iter().flatten().collect(),
@@ -85,6 +94,8 @@ struct PyLoweringState {
     module_namespaces: PyModuleNamespaces,
     /// Python `IntEnum` member values visible to later manifest entries.
     enum_members: PyEnumMembers,
+    /// The classes of every Python module, read before any is lowered.
+    program_classes: PyProgramClasses,
 }
 
 /// A lowering context holding the seed, before type declarations are predeclared.
@@ -101,6 +112,7 @@ impl SeededLowering {
         let mut ts = smelt_frontend_ts::HirCtx::new();
         ts.written_host_globals = seed.written_host_globals;
         ts.sets_integrity_levels = seed.sets_integrity_levels;
+        ts.names_process_streams = seed.names_process_streams;
         ts.project_sources_outside_crate = seed.project_sources_outside_crate;
         ts.type_renames = seed.type_renames;
         ts.top_level_type_names = seed.top_level_type_names;
@@ -133,6 +145,12 @@ impl SeededLowering {
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
         self.ts.decide_own_method_fields(&typescript, ts_facts);
+        // So is whether a Python class attribute has one value.
+        let python: Vec<&str> = sources
+            .iter()
+            .filter(|source| source.lang == SourceLang::Python)
+            .map(|source| source.source.as_str())
+            .collect();
         // What every module imports, exports and names statically, for EVERY
         // source first: a surface below may name a declaration of another
         // module, possibly one ordered later in an import cycle.
@@ -243,7 +261,10 @@ impl SeededLowering {
         }
         Ok(PredeclaredLowering {
             ts: self.ts,
-            py: PyLoweringState::default(),
+            py: PyLoweringState {
+                program_classes: crate::python::read_program_classes(&python),
+                ..PyLoweringState::default()
+            },
             early,
         })
     }
@@ -381,6 +402,7 @@ impl PredeclaredLowering {
                         std::mem::take(&mut self.ts.krate),
                         std::mem::take(&mut self.py.module_namespaces),
                         std::mem::take(&mut self.py.enum_members),
+                        &self.py.program_classes,
                         &source.source,
                         file_id,
                         &file_string,
@@ -388,10 +410,8 @@ impl PredeclaredLowering {
                         source.is_entry,
                     );
                 self.ts.krate = krate;
-                self.py = PyLoweringState {
-                    module_namespaces,
-                    enum_members,
-                };
+                self.py.module_namespaces = module_namespaces;
+                self.py.enum_members = enum_members;
                 if let Ok(module) = &outcome {
                     self.publish_python_module(*module, &file_string);
                 }

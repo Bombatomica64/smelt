@@ -205,7 +205,6 @@ fn via_alias (FuncId(6)) -> String
     %11 temp: Float
     %12 temp: String
   bb0:
-    %1 = copy %0
     %2 = []
     %3 = 0
     goto bb1

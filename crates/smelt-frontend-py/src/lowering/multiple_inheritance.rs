@@ -1,55 +1,81 @@
-// Multiple inheritance: method resolution along the C3 MRO, and `__init__`
-// as an ordinary method inside a multiple-inheritance hierarchy
+// Constructors that run on the instance itself: `__init__` as an ordinary
+// method, and method resolution along the C3 MRO
 // (`docs/design/python-multiple-inheritance.md`).
+//
+// Most constructors make a base instance and copy its fields, as a hand-written
+// Rust `new` does. That is wrong when a base's `__init__` depends on the object
+// it runs on: it calls a method the subclass overrides, hands `self` out, or
+// asks for its class. There, and with several bases, `__init__` is a method.
 
-impl ModuleBuilder<'_> {
-    /// Record the classes of this module that belong to a
-    /// *multiple-inheritance hierarchy*: the classes connected by base edges
-    /// (in either direction) to a class listing two or more of the module's
-    /// classes as bases.
+impl ProgramClasses {
+    /// The classes whose `__init__` is a method: those related to a class with
+    /// several bases, or to one that inherits or calls an `__init__` that needs
+    /// the instance itself. Related classes agree, because a base's constructor
+    /// is lowered before the subclass that decides.
     ///
-    /// The set is syntactic, read before any class is lowered, because a base
-    /// class is lowered before the subclass that makes its hierarchy one: its
-    /// `__init__` must already lower as a method then (§4 of the design).
-    fn collect_multiple_inheritance_classes(&mut self) {
-        let classes: HashSet<&str> = self
-            .module_class_bases
-            .iter()
-            .map(|(class, _)| class.as_str())
-            .collect();
-        let mut neighbours: HashMap<&str, Vec<&str>> = HashMap::new();
-        let mut roots: Vec<&str> = Vec::new();
-        for (class, bases) in &self.module_class_bases {
-            let program_bases: Vec<&str> = bases
-                .iter()
-                .map(String::as_str)
-                .filter(|base| classes.contains(base))
-                .collect();
-            if program_bases.len() > 1 {
-                roots.push(class.as_str());
+    /// A dataclass, a generic class and an exception class have constructors of
+    /// their own kind, so the classes related to one keep theirs, several bases
+    /// aside: those are checked where they are lowered.
+    fn method_init_classes(&self) -> &HashSet<String> {
+        self.method_init.get_or_init(|| {
+            let mut classes = HashSet::new();
+            for class in self.sketches.keys() {
+                let related = || self.related_classes(class);
+                if self.has_several_bases(class) || (self.needs_instance(class) && !related().iter().any(|other| self.has_own_constructor_kind(other))) {
+                    classes.extend(related());
+                }
             }
-            for base in program_bases {
-                neighbours.entry(class.as_str()).or_default().push(base);
-                neighbours.entry(base).or_default().push(class.as_str());
-            }
-        }
-        let mut members: HashSet<String> = HashSet::new();
-        let mut pending = roots;
-        while let Some(class) = pending.pop() {
-            if !members.insert(class.to_owned()) {
-                continue;
-            }
-            pending.extend(neighbours.get(class).into_iter().flatten().copied());
-        }
-        self.multiple_inheritance_classes = members;
+            classes
+        })
     }
 
-    /// Whether the class named `class_name` (its qualified name, or its last
-    /// segment for a nested class) belongs to a multiple-inheritance
-    /// hierarchy.
-    fn in_multiple_inheritance_hierarchy(&self, class_name: &str) -> bool {
-        let last = class_name.rsplit('.').next().unwrap_or(class_name);
-        self.multiple_inheritance_classes.contains(last)
+    /// Whether `class` lists two or more of the program's classes as bases.
+    fn has_several_bases(&self, class: &str) -> bool {
+        let written = &self.hierarchy().written;
+        self.sketches.get(class).is_some_and(|sketch| sketch.bases.iter().filter(|base| written.contains_key(*base)).count() > 1)
+    }
+
+    /// Whether an `__init__` of a class above `class` needs the instance.
+    fn needs_instance(&self, class: &str) -> bool {
+        if self.hierarchy().mro(class).len() < 2 {
+            return false;
+        }
+        let mut construction = Construction::new(self, class, "");
+        construction.initialize(0, Presence::Unset);
+        construction.needs_instance
+    }
+
+    /// Whether the constructor of `class` is not the usual one.
+    fn has_own_constructor_kind(&self, class: &str) -> bool {
+        self.sketches.get(class).is_some_and(|sketch| {
+            sketch.is_altered || sketch.has_function("__new__") || sketch.bases.iter().any(|base| base == "Generic" || builtin_exception_chain(base).is_some())
+        })
+    }
+
+    /// `class` and every class connected to it by base edges.
+    fn related_classes(&self, class: &str) -> Vec<String> {
+        let hierarchy = self.hierarchy();
+        let mut related = vec![class.to_owned()];
+        let mut next = 0;
+        while let Some(current) = related.get(next).cloned() {
+            next = next.saturating_add(1);
+            for other in hierarchy.mro(&current).iter().chain(hierarchy.below(&current)) {
+                if !related.contains(other) {
+                    related.push(other.clone());
+                }
+            }
+        }
+        related
+    }
+}
+
+impl ModuleBuilder<'_> {
+    /// Whether `__init__` is a method of the class named `class_name` (its
+    /// qualified name, or its last segment for a nested class).
+    fn has_method_init(&self, class_name: &str) -> bool {
+        let classes = self.program_classes.method_init_classes();
+        classes.contains(class_name)
+            || matches!(self.program_classes.hierarchy().written.get(class_name), Some(Some(class)) if classes.contains(class))
     }
 
     /// The lowered class item named by `class_sym`.
@@ -171,10 +197,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The constructor of class `class_sym` in a multiple-inheritance
-    /// hierarchy, where `__init__` is an ordinary method (`init`, the one the
-    /// class's MRO resolves): the instance is allocated with every field at
-    /// its default (as every constructor does), then `self.__init__(..)` runs
+    /// The constructor of class `class_sym`, whose `__init__` is an ordinary
+    /// method (`init`, the one the class's MRO resolves): the instance is allocated with every field at
+    /// the value its class gives it (as every constructor does), then `self.__init__(..)` runs
     /// with the constructor's own arguments, which are `init`'s.
     fn synthesize_method_init_constructor(
         &mut self,
@@ -188,6 +213,7 @@ impl ModuleBuilder<'_> {
         };
         let init_sym = self.intern_name("__init__");
         let none_ty = self.intern_type(Type::UNDEFINED);
+        let defaults = self.instance_defaults(class_sym);
         let (body, params) = self.with_fn_scope(FnKind::Sync, |this| {
             let mut body = Body::new(None, span);
             let self_local = body.push_local(LocalDecl {
@@ -218,6 +244,7 @@ impl ModuleBuilder<'_> {
                     span: inherited.span,
                 }));
             }
+            this.store_instance_defaults(&defaults, &mut body)?;
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
@@ -239,8 +266,8 @@ impl ModuleBuilder<'_> {
                 span,
             });
             body.blocks[usize::try_from(root.0).unwrap_or(0)].tail = Some(result);
-            (body, params)
-        });
+            Ok::<_, SmeltError>((body, params))
+        })?;
         let body_id = self.ctx.krate.push_body(body);
         Ok(self.ctx.krate.push_item(Item::Function(Function {
             name: init_sym,

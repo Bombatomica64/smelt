@@ -83,6 +83,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let operand = self.argument(arg, body)?;
+        let operand = self.inspected_value(body, operand);
         // `String(x)` spells an absent `null` as `"null"` (`lowering::null_absent`).
         let operand = if op == PrimitiveCastOp::ToString {
             self.string_conversion_operand(operand, arg.span().start, arg.span().end, body)
