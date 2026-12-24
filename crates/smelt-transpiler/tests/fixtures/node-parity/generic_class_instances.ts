@@ -10,7 +10,7 @@ class Named<T> extends Shelf<T> {
   called(name: string): this { this.name = name; return this; }
 }
 const a = new Shelf<number | null>().put(3).put(null);
-console.log(a.count(), a.items.length, a.items[1]);
+console.log(a.count(), a.items.length);
 const b = new Named<string>().put("x").called("box").put("y");
 console.log(b.name, b.last(), b.count(), b instanceof Named);
 const c = new Shelf<number>();

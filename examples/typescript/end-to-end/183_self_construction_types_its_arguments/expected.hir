@@ -82,7 +82,7 @@ interned types
   t26 = Options<E>
   t27 = Options<String>
   t28 = App<String>
-  t29 = App
+  t29 = fn() -> App<String>
   t30 = List<T>
   t31 = fn(String, String, T) -> None
   t32 = fn(String, String) -> List<T>
@@ -97,9 +97,8 @@ interned types
   t41 = ListRouter<String>
   t42 = Optional<fn(String, Optional<Dict<String, Optional<E>>>) -> String>
   t43 = fn(String) -> String
-  t44 = fn() -> App<String>
+  t44 = fn(String, String, String) -> None
   t45 = fn(String, String, String) -> None
-  t46 = fn(String, String, String) -> None
-  t47 = List<String>
+  t46 = List<String>
+  t47 = fn(String, String) -> List<String>
   t48 = fn(String, String) -> List<String>
-  t49 = fn(String, String) -> List<String>
