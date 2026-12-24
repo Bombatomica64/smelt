@@ -4,7 +4,7 @@ class Down { constructor(public from: number) {} *items(): Generator<number, str
 function listed(x: Up | Down): string { return [...x.items()].join("+"); }
 function stepped(x: Up | Down): string { const it = x.items(); return `${it.next().value} ${it.next().value} ${it.next().value} ${it.next().done}`; }
 function* both(x: Up | Down): Generator<number, string, unknown> { const end = yield* x.items(); return end + "!"; }
-async function awaited(x: Up | Down): Promise<string> { let text = ""; for await (const n of x.later()) text += `${n};`; return text; }
+async function awaited(x: Up | Down): Promise<string> { let text = ""; const it = x.later(); let step = await it.next(); while (!step.done) { text += `${step.value};`; step = await it.next(); } return text; }
 async function resumed(x: Up | Down): Promise<string> { const it = x.later(); return `${(await it.next()).value} ${(await it.next()).value}`; }
 function outcome(good: boolean): Outcome<number> { return good ? new Kept(5) : new Lost(6); }
 async function main(): Promise<void> {

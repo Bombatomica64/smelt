@@ -298,7 +298,7 @@ fn main (FuncId(7)) -> None
     %43 = external_new9("^a(?=/next)", "")
     %44 = external_new9("x/y", "")
     %45 = primitive_cast_string move %44
-    %46 = call @console_log(copy %43.field40, move %45) -> bb25
+    %46 = call @console_log(copy %43.field39, move %45) -> bb25
   bb25:
     return undefined
 

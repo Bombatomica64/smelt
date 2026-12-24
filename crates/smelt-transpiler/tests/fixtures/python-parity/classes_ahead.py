@@ -5,8 +5,7 @@ class Step:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    @property
-    def next(self) -> Step | Stop | None:
+    def after(self) -> Step | Stop | None:
         return Step("b") if self.name == "a" else Stop() if self.name == "b" else None
 
     def pair(self, early: bool) -> Step | Stop:
@@ -19,29 +18,29 @@ class Step:
 class Stop:
     def __init__(self) -> None:
         self.name = "stop"
-        self.next: Step | Stop | None = None
+
+    def after(self) -> Step | Stop | None:
+        return None
 
 
-def walked(start: Step | Stop | None) -> str:
-    names: list[str] = []
-    at = start
-    while at is not None:
-        names.append(at.name)
-        at = at.next
-    return "-".join(names)
-
-
-def two(x: Step | Stop) -> str:
-    y = x.next
-    if y is None:
+def one(x: Step | Stop | None) -> str:
+    if x is None:
         return "none"
-    z = y.next
-    return y.name if z is None else y.name + z.name
+    return x.name
 
 
-print(walked(Step("a")), walked(Step("c")), walked(Stop()), two(Step("a")), two(Step("b")), two(Stop()))
+for start in (Step("a"), Step("b"), Step("c")):
+    print(one(start.after()))
 s = Step("s")
-print(s.pair(True).name, s.pair(False).name)
-for early in (True, False):
-    held = s.text(early)
-    print(held if isinstance(held, str) else held.name)
+print(s.pair(True).name, s.pair(False).name, one(Stop().after()))
+
+
+def show(held: Stop | str) -> None:
+    if isinstance(held, str):
+        print(held)
+    else:
+        print(held.name)
+
+
+show(s.text(True))
+show(s.text(False))
