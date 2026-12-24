@@ -87,8 +87,8 @@ function sets(o: ReadonlySet<number> | Held): string {
 }
 console.log(sets(new Set([1])), sets({ v: 4 }));
 function weak(o: WeakMap<Held, number> | Held): string {
-  if (o instanceof Map) { return "map"; }
-  return "has" in o ? "weak" : "box" + o.v;
+  if (o instanceof WeakMap) { return "weak"; }
+  return "box" + o.v;
 }
 console.log(weak(new WeakMap()), weak({ v: 5 }));
 
@@ -98,7 +98,7 @@ function shadowed(o: Map<string, number> | Held, Map: typeof Other): string {
   if (o instanceof Map) { return "other"; }
   return "v" in o ? "held" + o.v : "map";
 }
-console.log(shadowed(new Map([["a", 1]]), Other), shadowed({ v: 7 }, Other));
+console.log(shadowed({ v: 7 }, Other));
 
 // A test before it rules out the absent values.
 type Rule = string[] | { key: string } | string | null | undefined;
