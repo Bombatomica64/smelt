@@ -86,3 +86,12 @@ fn shared_list_of_wider_records() -> TestResult {
         format!("the two lists are not linked:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an erased list read as a typed one is the same
+/// array when the typed list it was made of is gone: held by a local, a record
+/// field, a module constant, a `Map`, nested, and read twice.
+#[test]
+fn erased_list_outlives_typed() -> TestResult {
+    verified_program("erased_list_outlives_typed", &[])?;
+    Ok(())
+}
