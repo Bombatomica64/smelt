@@ -39,6 +39,12 @@ pub struct Body {
     /// temporal dead zone) and first assigned by the declaration itself.
     #[serde(default)]
     pub unassigned_lets: Vec<LocalId>,
+    /// The element reads (`xs[i]`) whose value the source uses as an object, by
+    /// expression index, each with the `TypeError` JavaScript throws when there
+    /// is no such element. Any other read of a missing element answers the
+    /// element type's missing value.
+    #[serde(default)]
+    pub required_elements: std::collections::BTreeMap<u32, String>,
 }
 
 impl Body {
@@ -61,6 +67,7 @@ impl Body {
             kind: BodyKind::Sync,
             root: BlockId(0),
             unassigned_lets: Vec::new(),
+            required_elements: std::collections::BTreeMap::new(),
         }
     }
 

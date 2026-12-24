@@ -803,7 +803,15 @@ impl FunctionEmitter<'_> {
                     )))
                 } else {
                     Ok(RustExpr::atom(format!(
-                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned())",
+                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned(){present})",
+                        present = if self.indexes_utf16()
+                            && matches!(self.mir.types.get(*item_ty), Some(Type::Float))
+                        {
+                            // The hole of a `number[]` is `undefined` too.
+                            ".filter(|smelt_value| !smelt_is_number_hole(*smelt_value))"
+                        } else {
+                            ""
+                        },
                         index_text = index_text.delimited(),
                         read_expr = read_expr.tight()
                     )))

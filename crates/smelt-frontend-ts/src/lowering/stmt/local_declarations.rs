@@ -989,8 +989,8 @@ impl ModuleBuilder<'_> {
             .intern(key.map_or(Type::List(erased), |key| Type::Dict(key, erased)))
     }
 
-    /// The type of a local the program assigns a keyed read and tests for
-    /// presence.
+    /// The type of a local the program gives a value that may be absent and
+    /// tests for presence.
     fn presence_widened_binding_type(
         &mut self,
         declarator: &oxc::ast::ast::VariableDeclarator<'_>,
@@ -1002,32 +1002,33 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let Some(test) = self
-            .presence_widened_bindings
+            .presence_tests
+            .widened
             .get(&binding.span.start)
             .copied()
         else {
             return annotated_ty;
         };
+        // `x!` of a value whose type has no absent case asserts nothing.
+        if let Some(Expression::TSNonNullExpression(_)) = &declarator.init
+            && let Some(value) = value
+            && !self.is_nullishable_type(Self::expr_ty(body, value))
+            && !matches!(
+                body.expr_at(value).map(|value| &value.kind),
+                Some(smelt_hir::ExprKind::Index { .. })
+            )
+        {
+            return annotated_ty;
+        }
         let Some(declared) = annotated_ty.or_else(|| value.map(|value| Self::expr_ty(body, value)))
         else {
             return annotated_ty;
         };
-        // A falsy-inhabited type answers a truthiness test through its Rust
-        // default, but not an explicit `=== undefined` comparison.
-        // The explicit comparison widens only a concrete scalar in addition:
-        // an erased or generic type (`unknown`, `T`) already represents
-        // `undefined` itself, and wrapping it in `Option` would only add a
-        // second encoding of absence.
-        let always_truthy = self.type_is_always_truthy_object_surface(declared);
-        let widened_by_comparison = test
-            == super::super::presence_tested_locals::PresenceTest::NullishComparison
-            && matches!(
-                self.ctx.krate.types.get(declared),
-                Some(Type::String | Type::Float | Type::Int | Type::Bool)
-            );
-        if self.is_nullishable_type(declared) || !(always_truthy || widened_by_comparison) {
+        if !self.test_needs_absence(declared, test) {
             return annotated_ty;
         }
+        let declaration = self.span(binding.span.start, binding.span.end);
+        self.note_absent_local(declaration);
         Some(
             self.ctx
                 .krate
@@ -1195,7 +1196,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a slot of type `slot` can hold an absent value.
-    fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
         self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),

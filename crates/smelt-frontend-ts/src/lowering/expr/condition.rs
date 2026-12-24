@@ -75,6 +75,42 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The truthiness of `value`, whose type has only truthy values: `true`,
+    /// after `value` is evaluated. A call or a getter in test position still
+    /// runs (`if (connect())`); a value that does nothing leaves no trace.
+    fn always_true(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        let truth = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Bool(true)),
+            ty,
+            span,
+        });
+        if body.expr_at(value).is_some_and(|expr| {
+            matches!(
+                expr.kind,
+                ExprKind::Literal(_)
+                    | ExprKind::Local(_)
+                    | ExprKind::Item(..)
+                    | ExprKind::Closure(_)
+            )
+        }) {
+            return truth;
+        }
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(value));
+        body.blocks[block.0 as usize].tail = Some(truth);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
+    }
+
     /// Lower a JavaScript condition to a boolean expression.
     ///
     /// TypeScript permits optional values in truthiness positions. Smelt models
@@ -164,12 +200,7 @@ impl ModuleBuilder<'_> {
             Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) && self.type_is_always_truthy_object_surface(cond_ty))
         {
-            let ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(true)),
-                ty,
-                span,
-            }));
+            return Ok(self.always_true(cond, span, body));
         }
         if self.ctx.krate.types.get(cond_ty) == Some(&Type::String) {
             let string_ty = self.ctx.krate.types.intern(Type::String);
@@ -222,17 +253,15 @@ impl ModuleBuilder<'_> {
         // `true` only for a concrete generated union enum, which cannot hold an
         // absent value .
         if !self.is_nullishable_type(cond_ty) && self.type_is_constantly_truthy(cond_ty) {
+            if !matches!(self.ctx.krate.types.get(cond_ty), Some(Type::Union(_))) {
+                return Ok(self.always_true(cond, span, body));
+            }
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-            let kind = if matches!(self.ctx.krate.types.get(cond_ty), Some(Type::Union(_))) {
-                ExprKind::PrimitiveCast {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
                     op: PrimitiveCastOp::ToBool,
                     operand: cond,
-                }
-            } else {
-                ExprKind::Literal(Literal::Bool(true))
-            };
-            return Ok(body.push_expr(Expr {
-                kind,
+                },
                 ty: bool_ty,
                 span,
             }));

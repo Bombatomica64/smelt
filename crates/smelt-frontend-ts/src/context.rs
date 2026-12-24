@@ -295,6 +295,9 @@ pub struct RecordReadFacts {
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
+    /// The declarations of the assertion views (`const view = erased as T`),
+    /// with the asserted type; see `lowering::assertion_views`.
+    pub assertion_views: HashMap<SourceSpan, TypeId>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
 }

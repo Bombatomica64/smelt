@@ -181,22 +181,27 @@ mod tests {
     use smelt_frontend_ts::{HirCtx, to_hir};
     use smelt_hir::FileId;
 
-    /// How many checks the optimized body of `f` keeps.
-    fn checks(body: &str) -> usize {
-        let source = format!(
-            "interface Part {{ a: number; b: number }}\n\
-             function f(p: Part | null | undefined, c: boolean): number {{ {body} }}"
-        );
+    /// The optimized MIR of `source`.
+    fn optimized(source: &str) -> String {
         let mut ctx = HirCtx::new();
-        to_hir(&source, FileId(0), &mut ctx)
+        to_hir(source, FileId(0), &mut ctx)
             .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
         let mut mir =
             lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
         opt::optimize(&mut mir);
         let errors = validate(&mir);
         assert!(errors.is_empty(), "invalid MIR: {errors:?}");
-        let text = format_compact(&mir);
-        text.matches(" = present ").count()
+        format_compact(&mir)
+    }
+
+    /// How many checks the optimized body of `f` keeps.
+    fn checks(body: &str) -> usize {
+        optimized(&format!(
+            "interface Part {{ a: number; b: number }}\n\
+             function f(p: Part | null | undefined, c: boolean): number {{ {body} }}"
+        ))
+        .matches(" = present ")
+        .count()
     }
 
     /// Two uses in one block, and one in a branch after the first.

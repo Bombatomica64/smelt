@@ -354,6 +354,14 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
+        // The same for any value the source tests.
+        if self
+            .presence_test_at(span)
+            .is_some_and(|test| self.test_needs_absence(non_null_ty, test))
+        {
+            self.note_asserted_present(value, body);
+            return value;
+        }
         let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value },
             ty: non_null_ty,

@@ -18,6 +18,13 @@ impl FunctionEmitter<'_> {
         message: &smelt_hir::AbsentMessage,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // `null` or `undefined` itself, whatever type the source asserts of it.
+        if let Operand::Const(Constant::None | Constant::Undefined) = value {
+            return Ok(RustExpr::atom(format!(
+                "smelt_throw_absent({:?})",
+                message.of(smelt_hir::Absence::Null)
+            )));
+        }
         let mut present_ty = self.operand_ty(value)?;
         // A record's entry: the lookup answers whether there is one.
         if let Some(entry) = self.optional_element_read_expr(value, present_ty)? {

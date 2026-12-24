@@ -71,7 +71,7 @@ pub(super) fn validate_place_exists(
         } => {
             validate_local_exists(body, *base, errors);
             validate_operand_exists(mir, body, index, errors);
-            if !bounds.is_total() {
+            if bounds.is_proven() {
                 validate_proven_in_bounds(mir, body, *base, index, errors);
             }
         }

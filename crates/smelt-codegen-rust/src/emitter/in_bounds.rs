@@ -26,9 +26,9 @@ impl FunctionEmitter<'_> {
         &self,
         base: LocalId,
         index: &Operand,
-        bounds: IndexBounds,
+        bounds: &IndexBounds,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if bounds != IndexBounds::ProvenInBounds {
+        if !bounds.is_proven() {
             return Ok(None);
         }
         if !matches!(

@@ -240,12 +240,19 @@ impl LoweringCtx<'_> {
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Index {
+                let place = Place::Index {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
-                    bounds: crate::IndexBounds::Total,
-                })
+                    bounds: self.element_bounds(expr_id),
+                };
+                if self.current_exception_handler().is_some() {
+                    Operand::Copy(Place::Local(
+                        self.read_place_into_temp(&place, expr.ty, expr.span)?,
+                    ))
+                } else {
+                    Operand::Copy(place)
+                }
             }
             // A record lookup asserted present is one read of the entry, not a
             // lookup held in a temporary and then checked.
@@ -1827,12 +1834,7 @@ impl LoweringCtx<'_> {
         place: &Place,
     ) -> Result<LocalId, LowerError> {
         let ExprKind::PresentValue { value, message } = &receiver.kind else {
-            let local = self.push_temp(receiver.ty, receiver.span);
-            self.block_mut()?.statements.push(Statement::Assign {
-                dest: local,
-                value: Rvalue::Use(Operand::Copy(place.clone())),
-            });
-            return Ok(local);
+            return self.read_place_into_temp(place, receiver.ty, receiver.span);
         };
         let held = if self.is_record_entry(place) {
             place.clone()

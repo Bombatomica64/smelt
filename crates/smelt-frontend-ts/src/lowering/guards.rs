@@ -11,7 +11,7 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Expression, TSType, TSTypeName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
-use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Type, UnaryOp, UnknownKind};
+use smelt_hir::{Absence, BinOp, Body, Expr, ExprKind, Literal, Type, UnaryOp, UnknownKind};
 
 impl ModuleBuilder<'_> {
     /// Return whether a source constructor name resolves to a modeled TypeScript stdlib class.
@@ -1202,19 +1202,17 @@ impl ModuleBuilder<'_> {
         matches!(expression, Expression::Identifier(identifier) if identifier.name == "undefined")
     }
 
-    /// Whether an assertion's operand, under any further assertions, is the
-    /// literal `null` or `undefined`.
-    fn asserted_operand_is_nullish(expression: &Expression<'_>) -> bool {
+    /// The absent value an assertion's operand is, under any further assertions:
+    /// the literal `null` or `undefined`.
+    fn asserted_absence(expression: &Expression<'_>) -> Option<Absence> {
         match expression.without_parentheses() {
-            Expression::TSAsExpression(inner) => {
-                Self::asserted_operand_is_nullish(&inner.expression)
+            Expression::TSAsExpression(inner) => Self::asserted_absence(&inner.expression),
+            Expression::TSTypeAssertion(inner) => Self::asserted_absence(&inner.expression),
+            Expression::NullLiteral(_) => Some(Absence::Null),
+            Expression::Identifier(identifier) if identifier.name == "undefined" => {
+                Some(Absence::Undefined)
             }
-            Expression::TSTypeAssertion(inner) => {
-                Self::asserted_operand_is_nullish(&inner.expression)
-            }
-            Expression::NullLiteral(_) => true,
-            Expression::Identifier(identifier) => identifier.name == "undefined",
-            _ => false,
+            _ => None,
         }
     }
 
@@ -1284,19 +1282,28 @@ impl ModuleBuilder<'_> {
             })
             .unwrap_or(asserted);
         // `null as unknown as Options` is still `null` at runtime, and a record
-        // struct cannot hold it: the value keeps its absence as `Option`.
-        let target = if Self::asserted_operand_is_nullish(expression)
+        // struct cannot hold it: the value keeps its absence as `Option`, and a
+        // use of it as an object throws.
+        if let Some(absence) = Self::asserted_absence(expression)
             && matches!(
                 self.ctx.krate.types.get(asserted),
                 Some(Type::Class { .. } | Type::Dict(..))
-            ) {
-            self.ctx
+            )
+        {
+            let ty = self
+                .ctx
                 .krate
                 .types
-                .intern(Type::Optional(asserted, smelt_hir::Absence::Undefined))
-        } else {
-            asserted
-        };
+                .intern(Type::Optional(asserted, absence));
+            let absent = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::None),
+                ty,
+                span: self.span(span.start, span.end),
+            });
+            self.note_asserted_present(absent, body);
+            return Ok(absent);
+        }
+        let target = asserted;
         if let Some(parsed) = self.json_parse_call_with_target(expression, target, span, body)? {
             return Ok(parsed);
         }
@@ -1379,6 +1386,9 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
+        let tested = self
+            .presence_test_at(self.span(span.start, span.end))
+            .is_some_and(|test| self.test_needs_absence(target, test));
         let drops_absence = matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
@@ -1388,7 +1398,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
         ) && !self.is_nullishable_type(target)
             && (self.type_is_always_truthy_object_surface(target)
-                || self.record_read_may_miss(body, value))
+                || self.record_read_may_miss(body, value)
+                || tested)
         {
             let (_, undefined, null) =
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);

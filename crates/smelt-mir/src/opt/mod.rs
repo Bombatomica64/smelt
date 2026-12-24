@@ -9,6 +9,7 @@ use crate::{LocalId, Mir, MirFunction, Operand, Place, ReadMut, Rvalue, Statemen
 use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
+mod checked_element;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
@@ -27,6 +28,7 @@ pub mod shared_locals;
 mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
+pub use checked_element::CheckedElement;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
@@ -140,6 +142,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
         Box::<DictEntryUpdate>::default(),
         Box::<DictDefaultInsertElision>::default(),
         Box::<UnobservedReceiverBind>::default(),
+        Box::<CheckedElement>::default(),
     ]
 }
 
