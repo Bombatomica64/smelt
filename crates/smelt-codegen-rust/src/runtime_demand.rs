@@ -1063,6 +1063,14 @@ impl RuntimeDemand {
         // unions no position holds), and each enum is written against what its
         // arms are. So the types inside every union count too.
         if demand.has(Need::Unknown) {
+            // An erased value read as an `int32` is checked by the trait.
+            if mir
+                .types
+                .lookup(&Type::FixedInt(smelt_hir::IntWidth::I32))
+                .is_some()
+            {
+                demand.add(Need::Int32Values);
+            }
             let with_unions = ReachableTypes::of_with_unions(mir);
             demand.scan_types(mir, &with_unions);
             demand.close();

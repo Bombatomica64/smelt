@@ -441,6 +441,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
         "int32_values" => Need::Int32Values,
+        "refuses_held_values" => {
+            return Some(
+                demand.has(Need::Strays)
+                    || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
+            );
+        }
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
         "dep_tokio" => Need::DepTokio,

@@ -249,8 +249,13 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         } else {
             format!("smelt_erased_member(&smelt_object, {key:?})")
         };
+        let converted = if crate::emitter::record_coercion::is_int32_property(mir, field.ty) {
+            format!("SmeltFromUnknown::smelt_from_property(smelt_field, {key:?})")
+        } else {
+            "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
         ));
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");
