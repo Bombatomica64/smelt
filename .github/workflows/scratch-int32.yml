@@ -6,14 +6,48 @@ permissions:
   contents: read
   actions: read
 jobs:
-  compare:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { who: x883, set: ref, shard: 0, of: 1 }
+          - { who: f, ref: scratch/erased-cycles }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo build --bin smelt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.who }}
+          path: target/debug/smelt
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/erased-cycles
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo test -p smelt-runtime -p smelt-codegen-rust -p smelt-frontend-ts --lib --no-fail-fast
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { who: f, set: erased, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
@@ -24,7 +58,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51656846447 -n bin-${{ matrix.who }} -D "$RUNNER_TEMP/bin"
+          gh run download ${{ github.run_id }} -n bin-${{ matrix.who }} -D "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP/bin/smelt"
           python3 scratch/shard.py scratch/${{ matrix.set }} "$RUNNER_TEMP/in" ${{ matrix.shard }} ${{ matrix.of }}
           mkdir "$RUNNER_TEMP/work"
