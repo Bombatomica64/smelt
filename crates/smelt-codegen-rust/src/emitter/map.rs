@@ -1350,13 +1350,69 @@ impl FunctionEmitter<'_> {
 
     /// Emit a live array iterator (`Rvalue::ListIterator`): a
     /// `smelt_live_iterator` generator reading the list's shared buffer by
-    /// position (`get_index`), so it sees elements pushed after it was made.
-    /// It yields the list's own element type (`SmeltGenerator<T, (), ()>`).
-    pub(super) fn list_iterator_expr(&self, list: &Operand) -> Result<RustExpr, EmitError> {
-        let list_text = self.operand_expr(list)?;
+    /// position, so it sees elements pushed after it was made. A step answers
+    /// what `op` names: the position, the element, or both.
+    pub(super) fn list_iterator_expr(
+        &self,
+        op: smelt_hir::ListProjectionOp,
+        list: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Generator { yield_ty, .. }) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new(
+                "array iterator destination must be an iterator",
+            ));
+        };
+        let source = self.operand_expr(list)?;
+        // The array an erased receiver holds is read through its own handle,
+        // each element converted to the type the iterator yields.
+        let erased = !matches!(
+            self.mir.types.get(self.operand_ty(list)?),
+            Some(Type::List(_))
+        );
+        let element = if erased {
+            let element_ty = match (op, self.mir.types.get(*yield_ty)) {
+                (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {
+                    parts.last().copied().unwrap_or(*yield_ty)
+                }
+                _ => *yield_ty,
+            };
+            self.extract_rendered(
+                &RustExpr::path("smelt_item"),
+                element_ty,
+                &self.render_scope(),
+            )?
+        } else {
+            RustExpr::path("smelt_item")
+        };
+        let step = match op {
+            smelt_hir::ListProjectionOp::Keys => {
+                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+            }
+            smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
+                let read = if erased { "get" } else { "get_index" };
+                let element = element.delimited();
+                let item = if op == smelt_hir::ListProjectionOp::Entries {
+                    format!("(smelt_at as i64, {element})")
+                } else {
+                    element
+                };
+                format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
+            }
+        };
+        let source = if erased {
+            self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}",
+                    source.cloned_value().delimited()
+                ),
+            )
+        } else {
+            source.cloned_value().delimited()
+        };
         Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {list}.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }})",
-            list = list_text.delimited()
+            "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
         )))
     }
 

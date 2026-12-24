@@ -425,6 +425,9 @@ impl ModuleBuilder<'_> {
                             this.for_binding_and_body(&for_stmt.left, &for_stmt.body, walk, body)?;
                         return Ok(Some((pat, walk, loop_body)));
                     }
+                    // A fresh iterator over an array (`xs.entries()`) is
+                    // walked by position too, with nothing copied first.
+                    iter = this.list_walk(iter, body).unwrap_or(iter);
                     // An object iterates through its `[Symbol.iterator]()`:
                     // a generator, or a hand-written iterator driven as one
                     // (`iteration_generator`).

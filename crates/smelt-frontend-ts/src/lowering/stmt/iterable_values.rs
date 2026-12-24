@@ -27,7 +27,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use smelt_hir::{
     Body, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, DictProjectionOp, Expr, ExprId,
-    ExprKind, FunctionType, LocalDecl, Param, Span, Type, TypeId,
+    ExprKind, FunctionType, ListProjectionOp, LocalDecl, Param, Span, Type, TypeId,
 };
 
 impl ModuleBuilder<'_> {
@@ -290,7 +290,7 @@ impl ModuleBuilder<'_> {
     ///
     /// # Errors
     /// As `iteration_generator`, for a class whose iterator is not typed.
-    fn fresh_iterator(
+    pub(in crate::lowering) fn fresh_iterator(
         &mut self,
         value: ExprId,
         span: Span,
@@ -305,12 +305,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Generator {
                 is_async: false, ..
             }) => Some(value),
-            Some(Type::List(item)) => Some(iterator(
-                self,
-                body,
-                ExprKind::ListIterator { list: value },
-                item,
-            )),
+            Some(Type::List(item)) => {
+                Some(self.list_iterator(ListProjectionOp::Values, value, item, span, body))
+            }
             Some(Type::Set(item)) => Some(iterator(
                 self,
                 body,
@@ -344,24 +341,14 @@ impl ModuleBuilder<'_> {
                     ty: chars_ty,
                     span,
                 });
-                Some(iterator(
-                    self,
-                    body,
-                    ExprKind::ListIterator { list: chars },
-                    string_ty,
-                ))
+                Some(self.list_iterator(ListProjectionOp::Values, chars, string_ty, span, body))
             }
             // A typed array iterates its decoded elements.
             Some(Type::Class { .. })
                 if let Some(elements) = self.typed_array_spread_list(value, span, body) =>
             {
                 let float_ty = self.ctx.krate.types.intern(Type::Float);
-                Some(iterator(
-                    self,
-                    body,
-                    ExprKind::ListIterator { list: elements },
-                    float_ty,
-                ))
+                Some(self.list_iterator(ListProjectionOp::Values, elements, float_ty, span, body))
             }
             _ => self.iteration_generator(value, span, body)?,
         })

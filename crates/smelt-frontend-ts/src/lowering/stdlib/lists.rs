@@ -830,30 +830,37 @@ impl ModuleBuilder<'_> {
                     "entries" => ListProjectionOp::Entries,
                     _ => return Ok(None),
                 };
-                let ty = match op {
-                    ListProjectionOp::Keys => {
-                        let int_ty = self.ctx.krate.types.intern(Type::Int);
-                        self.ctx.krate.types.intern(Type::List(int_ty))
-                    }
-                    ListProjectionOp::Values => list_ty,
-                    ListProjectionOp::Entries => {
-                        let int_ty = self.ctx.krate.types.intern(Type::Int);
-                        let tuple_ty = self
-                            .ctx
-                            .krate
-                            .types
-                            .intern(Type::Tuple(vec![int_ty, element_ty]));
-                        self.ctx.krate.types.intern(Type::List(tuple_ty))
-                    }
-                };
-                Ok(Some(body.push_expr(Expr {
-                    kind: ExprKind::ListProjection { op, list },
-                    ty,
-                    span,
-                })))
+                Ok(Some(self.list_iterator(op, list, element_ty, span, body)))
             }
             _ => Ok(None),
         }
+    }
+
+    /// The live iterator over the positions, elements or pairs of the array
+    /// `list`, whose elements are typed `element_ty`.
+    pub(in crate::lowering) fn list_iterator(
+        &mut self,
+        op: ListProjectionOp,
+        list: smelt_hir::ExprId,
+        element_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &mut self.ctx.krate.types;
+        let yield_ty = match op {
+            ListProjectionOp::Keys => types.intern(Type::Int),
+            ListProjectionOp::Values => element_ty,
+            ListProjectionOp::Entries => {
+                let index_ty = types.intern(Type::Int);
+                types.intern(Type::Tuple(vec![index_ty, element_ty]))
+            }
+        };
+        let ty = self.collection_iterator_type(yield_ty);
+        body.push_expr(Expr {
+            kind: ExprKind::ListIterator { op, list },
+            ty,
+            span,
+        })
     }
 
     /// Infer the output item type for JavaScript `Array.prototype.flatMap`.
@@ -1360,18 +1367,14 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let item_ty = *list_item_ty;
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
-        let entry_ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Tuple(vec![index_ty, item_ty]));
-        let ty = self.ctx.krate.types.intern(Type::List(entry_ty));
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::ListEnumerate { list },
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        })))
+        let span = self.span(call.span.start, call.span.end);
+        Ok(Some(self.list_iterator(
+            ListProjectionOp::Entries,
+            list,
+            item_ty,
+            span,
+            body,
+        )))
     }
 
     /// Lower TypeScript `.at(index)` on arrays and strings to optional HIR indexing.

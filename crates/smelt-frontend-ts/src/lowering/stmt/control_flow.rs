@@ -779,6 +779,27 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
+    /// as the projection of the array a loop over it reads item by item, with
+    /// no iterator object. `None` for any other iterable.
+    pub(in crate::lowering) fn list_walk(
+        &mut self,
+        iter: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let fresh = body.expr_at(iter)?;
+        let ExprKind::ListIterator { op, list } = fresh.kind else {
+            return None;
+        };
+        let span = fresh.span;
+        let ty = self.sync_generator_list_ty(fresh.ty)?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ListProjection { op, list },
+            ty,
+            span,
+        }))
+    }
+
     /// The live iterator over the keys, values or entries of the `Map` or `Set`
     /// in `collection`.
     pub(in crate::lowering) fn collection_iterator(

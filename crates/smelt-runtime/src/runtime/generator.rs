@@ -145,10 +145,17 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
 //~ collection's positions outlive a deletion, so nothing is skipped. It is a
 //~ generator, so it has
 //~ `next()`, is consumed by `for...of`/spread/`Array.from`, and is its own
-//~ iterator, as JavaScript's is.
+//~ iterator, as JavaScript's is. Once it has answered that nothing is left it
+//~ stays finished, whatever is added later. It has no `return()`, so a loop left
+//~ early or a destructuring does not close it: a later one goes on from there.
 fn smelt_live_iterator<Y: 'static>(mut step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, (), ()> {
-    let mut from = 0_usize;
-    SmeltGenerator::new(move |_command| Ok(step(from).map_or(SmeltGeneratorResult::Complete(()), |(position, value)| { from = position.saturating_add(1); SmeltGeneratorResult::Yielded(value) })))
+    let mut next = Some(0_usize);
+    let resume = move |command| match command {
+        SmeltGeneratorCommand::Next(_) => { let found = next.and_then(&mut step); next = found.as_ref().map(|(position, _)| position.saturating_add(1)); Ok(found.map_or(SmeltGeneratorResult::Complete(()), |(_, value)| SmeltGeneratorResult::Yielded(value))) }
+        SmeltGeneratorCommand::Return(_) => Ok(SmeltGeneratorResult::Complete(())),
+        SmeltGeneratorCommand::Throw(error) => Err(error),
+    };
+    SmeltGenerator { latches: false, ..SmeltGenerator::new(resume) }
 }
 impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     //~ Drain the generator's remaining yields in order (`Array.from(gen)` / `[...gen]`).

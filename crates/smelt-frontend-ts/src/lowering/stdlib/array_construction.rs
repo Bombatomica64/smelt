@@ -8,7 +8,7 @@ use crate::lowering::{
     ObjectPropertyKind, PrimitiveCastOp, PropertyKey, SetProjectionOp, SmeltError, Span, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::ErasureReason;
+use smelt_hir::{ErasureReason, ListProjectionOp};
 use std::borrow::Cow;
 
 impl ModuleBuilder<'_> {
@@ -325,6 +325,23 @@ impl ModuleBuilder<'_> {
                 ExprKind::DictProjection {
                     op,
                     dict: collection,
+                }
+            };
+            return body.push_expr(Expr {
+                kind,
+                ty: list_ty,
+                span,
+            });
+        }
+        // So is an array's (`Array.from(xs.keys())`). The elements themselves
+        // are copied: the result is an array of its own.
+        if let Some(ExprKind::ListIterator { op, list }) =
+            body.expr_at(generator).map(|expr| expr.kind.clone())
+        {
+            let kind = match op {
+                ListProjectionOp::Values => ExprKind::ListCopy { list },
+                ListProjectionOp::Keys | ListProjectionOp::Entries => {
+                    ExprKind::ListProjection { op, list }
                 }
             };
             return body.push_expr(Expr {

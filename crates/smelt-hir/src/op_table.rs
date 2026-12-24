@@ -1845,13 +1845,6 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_index".to_owned())
                 => (format!("list_index {list}, {item}"));
-            /// Consume the first list item and return a JavaScript iterator-result object.
-            ListNext {
-                /// List value to mutate.
-                list: one @RECV_MUT,
-            }
-                mutates(Some(list))
-                => (format!("list_next {list}"));
             /// Test whether a tuple contains an item.
             TupleContains {
                 /// Tuple value to search in.
@@ -2145,17 +2138,18 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("collection_iterator {op} set={set} checked={checked} {collection}"));
-            /// A live iterator over an array's elements (`arr[Symbol.iterator]()`),
-            /// typed as a generator of the element type: it reads the array by
-            /// position at each step, so it sees elements pushed after it was
-            /// made, as JavaScript's array iterator does. What an
-            /// `Iterable<T>` built from an array answers each time it is
-            /// iterated.
+            /// A live iterator over an array's positions, elements or pairs of
+            /// both (`arr.keys()`, `arr.values()`, `arr[Symbol.iterator]()`,
+            /// `arr.entries()`), typed as a generator of them: a position on the
+            /// array, which it reads at each step, so it sees elements pushed
+            /// after it was made, as JavaScript's array iterator does.
             ListIterator {
+                /// What a step answers.
+                op: [$crate::ListProjectionOp],
                 /// The array.
                 list: one,
             }
-                => (format!("list_iterator {list}"));
+                => (format!("list_iterator {op} {list}"));
             /// Split a string into a list of strings.
             StringSplit {
                 /// String value to split.

@@ -698,7 +698,6 @@ impl RuntimeDemand {
             | Rvalue::ListEnumerate { .. }
             | Rvalue::ListZip { .. }
             | Rvalue::ListRange { .. }
-            | Rvalue::ListNext { .. }
             | Rvalue::TupleContains { .. }
             | Rvalue::DictContainsKey { .. }
             | Rvalue::DictSet { .. }
