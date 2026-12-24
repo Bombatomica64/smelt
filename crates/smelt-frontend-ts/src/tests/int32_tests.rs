@@ -699,6 +699,10 @@ fn an_unproven_argument_is_refused_by_every_kind_of_call() -> Result<(), String>
             "for (let i = 0; i < 3; i++) { if (i > 1) { i = three(); } $ }",
             "i",
         ),
+        (
+            "for (let i = 0; i < 3; i++) { if (i > 1) { [i] = [1.5]; } $ }",
+            "i",
+        ),
         ("$", "Math.max(1, three())"),
         ("$", "Math.max()"),
     ]);
