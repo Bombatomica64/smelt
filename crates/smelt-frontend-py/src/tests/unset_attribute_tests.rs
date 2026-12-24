@@ -151,3 +151,24 @@ fn an_overridden_abstract_method_can_look_too_early() -> TestResult {
     }
     Err(format!("`Late` may be without {found:?}"))
 }
+
+/// A property is found on the class: reading one looks for no field, whatever
+/// the type it returns.
+#[test]
+fn a_property_is_never_an_attribute_left_out() -> TestResult {
+    let read = |members: &str| -> Result<bool, String> {
+        let mut ctx = HirCtx::new();
+        let source = format!(
+            "class A:\n{members}\n\nclass B(A):\n    pass\n\ndef read(b: B) -> int | None:\n    return b.size\n"
+        );
+        lower_module(&source, &mut ctx)?;
+        Ok(format!("{:?}", ctx.krate).contains("object has no attribute 'size'"))
+    };
+    if !read("    size: int | None")? {
+        return Err("a declared attribute nothing stores is read unchecked".to_owned());
+    }
+    if read("    @property\n    def size(self) -> int | None:\n        return None")? {
+        return Err("a property is read as an attribute that may be missing".to_owned());
+    }
+    Ok(())
+}
