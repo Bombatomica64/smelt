@@ -402,6 +402,11 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
+        if let Some((pattern, flags)) = crate::stdlib::regexp_literal(self.mir, class, args) {
+            return Ok(RustExpr::atom(format!(
+                "smelt_regex!({pattern:?}, {flags:?})"
+            )));
+        }
         if crate::stdlib::stdlib_class_of_class_symbol(self.mir, class)
             == Some(smelt_stdlib::StdlibClass::RegExp)
         {

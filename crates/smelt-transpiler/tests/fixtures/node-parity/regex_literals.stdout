@@ -1,0 +1,16 @@
+identity false true false
+own index 5 0 0
+left non-zero 12@4 12@4 7@1
+sticky 1,2/0 1,2,3/0 /0
+in a loop 0 true 2
+in a loop 1 true 2
+in a loop 2 true 3
+kept 2,2,3 false
+changed 9,2,3
+flags false true a\/b gi
+flags true true a\/b gi
+total 4
+spelled true 3 0 false
+text (?:) a\/b[/] "a\\n"
+flags in order giy gim
+alternatives (?<n>a)|(?<n>b) g

@@ -265,6 +265,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_serde_Deserialize_de_for_SmeltUnknown"),
     Entry::Item("SMELT_REGEX_CACHE"),
     Entry::Item("SMELT_REGRESS_CACHE"),
+    Entry::Item("smelt_regex"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltRegExp"),
     Entry::Item("impl_Default_for_SmeltRegExp"),
     Entry::Item("SmeltMatch"),
