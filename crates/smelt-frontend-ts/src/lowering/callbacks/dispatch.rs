@@ -475,18 +475,30 @@ impl ModuleBuilder<'_> {
                 Expression::TSSatisfiesExpression(inner) => expression = &inner.expression,
                 Expression::TSNonNullExpression(inner) => expression = &inner.expression,
                 Expression::ArrowFunctionExpression(arrow) => {
+                    let return_ty = self.callback_return(
+                        return_hint,
+                        arrow.return_type.as_deref(),
+                        arrow.span,
+                        arrow.r#async,
+                    )?;
                     break self.arrow_closure_body_expr(
                         arrow,
                         expected_param_tys,
-                        return_hint,
+                        return_ty,
                         body,
                     )?;
                 }
                 Expression::FunctionExpression(function) => {
+                    let return_ty = self.callback_return(
+                        return_hint,
+                        function.return_type.as_deref(),
+                        function.span,
+                        function.r#async,
+                    )?;
                     break self.function_closure_body_expr(
                         function,
                         expected_param_tys,
-                        return_hint,
+                        return_ty,
                         body,
                     )?;
                 }
@@ -514,6 +526,40 @@ impl ModuleBuilder<'_> {
             let _ = self.erase_with(ErasureReason::MissingAnnotation, context);
         }
         Ok(Some(ClosureCallback { expr, return_ty }))
+    }
+
+    /// What a callback literal at `span` returns, where its caller asks for
+    /// whatever that is (an `unknown` `hint`): the type its source declares, or
+    /// a tuple the checker found.
+    ///
+    /// Only the checker can tell a tuple from an array: `[c.id, c]` is one
+    /// because of `as const`, or because the result goes where pairs are due
+    /// (`new Map<number, Cell>(cells.map((c) => [c.id, c]))`). The body itself
+    /// answers any other return.
+    fn callback_return(
+        &mut self,
+        hint: smelt_hir::TypeId,
+        declared: Option<&oxc::ast::ast::TSTypeAnnotation<'_>>,
+        span: oxc::span::Span,
+        is_async: bool,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if self.ctx.krate.types.get(hint) != Some(&Type::Unknown) {
+            return Ok(hint);
+        }
+        let returned = if let Some(annotation) = declared {
+            Some(self.ts_type_to_hir(&annotation.type_annotation)?)
+        } else if self.checker_function_returns_tuple(span.start, span.end) {
+            let records_before = self.ctx.krate.erasures.len();
+            let answer = self.checker_function_return_type(span.start, span.end);
+            self.without_type_params(answer, records_before)
+        } else {
+            None
+        };
+        Ok(match returned {
+            Some(returned) if is_async => self.promise_of(returned),
+            Some(returned) => returned,
+            None => hint,
+        })
     }
 
     /// Collapse tuple item types into the element type used by array callbacks.

@@ -510,6 +510,24 @@ impl ModuleBuilder<'_> {
         lowered
     }
 
+    /// Whether the function the checker types the expression at `start..end` as
+    /// returns a tuple: itself, awaited, as one arm of a union or as the element
+    /// of an array.
+    pub(in crate::lowering) fn checker_function_returns_tuple(&self, start: u32, end: u32) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(TsTypeKind::Object(object)) =
+            facts.type_at(&self.path, start, end).map(|ty| &ty.kind)
+        else {
+            return false;
+        };
+        let [signature] = object.call_signatures.as_slice() else {
+            return false;
+        };
+        checker_type_holds_tuple(facts, signature.return_type, 0)
+    }
+
     /// Whether the checker types the function expression at `start..end` as
     /// a single call signature returning `any`.
     ///
@@ -3430,6 +3448,26 @@ fn checker_type_joins_null_and_undefined(facts: &TsTypeFacts, id: TsTypeId, dept
     checker_type_children(facts, id)
         .into_iter()
         .any(|child| checker_type_joins_null_and_undefined(facts, child, depth + 1))
+}
+
+/// Whether checker type `id` is a tuple, a promise of one, an array of them, or
+/// a union with one of these as an arm.
+fn checker_type_holds_tuple(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let held = |id: TsTypeId| checker_type_holds_tuple(facts, id, depth + 1);
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Tuple { .. }) => true,
+        Some(TsTypeKind::Array { element, .. }) => held(*element),
+        Some(TsTypeKind::Union { members, .. }) => members.iter().copied().any(held),
+        Some(TsTypeKind::Named {
+            symbol,
+            type_arguments,
+            ..
+        }) if symbol.name == "Promise" => type_arguments.iter().copied().any(held),
+        _ => false,
+    }
 }
 
 /// Whether checker type `id` holds an object with a REQUIRED property whose
