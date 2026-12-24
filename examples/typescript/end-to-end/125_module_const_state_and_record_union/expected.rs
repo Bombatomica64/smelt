@@ -5626,7 +5626,7 @@ fn main() {
     _smelt_tmp_13 = pairs.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if _smelt_tmp_14 {
-    __smelt_for_item = Into::<SmeltList<_>>::into(pairs.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
+    __smelt_for_item = Into::<SmeltList<_>>::into(pairs.borrow()[_smelt_tmp_12].clone());
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     if closure_arg_0 {

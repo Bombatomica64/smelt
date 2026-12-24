@@ -5913,7 +5913,7 @@ impl TrieNode {
     _smelt_tmp_7 = tokens.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    token = tokens.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| JsString::new());
+    token = tokens.borrow()[_smelt_tmp_6].clone();
     next = None::<TrieNode>;
     next = node.0.borrow().children.clone().get(&token.clone());
     _smelt_tmp_10 = !(next.clone().is_some());
@@ -5924,7 +5924,7 @@ impl TrieNode {
     _smelt_tmp_13 = _smelt_tmp_11.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
-    key = _smelt_tmp_11.get(_smelt_tmp_12).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_11[_smelt_tmp_12].clone();
     _smelt_tmp_15 = key.clone();
     _smelt_tmp_16 = JsString::from(":");
     _smelt_tmp_17 = key.starts_with(&_smelt_tmp_16);
@@ -6091,7 +6091,7 @@ impl Router {
     _smelt_tmp_16 = _smelt_tmp_14.len();
     _smelt_tmp_17 = _smelt_tmp_15 < _smelt_tmp_16;
     if !(_smelt_tmp_17) { break; }
-    p = _smelt_tmp_14.get(_smelt_tmp_15).cloned().unwrap_or_else(|| JsString::new());
+    p = _smelt_tmp_14[_smelt_tmp_15].clone();
     _smelt_tmp_19 = self.0.borrow().routes.clone().get(&method.clone());
     _smelt_tmp_20 = self.0.borrow().routes.clone();
     _smelt_tmp_21 = _smelt_tmp_20.get(&JsString::from("ALL")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
