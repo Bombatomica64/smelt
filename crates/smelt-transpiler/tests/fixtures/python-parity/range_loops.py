@@ -127,8 +127,8 @@ def stored() -> None:
 
 
 def paired(limit: int, step: int) -> None:
-    for at, number in enumerate(range(3, limit, step), 1):
-        if at == 3:
+    for at, number in enumerate(range(3, limit, step)):
+        if at == 2:
             break
         print(at, number)
     for left, right in zip(range(limit), reversed(range(2**70))):
