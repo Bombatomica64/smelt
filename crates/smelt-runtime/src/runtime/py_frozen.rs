@@ -30,6 +30,7 @@ impl<T: Eq> Eq for SmeltPyTuple<T> {}
 impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltPyTuple<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { self.items.hash(state); } }
 //~ `t < u`: the first two items that differ decide, then the lengths.
 impl<T: PartialOrd> PartialOrd for SmeltPyTuple<T> { fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> { self.items.partial_cmp(&other.items) } }
+impl<T: Ord> Ord for SmeltPyTuple<T> { fn cmp(&self, other: &Self) -> ::std::cmp::Ordering { self.items.cmp(&other.items) } }
 
 #[allow(dead_code)]
 impl<T: Clone> SmeltPyTuple<T> {
@@ -90,6 +91,25 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltPyTuple<T> {
     }
 }
 // @smelt:end
+// @smelt:if unknown & js_keyed
+//~ A tuple that is no `SmeltRecord` key keys a `SmeltJsMap` as a fixed one does.
+impl<T: IntoSmeltUnknown + Clone> SmeltJsKeyEq for SmeltPyTuple<T> {
+    fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+    fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+}
+// @smelt:end
+// @smelt:if record
+//~ A dict's key: its items' own key hashes, in order.
+impl<T: SmeltPropertyKey> SmeltPropertyKey for SmeltPyTuple<T> {
+    fn smelt_array_index(&self) -> Option<u32> { None }
+    fn smelt_key_hash(&self) -> u64 {
+        let bytes = self.items.iter().flat_map(|item| item.smelt_key_hash().to_le_bytes()).collect::<Vec<u8>>();
+        smelt_field_hash_bytes(&bytes)
+    }
+    fn smelt_key_fingerprint(&self) -> u32 { self.items.iter().fold(0, |print, item| print.rotate_left(7) ^ item.smelt_key_fingerprint()) }
+    fn smelt_is_internal_key(&self) -> bool { false }
+}
+// @smelt:end
 
 // @smelt:item-end
 
@@ -116,73 +136,84 @@ impl<T: SmeltPyHashable> PartialEq for SmeltPyMember<T> { fn eq(&self, other: &S
 impl<T: SmeltPyHashable> Eq for SmeltPyMember<T> {}
 impl<T: SmeltPyHashable> ::std::hash::Hash for SmeltPyMember<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { self.0.py_hash(state); } }
 
-macro_rules! smelt_py_hashable_by_value {
-    ($($name:ty),+) => {
-        $(impl SmeltPyHashable for $name {
-            fn py_same(&self, other: &Self) -> bool { self == other }
-            fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
-        })+
-    };
+// @smelt:if unknown
+//~ Every type of a program with erased values says itself when two of its values
+//~ are one set member: a class, a union and a type parameter too.
+impl<T: IntoSmeltUnknown + Clone> SmeltPyHashable for T {
+    fn py_same(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+        if let Some(key) = self.smelt_member_hash_key() { state.write_u64(key); }
+    }
 }
-smelt_py_hashable_by_value!(bool, i64, SmeltPyInt, String, ());
-impl SmeltPyHashable for f64 {
-    fn py_same(&self, other: &Self) -> bool { self == other || (self.is_nan() && other.is_nan()) }
+// @smelt:else
+//= macro_rules! smelt_py_hashable_by_value {
+//=     ($($name:ty),+) => {
+//=         $(impl SmeltPyHashable for $name {
+//=             fn py_same(&self, other: &Self) -> bool { self == other }
+//=             fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
+//=         })+
+//=     };
+//= }
+//= smelt_py_hashable_by_value!(bool, i64, SmeltPyInt, String, ());
+//= impl SmeltPyHashable for f64 {
+//=     fn py_same(&self, other: &Self) -> bool { self == other || (self.is_nan() && other.is_nan()) }
     //~ `-0.0` equals `0.0`, and every NaN is one member.
-    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
-        let bits = if self.is_nan() { Self::NAN.to_bits() } else { (self + 0.0).to_bits() };
-        state.write_u64(bits);
-    }
-}
-impl<T: SmeltPyHashable> SmeltPyHashable for Option<T> {
-    fn py_same(&self, other: &Self) -> bool {
-        match (self, other) { (Some(left), Some(right)) => left.py_same(right), (None, None) => true, _ => false }
-    }
-    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
-        state.write_u8(u8::from(self.is_some()));
-        if let Some(value) = self { value.py_hash(state); }
-    }
-}
-macro_rules! smelt_py_hashable_tuple {
-    ($($name:ident $index:tt),+) => {
-        impl<$($name: SmeltPyHashable),+> SmeltPyHashable for ($($name,)+) {
-            fn py_same(&self, other: &Self) -> bool { $(self.$index.py_same(&other.$index))&&+ }
-            fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { $(self.$index.py_hash(state);)+ }
-        }
-    };
-}
-smelt_py_hashable_tuple!(A 0);
-smelt_py_hashable_tuple!(A 0, B 1);
+//=     fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+//=         let bits = if self.is_nan() { Self::NAN.to_bits() } else { (self + 0.0).to_bits() };
+//=         state.write_u64(bits);
+//=     }
+//= }
+//= impl<T: SmeltPyHashable> SmeltPyHashable for Option<T> {
+//=     fn py_same(&self, other: &Self) -> bool {
+//=         match (self, other) { (Some(left), Some(right)) => left.py_same(right), (None, None) => true, _ => false }
+//=     }
+//=     fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+//=         state.write_u8(u8::from(self.is_some()));
+//=         if let Some(value) = self { value.py_hash(state); }
+//=     }
+//= }
+//= macro_rules! smelt_py_hashable_tuple {
+//=     ($($name:ident $index:tt),+) => {
+//=         impl<$($name: SmeltPyHashable),+> SmeltPyHashable for ($($name,)+) {
+//=             fn py_same(&self, other: &Self) -> bool { $(self.$index.py_same(&other.$index))&&+ }
+//=             fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { $(self.$index.py_hash(state);)+ }
+//=         }
+//=     };
+//= }
+//= smelt_py_hashable_tuple!(A 0);
+//= smelt_py_hashable_tuple!(A 0, B 1);
 // @smelt:if wide_tuple
-smelt_py_hashable_tuple!(A 0, B 1, C 2);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9, L 10);
-smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9, L 10, M 11);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9, L 10);
+//= smelt_py_hashable_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, I 7, J 8, K 9, L 10, M 11);
 // @smelt:end
 // @smelt:if py_tuple
-impl<T: SmeltPyHashable> SmeltPyHashable for SmeltPyTuple<T> {
-    fn py_same(&self, other: &Self) -> bool { self.items.len() == other.items.len() && self.items.iter().zip(other.items.iter()).all(|(left, right)| left.py_same(right)) }
-    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
-        state.write_usize(self.items.len());
-        for item in self.items.iter() { item.py_hash(state); }
-    }
-}
+//= impl<T: SmeltPyHashable> SmeltPyHashable for SmeltPyTuple<T> {
+//=     fn py_same(&self, other: &Self) -> bool { self.items.len() == other.items.len() && self.items.iter().zip(other.items.iter()).all(|(left, right)| left.py_same(right)) }
+//=     fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+//=         state.write_usize(self.items.len());
+//=         for item in self.items.iter() { item.py_hash(state); }
+//=     }
+//= }
 // @smelt:end
 // @smelt:if py_value
-impl SmeltPyHashable for SmeltPyValue {
-    fn py_same(&self, other: &Self) -> bool { self.is_same_key(other) }
-    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
-}
+//= impl SmeltPyHashable for SmeltPyValue {
+//=     fn py_same(&self, other: &Self) -> bool { self.is_same_key(other) }
+//=     fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
+//= }
 // @smelt:end
-impl<T: SmeltPyHashable> SmeltPyHashable for SmeltPyFrozenSet<T> {
-    fn py_same(&self, other: &Self) -> bool { self == other }
-    fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
-}
+//= impl<T: SmeltPyHashable> SmeltPyHashable for SmeltPyFrozenSet<T> {
+//=     fn py_same(&self, other: &Self) -> bool { self == other }
+//=     fn py_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
+//= }
+// @smelt:end
 
 impl<T> Clone for SmeltPyFrozenSet<T> { fn clone(&self) -> Self { Self { members: ::std::rc::Rc::clone(&self.members) } } }
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyFrozenSet<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_set().entries(self.members.iter().map(|member| &member.0)).finish() } }
@@ -190,6 +221,18 @@ impl<T> Default for SmeltPyFrozenSet<T> { fn default() -> Self { Self { members:
 impl<T: SmeltPyHashable> ::std::iter::FromIterator<T> for SmeltPyFrozenSet<T> { fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self { Self { members: ::std::rc::Rc::new(items.into_iter().map(SmeltPyMember).collect()) } } }
 impl<T: SmeltPyHashable> PartialEq for SmeltPyFrozenSet<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.members, &other.members) || self.members == other.members } }
 impl<T: SmeltPyHashable> Eq for SmeltPyFrozenSet<T> {}
+//~ `s < t` is a proper subset; of two sets neither inside the other, none is.
+impl<T: SmeltPyHashable> PartialOrd for SmeltPyFrozenSet<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {
+        let order = self.members.len().cmp(&other.members.len());
+        let holds = match order {
+            ::std::cmp::Ordering::Less => self.members.is_subset(&other.members),
+            ::std::cmp::Ordering::Equal => self == other,
+            ::std::cmp::Ordering::Greater => other.members.is_subset(&self.members),
+        };
+        holds.then_some(order)
+    }
+}
 impl<T: SmeltPyHashable> ::std::hash::Hash for SmeltPyFrozenSet<T> {
     //~ The sum of the members' hashes: equal sets in any order hash alike.
     fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
@@ -214,10 +257,6 @@ impl<T: SmeltPyHashable + Clone> SmeltPyFrozenSet<T> {
     fn items(&self) -> SmeltList<T> { SmeltList::new(self.members.iter().map(|member| member.0.clone()).collect()) }
     //~ `s == t`; a `set` operand is frozen first.
     fn equals(&self, other: &Self) -> bool { self == other }
-    //~ `s <= t`, `s.issubset(t)`.
-    fn is_subset(&self, other: &Self) -> bool { self.members.is_subset(&other.members) }
-    //~ `s < t`: a subset that is not `t` itself.
-    fn is_proper_subset(&self, other: &Self) -> bool { self.members.len() < other.members.len() && self.is_subset(other) }
     //~ `s.isdisjoint(t)`.
     fn is_disjoint(&self, other: &Self) -> bool { self.members.is_disjoint(&other.members) }
     //~ `s | t`, `s & t`, `s - t`, `s ^ t`.
@@ -229,6 +268,20 @@ impl<T: SmeltPyHashable + Clone> SmeltPyFrozenSet<T> {
     fn of<'a>(members: impl Iterator<Item = &'a SmeltPyMember<T>>) -> Self where T: 'a { Self { members: ::std::rc::Rc::new(members.cloned().collect()) } }
 }
 
+// @smelt:if record
+//~ A dict's key: the hash that no order of its members changes.
+impl<T: SmeltPyHashable> SmeltPropertyKey for SmeltPyFrozenSet<T> {
+    fn smelt_array_index(&self) -> Option<u32> { None }
+    fn smelt_key_hash(&self) -> u64 {
+        let mut hasher = ::std::collections::hash_map::DefaultHasher::new();
+        ::std::hash::Hash::hash(self, &mut hasher);
+        ::std::hash::Hasher::finish(&hasher)
+    }
+    fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(&self.smelt_key_hash().to_le_bytes()) }
+    fn smelt_is_internal_key(&self) -> bool { false }
+}
+// @smelt:end
+
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyFrozenSet<T> {
     fn py_repr(&self) -> String {
         if self.members.is_empty() { "frozenset()".to_owned() } else { format!("frozenset({{{}}})", smelt_py_repr_items(self.members.iter().map(|member| &member.0))) }
@@ -237,7 +290,7 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyFrozenSet<T> {
 
 // @smelt:if unknown
 //~ JavaScript reads it as the `Set` it is there; as a member it is its members.
-impl<T: IntoSmeltUnknown + SmeltPyHashable + Clone> IntoSmeltUnknown for SmeltPyFrozenSet<T> {
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltPyFrozenSet<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let members = self.members.iter().map(|member| member.0.clone().into_smelt_unknown()).collect::<Vec<_>>();
         let object = Vec::from([("__smelt_set".to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]);

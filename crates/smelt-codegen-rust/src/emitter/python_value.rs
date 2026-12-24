@@ -440,6 +440,7 @@ impl FunctionEmitter<'_> {
                 PyInstanceTarget::Dict => "Dict",
                 PyInstanceTarget::Set => "Set",
                 PyInstanceTarget::Tuple => "Tuple",
+                PyInstanceTarget::FrozenSet => "FrozenSet",
                 PyInstanceTarget::Class(_) => "",
             };
             let (method, argument) = if let PyInstanceTarget::Class(class) = target {

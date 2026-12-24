@@ -62,7 +62,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
+enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, FrozenSet, Tuple }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -193,6 +193,7 @@ impl SmeltPyValue {
             //~ A frozen set holds what a set does and is no `set`.
             (Self::Object(object), SmeltPyBuiltin::Set) if object.type_name() == "frozenset" => false,
             // @smelt:end
+            (Self::Object(object), SmeltPyBuiltin::FrozenSet) => object.type_name() == "frozenset",
             (Self::Object(object), _) => matches!(
                 (object.parts(), builtin),
                 (Some(SmeltPyParts::List(_)), SmeltPyBuiltin::List)
@@ -751,6 +752,7 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
 // @smelt:end
 // @smelt:if py_frozenset
 impl<T: SmeltPyTyped + SmeltPyHashable> SmeltPyTyped for SmeltPyFrozenSet<T> {
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::FrozenSet) }
     fn py_type_name() -> &'static str { "frozenset" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
             value: self,

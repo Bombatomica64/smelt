@@ -268,6 +268,10 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// Python's `tuple[T, ...]`, `SmeltPyTuple` (`py_frozen.rs`).
+    PyTuple,
+    /// Python's `frozenset`, `SmeltPyFrozenSet` (`py_frozen.rs`).
+    PyFrozenSet,
     /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
     PyMemo,
     /// A Python value of no static type, `SmeltPyValue`: what an `Any` or an
@@ -550,6 +554,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
+    // A tuple raises `IndexError`, counts in `int`s, prints through `repr`, and
+    // is built from and walked as a list; a frozen set does the last two.
+    (
+        Need::PyTuple,
+        &[
+            Need::PyException,
+            Need::PyInt,
+            Need::PyRepr,
+            Need::SmeltList,
+        ],
+    ),
+    (Need::PyFrozenSet, &[Need::PyRepr, Need::SmeltList]),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1111,11 +1127,12 @@ impl RuntimeDemand {
         // A dict whose key space is neither a JS map's nor a record's renders as
         // `indexmap::IndexMap`: a leaf need, added after the closure.
         if reachable.ids().any(|id| {
-            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if smelt_mir::shared_storage::dict_renders_as_index_map(&mir.types, *key))
+            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if smelt_mir::shared_storage::dict_renders_as_index_map(&mir.types, &mir.symbols, *key))
         }) || demand.has(Need::PyCollections)
+            || demand.has(Need::PyFrozenSet)
         {
-            // The `collections` mappings and `Counter` keep their entries in
-            // an `IndexMap` too.
+            // The `collections` mappings, `Counter` and a frozen set keep
+            // their entries in the crate's containers too.
             demand.add(Need::DepIndexMap);
         }
         demand
@@ -1472,7 +1489,7 @@ impl RuntimeDemand {
                     }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
-                Type::Class { name, .. } => {
+                Type::Class { name, args } => {
                     if crate::classes::class_name_renders_erased(mir, *name) {
                         self.add(Need::Unknown);
                     }
@@ -1481,6 +1498,14 @@ impl RuntimeDemand {
                         // `ArrayBuffer` storage is built through the
                         // carrier's constructors (`emitter::typed_array`).
                         if class == StdlibClass::ArrayBuffer {
+                            self.add(Need::Unknown);
+                        }
+                        // The runtime hashes the members it can name; any
+                        // other says itself what makes two of it one member,
+                        // which only a program with erased values has.
+                        if class == StdlibClass::PyFrozenSet
+                            && !args.iter().all(|arg| hashed_by_the_runtime(mir, *arg))
+                        {
                             self.add(Need::Unknown);
                         }
                     }
@@ -1522,12 +1547,12 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
-                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, &mir.symbols, *key) => {
                     self.add(Need::Record);
                 }
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
                 // of typed keys and values.
-                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_js_key_map(&mir.types, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_js_key_map(&mir.types, &mir.symbols, *key) => {
                     self.add(if crate::emitter::js_map_key_is_typed(mir, *key) {
                         Need::JsKeyed
                     } else {
@@ -1602,6 +1627,8 @@ impl RuntimeDemand {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
+            ClassRuntime::PyTuple => self.add(Need::PyTuple),
+            ClassRuntime::PyFrozenSet => self.add(Need::PyFrozenSet),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),
@@ -2201,7 +2228,7 @@ fn python_sort_follows_cpython(
             return true;
         };
         match local_type(locals, *local).and_then(|ty| mir.types.get(ty)) {
-            Some(Type::List(item)) => py_order_is_partial(&mir.types, *item),
+            Some(Type::List(item)) => py_order_is_partial(mir, *item),
             _ => true,
         }
     };
@@ -2224,11 +2251,34 @@ fn python_sort_follows_cpython(
 
 /// Whether Python's `<` orders values of type `ty` only partially: a `float`
 /// (every comparison with a NaN is false), or a tuple holding one.
-pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
-    if let Some(Type::Tuple(items)) = types.get(ty) {
-        items.iter().any(|item| py_order_is_partial(types, *item))
-    } else {
-        matches!(types.get(ty), Some(Type::Float))
+pub(crate) fn py_order_is_partial(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Tuple(items)) => items.iter().any(|item| py_order_is_partial(mir, *item)),
+        // `tuple[T, ...]`.
+        Some(Type::Class { args, .. }) => args.iter().any(|item| py_order_is_partial(mir, *item)),
+        found => matches!(found, Some(Type::Float)),
+    }
+}
+
+/// Whether the runtime itself says when two values of type `ty` are one member
+/// of a `frozenset` (`SmeltPyHashable`): Python's scalars and the immutable
+/// containers of them. A class, a union or a type parameter says so itself.
+fn hashed_by_the_runtime(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(
+            Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::PyValue | Type::None(_),
+        ) => true,
+        Some(Type::Optional(inner, _)) => hashed_by_the_runtime(mir, *inner),
+        Some(Type::Tuple(items)) => {
+            !items.is_empty() && items.iter().all(|item| hashed_by_the_runtime(mir, *item))
+        }
+        Some(Type::Class { name, args }) => {
+            matches!(
+                stdlib_class_of_class_symbol(mir, *name),
+                Some(StdlibClass::PyTuple | StdlibClass::PyFrozenSet)
+            ) && args.iter().all(|arg| hashed_by_the_runtime(mir, *arg))
+        }
+        _ => false,
     }
 }
 

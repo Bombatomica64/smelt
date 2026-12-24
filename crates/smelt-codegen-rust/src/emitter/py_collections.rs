@@ -1,10 +1,11 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and of `tuple[T, ...]` and `frozenset`.
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
 //! as `SmeltPyCounter<K>`, and the two mappings as `SmeltPyDefaultDict<K, V>`
-//! and `SmeltPyOrderedDict<K, V>`. The frontend has already proved every
+//! and `SmeltPyOrderedDict<K, V>`; the immutable ones (`py_frozen.rs`) are
+//! `SmeltPyTuple<T>` and `SmeltPyFrozenSet<T>`. The frontend has already proved every
 //! operand's type, so an operation is one method call on the receiver: the
 //! variant names the method ([`PyCollectionMethod::rust_name`]), a key the
 //! method only reads is passed by reference, and every other operand by value.
@@ -18,8 +19,8 @@ use smelt_stdlib::StdlibClass;
 use super::{EmitError, FunctionEmitter, RustExpr};
 
 impl FunctionEmitter<'_> {
-    /// The runtime type a `collections` class symbol renders as, if `name` is
-    /// one of the four containers.
+    /// The runtime type a Python container's class symbol renders as, if `name`
+    /// is one.
     pub(super) fn py_collection_rust_name(
         &self,
         name: Symbol,
@@ -29,11 +30,13 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyCounter) => Some("SmeltPyCounter"),
             Some(StdlibClass::PyDefaultDict) => Some("SmeltPyDefaultDict"),
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
+            Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
+            Some(StdlibClass::PyFrozenSet) => Some("SmeltPyFrozenSet"),
             _ => None,
         })
     }
 
-    /// The class and type arguments of a `collections` container type.
+    /// The class and type arguments of a Python container type.
     fn py_collection_class(&self, ty: TypeId) -> Result<(StdlibClass, Vec<TypeId>), EmitError> {
         if let Some(Type::Class { name, args }) = self.mir.types.get(ty)
             && let Some(class) = self.stdlib_class_of_symbol(*name)?
@@ -43,12 +46,14 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyCounter
                     | StdlibClass::PyDefaultDict
                     | StdlibClass::PyOrderedDict
+                    | StdlibClass::PyTuple
+                    | StdlibClass::PyFrozenSet
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict or OrderedDict receiver",
+            "internal: a Python collection operation needs a container receiver",
         ))
     }
 
@@ -122,7 +127,10 @@ impl FunctionEmitter<'_> {
         for (index, arg) in args.iter().enumerate() {
             rendered.push(if index == 0 && method.first_arg_by_ref() {
                 format!("&{}", self.operand_borrow_expr(arg)?.tight())
-            } else if method == PyCollectionMethod::MostCommon {
+            } else if matches!(
+                method,
+                PyCollectionMethod::MostCommon | PyCollectionMethod::Slice
+            ) {
                 self.py_collection_optional_int(arg)?
             } else {
                 self.operand_expr(arg)?.delimited().to_owned()
@@ -135,7 +143,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// An optional machine-integer operand (a deque bound, a `most_common`
-    /// count) as the runtime's `Option<i64>`: `None` for the `None` literal
+    /// count, a slice bound) as the runtime's `Option<i64>`: `None` for the `None` literal
     /// the frontend passes when the source gives none.
     fn py_collection_optional_int(&self, arg: &Operand) -> Result<String, EmitError> {
         Ok(match self.mir.types.get(self.operand_ty(arg)?) {
@@ -185,19 +193,34 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::PopLeft
             | PyCollectionMethod::GetIndex => first,
             PyCollectionMethod::Len => self.type_id(Type::Int)?,
-            PyCollectionMethod::Contains | PyCollectionMethod::Equals => {
-                self.type_id(Type::Bool)?
-            }
+            PyCollectionMethod::Contains
+            | PyCollectionMethod::Equals
+            | PyCollectionMethod::Less
+            | PyCollectionMethod::AtMost
+            | PyCollectionMethod::Greater
+            | PyCollectionMethod::AtLeast
+            | PyCollectionMethod::IsDisjoint => self.type_id(Type::Bool)?,
             PyCollectionMethod::Count | PyCollectionMethod::Index | PyCollectionMethod::Total => {
                 py_int
             }
-            PyCollectionMethod::Copy | PyCollectionMethod::Plus | PyCollectionMethod::Minus => {
-                receiver_ty
-            }
+            PyCollectionMethod::Copy
+            | PyCollectionMethod::Plus
+            | PyCollectionMethod::Minus
+            | PyCollectionMethod::Slice
+            | PyCollectionMethod::Repeat
+            | PyCollectionMethod::Union
+            | PyCollectionMethod::Intersection
+            | PyCollectionMethod::Difference
+            | PyCollectionMethod::SymmetricDifference => receiver_ty,
             PyCollectionMethod::MaxLen => {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }
-            PyCollectionMethod::Items if class == StdlibClass::PyDeque => {
+            PyCollectionMethod::Items
+                if matches!(
+                    class,
+                    StdlibClass::PyDeque | StdlibClass::PyTuple | StdlibClass::PyFrozenSet
+                ) =>
+            {
                 self.type_id(Type::List(first))?
             }
             PyCollectionMethod::Items | PyCollectionMethod::MostCommon => {

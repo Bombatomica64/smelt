@@ -363,6 +363,13 @@ impl ModuleBuilder<'_> {
         if self.list_in_place_update(aug.op, target, rhs, span, body, block)? {
             return Ok(());
         }
+        // A frozen set cannot change: `s |= t` binds `s` to the new `s | t`.
+        if let Some(combined) = self.frozen_set_operator(aug.op, target, rhs, span, body)? {
+            let stored = Self::subscript_store_target(place, body);
+            let value = self.stored_in(combined, stored, body);
+            body.push_stmt_to_block(block, HirStmt::Assign { target: stored, value });
+            return Ok(());
+        }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             let op = aug.op;
             SmeltError::unsupported(

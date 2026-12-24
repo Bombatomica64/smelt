@@ -70,7 +70,11 @@ impl LoweringCtx<'_> {
         let receiver_ty = self.hir_expr(receiver)?.ty;
         let is_handle = match self.krate.types.get(receiver_ty) {
             Some(Type::Class { .. } | Type::List(_) | Type::Dict(..)) => {
-                crate::shared_storage::is_shared_handle(&self.krate.types, receiver_ty)
+                crate::shared_storage::is_shared_handle(
+                    &self.krate.types,
+                    &self.krate.symbols,
+                    receiver_ty,
+                )
             }
             _ => false,
         };

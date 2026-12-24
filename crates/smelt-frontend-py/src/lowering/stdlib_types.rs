@@ -9,6 +9,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.is_json_serializable_type(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.is_json_serializable_type(item)),
             Some(Type::Dict(key, value)) => {
                 matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool))
                     && self.is_json_serializable_type(*value)
@@ -21,6 +22,7 @@ impl ModuleBuilder<'_> {
     fn contains_tuple_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Tuple(_)) => true,
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some(),
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
                 self.contains_tuple_type(*item)
             }
@@ -34,6 +36,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Set(_)) => true,
             Some(Type::List(item) | Type::Optional(item, _)) => self.contains_set_type(*item),
             Some(Type::Tuple(items)) => items.iter().any(|item| self.contains_set_type(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.contains_set_type(item)),
             Some(Type::Dict(_, value)) => self.contains_set_type(*value),
             _ => false,
         }
@@ -371,6 +374,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
             Some(Type::Tuple(items)) => !items.is_empty() && items.iter().all(|item| self.is_python_orderable(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.is_python_orderable(item)),
             _ => false,
         }
     }

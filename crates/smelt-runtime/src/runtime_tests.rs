@@ -2872,7 +2872,7 @@ mod py_frozen_family {
         assert_eq!(left.intersection(&right), frozen(&[3, 2]));
         assert_eq!(left.difference(&right), frozen(&[1]));
         assert_eq!(left.symmetric_difference(&right), frozen(&[4, 1]));
-        assert!(frozen(&[1]).is_proper_subset(&left) && !left.is_proper_subset(&left) && left.is_subset(&left));
+        assert!(frozen(&[1]) < left && !(left < left.clone()) && left <= left.clone() && !(frozen(&[9]) < left));
         assert!(frozen(&[7]).is_disjoint(&left) && !right.is_disjoint(&left));
         assert_eq!(frozen(&[]).py_repr(), "frozenset()");
     }

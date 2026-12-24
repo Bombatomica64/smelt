@@ -121,11 +121,14 @@ impl ModuleBuilder<'_> {
     /// `int`s in a slot for one of `float`s, an `int | float` in a slot for a
     /// `float`, an `int | str` in one for a `float | str`.
     fn number_parts_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(built) = self.container_at_slot(value, slot, body)? {
+            return Ok(built);
+        }
         let types = &self.ctx.krate.types;
         let source = Self::expr_ty(body, value);
         let span = Self::expr_span(body, value);
         match (types.get(source).cloned(), types.get(slot).cloned()) {
-            (Some(Type::Union(_) | Type::Tuple(_) | Type::List(_)), Some(Type::Optional(place, _))) => {
+            (Some(Type::Union(_) | Type::Tuple(_) | Type::List(_) | Type::Class { .. }), Some(Type::Optional(place, _))) => {
                 self.number_parts_at_slot(value, place, body)
             }
             (Some(Type::Union(_)), Some(Type::Float | Type::Union(_)))
@@ -133,7 +136,7 @@ impl ModuleBuilder<'_> {
             {
                 self.union_member_dispatch(value, span, body, |this, member, inner| Ok(this.number_at_slot(member, slot, inner)))
             }
-            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if self.has_int_at_float(source, slot) => {
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if self.converts_parts(source, slot) => {
                 let block = body.push_block(span);
                 let whole = self.bind_temporary(value, span, body, block);
                 let mut items = Vec::with_capacity(parts.len());
@@ -145,7 +148,7 @@ impl ModuleBuilder<'_> {
                 let rebuilt = body.push_expr(HirExpr { kind: ExprKind::TupleLit(items), ty: slot, span });
                 Self::block_result(Some(block), rebuilt, body)
             }
-            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) if self.has_int_at_float(inner, place) => {
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) if self.converts_parts(inner, place) => {
                 let block = body.push_block(span);
                 let given = self.bind_temporary(value, span, body, block);
                 let bool_ty = self.intern_type(Type::Bool);
@@ -160,27 +163,36 @@ impl ModuleBuilder<'_> {
                 let result = body.push_expr(HirExpr { kind, ty: slot, span });
                 Self::block_result(Some(block), result, body)
             }
-            (Some(Type::List(item)), Some(Type::List(place))) if self.has_int_at_float(item, place) => {
-                let block = body.push_block(span);
-                let none_ty = self.intern_type(Type::UNDEFINED);
-                let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: slot, span });
-                let widened = body.push_local(self.synthetic_local("__smelt_floats", slot, true, span));
-                let pat = body.push_pattern(HirPattern::Binding(widened));
-                body.push_stmt_to_block(block, HirStmt::Let { pat, ty: slot, value: Some(empty) });
-                let each = body.push_local(self.synthetic_local("__smelt_item", item, false, span));
-                let each_pat = body.push_pattern(HirPattern::Binding(each));
-                let loop_body = body.push_block(span);
-                let read = body.push_expr(HirExpr { kind: ExprKind::Local(each), ty: item, span });
-                let converted = self.at_dynamic_slot(read, place, body)?;
-                let list = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
-                let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list, item: converted }, ty: none_ty, span });
-                body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
-                let result = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
-                Self::block_result(Some(block), result, body)
-            }
+            (Some(Type::List(item)), Some(Type::List(place))) if self.converts_parts(item, place) => self.list_with_items_at(value, slot, body),
             _ => Ok(self.number_at_slot(value, slot, body)),
         }
+    }
+
+    /// A new list of type `slot` of the items of the list `value`, each at the
+    /// item type of `slot`.
+    fn list_with_items_at(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::List(item)), Some(&Type::List(place))) = (types.get(Self::expr_ty(body, value)), types.get(slot)) else {
+            return Ok(value);
+        };
+        let span = Self::expr_span(body, value);
+        let block = body.push_block(span);
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: slot, span });
+        let widened = body.push_local(self.synthetic_local("__smelt_floats", slot, true, span));
+        let pat = body.push_pattern(HirPattern::Binding(widened));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty: slot, value: Some(empty) });
+        let each = body.push_local(self.synthetic_local("__smelt_item", item, false, span));
+        let each_pat = body.push_pattern(HirPattern::Binding(each));
+        let loop_body = body.push_block(span);
+        let read = body.push_expr(HirExpr { kind: ExprKind::Local(each), ty: item, span });
+        let converted = self.at_dynamic_slot(read, place, body)?;
+        let list = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
+        let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list, item: converted }, ty: none_ty, span });
+        body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
+        body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
+        let result = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
+        Self::block_result(Some(block), result, body)
     }
 
     /// Whether a value of type `source` has an `int` or a `bool` where `slot`
@@ -191,6 +203,12 @@ impl ModuleBuilder<'_> {
         match (types.get(source), types.get(slot)) {
             (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
                 parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_int_at_float(*part, *place))
+            }
+            (Some(Type::Tuple(parts)), Some(Type::Class { .. })) => {
+                self.var_tuple_item(slot).is_some_and(|item| parts.iter().any(|part| self.has_int_at_float(*part, item)))
+            }
+            (Some(Type::Class { .. }), Some(Type::Class { .. })) => {
+                self.immutable_pair(source, slot).is_some_and(|(_, held, item)| self.has_int_at_float(held, item))
             }
             (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) => self.has_int_at_float(*inner, *place),
             (Some(Type::Union(_) | Type::Tuple(_)), Some(Type::Optional(place, _))) => self.has_int_at_float(source, *place),
@@ -442,7 +460,7 @@ impl ModuleBuilder<'_> {
                 index = match self.ctx.krate.types.get(receiver_ty) {
                     // The key a store adds is the object given.
                     Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.numbers_at_slot(index, key_ty, body)?,
-                    Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
+                    Some(&Type::Dict(key_ty, _)) => self.value_beside(index, key_ty, body)?,
                     _ => {
                         let int = self.intern_type(Type::PyInt);
                         self.number_beside(index, int, body)
@@ -664,6 +682,7 @@ impl ModuleBuilder<'_> {
             Type::List(item) | Type::Set(item) => return Some(*item),
             Type::Dict(key, value) => [*key, *value].to_vec(),
             Type::Tuple(items) => items.clone(),
+            Type::Class { .. } => return self.var_tuple_item(type_hint?),
             _ => return None,
         };
         children.get(position).copied()
@@ -1343,14 +1362,18 @@ impl ModuleBuilder<'_> {
     /// are not mutated). `None` when either operand is not a set.
     #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
     fn set_operator_expression(
-        &self,
+        &mut self,
         op: Operator,
         lhs: smelt_hir::ExprId,
-        rhs: smelt_hir::ExprId,
+        other: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(combined) = self.frozen_set_operator(op, lhs, other, span, body)? {
+            return Ok(Some(combined));
+        }
         let left_ty = Self::expr_ty(body, lhs);
+        let rhs = if matches!(self.ctx.krate.types.get(left_ty), Some(Type::Set(_))) { self.thawed(other, body) } else { other };
         let right_ty = Self::expr_ty(body, rhs);
         if !matches!(self.ctx.krate.types.get(left_ty), Some(Type::Set(_)))
             || !matches!(self.ctx.krate.types.get(right_ty), Some(Type::Set(_)))
@@ -1807,6 +1830,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(joined) = self.var_tuple_arithmetic(op, lhs, rhs, span, body)? {
+            return Ok(Some(joined));
+        }
         match (op, operand_kinds) {
             (BinOp::Add, (Some(Type::List(left)), Some(Type::List(right)))) => {
                 if left != right {
@@ -2399,8 +2425,8 @@ impl ModuleBuilder<'_> {
             return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty, span }));
         }
         let (lhs, rhs) = (
-            self.number_beside(lhs, Self::expr_ty(body, rhs), body),
-            self.number_beside(rhs, Self::expr_ty(body, lhs), body),
+            self.value_beside(lhs, Self::expr_ty(body, rhs), body)?,
+            self.value_beside(rhs, Self::expr_ty(body, lhs), body)?,
         );
         // Two operands of one type compare as that type does, whatever is in
         // them; only an order can raise. Any other pair compares as the Python
@@ -2428,6 +2454,9 @@ impl ModuleBuilder<'_> {
                 }
             };
             return Ok(body.push_expr(HirExpr { kind, ty, span }));
+        }
+        if let Some(compared) = self.immutable_comparison(op, lhs, rhs, span, body)? {
+            return Ok(compared);
         }
         if matches!(op, CmpOp::Eq | CmpOp::NotEq)
             && let Some(equal) = self.py_collection_equality(op == CmpOp::NotEq, lhs, rhs, span, body)
@@ -2517,7 +2546,7 @@ impl ModuleBuilder<'_> {
         }
         let haystack_ty = Self::expr_ty(body, haystack);
         let needle = match self.ctx.krate.types.get(haystack_ty) {
-            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.number_beside(needle, item, body),
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.value_beside(needle, item, body)?,
             _ => needle,
         };
         let needle_ty = Self::expr_ty(body, needle);
@@ -2599,10 +2628,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// `expr` as an item looked up among items of type `item`
-    /// ([`Self::number_beside`]).
+    /// ([`Self::value_beside`]).
     pub(crate) fn compared_item(&mut self, expr: &Expr, item: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expr, body)?;
-        Ok(self.number_beside(value, item, body))
+        self.value_beside(value, item, body)
     }
 
     /// `value` converted to `slot` when that only stores numbers of it where a

@@ -638,6 +638,13 @@ impl ModuleBuilder<'_> {
                 Ok(self.intern_type(Type::Dict(key, val)))
             }
             "tuple" | "Tuple" => {
+                // `tuple[T, ...]`: any number of items of one type.
+                if let Expr::Tuple(elements) = sub.slice.as_ref()
+                    && let [item, Expr::EllipsisLiteral(_)] = elements.elts.as_slice()
+                {
+                    let item_ty = self.annotation_to_hir(item)?;
+                    return Ok(self.py_collection_type(PyCollectionClass::VarTuple, vec![item_ty]));
+                }
                 // `tuple[()]` is the empty tuple; otherwise lower each element.
                 let items = if let Expr::Tuple(t) = sub.slice.as_ref() {
                     t.elts

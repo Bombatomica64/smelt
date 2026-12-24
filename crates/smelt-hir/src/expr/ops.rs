@@ -317,6 +317,8 @@ pub enum PyInstanceTarget {
     Set,
     /// `tuple`, whatever its items.
     Tuple,
+    /// `frozenset`, whatever its members.
+    FrozenSet,
     /// A class of the program, or one below it.
     Class(crate::Symbol),
 }

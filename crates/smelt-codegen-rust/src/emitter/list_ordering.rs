@@ -40,7 +40,7 @@ impl FunctionEmitter<'_> {
         // sorts. The copy is of the backing `Vec`: cloning the `SmeltList` handle
         // shares the array, and `sorted` must leave its input alone.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
-        if key.is_some() || crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty)
+        if key.is_some() || crate::runtime_demand::py_order_is_partial(self.mir, element_ty)
         {
             let (prefix, call) = self.py_sort_call(
                 &PySortTarget::Items("&mut smelt_sorted".to_owned()),

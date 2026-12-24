@@ -6,7 +6,8 @@
 //! (a tuple, an `IndexMap`): a write to a copy has
 //! to be stored back to reach the place the copy was read from.
 
-use smelt_hir::{Type, TypeId, TypeInterner};
+use smelt_hir::{SymbolInterner, Type, TypeId, TypeInterner};
+use smelt_stdlib::StdlibClass;
 
 /// Whether a write through a copy of a value of type `ty` reaches the value it
 /// was copied from.
@@ -15,7 +16,7 @@ use smelt_hir::{Type, TypeId, TypeInterner};
 /// field of which is written after construction (`smelt-codegen-rust`'s
 /// `classify`), and this is only asked about a value that is written through.
 #[must_use]
-pub fn is_shared_handle(types: &TypeInterner, ty: TypeId) -> bool {
+pub fn is_shared_handle(types: &TypeInterner, symbols: &SymbolInterner, ty: TypeId) -> bool {
     match types.get(ty) {
         Some(
             Type::List(_)
@@ -25,8 +26,8 @@ pub fn is_shared_handle(types: &TypeInterner, ty: TypeId) -> bool {
             | Type::Unknown
             | Type::PyValue,
         ) => true,
-        Some(Type::Dict(key, _)) => !dict_renders_as_index_map(types, *key),
-        Some(Type::Mapped(base)) => is_shared_handle(types, *base),
+        Some(Type::Dict(key, _)) => !dict_renders_as_index_map(types, symbols, *key),
+        Some(Type::Mapped(base)) => is_shared_handle(types, symbols, *base),
         // The copy holds the same object or list, and a scalar member takes no
         // write. A write by key through any other member rebuilds the copy from
         // its erased value (`emit_index_write` in the backend).
@@ -90,10 +91,14 @@ fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
 /// itself. Dictionaries keyed by erased, generic, or object-like values
 /// therefore use the generated linear `SmeltJsMap` runtime container.
 #[must_use]
-pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
+pub fn dict_key_uses_js_key_map(
+    types: &TypeInterner,
+    symbols: &SymbolInterner,
+    key_ty: TypeId,
+) -> bool {
     match types.get(key_ty) {
         // A mapped type is stored and rendered as its base.
-        Some(Type::Mapped(base)) => dict_key_uses_js_key_map(types, *base),
+        Some(Type::Mapped(base)) => dict_key_uses_js_key_map(types, symbols, *base),
         // A bigint key hashes by value, which is SameValueZero for bigints.
         Some(
             Type::Bool
@@ -113,13 +118,14 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
         // any `SmeltJsKeyEq` key.
         Some(Type::PropKey | Type::Symbol) => true,
         Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-            dict_key_uses_js_key_map(types, *inner)
+            dict_key_uses_js_key_map(types, symbols, *inner)
         }
         Some(Type::Union(items)) => items
             .iter()
-            .any(|item| dict_key_uses_js_key_map(types, *item)),
-        // A tuple of record keys is a record key (`dict_key_uses_smelt_record`).
-        Some(Type::Tuple(_)) if dict_key_uses_smelt_record(types, key_ty) => false,
+            .any(|item| dict_key_uses_js_key_map(types, symbols, *item)),
+        // A tuple of record keys is a record key (`dict_key_uses_smelt_record`),
+        // and so is a frozen set.
+        Some(Type::Tuple(_) | Type::Class { .. }) if dict_key_uses_smelt_record(types, symbols, key_ty) => false,
         Some(
             Type::Unknown
             | Type::IndexedAccess { .. }
@@ -150,8 +156,12 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
 /// keep the same order, since Python dicts and JavaScript objects both iterate
 /// in insertion order.
 #[must_use]
-pub fn dict_renders_as_index_map(types: &TypeInterner, key_ty: TypeId) -> bool {
-    !dict_key_uses_js_key_map(types, key_ty) && !dict_key_uses_smelt_record(types, key_ty)
+pub fn dict_renders_as_index_map(
+    types: &TypeInterner,
+    symbols: &SymbolInterner,
+    key_ty: TypeId,
+) -> bool {
+    !dict_key_uses_js_key_map(types, symbols, key_ty) && !dict_key_uses_smelt_record(types, symbols, key_ty)
 }
 
 /// Returns whether a `Type::Dict` keyed by `key_ty` renders as `SmeltRecord`.
@@ -167,16 +177,33 @@ pub fn dict_renders_as_index_map(types: &TypeInterner, key_ty: TypeId) -> bool {
 /// A tuple of such keys (`dict[tuple[str, int], V]`, which only a Python
 /// program spells: a JavaScript object's keys are strings, and a `Map` is a
 /// `JsMap`) is one too: a Python tuple hashes and compares by value, which
-/// the runtime's tuple `SmeltPropertyKey` implements (up to six members).
+/// the runtime's tuple `SmeltPropertyKey` implements (up to six members). So are
+/// a `tuple[T, ...]` of them and any `frozenset`, by their own impls.
 #[must_use]
-pub fn dict_key_uses_smelt_record(types: &TypeInterner, key_ty: TypeId) -> bool {
+pub fn dict_key_uses_smelt_record(
+    types: &TypeInterner,
+    symbols: &SymbolInterner,
+    key_ty: TypeId,
+) -> bool {
     match types.get(key_ty) {
         Some(Type::String | Type::PyStr | Type::Int | Type::PyInt | Type::Bool) => true,
         Some(Type::Tuple(items)) => {
             (1..=6).contains(&items.len())
                 && items
                     .iter()
-                    .all(|item| dict_key_uses_smelt_record(types, *item))
+                    .all(|item| dict_key_uses_smelt_record(types, symbols, *item))
+        }
+        Some(Type::Class { name, args }) => {
+            match symbols
+                .get(*name)
+                .and_then(smelt_stdlib::typescript_stdlib_class)
+            {
+                Some(StdlibClass::PyFrozenSet) => true,
+                Some(StdlibClass::PyTuple) => args
+                    .iter()
+                    .all(|item| dict_key_uses_smelt_record(types, symbols, *item)),
+                _ => false,
+            }
         }
         _ => false,
     }

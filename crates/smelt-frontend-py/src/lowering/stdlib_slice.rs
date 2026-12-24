@@ -124,6 +124,9 @@ impl ModuleBuilder<'_> {
         };
         let receiver = self.expression(&sub.value, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
+        if let Some(sliced) = self.var_tuple_slice(receiver, slice, self.span(sub.range), body)? {
+            return Ok(Some(sliced));
+        }
         let lower = slice
             .lower
             .as_deref()

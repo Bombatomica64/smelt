@@ -909,7 +909,7 @@ impl FunctionEmitter<'_> {
         // runs `CPython`'s algorithm, so a NaN lands where `CPython` puts it.
         if key.is_some()
             || (!returns_list
-                && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
+                && crate::runtime_demand::py_order_is_partial(self.mir, element_ty))
         {
             if let Some(key_operand) = key
                 && !list_text.is_plain_vec()

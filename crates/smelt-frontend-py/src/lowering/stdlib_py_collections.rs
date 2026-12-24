@@ -1,5 +1,6 @@
 // Python's `collections` containers: `deque`, `Counter`, `defaultdict` and
-// `OrderedDict`.
+// `OrderedDict`. The builtin `tuple[T, ...]` and `frozenset` are containers of
+// the same kind; what is theirs alone is in `immutable_containers.rs`.
 //
 // Each is a typed generic value, never an erased one: `deque[T]`,
 // `Counter[K]`, `defaultdict[K, V]` and `OrderedDict[K, V]` are HIR classes
@@ -33,7 +34,8 @@
 // `Counter[str]` a `list[tuple[str, int]]`), the same table the backend's
 // `py_collection_result_ty` answers from.
 
-/// One of Python's `collections` container classes.
+/// One of Python's `collections` container classes, or an immutable builtin
+/// one of any length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PyCollectionClass {
     /// `collections.deque[T]`.
@@ -44,6 +46,10 @@ enum PyCollectionClass {
     DefaultDict,
     /// `collections.OrderedDict[K, V]`.
     OrderedDict,
+    /// `tuple[T, ...]`.
+    VarTuple,
+    /// `frozenset[T]`.
+    FrozenSet,
 }
 
 impl PyCollectionClass {
@@ -54,6 +60,7 @@ impl PyCollectionClass {
             "collections.Counter" | "typing.Counter" => Some(Self::Counter),
             "collections.defaultdict" | "typing.DefaultDict" => Some(Self::DefaultDict),
             "collections.OrderedDict" | "typing.OrderedDict" => Some(Self::OrderedDict),
+            "typing.FrozenSet" => Some(Self::FrozenSet),
             _ => None,
         }
     }
@@ -65,12 +72,14 @@ impl PyCollectionClass {
             Self::Counter => smelt_stdlib::PY_COUNTER_CLASS_NAME,
             Self::DefaultDict => smelt_stdlib::PY_DEFAULT_DICT_CLASS_NAME,
             Self::OrderedDict => smelt_stdlib::PY_ORDERED_DICT_CLASS_NAME,
+            Self::VarTuple => smelt_stdlib::PY_TUPLE_CLASS_NAME,
+            Self::FrozenSet => smelt_stdlib::PY_FROZEN_SET_CLASS_NAME,
         }
     }
 
     /// The class from its reserved HIR name.
     fn from_class_name(name: &str) -> Option<Self> {
-        [Self::Deque, Self::Counter, Self::DefaultDict, Self::OrderedDict]
+        [Self::Deque, Self::Counter, Self::DefaultDict, Self::OrderedDict, Self::VarTuple, Self::FrozenSet]
             .into_iter()
             .find(|class| class.class_name() == name)
     }
@@ -82,13 +91,15 @@ impl PyCollectionClass {
             Self::Counter => "Counter",
             Self::DefaultDict => "defaultdict",
             Self::OrderedDict => "OrderedDict",
+            Self::VarTuple => "tuple",
+            Self::FrozenSet => "frozenset",
         }
     }
 
     /// How many type arguments the class takes.
     const fn arity(self) -> usize {
         match self {
-            Self::Deque | Self::Counter => 1,
+            Self::Deque | Self::Counter | Self::VarTuple | Self::FrozenSet => 1,
             Self::DefaultDict | Self::OrderedDict => 2,
         }
     }
@@ -96,6 +107,11 @@ impl PyCollectionClass {
     /// Whether the class is a key/value mapping (`defaultdict`, `OrderedDict`).
     const fn is_mapping(self) -> bool {
         matches!(self, Self::DefaultDict | Self::OrderedDict)
+    }
+
+    /// Whether the class holds items, and no keys to look values up by.
+    const fn holds_items(self) -> bool {
+        matches!(self, Self::Deque | Self::VarTuple | Self::FrozenSet)
     }
 }
 
@@ -107,7 +123,7 @@ struct PyCollectionType {
     /// The element type (a deque) or key type (the others).
     first: TypeId,
     /// The mapped value type: a `Counter`'s `int`, a mapping's `V`; the
-    /// element type for a deque.
+    /// element type for the others.
     value: TypeId,
 }
 
@@ -116,6 +132,9 @@ impl ModuleBuilder<'_> {
     /// program's imports.
     fn py_collection_class_of(&self, expr: &Expr) -> Option<PyCollectionClass> {
         let path = match expr {
+            Expr::Name(name) if name.id.as_str() == "frozenset" && !self.program_binds_name("frozenset") => {
+                return Some(PyCollectionClass::FrozenSet);
+            }
             Expr::Name(name) => self.qualified_import_path(name.id.as_str(), &[])?,
             Expr::Attribute(attribute) => self.qualified_attribute(attribute)?,
             _ => return None,
@@ -137,15 +156,15 @@ impl ModuleBuilder<'_> {
         let class = PyCollectionClass::from_class_name(self.ctx.krate.symbols.get(name)?)?;
         let first = *args.first()?;
         let value = match class {
-            PyCollectionClass::Deque => first,
+            PyCollectionClass::Deque | PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet => first,
             PyCollectionClass::Counter => self.intern_type(Type::PyInt),
             PyCollectionClass::DefaultDict | PyCollectionClass::OrderedDict => *args.get(1)?,
         };
         Some(PyCollectionType { class, first, value })
     }
 
-    /// The type a `for` loop over a container value of type `ty` binds: a
-    /// deque's elements, the others' keys.
+    /// The type a `for` loop over a container value of type `ty` binds: its
+    /// items, or a mapping's or a `Counter`'s keys.
     fn py_collection_item_type(&self, ty: TypeId) -> Option<TypeId> {
         let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty) else {
             return None;
@@ -307,7 +326,7 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::List(_)) => lowered,
             _ => match self.py_collection_of(lowered_ty) {
-                Some(container) if container.class != PyCollectionClass::Deque => {
+                Some(container) if !container.class.holds_items() => {
                     let entry = self.intern_type(Type::Tuple(vec![container.first, container.value]));
                     let ty = self.intern_type(Type::List(entry));
                     Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, lowered, Vec::new(), ty, span, body)
@@ -368,6 +387,11 @@ impl ModuleBuilder<'_> {
                     let lowered = self.expression(&attr.value, body)?;
                     (Self::expr_ty(body, lowered), Some(lowered))
                 }
+                // Any other expression that may answer a tuple or a frozen set.
+                _ if Self::is_immutable_method(attr.attr.as_str()) => match self.expression(&attr.value, body) {
+                    Ok(lowered) => (Self::expr_ty(body, lowered), Some(lowered)),
+                    Err(_) => return Ok(None),
+                },
                 _ => return Ok(None),
             },
         };
@@ -386,6 +410,9 @@ impl ModuleBuilder<'_> {
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
+        if class == PyCollectionClass::FrozenSet {
+            return self.frozen_set_constructor(call, type_hint, body);
+        }
         let expected = self.py_collection_hint(class, type_hint);
         let args = call.arguments.args.as_ref();
         if args.iter().any(|arg| matches!(arg, Expr::Starred(_))) {
@@ -511,6 +538,9 @@ impl ModuleBuilder<'_> {
                     span,
                 }))
             }
+            PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet => {
+                Err(SmeltError::unsupported(span, "internal: an immutable container has its own constructor"))
+            }
         }
     }
 
@@ -630,6 +660,9 @@ impl ModuleBuilder<'_> {
             Some(receiver) => receiver,
             None => self.expression(&attr.value, body)?,
         };
+        if matches!(class, PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet) {
+            return self.immutable_method(container, receiver, name, args, span, body);
+        }
         let receiver_ty = Self::expr_ty(body, receiver);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let bool_ty = self.intern_type(Type::Bool);
@@ -717,7 +750,7 @@ impl ModuleBuilder<'_> {
                 let ty = pair_list(self);
                 (Method::Items, Vec::new(), ty)
             }
-            (_, "get", 1 | 2) if class != PyCollectionClass::Deque => {
+            (_, "get", 1 | 2) if !class.holds_items() => {
                 let key = self.py_collection_operand(&args[0], first, "the key", body)?;
                 match args.get(1) {
                     Some(written) => {
@@ -743,7 +776,7 @@ impl ModuleBuilder<'_> {
                     }
                 }
             }
-            (_, "pop", 1 | 2) if class != PyCollectionClass::Deque => {
+            (_, "pop", 1 | 2) if !class.holds_items() => {
                 let key = self.py_collection_operand(&args[0], first, "the key", body)?;
                 match args.get(1) {
                     Some(written) if class.is_mapping() => {
@@ -811,7 +844,7 @@ impl ModuleBuilder<'_> {
         };
         let (ordered_read, operand) = self.py_collection_index_operand(&container, index, body)?;
         let method = match container.class {
-            PyCollectionClass::Deque => Method::GetIndex,
+            PyCollectionClass::Deque | PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet => Method::GetIndex,
             PyCollectionClass::Counter => Method::Get,
             PyCollectionClass::DefaultDict => Method::GetOrInsert,
             PyCollectionClass::OrderedDict => ordered_read,
@@ -834,9 +867,12 @@ impl ModuleBuilder<'_> {
                 format!("slicing a `{}` raises TypeError in CPython", container.class.python_name()),
             ));
         }
-        if container.class == PyCollectionClass::Deque {
+        if container.class == PyCollectionClass::FrozenSet {
+            return Err(SmeltError::unsupported(self.span(index.range()), "a `frozenset` has no items to read by position"));
+        }
+        if container.class.holds_items() {
             let int_ty = self.intern_type(Type::PyInt);
-            let position = self.py_collection_operand(index, int_ty, "a deque index", body)?;
+            let position = self.py_collection_operand(index, int_ty, "an index", body)?;
             return Ok((smelt_hir::PyCollectionMethod::GetIndex, self.py_int_as_index(position, body)));
         }
         let key = self.py_collection_operand(index, container.first, "the key", body)?;
@@ -862,6 +898,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(target.range());
+        self.reject_immutable_store(container.class, span)?;
         let receiver = self.expression(&sub.value, body)?;
         let (_, index) = self.py_collection_index_operand(&container, &sub.slice, body)?;
         let stored = self.py_collection_operand(value, container.value, "the stored value", body)?;
@@ -897,6 +934,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(aug.range);
+        self.reject_immutable_store(container.class, span)?;
         let evaluated = self.expression(&sub.value, body)?;
         let receiver = Self::py_collection_temporary(evaluated, span, body, block);
         let (_, operand) = self.py_collection_index_operand(&container, &sub.slice, body)?;
@@ -924,6 +962,14 @@ impl ModuleBuilder<'_> {
         Ok(true)
     }
 
+    /// Refuses a store to an item of an immutable container, a `TypeError`.
+    fn reject_immutable_store(&self, class: PyCollectionClass, span: Span) -> Result<(), SmeltError> {
+        if !matches!(class, PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet) {
+            return Ok(());
+        }
+        Err(SmeltError::unsupported(span, format!("a `{}` does not support item assignment or deletion", class.python_name())))
+    }
+
     /// The read `container[index]` does, over already lowered operands.
     fn py_collection_subscript_read_lowered(
         container: &PyCollectionType,
@@ -934,7 +980,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         use smelt_hir::PyCollectionMethod as Method;
         let method = match container.class {
-            PyCollectionClass::Deque => Method::GetIndex,
+            PyCollectionClass::Deque | PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet => Method::GetIndex,
             PyCollectionClass::Counter => Method::Get,
             PyCollectionClass::DefaultDict => Method::GetOrInsert,
             PyCollectionClass::OrderedDict => Method::GetItem,
@@ -972,6 +1018,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(sub.range);
+        self.reject_immutable_store(container.class, span)?;
         if container.class == PyCollectionClass::Deque {
             return Err(SmeltError::unsupported(span, "`del d[i]` on a deque is not supported; use `d.remove(x)`"));
         }
@@ -988,8 +1035,8 @@ impl ModuleBuilder<'_> {
         Ok(true)
     }
 
-    /// A container as the list a loop or a materializing builtin walks: a
-    /// deque's elements, the others' keys, in order.
+    /// A container as the list a loop or a materializing builtin walks: its
+    /// items, or a mapping's or a `Counter`'s keys, in order.
     fn py_collection_iteration_list(
         &mut self,
         iter: smelt_hir::ExprId,
@@ -998,7 +1045,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::ExprId> {
         let container = self.py_collection_of(Self::expr_ty(body, iter))?;
         let ty = self.intern_type(Type::List(container.first));
-        let method = if container.class == PyCollectionClass::Deque {
+        let method = if container.class.holds_items() {
             smelt_hir::PyCollectionMethod::Items
         } else {
             smelt_hir::PyCollectionMethod::Keys
@@ -1013,7 +1060,8 @@ impl ModuleBuilder<'_> {
         Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Len, operand, Vec::new(), ty, span, body))
     }
 
-    /// `needle in container`: a deque's element test, the others' key test.
+    /// `needle in container`: a test of its items, or of a mapping's or a
+    /// `Counter`'s keys.
     fn py_collection_contains(
         &mut self,
         needle: smelt_hir::ExprId,
@@ -1024,14 +1072,15 @@ impl ModuleBuilder<'_> {
         let Some(container) = self.py_collection_of(Self::expr_ty(body, haystack)) else {
             return Ok(None);
         };
-        if Self::expr_ty(body, needle) != container.first {
+        let looked_up = self.value_beside(needle, container.first, body)?;
+        if Self::expr_ty(body, looked_up) != container.first {
             return Err(SmeltError::unsupported(
                 span,
                 format!("`in` on a `{}` needs an operand of its element or key type", container.class.python_name()),
             ));
         }
         let ty = self.intern_type(Type::Bool);
-        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![needle], ty, span, body)))
+        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![looked_up], ty, span, body)))
     }
 
     /// `a == b` / `a != b` of two containers of one type: the class's own

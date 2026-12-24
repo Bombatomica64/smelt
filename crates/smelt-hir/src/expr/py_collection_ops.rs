@@ -1,8 +1,9 @@
 //! Operations on Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and on its immutable ones of any length
+//! (`tuple[T, ...]`, `frozenset`).
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
-//! `py_collections.rs`), so an operation on one is selected statically, as a
+//! `py_collections.rs` and `py_frozen.rs`), so an operation on one is selected statically, as a
 //! `HeadersOp` is: the frontend proves the receiver's class and the operand
 //! types, and the backend writes one method call. A variant names the RUST
 //! method and its calling convention, not a Python spelling: `items` on a
@@ -26,6 +27,10 @@ pub enum PyCollectionCtor {
     DefaultDict,
     /// `OrderedDict(pairs)`: `[pairs: list[tuple[K, V]]]`.
     OrderedDict,
+    /// `tuple(items)` at `tuple[T, ...]`: `[items: list[T]]`.
+    VarTuple,
+    /// `frozenset(items)`: `[items: list[T]]`.
+    FrozenSet,
 }
 
 impl PyCollectionCtor {
@@ -33,7 +38,12 @@ impl PyCollectionCtor {
     #[must_use]
     pub const fn rust_name(self) -> &'static str {
         match self {
-            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict => "new",
+            Self::Deque
+            | Self::Counter
+            | Self::DefaultDict
+            | Self::OrderedDict
+            | Self::VarTuple
+            | Self::FrozenSet => "new",
             Self::CounterFromCounts => "from_counts",
         }
     }
@@ -53,6 +63,8 @@ impl PyCollectionCtor {
             Self::CounterFromCounts => "counter_from_counts",
             Self::DefaultDict => "defaultdict",
             Self::OrderedDict => "ordered_dict",
+            Self::VarTuple => "tuple",
+            Self::FrozenSet => "frozenset",
         }
     }
 }
@@ -63,7 +75,7 @@ impl std::fmt::Display for PyCollectionCtor {
     }
 }
 
-/// One method of a `collections` container's runtime type.
+/// One method of a Python container's runtime type.
 ///
 /// The receiver is the op's `receiver` operand; the arguments follow in the
 /// order the variant documents. A machine-integer argument is an `i64`
@@ -88,7 +100,7 @@ pub enum PyCollectionMethod {
     Clear,
     /// `len(x)`: `[]`, a machine integer.
     Len,
-    /// `d[i]`: `[machine int]`, `IndexError` out of range.
+    /// `d[i]`, `t[i]`: `[machine int]`, `IndexError` out of range.
     GetIndex,
     /// `d[i] = x`: `[machine int, item]`, `IndexError` out of range.
     SetIndex,
@@ -145,7 +157,8 @@ pub enum PyCollectionMethod {
     Elements,
     /// `c.total()`: `[]`.
     Total,
-    /// `c1 + c2`: `[counter]`, by reference; a new counter.
+    /// `a + b` of two counters or two tuples: `[other]`, by reference; a new
+    /// container.
     Plus,
     /// `c1 - c2`: `[counter]`, by reference; a new counter.
     Minus,
@@ -158,6 +171,30 @@ pub enum PyCollectionMethod {
     PopItem,
     /// `od.move_to_end(k, last)`: `[key, bool]`, `KeyError` when missing.
     MoveToEnd,
+    /// `t[start:end:step]`: `[optional machine int; 3]`, `ValueError` for a
+    /// zero step.
+    Slice,
+    /// `t * n`: `[machine int]`.
+    Repeat,
+    /// `a < b`: a tuple's order, a frozen set's proper subset. `[other]`, by
+    /// reference, as for the three below.
+    Less,
+    /// `a <= b`, `s.issubset(t)`.
+    AtMost,
+    /// `a > b`.
+    Greater,
+    /// `a >= b`, `s.issuperset(t)`.
+    AtLeast,
+    /// `s.isdisjoint(t)`: `[other]`, by reference.
+    IsDisjoint,
+    /// `s | t`: `[other]`, by reference; a new frozen set, as the three below.
+    Union,
+    /// `s & t`.
+    Intersection,
+    /// `s - t`.
+    Difference,
+    /// `s ^ t`.
+    SymmetricDifference,
 }
 
 impl PyCollectionMethod {
@@ -204,6 +241,17 @@ impl PyCollectionMethod {
             Self::GetItem => "get_item",
             Self::PopItem => "popitem",
             Self::MoveToEnd => "move_to_end",
+            Self::Slice => "slice",
+            Self::Repeat => "repeat",
+            Self::Less => "lt",
+            Self::AtMost => "le",
+            Self::Greater => "gt",
+            Self::AtLeast => "ge",
+            Self::IsDisjoint => "is_disjoint",
+            Self::Union => "union",
+            Self::Intersection => "intersection",
+            Self::Difference => "difference",
+            Self::SymmetricDifference => "symmetric_difference",
         }
     }
 
@@ -224,6 +272,7 @@ impl PyCollectionMethod {
                 | Self::GetItem
                 | Self::PopItem
                 | Self::MoveToEnd
+                | Self::Slice
         )
     }
 
@@ -250,6 +299,15 @@ impl PyCollectionMethod {
                 | Self::Minus
                 | Self::GetItem
                 | Self::MoveToEnd
+                | Self::Less
+                | Self::AtMost
+                | Self::Greater
+                | Self::AtLeast
+                | Self::IsDisjoint
+                | Self::Union
+                | Self::Intersection
+                | Self::Difference
+                | Self::SymmetricDifference
         )
     }
 
@@ -278,6 +336,17 @@ impl PyCollectionMethod {
                 | Self::Plus
                 | Self::Minus
                 | Self::GetItem
+                | Self::Slice
+                | Self::Repeat
+                | Self::Less
+                | Self::AtMost
+                | Self::Greater
+                | Self::AtLeast
+                | Self::IsDisjoint
+                | Self::Union
+                | Self::Intersection
+                | Self::Difference
+                | Self::SymmetricDifference
         )
     }
 }

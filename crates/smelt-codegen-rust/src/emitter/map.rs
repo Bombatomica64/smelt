@@ -860,7 +860,11 @@ impl FunctionEmitter<'_> {
     /// `SmeltJsMap` already keep order under their own `remove`.
     pub(super) fn dict_remove_method(&self, dict_ty: TypeId, key_ty: TypeId) -> &'static str {
         if matches!(self.mir.types.get(dict_ty), Some(Type::Dict(_, _)))
-            && smelt_mir::shared_storage::dict_renders_as_index_map(&self.mir.types, key_ty)
+            && smelt_mir::shared_storage::dict_renders_as_index_map(
+                &self.mir.types,
+                &self.mir.symbols,
+                key_ty,
+            )
         {
             "shift_remove"
         } else {
