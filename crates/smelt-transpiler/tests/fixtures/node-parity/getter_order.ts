@@ -100,6 +100,16 @@ function viaLiteral(): string {
 const owner = new Meter();
 console.log(viaInterface(owner, owner), viaLiteral());
 
+// An interface whose property only a class computes.
+interface Steps { readonly step: number; }
+class Walker { taken = 0; get step(): number { this.taken += 1; ups += 1; return this.taken; } }
+function onlyClass(source: Steps, walker: Walker): string {
+  const around = three(walker.taken, source.step, walker.taken);
+  return `${around} ${ups + source.step + ups} ${[ups, source.step, ups].join()}`;
+}
+const walker = new Walker();
+console.log(onlyClass(walker, walker));
+
 // Two getters side by side need no copy of either.
 class Box {
   constructor(private side: number) {}
