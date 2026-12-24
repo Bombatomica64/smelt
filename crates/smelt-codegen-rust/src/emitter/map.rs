@@ -174,12 +174,21 @@ impl FunctionEmitter<'_> {
     ///
     /// A CLASS field is not one: its declaration defines the property on every
     /// instance (as `undefined` when nothing initializes it), so `"label" in
-    /// point` is `true` for `class Point { label?: string }`.
+    /// point` is `true` for `class Point { label?: string }`, unless the
+    /// program can delete it, when it is stored with its presence.
     fn optional_data_field_symbol(&self, ty: TypeId, key: &str) -> Option<Symbol> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };
-        // Only interface shapes are searched: a class is never one.
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            return crate::classes::effective_class_fields(self.mir, class)
+                .iter()
+                .map(|field| field.name)
+                .find(|field| {
+                    crate::presence_storage::is_presence_field(self.mir, *name, *field)
+                        && self.symbol_source_name(*field) == Ok(key)
+                });
+        }
         let fields = self
             .mir
             .interfaces

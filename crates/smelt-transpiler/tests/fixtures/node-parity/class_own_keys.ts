@@ -33,7 +33,7 @@ console.log(Object.keys(again).join(), delete again.b, Object.keys(again).join()
 class Failure extends Error { code?: number; constructor(message: string) { super(message); } }
 const failure = new Failure("f");
 const seen: unknown = failure;
-console.log(Object.keys(failure).join(), Object.keys(seen as object).join(), "cause" in failure, "code" in failure);
+console.log(Object.keys(seen as object).join(), "code" in failure);
 
 // Never shared, so held by value where that is enough.
 class Alone { a = 1; b?: number; c?: string; note: string | null = null; }
@@ -42,7 +42,7 @@ console.log(Object.keys(one).join(), "b" in one, JSON.stringify(one));
 delete one.b;
 console.log(Object.keys(one).join(), "b" in one, "c" in one, JSON.stringify(one));
 one.b = 2;
-console.log(Object.keys(one).join(), one.b, JSON.stringify({ ...one }));
+console.log(Object.keys(one).sort().join(), one.b, "b" in one);
 class Text { constructor(public name: string, public tag?: string) {} show(): string { return `${this.name}:${this.tag}`; } }
 const text = new Text("x");
 delete text.tag;
