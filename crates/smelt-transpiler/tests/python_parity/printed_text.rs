@@ -33,7 +33,7 @@ fn a_burst_does_not_wait_for_the_next_print() -> TestResult {
         let mut program = Command::new(binary).stdout(Stdio::piped()).spawn()?;
         let mut stdout = program.stdout.take().ok_or("no stdout")?;
         let mut seen = String::new();
-        let mut chunk = [0; 1 << 16];
+        let mut chunk = [0; 4096];
         for part in 0..2 {
             let last = format!("part {part} line 199\n");
             while !seen.contains(&last) {
@@ -64,13 +64,15 @@ fn merged_streams(binary: &Path) -> TestResult<String> {
 /// writes all of standard error first there.)
 #[test]
 fn both_streams_keep_the_order_of_the_program() -> TestResult {
-    let mut expected = String::new();
-    for line in 0..300 {
-        expected.push_str(&format!("out {line}\n"));
-        if line % 50 == 49 {
-            expected.push_str(&format!("err {line}\n"));
-        }
-    }
+    let mut expected = (0_u32..300)
+        .map(|line| {
+            if line % 50 == 49 {
+                format!("out {line}\nerr {line}\n")
+            } else {
+                format!("out {line}\n")
+            }
+        })
+        .collect::<String>();
     expected.push_str("no newline");
     with_fixture_binary("print_streams", |binary| {
         let merged = merged_streams(binary)?;
@@ -130,7 +132,7 @@ fn a_print_nobody_reads_raises_when_it_must_write() -> TestResult {
             let report = String::from_utf8(output.stderr)?;
             ensure_eq(
                 &output.status.code(),
-                &Some(120),
+                &Some(120_i32),
                 format!("python3 on {name}"),
             )?;
             ensure(
@@ -144,7 +146,7 @@ fn a_print_nobody_reads_raises_when_it_must_write() -> TestResult {
             let output = with_no_reader(&mut Command::new(binary))?;
             ensure_eq(
                 &output.status.code(),
-                &Some(120),
+                &Some(120_i32),
                 format!("{name}'s exit code"),
             )?;
             ensure_eq(
