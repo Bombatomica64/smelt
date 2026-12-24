@@ -793,9 +793,9 @@ fn collect_escaping_locals(blocks: &[BasicBlock], excluded: &mut HashSet<LocalId
     }
 }
 
-/// The locals of `body` given the length of a function, or of what is perhaps
-/// one, wherever it is held: a local, a field or an element. A function keeps its
-/// parameter count as an `f64`.
+/// The locals of `body` given the length of a function, or of what may be one,
+/// wherever it is held: a local, a field or an element. A function keeps its
+/// parameter count as an `f64`. A place whose type is not known may hold one.
 fn held_function_lengths(mir: &Mir, body: MirBody<'_>) -> LocalSet {
     body.blocks
         .iter()
@@ -819,7 +819,10 @@ fn held_function_lengths(mir: &Mir, body: MirBody<'_>) -> LocalSet {
             while let Some(Type::Optional(inner, _)) = ty {
                 ty = mir.types.get(*inner);
             }
-            matches!(ty, Some(Type::Function(_)))
+            ty.map_or_else(
+                || operand.place().is_some(),
+                |held| matches!(held, Type::Function(_)),
+            )
         })
         .map(|(dest, _)| dest)
         .collect()
@@ -2211,6 +2214,13 @@ mod tests {
              while (n > 0) { n = n - 1; s += 2; } return s; }\n\
              function listed(uses: Fn[]): number { let s = 0; \
              for (let i = 0; i < uses[0].length; i++) { s += 2; } return s; }\n\
+             interface Base { use: Fn }\n\
+             interface Derived extends Base { name: string }\n\
+             function inherited(box: Derived): number { let s = 0; \
+             for (let i = 0; i < box.use.length; i++) { s += 2; } return s; }\n\
+             function paired(pair: [Fn, string]): number { let s = 0; \
+             for (let i = 0; i < pair[0].length; i++) { s += 2; } return s; }\n\
+             console.log(inherited({ use: () => 1, name: \"n\" }), paired([() => 1, \"n\"]));\n\
              console.log(curried(() => 1), looped(() => 1), held({ use: () => 1 }));\n\
              console.log(heldLoop({ use: () => 1 }), heldDown(new Held(() => 1)), listed([() => 1]));\n",
         );
@@ -2221,6 +2231,8 @@ mod tests {
             "held_loop",
             "held_down",
             "listed",
+            "inherited",
+            "paired",
         ] {
             let header = format!("fn {name} ");
             let body = output
