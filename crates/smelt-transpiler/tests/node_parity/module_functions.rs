@@ -27,6 +27,20 @@ fn module_arrow_defaults() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: `toString` of a symbol is its text. Types: it answers
+/// a string.
+#[test]
+fn symbol_to_string() -> TestResult {
+    let program = verified_program("symbol_to_string", &[])?;
+    let text = generated_fn(&program, "p")?;
+    ensure(
+        text.lines()
+            .next()
+            .is_some_and(|signature| signature.contains("-> JsString")),
+        format!("`p` does not answer a string:\n{text}"),
+    )
+}
+
 /// Behaviour, against Node: a parameter whose default is a host object (`URL`,
 /// `Headers`, `Request`, a typed array) reads that default when the argument is
 /// omitted or `undefined`, in a function, an arrow and a method.
