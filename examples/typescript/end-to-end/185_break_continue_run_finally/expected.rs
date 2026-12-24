@@ -5192,9 +5192,7 @@ pub(crate) fn nested_try() -> () {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
     let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_6: bool;
     let mut smelt_pending_thrown_1: SmeltUnknown;
-    let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_10: SmeltList<JsString>;
     let mut _smelt_tmp_11: JsString;
@@ -5218,9 +5216,7 @@ pub(crate) fn nested_try() -> () {
     if !(_smelt_tmp_4) { break; }
     x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_6 = false;
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
-    _smelt_tmp_8 = false;
     _smelt_tmp_9 = x == 1.0;
     if _smelt_tmp_9 {
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5341,9 +5337,7 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
     let smelt_pending_thrown: SmeltUnknown;
-    let _smelt_tmp_2: bool;
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_2 = false;
     if fail {
     return JsString::from("outer catch");
     } else {

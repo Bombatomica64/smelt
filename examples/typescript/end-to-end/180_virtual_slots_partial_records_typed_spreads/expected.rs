@@ -6051,7 +6051,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let defaults: Options;
     let merged: Options;
     let replaced: Options;
-    let __smelt_spread: Options;
     let __smelt_spread_value: JsString;
     let copy: Options;
     let _smelt_tmp_18: f64;
@@ -6113,7 +6112,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
     replaced = _smelt_tmp_49;
     let _ = { println!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
-    __smelt_spread = defaults.clone();
     __smelt_spread_value = JsString::from("b");
     copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };
     let _ = { println!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
