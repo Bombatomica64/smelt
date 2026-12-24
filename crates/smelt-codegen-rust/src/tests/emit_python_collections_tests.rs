@@ -76,7 +76,7 @@ let name_keys: SmeltList<String> = Into::<SmeltList<_>>::into(names.keys().colle
 let coords: (SmeltPyInt, SmeltPyInt) = (SmeltPyInt::Small(1), SmeltPyInt::Small(2));
 let coord_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(vec![coords.clone().0.clone(), coords.clone().1.clone()]);
 let coord_set: SmeltPrimSet<SmeltPyInt> = SmeltPrimSet::from([coords.0.clone(), coords.1.clone()]);
-let _ = { println!("{} {} {} {}", SmeltPyRepr::py_repr(&copied_values), SmeltPyRepr::py_repr(&empty_values), SmeltPyRepr::py_repr(&empty_items), SmeltPyRepr::py_repr(&empty_names)); };
+let _ = { smelt_print(format_args!("{} {} {} {}\n", SmeltPyRepr::py_repr(&copied_values), SmeltPyRepr::py_repr(&empty_values), SmeltPyRepr::py_repr(&empty_items), SmeltPyRepr::py_repr(&empty_names))); };
 return;
 }"#
     );
