@@ -76,7 +76,7 @@ const EXACT_LIMIT: i64 = 1 << 53;
 
 /// What is known at a program point: one [`Zone`] per group of variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Facts {
+pub(in crate::opt) struct Facts {
     /// The zones, by group.
     zones: Vec<Zone>,
 }

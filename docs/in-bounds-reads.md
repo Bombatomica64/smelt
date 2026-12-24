@@ -7,9 +7,9 @@ loop proves the index in range, or `xs[0]` behind `if (xs.length > 0)`. The MIR 
 `.clone()` when the element is not a number or a `bool`.
 
 A store `xs[i] = v` is marked by the same rule. In JavaScript a store at `i === xs.length` appends, and one
-past it leaves a gap, so only a store to an element the list has is marked. Codegen does not use the mark of
-a store yet: it still writes the three-way form. What the mark already gives is that such a store keeps
-every length known, so reads after it are marked too.
+past it leaves a gap, so only a store to an element the list has is marked. Codegen writes such a store as
+`xs[i] = v`, and computes the value before it borrows the list, because the value may read or resize it.
+Such a store keeps every length known, so reads after it are marked too.
 
 | Concern | Where |
 | --- | --- |
@@ -45,7 +45,9 @@ every length known, so reads after it are marked too.
    constant itself: `xs[2]` needs `len >= 3`.
    Where `a >= 0`, `r = a % n` has `0 <= r <= a` and `r <= n - 1` if also `n >= 1`; `Math.floor(a / n)` has
    `0 <= r <= a` if also `n >= 1`; `a >> k` and `a >>> k` have `0 <= r <= a`. `r = a & m` has
-   `0 <= r <= t` for each operand `t >= 0`, whatever the other is. These are about the operators between
+   `0 <= r <= t` for each operand `t >= 0`, whatever the other is. For `r = Math.floor((a + b) / 2)`, `a - b <= g`
+   gives `r <= b + floor(g / 2)` and `r >= a + floor(-g / 2)`, so the middle of a binary search is between
+   its bounds. These are about the operators between
    `FixedInt`s, which `IntegerRange` leaves only where Rust's give JavaScript's result: a `NaN`, a `-0` or a
    fraction never gets there. A cast to `i32` is a copy where the value is known to be an int32.
    `Array(n)` has the length `n`; where a negative `n` does not throw, only if `n >= 0` is known.
@@ -77,7 +79,7 @@ They stay total, but the index needs no conversion: `xs.borrow().get(0)`.
 ## What is not covered (left total)
 
 Python bodies (a miss must still raise `IndexError`), generators, string reads, reads and
-stores with an unproven `number` (`i % xs.length`, which `IntegerRange` does not know to be an integer),
-`Math.floor((lo + hi) / 2)` between two bounds (half of a sum is not below either term by these rules), reads inside a fused dictionary update, and lists reached through a field
+stores with an unproven `number` (`i % xs.length` where no test says the list has an element: it may be `NaN`),
+`(lo + hi) >> 1` of a sum that may pass an int32 (JavaScript wraps it), reads inside a fused dictionary update, and lists reached through a field
 or a global. A sum of two variables keeps only what their bounds say at that point: a guard after
 `end = n - k` that first bounds `k` says nothing about `end`.

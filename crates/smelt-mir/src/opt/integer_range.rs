@@ -699,7 +699,7 @@ impl Prepared {
             .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
             .filter(|local| !excluded.contains(local))
             .collect();
-        let quotients = operations::read_beside_operands(body.blocks, body.locals, BinOp::Div);
+        let quotients = read_beside_operands(body.blocks, body.locals, BinOp::Div);
         let (candidates, definitions) =
             definition_closed_candidates(body.blocks, initial, &quotients);
         let user_bindings = candidates
