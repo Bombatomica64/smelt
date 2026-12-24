@@ -23,3 +23,18 @@ fn super_runs_the_property_of_the_class_above() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: under `from __future__ import annotations` a
+/// property has the type its function is annotated with: an optional union of
+/// classes, a dictionary of lists, an optional integer with a setter.
+///
+/// Type preservation: no property answers a class named after its annotation.
+#[test]
+fn a_property_has_its_annotated_type() -> TestResult {
+    let program = verified_program("property_types")?;
+    ensure(
+        program
+            .contains("fn __smelt_get_names(&self) -> SmeltRecord<String, SmeltList<SmeltPyInt>>"),
+        format!("`names` keeps its declared type:\n{program}"),
+    )
+}
