@@ -152,7 +152,7 @@ impl VolatileLocals {
                 };
                 let mut reads =
                     early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
-                reads.extend(discarded_getters(body, &getters));
+                reads.extend(discarded_getters(body, &krate.types, &getters));
                 (body.id, reads)
             })
             .collect();
@@ -591,17 +591,53 @@ struct Siblings<'a> {
     volatile: &'a HashSet<LocalId>,
 }
 
-/// The reads a statement of `body` makes for their effect alone, when they can
-/// run a getter (`level.value;`). No operation consumes the place.
+/// The reads whose value may go unused, when they can run a getter: a statement
+/// of its own (`level.value;`), and `!level.value` or `level.value === undefined`
+/// over an object, whose answer is known without it.
 fn discarded_getters<'a>(
     body: &'a Body,
+    types: &'a smelt_hir::TypeInterner,
     getters: &'a GetterReads<'_>,
 ) -> impl Iterator<Item = ExprId> + 'a {
-    body.stmts.iter().filter_map(|stmt| {
-        let Stmt::Expr(discarded) = stmt else {
-            return None;
+    let statements = body.stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::Expr(discarded) => Some(*discarded),
+        _ => None,
+    });
+    let is_object = |value: ExprId| {
+        usize::try_from(value.0)
+            .ok()
+            .and_then(|index| body.exprs.get(index))
+            .is_some_and(|expr| {
+                matches!(
+                    types.get(expr.ty),
+                    Some(
+                        Type::Class { .. }
+                            | Type::Function(_)
+                            | Type::List(_)
+                            | Type::Set(_)
+                            | Type::Dict(..)
+                            | Type::JsMap(..)
+                            | Type::Tuple(_)
+                    )
+                )
+            })
+    };
+    let tested = body.exprs.iter().flat_map(move |expr| {
+        let operands = match expr.kind {
+            ExprKind::UnaryOp {
+                op: smelt_hir::UnaryOp::Not,
+                operand,
+            } => [Some(operand), None],
+            ExprKind::BinOp { op, lhs, rhs } if op.is_equality() => [Some(lhs), Some(rhs)],
+            _ => [None, None],
         };
-        let mut read = *discarded;
+        operands
+            .into_iter()
+            .flatten()
+            .filter(move |operand| is_object(*operand))
+    });
+    statements.chain(tested).filter_map(|unused| {
+        let mut read = unused;
         while let Some(ExprKind::TypeAssert { value }) = expr_kind(body, read) {
             read = *value;
         }
