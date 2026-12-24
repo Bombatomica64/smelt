@@ -419,6 +419,7 @@ impl ModuleBuilder<'_> {
     /// emits the constructor-side assignment so later `this.value` reads have a
     /// concrete field in HIR/MIR and generated Rust.
     pub(in crate::lowering) fn emit_parameter_property_initializers(
+        &self,
         this_local: smelt_hir::LocalId,
         class_ty: smelt_hir::TypeId,
         parameter_properties: &[(
@@ -445,9 +446,10 @@ impl ModuleBuilder<'_> {
             });
             let value = body.push_expr(Expr {
                 kind: ExprKind::Local(*local),
-                ty: *ty,
+                ty: Self::local_ty(body, *local),
                 span: *span,
             });
+            let value = self.present_at_slot(value, Some(*ty), body);
             body.push_stmt(Stmt::Assign { target, value });
         }
     }
