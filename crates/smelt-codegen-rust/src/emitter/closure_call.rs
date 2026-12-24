@@ -216,17 +216,17 @@ impl FunctionEmitter<'_> {
     /// many arguments a call may omit (`b?` may be), so a read through a handle
     /// the emitter cannot trace to this closure (a record element, a list
     /// element, a parameter) fell back to the signature's `1`. Requirement:
-    /// every handle to the value reads the closure's own length; a closure
-    /// whose length the signature already implies records nothing.
+    /// every handle to the value reads the closure's own length. A closure
+    /// records nothing only when each of its parameters counts: `(a, b = 2) => ..`
+    /// has the Rust type of a two-parameter function and may be stored as one,
+    /// with no adapter between them.
     fn register_typed_function_length(
         &self,
         id: smelt_mir::ClosureId,
         dest_ty: TypeId,
         value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if !self.context.demand().has(Need::FunctionLengths)
-            || !self.context.demand().has(Need::Unknown)
-        {
+        if !self.context.demand().has(Need::FunctionLengths) {
             return Ok(value);
         }
         let Some(Type::Function(signature)) = self.mir.types.get(dest_ty) else {
@@ -267,7 +267,11 @@ impl FunctionEmitter<'_> {
                 )
                 .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))))
         });
-        if length == function_name::signature_length(signature) && !optional_tail {
+        let every_parameter_counts = fixed.is_some_and(|counted| counted.len() == length);
+        if every_parameter_counts
+            && length == function_name::signature_length(signature)
+            && !optional_tail
+        {
             return Ok(value);
         }
         let rendered = self.rendered_type(dest_ty)?.to_string();
@@ -448,7 +452,7 @@ impl FunctionEmitter<'_> {
                 Some(Type::Optional(inner, _)) => *inner,
                 _ => dest_ty,
             };
-            let callee_text = self.operand_expr(callee)?;
+            let callee_text = self.optional_callee_expr(callee)?;
             let rendered_args = self.indirect_call_args_expr(&function, args)?;
             let (raw_call, answer_ty) = if function.may_throw {
                 let raw_call = RustExpr::atom(format!(

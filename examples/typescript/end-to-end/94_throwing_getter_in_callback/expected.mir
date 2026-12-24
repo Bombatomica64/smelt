@@ -9,8 +9,7 @@ fn __smelt_get_first (FuncId(0)) -> String throws
     %4 temp: Unknown
     %5 temp: List<String>
   bb0:
-    %1 = len copy %0.field7
-    %2 = move %1 == 0.0
+    %2 = is_empty copy %0.field7
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = {"__smelt_error": "Error", "message": "registry is empty", "stack": undefined, "cause": undefined}

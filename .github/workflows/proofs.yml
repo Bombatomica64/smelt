@@ -17,6 +17,8 @@ on:
       - 'proofs/**'
       - 'crates/smelt-mir/src/opt/index_bounds/**'
       - 'crates/smelt-mir/src/opt/integer_range.rs'
+      - 'crates/smelt-codegen-rust/src/cycle_collection.rs'
+      - 'crates/smelt-codegen-rust/src/cycle_collection/**'
       - 'crates/smelt-mir/src/list_borrow.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32/**'

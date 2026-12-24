@@ -383,7 +383,7 @@ fn a_queue_stays_small() {
     let store = queue.store.borrow();
     let runs = match &store.entries.places {
         SmeltSlotPlaces::Far(moved) => moved.runs.len(),
-        SmeltSlotPlaces::Near { .. } => 0,
+        SmeltSlotPlaces::Plain | SmeltSlotPlaces::Near { .. } => 0,
     };
     assert_eq!(store.entries.len(), 100, "the queue holds the last hundred");
     assert!(

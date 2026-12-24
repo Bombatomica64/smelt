@@ -170,6 +170,7 @@ impl ModuleBuilder<'_> {
                             flags,
                             ty,
                             site,
+                            is_shared: false,
                         },
                     );
                 }

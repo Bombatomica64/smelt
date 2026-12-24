@@ -24,6 +24,13 @@ impl<K, V> Clone for SmeltRecord<K, V> {
 impl<K, V> serde::Serialize for SmeltRecord<K, V> where K: Eq + ::std::hash::Hash + Clone + serde::Serialize, V: serde::Serialize {
     //~ Serialize record entries in JavaScript insertion order.
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+// @smelt:if strays
+        if let Some(entries) = self.store.live_carried() {
+            let mut map = serde::Serializer::serialize_map(serializer, Some(entries.len()))?;
+            for (key, seen) in entries { match seen { Ok(value) => serde::ser::SerializeMap::serialize_entry(&mut map, &key, &value)?, Err(value) => serde::ser::SerializeMap::serialize_entry(&mut map, &key, &value)? } }
+            return serde::ser::SerializeMap::end(map);
+        }
+// @smelt:end
         /*@if live_views*/self.store.sync(); /*@end*/let store = self.store.borrow();
         let mut map = serde::Serializer::serialize_map(serializer, Some(store.len()))?;
         for entry in store.entries() { serde::ser::SerializeMap::serialize_entry(&mut map, &entry.key, &entry.value)?; }
@@ -183,9 +190,9 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     fn insert(&self, key: K, value: V) -> Option<V> { /*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
     fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if live_views*/self.store.sync(); /*@end*//*@if live_views*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
     fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/ }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
-    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
+    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
     fn clear(&self) { /*@if live_views*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default(); }
 // @smelt:if js_key_order
@@ -210,6 +217,9 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ The guard also hands the value back to the record a live view stands
     //~ for once the caller is done with it (`SmeltEntryMut`).
     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> SmeltEntryMut<'_, K, V> {
+// @smelt:if strays
+        self.store.check_kept_key(&key);
+// @smelt:end
         self.store.sync();
         let missing = !self.store.borrow().contains_key(&key);
         if missing { self.insert(key.clone(), default()); }
@@ -274,7 +284,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> PartialEq for S
     //~ Compared entry-by-entry and order-INSENSITIVELY, matching the `HashMap`
     //~ equality this replaces: JavaScript own-key order is observable through
     //~ enumeration, not through deep equality.
-    fn eq(&self, other: &Self) -> bool { /*@if live_views*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
+    fn eq(&self, other: &Self) -> bool { /*@if strays*/if let Some(equal) = self.smelt_kept_eq(other) { return equal; } /*@end*//*@if live_views*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: Eq> Eq for SmeltRecord<K, V> {}

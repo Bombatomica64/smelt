@@ -53,6 +53,15 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(item)?.delimited()
             )));
         }
+        // A Python value of no static type is a member when some value of the
+        // item type equals it (`1.0 in {1}`); one of another type is not.
+        if self.is_untyped_key_of(item, item_ty)? {
+            return Ok(RustExpr::atom(format!(
+                "{{ match {}.as_key() {{ Some(smelt_needle) => {}.contains(&smelt_needle), None => false }} }}",
+                self.operand_borrow_expr(item)?.tight(),
+                self.operand_borrow_expr(set)?.tight()
+            )));
+        }
         // `shared_reference_argument_expr` parenthesizes a coerced needle, so the
         // reference wraps the whole cast (`&(x as f64)`) rather than casting a
         // reference (`&x as f64`, an invalid `&i64 as f64`), and hands over the
@@ -74,6 +83,13 @@ impl FunctionEmitter<'_> {
                     .delimited()
             ))
         })
+    }
+
+    /// Whether `item` is a Python value of no static type looked up in a set
+    /// whose items have one.
+    fn is_untyped_key_of(&self, item: &Operand, item_ty: TypeId) -> Result<bool, EmitError> {
+        let needle_ty = self.operand_ty(item)?;
+        Ok(needle_ty != item_ty && matches!(self.mir.types.get(needle_ty), Some(Type::PyValue)))
     }
 
     /// Converts a set disjointness predicate to Rust text.
@@ -186,25 +202,32 @@ impl FunctionEmitter<'_> {
         // concrete value (e.g. a `number`) from an erased `Set<unknown>` erases
         // the key the same way `set_add_expr` erases inserted items; the set
         // stores `SmeltUnknown`, so the lookup key must be erased to match.
-        let item_text = self.shared_reference_argument_expr(item, *item_ty)?;
+        // Whether the item was there. A Python value of no static type is
+        // looked up as in `set_contains_expr`.
+        let removed = if self.is_untyped_key_of(item, *item_ty)? {
+            RustExpr::atom(format!(
+                "(match {}.as_key() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
+                self.operand_borrow_expr(item)?.tight(),
+                set_text.tight()
+            ))
+        } else {
+            let item_text = self.shared_reference_argument_expr(item, *item_ty)?;
+            set_text.postfix(format!(".remove({})", item_text.delimited()))
+        };
         match op {
             smelt_hir::SetRemoveOp::Delete => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
                     return Err(EmitError::new("set delete destination must be bool"));
                 }
-                Ok(set_text.postfix(format!(
-                    ".remove({item_text})",
-                    item_text = item_text.delimited()
-                )))
+                Ok(removed)
             }
             smelt_hir::SetRemoveOp::Discard => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
                     return Err(EmitError::new("set discard destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
-                    "{{ {set_text}.remove({item_text}); () }}",
-                    set_text = set_text.tight(),
-                    item_text = item_text.delimited()
+                    "{{ {removed}; () }}",
+                    removed = removed.tight()
                 )))
             }
             smelt_hir::SetRemoveOp::Remove => {
@@ -212,9 +235,8 @@ impl FunctionEmitter<'_> {
                     return Err(EmitError::new("set remove destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
-                    "{{ if !{set_text}.remove({item_text}) {{ panic!(\"set remove missing item\"); }} () }}",
-                    set_text = set_text.tight(),
-                    item_text = item_text.delimited()
+                    "{{ if !{removed} {{ panic!(\"set remove missing item\"); }} () }}",
+                    removed = removed.tight()
                 )))
             }
         }

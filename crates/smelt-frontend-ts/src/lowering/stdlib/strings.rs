@@ -8,8 +8,9 @@ use crate::lowering::{Literal, ModuleBuilder, Span, StringPadOp};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    BinOp, Body, ErasureReason, Expr, ExprKind, PrimitiveCastOp, StringAffixOp, StringCaseOp,
-    StringNormalizeForm, StringReplaceOp, StringSearchOp, StringTrimSide, TextCodeKind, Type,
+    BinOp, Body, ErasureReason, Expr, ExprKind, GlobalPatternMethod, PrimitiveCastOp,
+    StringAffixOp, StringCaseOp, StringNormalizeForm, StringReplaceOp, StringSearchOp,
+    StringTrimSide, TextCodeKind, Type,
 };
 
 /// The largest constant `repeat` count taken without a check: a result past
@@ -623,7 +624,8 @@ impl ModuleBuilder<'_> {
                 ));
             }
         }
-        let regex = self.argument(pattern_argument, body)?;
+        let held = self.argument(pattern_argument, body)?;
+        let regex = self.global_pattern(held, GlobalPatternMethod::MatchAll, body);
         // Each match is a concrete JavaScript match value (numbered groups,
         // `groups`, `index`, `input`). Typing the list element as the synthetic
         // match class lets consumer reads resolve to typed `SmeltMatch`
@@ -665,7 +667,13 @@ impl ModuleBuilder<'_> {
             ));
         };
         let haystack = self.expression(&member.object, body)?;
-        let pattern = self.argument(pattern_argument, body)?;
+        let held = self.argument(pattern_argument, body)?;
+        let pattern = match op {
+            StringReplaceOp::First => held,
+            StringReplaceOp::All => {
+                self.global_pattern(held, GlobalPatternMethod::ReplaceAll, body)
+            }
+        };
         let replacement = self.argument(replacement_argument, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         let pattern_ty = Self::expr_ty(body, pattern);
@@ -1787,6 +1795,7 @@ impl ModuleBuilder<'_> {
         limit: Option<smelt_hir::ExprId>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let separator = self.present_union_operand(separator, body);
         let haystack_ty = Self::expr_ty(body, haystack);
         let separator_ty = Self::expr_ty(body, separator);
         if !(self.is_string_compatible_type(haystack_ty)

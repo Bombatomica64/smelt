@@ -103,6 +103,7 @@
 
 use smelt_hir::{Type, TypeInterner, UnaryOp};
 
+use crate::flow_graph::blocks_into;
 use crate::{
     BasicBlock, BlockId, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
@@ -255,7 +256,10 @@ fn then_block_only_seeds_default(
     if !matches!(block.terminator, Some(Terminator::Goto(target)) if target == shape.join) {
         return false;
     }
-    if predecessors(function, shape.then_block) != vec![shape.guard] {
+    if !blocks_into(&function.blocks, shape.then_block)
+        .map(|from| from.id.index())
+        .eq([shape.guard])
+    {
         return false;
     }
     // Condition 6.
@@ -338,9 +342,8 @@ fn join_creates_entry(function: &MirFunction, shape: &GuardShape<'_>) -> bool {
     // A push that throws for a missing key becomes the inserting one, which is
     // only right when every path into it came through this guard.
     if absent.is_some()
-        && !predecessors(function, shape.join)
-            .iter()
-            .all(|from| *from == shape.guard || usize::try_from(shape.then_block.0) == Ok(*from))
+        && !blocks_into(&function.blocks, shape.join)
+            .all(|from| from.id.index() == shape.guard || from.id == shape.then_block)
     {
         return false;
     }
@@ -360,25 +363,7 @@ fn operand_reads_place(operand: &Operand, place: &Place) -> bool {
 
 /// The block with the given id, if the id is in range.
 fn block_at(function: &MirFunction, block: BlockId) -> Option<&BasicBlock> {
-    function
-        .blocks
-        .get(usize::try_from(block.0).unwrap_or(usize::MAX))
-}
-
-/// The indices of the blocks whose terminator names `target` as a successor.
-fn predecessors(function: &MirFunction, target: BlockId) -> Vec<usize> {
-    function
-        .blocks
-        .iter()
-        .enumerate()
-        .filter(|(_, block)| {
-            block
-                .terminator
-                .as_ref()
-                .is_some_and(|terminator| terminator.successors().contains(&target))
-        })
-        .map(|(index, _)| index)
-        .collect()
+    function.blocks.get(block.index())
 }
 
 /// Redirect the guard straight at the join and drop the two guard statements.

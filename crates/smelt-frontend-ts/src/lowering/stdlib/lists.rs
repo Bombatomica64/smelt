@@ -1288,6 +1288,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let item = self.argument(item_argument, body)?;
+        let item = self.inspected_value(body, item);
         if !self.array_item_type_compatible(Self::expr_ty(body, item), item_ty) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),

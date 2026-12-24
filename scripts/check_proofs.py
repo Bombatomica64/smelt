@@ -41,9 +41,11 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "int32")
+CASE_FILES = ("zones", "intervals", "calls", "int32", "cycles")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+COLLECTIONS = ("plain", "traced", "malformed")
+REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -135,6 +137,23 @@ class Variables:
         steps += [self.step(step) for step in entry.get("then", [])]
         return "(" + " ++ ".join(steps or ["[]"]) + ")"
 
+    def moves(self, entry):
+        """The same as moves, where a guard may leave its operands different."""
+        moves = [f"steps [ assume ({self.fact(fact)}) ]" for fact in entry["facts"]]
+        for step in entry.get("then", []):
+            if leaves_different(step):
+                left, _, right, _ = step["guard"]
+                moves.append(f"apart {self.operand(left)} {self.operand(right)}")
+            else:
+                moves.append(f"steps ({self.step(step)})")
+        return f"[ {', '.join(moves)} ]"
+
+
+def leaves_different(step):
+    """Whether `step` is the edge of a guard on which its operands differ."""
+    guard = step.get("guard")
+    return guard is not None and (guard[1], guard[3]) in (("!=", True), ("==", False))
+
 
 def render_zone(case):
     """The AnTT type of one case of zones.json."""
@@ -143,16 +162,19 @@ def render_zone(case):
         only_keys(case, ("name", "join", "query", "answer"))
         for path in case["join"]:
             only_keys(path, ("facts", "then"))
-        paths = [variables.path(path) for path in case["join"]]
+        entries = case["join"]
     else:
         only_keys(case, ("name", "facts", "then", "query", "answer"))
-        paths = [variables.path(case)]
+        entries = [case]
+    # What `!=` says depends on the point, so a case with one runs the walk that has it.
+    different = any(leaves_different(step) for entry in entries for step in entry.get("then", []))
+    paths = [variables.moves(entry) if different else variables.path(entry) for entry in entries]
     left, right, limit = case["query"]
     query = f"{variables.number(left)} {variables.number(right)} ({integer(limit)})"
     if case["answer"] not in ANSWERS:
         raise CaseError(f"unknown answer `{case['answer']}`")
     # The table's size is known only now that every name has been seen.
-    return (f"answer {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
+    return (f"{'walked' if different else 'answer'} {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
             f"≡ {case['answer']}")
 
 
@@ -168,6 +190,25 @@ def render_interval(case):
         call += f" [ {', '.join(thresholds)} ]" if thresholds else " []"
     only_keys(case, allowed)
     return f"{call} ≡ {interval(case['result'])}"
+
+
+def render_cycle(case):
+    """The AnTT type of one case of cycles.json."""
+    only_keys(case, ("name", "components", "edges", "type", "answer"))
+    if case["answer"] not in COLLECTIONS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    members = [(name, number) for number, names in enumerate(case["components"]) for name in names]
+    numbers = {name: index for index, (name, _) in enumerate(members)}
+    if len(numbers) != len(members):
+        raise CaseError("a type is in two components")
+    edges = [f"link {numbers[source]} {numbers[target]} {REFERENCES[when]}"
+             for source, target, when in case["edges"]]
+
+    def items(values):
+        return f"[ {', '.join(values)} ]" if values else "[]"
+
+    return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
+            f"{numbers[case['type']]} ≡ {case['answer']}")
 
 
 def positions(entry):
@@ -306,6 +347,10 @@ from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
+from smelt.Cycle use collection, link, malformed, plain, traced
+use smelt.Cycle
+from smelt.Differ use apart, steps, walked
+use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
@@ -319,16 +364,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Int32.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Cycle.runs Differ.runs Int32.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, int32s):
+def render(zones, intervals, calls, int32s, cycles):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
-             ("int32", int32s, render_int32))
+             ("int32", int32s, render_int32), ("cycle", cycles, render_cycle))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -345,6 +390,9 @@ def render(zones, intervals, calls, int32s):
     missing = set(ANSWERS) - {case["answer"] for case in zones}
     if missing:
         raise CaseError(f"no zone case expects {sorted(missing)}")
+    missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
+    if missing:
+        raise CaseError(f"no cycle case expects {sorted(missing)}")
     return "\n".join(text)
 
 

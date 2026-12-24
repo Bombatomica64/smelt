@@ -1171,6 +1171,12 @@ impl LoweringCtx<'_> {
         };
         // `enumerate(xs)` and `zip(xs, ys)` read their lists as the loop goes on.
         let source = self.loop_source(iter, pat, body_hir)?;
+        // The characters of a Python `str` are walked by byte offset.
+        if let (LoopSource::List { local: text, ty }, Some(character)) = (&source, &bound_item)
+            && self.krate.types.get(*ty) == Some(&smelt_hir::Type::PyStr)
+        {
+            return self.lower_text_walk(*text, character.local, body_hir, iter_span);
+        }
         // The counter is synthesized here and read only as the iterable's
         // index and against its length, so its type is unobservable to the
         // program. A Python body counts in `usize` (0, +1, `.len()`): a
@@ -1328,6 +1334,102 @@ impl LoweringCtx<'_> {
             });
         }
         self.terminate(Terminator::Goto(header))?;
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Lowers `for item in text` over the Python `str` held in `text`:
+    ///
+    /// ```text
+    /// at = 0; end = py_str_byte_len text
+    /// while at < end { ch = py_str_char_at text[at]; at = at + py_str_byte_len ch; item = ch; <body> }
+    /// ```
+    ///
+    /// The position is a byte offset, which Rust's strings index in one step;
+    /// a code point's number would have to be counted from the start each time.
+    /// It moves before the body runs, by the character read and not by `item`,
+    /// which the body may rebind, so `continue` needs no latch. The end is read
+    /// once: a `str` never changes, and `text` is a local the loop does not
+    /// write (`lower_for` holds the value otherwise).
+    fn lower_text_walk(
+        &mut self,
+        text: LocalId,
+        item: LocalId,
+        body_hir: smelt_hir::BlockId,
+        span: Span,
+    ) -> Result<(), LowerError> {
+        let (offset_ty, bool_ty) = (self.loop_usize_ty, self.loop_bool_ty);
+        let copy = |local: LocalId| Operand::Copy(Place::Local(local));
+        let at = self.push_temp(offset_ty, span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: at,
+            value: Rvalue::Use(Operand::Const(Constant::Int(0))),
+        });
+        let end = self.push_temp(offset_ty, span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: end,
+            value: Rvalue::PyStrByteLen { text: copy(text) },
+        });
+        let header = self.function.push_block(self.block()?.span);
+        self.terminate(Terminator::Goto(header))?;
+        self.switch_to(header);
+        let cond = self.push_temp(bool_ty, span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: cond,
+            value: Rvalue::Binary {
+                op: smelt_hir::BinOp::Lt,
+                lhs: copy(at),
+                rhs: copy(end),
+            },
+        });
+        let body_mir = self.function.push_block(self.hir_block(body_hir)?.span);
+        let after = self.function.push_block(self.block()?.span);
+        self.terminate(Terminator::Switch {
+            cond: copy(cond),
+            then_block: body_mir,
+            else_block: after,
+        })?;
+
+        self.switch_to(body_mir);
+        let text_ty = self.mir_local(text)?.ty;
+        let character = self.push_temp(text_ty, span);
+        let width = self.push_temp(offset_ty, span);
+        self.block_mut()?.statements.extend([
+            Statement::Assign {
+                dest: character,
+                value: Rvalue::PyStrCharAt {
+                    text: copy(text),
+                    byte: copy(at),
+                },
+            },
+            Statement::Assign {
+                dest: width,
+                value: Rvalue::PyStrByteLen {
+                    text: copy(character),
+                },
+            },
+            Statement::AssignPlace {
+                place: Place::Local(at),
+                value: Rvalue::Binary {
+                    op: smelt_hir::BinOp::Add,
+                    lhs: copy(at),
+                    rhs: copy(width),
+                },
+            },
+            Statement::Assign {
+                dest: item,
+                value: Rvalue::Use(copy(character)),
+            },
+        ]);
+        self.lower_loop_body(
+            body_hir,
+            LoopTargets {
+                break_target: after,
+                continue_target: header,
+                label: None,
+            },
+            header,
+        )?;
         self.switch_to(after);
         Ok(())
     }
