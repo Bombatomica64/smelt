@@ -465,7 +465,7 @@ impl FunctionEmitter<'_> {
             // same cell.
             return Ok(alias.map_or_else(
                 || source.clone(),
-                |alias| LocalBinding::SharedCapture(SharedCell::named(alias, cell.upgrade)),
+                |name| LocalBinding::SharedCapture(SharedCell::named(name, cell.upgrade)),
             ));
         }
         let name = alias.map_or_else(|| source.text(), |alias| Cow::Borrowed(alias.as_str()));
