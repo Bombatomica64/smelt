@@ -87,8 +87,9 @@ pub(crate) const fn constant_kind(constant: &Constant) -> Option<LooseKind> {
     match constant {
         Constant::Int(_) | Constant::Float(_) => Some(LooseKind::Number),
         Constant::BigInt(_) => Some(LooseKind::BigInt),
-        Constant::String(_) => Some(LooseKind::String),
+        Constant::String(_) | Constant::StringUnits(_) => Some(LooseKind::String),
         Constant::Bool(_) => Some(LooseKind::Bool),
+        Constant::Symbol(_) => Some(LooseKind::Symbol),
         _ => None,
     }
 }
