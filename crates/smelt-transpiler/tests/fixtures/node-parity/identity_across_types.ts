@@ -75,3 +75,16 @@ function base(k: Knot, t: Tight, l: Loop | undefined): void {
   console.log(k.self === t.owner, t.self === k.owner, l === t, t.both === l, l !== k.both, k.owner === t, [l].includes(t), [t, k].indexOf(tight));
 }
 base(tight, tight, tight.self); base(k, tight, tight.self); base(tight, tight, undefined);
+
+// `Object.is` tells the absences apart too, and its numbers are its own.
+function same(
+  n: number | null, u: number | undefined, e: number | null | undefined,
+  s: string | null, t: string | undefined, p: Point | null, d: Dot | undefined, q: Point | undefined,
+): void {
+  console.log(Object.is(n, u), Object.is(u, n), Object.is(n, e), Object.is(e, u), Object.is(e, e), !Object.is(n, u));
+  console.log(Object.is(s, t), Object.is(t, s), Object.is(p, d), Object.is(d, p), Object.is(p, q), Object.is(q, d));
+}
+same(null, undefined, null, null, undefined, null, undefined, undefined);
+same(0, -0, 0, "a", "a", point, dot, point);
+same(NaN, NaN, undefined, "a", "b", point, undefined, { x: 1 });
+same(-0, 0, -0, null, "a", null, dot, point);

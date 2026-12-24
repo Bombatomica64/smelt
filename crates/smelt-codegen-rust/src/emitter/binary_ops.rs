@@ -422,7 +422,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The equality of `op` between two erased operands, before its negation.
-    fn erased_equality_text(
+    pub(super) fn erased_equality_text(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
