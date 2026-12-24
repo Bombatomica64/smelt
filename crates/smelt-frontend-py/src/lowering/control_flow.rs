@@ -371,7 +371,7 @@ impl ModuleBuilder<'_> {
         })?;
         let target_ty = Self::expr_ty(body, target);
         let compound = match self.dynamic_arithmetic(op, true, target, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body),
+            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
             None => self.python_arithmetic(op, target, rhs, span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);

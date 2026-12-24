@@ -163,7 +163,9 @@ No third-party Python library is gated in CI. In the 2026-12-17 library-probes
 run, none of the six probed Python libraries (returns, result, more-itertools,
 funcy, toolz, cachetools) transpiles. Definition-time metaprogramming
 (metaclasses, decorators, dataclasses) is handled by build-time specialization,
-described in [`docs/metaprogramming.md`](docs/metaprogramming.md). Python and
+described in [`docs/metaprogramming.md`](docs/metaprogramming.md). The places
+where a generated program prints something else than CPython on purpose are
+listed in [`docs/python-differences.md`](docs/python-differences.md). Python and
 TypeScript modules can share one crate, but only for thin cases (a free
 function with primitive types); see
 [`blocker-logs/hono-crud-python-app.md`](blocker-logs/hono-crud-python-app.md)
@@ -368,29 +370,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.06% |
-| Lines | 85.73% |
-| Regions | 79.79% |
-| Branches | 75.10% |
+| Functions | 83.13% |
+| Lines | 85.80% |
+| Regions | 79.87% |
+| Branches | 75.20% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 93.12% | 88.98% | 78.41% |
-| `smelt-frontend-py` | 89.59% | 84.75% | 74.73% |
-| `smelt-frontend-ts` | 93.44% | 87.92% | 76.62% |
-| `smelt-hir` | 90.08% | 84.48% | 75.72% |
-| `smelt-mir` | 94.10% | 93.41% | 81.13% |
+| `smelt-codegen-rust` | 93.16% | 89.02% | 78.43% |
+| `smelt-frontend-py` | 89.79% | 85.03% | 75.04% |
+| `smelt-frontend-ts` | 93.44% | 87.95% | 76.68% |
+| `smelt-hir` | 90.08% | 84.50% | 75.86% |
+| `smelt-mir` | 94.08% | 93.45% | 81.18% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 86.49% | 94.62% | 82.26% |
 | `smelt-runtime` | 37.70% | 45.58% | 46.62% |
-| `smelt-specialize` | 71.88% | 79.66% | 61.95% |
+| `smelt-specialize` | 71.46% | 79.50% | 61.77% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 83.70% | 81.61% | 71.12% |
-| `smelt-ts-model` | 94.87% | 95.88% | 50.00% |
-| `smelt-ts-types` | 88.02% | 92.66% | 87.30% |
+| `smelt-ts-model` | 95.45% | 96.34% | 87.50% |
+| `smelt-ts-types` | 89.18% | 93.56% | 89.26% |
 <!-- COVERAGE:END -->
+
+
+
 
 
 
