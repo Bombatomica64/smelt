@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: f, ref: scratch/erased-cycles }
+          - { who: h, ref: scratch/instance-views }
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,29 +37,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/erased-cycles
+          ref: scratch/instance-views
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
           save-if: false
       - run: cargo test -p ${{ matrix.crate }} --lib --no-fail-fast
-  timing:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          for w in bin dl-878; do (cd scratch/timing/$w && CARGO_TARGET_DIR=$RUNNER_TEMP/$w cargo build --release -q 2>&1 | grep -E '^error' -A5 || true); done
-          N=$(grep -m1 '^name' scratch/timing/bin/Cargo.toml | cut -d'"' -f2)
-          ls $RUNNER_TEMP/bin/release
-          python3 scratch/timing/run.py $RUNNER_TEMP/bin/release/$N $RUNNER_TEMP/dl-878/release/$N leaf make tree
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/erased-cycles
+          ref: scratch/instance-views
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-lint
@@ -86,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: f, set: erased, shard: 0, of: 1 }
+          - { who: h, set: nv, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
