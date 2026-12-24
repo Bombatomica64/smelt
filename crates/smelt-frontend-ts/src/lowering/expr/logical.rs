@@ -563,6 +563,8 @@ impl ModuleBuilder<'_> {
             // absent exactly when both operands are. The precise type is the
             // fallback's own `Optional<X>`, not an erased value.
             fallback_ty
+        } else if let Some(strings) = strings {
+            strings
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown)
             || self.ctx.krate.types.get(fallback_ty) == Some(&Type::Unknown)
             || self.type_contains_unknown(ty)
@@ -588,8 +590,6 @@ impl ModuleBuilder<'_> {
                 }
             }
             self.union_of_types_or_unknown(arms)
-        } else if let Some(strings) = strings {
-            strings
         } else if self.is_string_compatible_type(ty) && self.is_string_compatible_type(fallback_ty)
         {
             self.either_type(ty, fallback_ty)

@@ -189,7 +189,7 @@ impl FunctionEmitter<'_> {
             Some(Type::PropKey) => Ok(RustExpr::atom(format!("({value_text}).as_string().is_none_or(|smelt_text| !smelt_text.is_empty())", value_text = value_text.delimited()))),
             Some(Type::Union(_))
                 if let Some(test) = self.concrete_union_truthy_text(
-                    &RustExpr::loose(format!("&({})", value_text.delimited())),
+                    &RustExpr::loose(format!("&({})", value_text.inspected().delimited())),
                     ty,
                 ) =>
             {

@@ -86,6 +86,26 @@ function generic<T>(on: boolean, value: T, fallback: string): void {
   show("on ? value : fallback", on ? value : fallback);
   show("on && value", on && value);
 }
+// A union tested as a condition, by each arm's own truth.
+function tested(on: boolean, id: number | string, mixed: number | string | Point): void {
+  if (on && id) console.log("on && id");
+  if (id && on) console.log("id && on");
+  if (on && mixed) console.log("on && mixed");
+  if (!on || id) console.log("!on || id");
+}
+// An operand TypeScript knows is a string, read through an overloaded method.
+class Headers2 {
+  constructor(private readonly held: Record<string, string>) {}
+  get(name: string): string | undefined;
+  get(): Record<string, string>;
+  get(name?: string): any { return name === undefined ? this.held : this.held[name]; }
+}
+function overloaded(on: boolean, headers: Headers2): void {
+  const origin = headers.get("origin") || "none"; show("origin", origin); show("origin length", origin.length);
+  show("absent", headers.get("absent") || "none"); show("empty", headers.get("empty") || "none");
+  show("absent ??", headers.get("absent") ?? "none"); show("on && origin", (on && headers.get("origin")) || "none");
+  show("on ? origin", on ? headers.get("absent") : "none");
+}
 // The source gives the result a type: nothing to widen where it fits.
 function asked(on: boolean, o: any): string { return (on && o.s) || "none"; }
 function askedNumber(on: boolean, o: any): number { return (on && o.i) || 7; }
@@ -98,5 +118,7 @@ for (const on of [true, false]) for (const n of samples) {
 for (const on of [true, false]) {
   typed(on, { name: "a" }, new Point(1), 5, new Point(2)); typed(on, { name: "a" }, new Point(1), "five", undefined); typed(on, { name: "a" }, new Point(1), 0, undefined);
   generic(on, 5, "f"); generic(on, 0, "f"); generic(on, true, "f"); generic<Point | null>(on, null, "f"); generic(on, new Point(3), "f"); generic(on, "g", "f");
+  for (const id of [5, 0, NaN, "s", ""]) tested(on, id, id); tested(on, 1, new Point(4));
+  overloaded(on, new Headers2({ origin: "here", empty: "" }));
   show("asked", asked(on, { s: "own" })); show("asked empty", asked(on, { s: "" })); show("asked number", askedNumber(on, { i: 4 }));
 }

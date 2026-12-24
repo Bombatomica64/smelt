@@ -400,6 +400,13 @@ impl FunctionEmitter<'_> {
         source_ty: TypeId,
         operand_expr: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
+        // A generated union at `bool` is its truthiness (`on && id` as a
+        // condition), and no `SmeltUnknown` for the extraction below to match.
+        if self.mir.types.get(target) == Some(&Type::Bool)
+            && self.concrete_union_members(source_ty).is_some()
+        {
+            return self.value_truthy_expr(operand_expr, source_ty);
+        }
         if matches!(
             self.mir.types.get(self.operand_ty(operand)?),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))

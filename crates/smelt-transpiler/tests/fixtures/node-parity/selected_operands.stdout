@@ -2223,6 +2223,25 @@ value || fallback: string g
 value ?? fallback: string g
 on ? value : fallback: string g
 on && value: string g
+on && id
+id && on
+on && mixed
+!on || id
+on && id
+id && on
+on && mixed
+!on || id
+on && id
+id && on
+on && mixed
+!on || id
+origin: string here
+origin length: number 4
+absent: string none
+empty: string none
+absent ??: string none
+on && origin: string here
+on ? origin: undefined undefined
 asked: string own
 asked empty: string none
 asked number: number 4
@@ -2295,6 +2314,19 @@ value || fallback: string g
 value ?? fallback: string g
 on ? value : fallback: string f
 on && value: boolean false
+!on || id
+!on || id
+!on || id
+!on || id
+!on || id
+!on || id
+origin: string here
+origin length: number 4
+absent: string none
+empty: string none
+absent ??: string none
+on && origin: string none
+on ? origin: string none
 asked: string none
 asked empty: string none
 asked number: number 7

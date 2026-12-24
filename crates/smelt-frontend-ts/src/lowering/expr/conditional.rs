@@ -462,6 +462,15 @@ impl ModuleBuilder<'_> {
         } else if matches!(self.ctx.krate.types.get(else_ty), Some(Type::Union(items)) if items.contains(&then_ty))
         {
             else_ty
+        } else if (self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
+            || self.ctx.krate.types.get(else_ty) == Some(&Type::Unknown))
+            && type_hint.is_none_or(|hint| self.ctx.krate.types.get(hint) != Some(&Type::Unknown))
+            && let Some(strings) =
+                self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
+        {
+            // Smelt holds an arm erased that the checker knows is a string
+            // (`c.req.header("origin") || ""`, an overloaded method).
+            strings
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
