@@ -106,7 +106,6 @@ fn main (FuncId(0)) -> None
     %38 = primitive_cast_string move %3
     %39 = move %37 + move %38
     %40 = move %39 + ":"
-    %41 = copy %4
     %42 = "[]"
     %43 = string_ends_with move %4, move %42
     %44 = move %40 + move %43
@@ -140,7 +139,6 @@ fn main (FuncId(0)) -> None
     %56 = call @console_log(move %55) -> bb10
   bb10:
     %7 = 0.0
-    %8 = copy %0
     %57 = form_data_entries copy %0
     %58 = 0
     goto bb11
@@ -152,7 +150,6 @@ fn main (FuncId(0)) -> None
     %9 = copy %57[copy %58]!inb
     %10 = tuple_index copy %9, 1
     %11 = tuple_index move %9, 0
-    %12 = copy %0
     %63 = form_data_has copy %0, move %11
     switch move %63 ? bb15 : bb16
   bb13:
@@ -168,7 +165,6 @@ fn main (FuncId(0)) -> None
   bb17:
     %13 = {"x": 1.0, "y": 2.0}
     %14 = []
-    %15 = copy %13
     %68 = collection_next set=false copy %13
     goto bb18
   bb18:
@@ -191,7 +187,6 @@ fn main (FuncId(0)) -> None
     %77 = call @console_log(move %76) -> bb22
   bb22:
     %19 = 0.0
-    %20 = copy %13
     %78 = collection_next set=false copy %13
     goto bb23
   bb23:
@@ -201,7 +196,6 @@ fn main (FuncId(0)) -> None
     %21 = collection_at entries set=false copy %13[copy %78]
     %22 = tuple_index copy %21, 1
     %23 = tuple_index move %21, 0
-    %24 = copy %13
     %19 = len copy %13
     goto bb25
   bb25:

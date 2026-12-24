@@ -166,24 +166,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -311,21 +310,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -766,6 +759,7 @@ pub struct SmeltSlots<T> {
 /// The position each slot of a `SmeltSlots` holds.
 #[derive(Clone)]
 enum SmeltSlotPlaces<T> {
+    Plain,
     Near { first: usize, kept: u64 },
     Far(Box<SmeltMovedSlots<T>>),
 }
@@ -827,10 +821,11 @@ impl<T> SmeltSlotPlaces<T> {
         Self::Near { first: first + leading as usize, kept: if kept & kept.wrapping_add(1) == 0 { 0 } else { kept } }
     }
     #[inline]
-    fn end(&self, count: usize) -> usize { match self { Self::Near { first, kept: 0 } => first + count, Self::Near { first, kept } => first + smelt_top_slot(*kept), Self::Far(moved) => moved.end } }
-    fn position(&self, slot: usize) -> usize { match self { Self::Near { first, kept: 0 } => first + slot, Self::Near { first, kept } => first + smelt_slot_bit(*kept, slot), Self::Far(moved) => moved.position(slot) } }
+    fn end(&self, count: usize) -> usize { match self { Self::Plain => count, Self::Near { first, kept: 0 } => first + count, Self::Near { first, kept } => first + smelt_top_slot(*kept), Self::Far(moved) => moved.end } }
+    fn position(&self, slot: usize) -> usize { match self { Self::Plain => slot, Self::Near { first, kept: 0 } => first + slot, Self::Near { first, kept } => first + smelt_slot_bit(*kept, slot), Self::Far(moved) => moved.position(slot) } }
     fn forget(&mut self, slot: usize, count: usize) {
         if let Self::Far(moved) = self && slot + 1 == count { moved.truncate(slot); return; }
+        if matches!(self, Self::Plain) { *self = Self::Near { first: 0, kept: 0 }; }
         let left = match &*self {
             Self::Near { first, kept } if *kept != 0 || count < 64 => {
                 let kept = if *kept == 0 { smelt_dense_slots(count) } else { *kept };
@@ -849,16 +844,16 @@ impl<T> SmeltSlotPlaces<T> {
         *self = left;
     }
     fn far(&mut self, count: usize) -> &mut SmeltMovedSlots<T> {
-        if let Self::Near { .. } = self {
+        if !matches!(self, Self::Far(_)) {
             let runs = SmeltMovedSlots::<T>::runs_of((0..count).map(|slot| self.position(slot)));
             *self = Self::Far(Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs, end: self.end(count) }));
         }
-        match self { Self::Far(moved) => moved, Self::Near { .. } => unreachable!("the places were just written as runs") }
+        match self { Self::Far(moved) => moved, Self::Plain | Self::Near { .. } => unreachable!("the places were just written as runs") }
     }
 }
 
 impl<T> SmeltSlots<T> {
-    const fn new() -> Self { Self { values: Vec::new(), places: SmeltSlotPlaces::Near { first: 0, kept: 0 } } }
+    const fn new() -> Self { Self { values: Vec::new(), places: SmeltSlotPlaces::Plain } }
     fn with_capacity(capacity: usize) -> Self { Self { values: Vec::with_capacity(capacity), ..Self::new() } }
     #[inline]
     fn holed(&self) -> Option<&SmeltMovedSlots<T>> { match &self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => Some(moved), _ => None } }
@@ -880,7 +875,7 @@ impl<T> SmeltSlots<T> {
     #[inline]
     fn iter(&self) -> impl Iterator<Item = &T> { self.values.iter().chain(self.holed().into_iter().flat_map(|moved| moved.holed.iter().flatten())) }
     fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        let holed = match &mut self.places { SmeltSlotPlaces::Far(moved) => Some(moved.holed.iter_mut().flatten()), SmeltSlotPlaces::Near { .. } => None };
+        let holed = match &mut self.places { SmeltSlotPlaces::Far(moved) => Some(moved.holed.iter_mut().flatten()), SmeltSlotPlaces::Plain | SmeltSlotPlaces::Near { .. } => None };
         self.values.iter_mut().chain(holed.into_iter().flatten())
     }
     fn collect_with<R>(&self, read: impl FnMut(&T) -> R) -> Vec<R> { match self.holed() { None => self.values.iter().map(read).collect(), Some(moved) => moved.holed.iter().flatten().map(read).collect() } }
@@ -892,7 +887,7 @@ impl<T> SmeltSlots<T> {
     #[inline]
     fn push(&mut self, value: T) {
         match &mut self.places {
-            SmeltSlotPlaces::Near { kept: 0, .. } => self.values.push(value),
+            SmeltSlotPlaces::Plain | SmeltSlotPlaces::Near { kept: 0, .. } => self.values.push(value),
             SmeltSlotPlaces::Near { kept, .. } if *kept >> 63 == 0 => { *kept |= 2 << smelt_top_slot(*kept); self.values.push(value); }
             _ => self.push_far(value),
         }
@@ -952,6 +947,7 @@ impl<T> SmeltSlots<T> {
     #[inline]
     fn next_position(&self, from: usize) -> usize {
         match &self.places {
+            SmeltSlotPlaces::Plain => if from < self.values.len() { from } else { usize::MAX },
             SmeltSlotPlaces::Near { first, kept: 0 } => { let position = from.max(*first); if position - first < self.values.len() { position } else { usize::MAX } }
             SmeltSlotPlaces::Near { first, kept } => {
                 let from = from.saturating_sub(*first).min(smelt_top_slot(*kept));
@@ -974,6 +970,7 @@ impl<T> SmeltSlots<T> {
     #[inline]
     fn at(&self, position: usize) -> Option<&T> {
         match &self.places {
+            SmeltSlotPlaces::Plain => self.values.get(position),
             SmeltSlotPlaces::Near { first, kept: 0 } => self.values.get(position.checked_sub(*first)?),
             SmeltSlotPlaces::Near { first, kept } => self.values.get((kept & !(u64::MAX << position.checked_sub(*first).filter(|bit| *bit < 64)?)).count_ones() as usize),
             SmeltSlotPlaces::Far(moved) => self.far_value(moved, position),
@@ -1074,6 +1071,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -1111,51 +1139,51 @@ fn main() {
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(JsString::from(".\\+*[^]$()").code_point_strings());
     let reg_exp_meta_chars: SmeltPrimSet<JsString> = _smelt_tmp_6.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     let _smelt_tmp_8: f64 = reg_exp_meta_chars.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     _smelt_tmp_10 = reg_exp_meta_chars.contains(&JsString::from("*"));
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = reg_exp_meta_chars.contains(&JsString::from("$"));
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     _smelt_tmp_14 = reg_exp_meta_chars.contains(&JsString::from("("));
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = reg_exp_meta_chars.contains(&JsString::from("a"));
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(reg_exp_meta_chars.into_iter().collect::<Vec<_>>());
     _smelt_tmp_19 = JsString::join(_smelt_tmp_18.borrow().iter(), &JsString::new());
-    let _ = { println!("{}", _smelt_tmp_19); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(JsString::from("aabbcc").code_point_strings());
     repeated = _smelt_tmp_21.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     _smelt_tmp_23 = repeated.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_23)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     _smelt_tmp_25 = Into::<SmeltList<_>>::into(repeated.iter().collect::<Vec<_>>());
     _smelt_tmp_26 = JsString::join(_smelt_tmp_25.borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = repeated.contains(&JsString::from("d"));
-    let _ = { println!("{}", _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     from_array = SmeltPrimSet::from([JsString::from("c"), JsString::from("a"), JsString::from("b"), JsString::from("a")]);
     _smelt_tmp_31 = from_array.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_31)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_31))); };
     _smelt_tmp_33 = Into::<SmeltList<_>>::into(from_array.iter().collect::<Vec<_>>());
     _smelt_tmp_34 = JsString::join(_smelt_tmp_33.borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{}", _smelt_tmp_34); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     copied = from_array.fresh_copy();
     _smelt_tmp_37 = copied.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_37)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_37))); };
     _smelt_tmp_39 = Into::<SmeltList<_>>::into(copied.into_iter().collect::<Vec<_>>());
     _smelt_tmp_40 = JsString::join(_smelt_tmp_39.borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{}", _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40)); };
     _smelt_tmp_42 = Into::<SmeltList<_>>::into(JsString::from("hello").code_point_strings());
     direct = _smelt_tmp_42.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     _smelt_tmp_44 = Into::<SmeltList<_>>::into(JsString::from("hello").code_point_strings());
     via_spread = _smelt_tmp_44.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     _smelt_tmp_46 = Into::<SmeltList<_>>::into(direct.iter().collect::<Vec<_>>());
     _smelt_tmp_47 = JsString::join(_smelt_tmp_46.borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{}", _smelt_tmp_47); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_47)); };
     _smelt_tmp_49 = Into::<SmeltList<_>>::into(direct.into_iter().collect::<Vec<_>>());
     _smelt_tmp_50 = JsString::join(_smelt_tmp_49.borrow().iter(), &JsString::from("|"));
     _smelt_tmp_51 = Into::<SmeltList<_>>::into(via_spread.into_iter().collect::<Vec<_>>());
     _smelt_tmp_52 = JsString::join(_smelt_tmp_51.borrow().iter(), &JsString::from("|"));
     _smelt_tmp_53 = _smelt_tmp_50 == _smelt_tmp_52;
-    let _ = { println!("{}", _smelt_tmp_53); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     return;
 }

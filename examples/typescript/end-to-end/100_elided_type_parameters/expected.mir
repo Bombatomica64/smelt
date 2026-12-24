@@ -76,7 +76,6 @@ fn carried (FuncId(7)) -> Carried
     %1 temp: Cell<Carried>
     %2 temp: Carried
   bb0:
-    %1 = copy %0.field17
     %2 = call fn5(copy %0.field17) -> bb1
   bb1:
     return move %2
@@ -143,7 +142,6 @@ fn main (FuncId(8)) -> None
     %19 = move %18 + 1.0
     %20 = call @console_log(move %19) -> bb13
   bb13:
-    %21 = copy %3.field18
     %22 = call fn1(copy %3.field18) -> bb14
   bb14:
     %23 = call @console_log(move %22) -> bb15

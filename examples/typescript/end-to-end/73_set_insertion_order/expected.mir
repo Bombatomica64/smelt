@@ -69,7 +69,6 @@ fn main (FuncId(0)) -> None
     %14 = call @console_log(move %13) -> bb1
   bb1:
     %1 = []
-    %2 = copy %0
     %16 = collection_next set=true copy %0
     goto bb2
   bb2:
@@ -138,7 +137,6 @@ fn main (FuncId(0)) -> None
     %53 = string_join move %52, "|"
     %54 = call @console_log(move %53) -> bb18
   bb18:
-    %9 = copy %0
     %55 = copy %0 == copy %0
     %56 = call @console_log(move %55) -> bb19
   bb19:
