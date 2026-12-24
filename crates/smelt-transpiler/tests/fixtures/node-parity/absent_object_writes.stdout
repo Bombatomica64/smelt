@@ -1,0 +1,17 @@
+write TypeError value
+key TypeError key,value
+add TypeError 
+replace TypeError value
+try TypeError value
+write TypeError value
+key TypeError key,value
+add TypeError 
+replace TypeError value
+try TypeError value
+write new value
+key keyed key,value
+add 3 value
+replace other value
+try tried value
+tried other
+TypeError TypeError true undefined

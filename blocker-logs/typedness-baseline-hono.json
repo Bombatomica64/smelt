@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13652,
+      "concrete": 13651,
       "generic": 315,
-      "erased": 4013
+      "erased": 4007
     },
     "reads": {
       "concrete": 2173,
@@ -678,7 +678,7 @@
       "values": {
         "concrete": 12,
         "generic": 0,
-        "erased": 25
+        "erased": 23
       },
       "reads": {
         "concrete": 1,
@@ -712,7 +712,7 @@
       "values": {
         "concrete": 188,
         "generic": 24,
-        "erased": 60
+        "erased": 56
       },
       "reads": {
         "concrete": 47,
@@ -744,7 +744,7 @@
     },
     "src/router/reg-exp-router/router.ts": {
       "values": {
-        "concrete": 159,
+        "concrete": 158,
         "generic": 75,
         "erased": 33
       },

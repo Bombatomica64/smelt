@@ -439,13 +439,15 @@ impl ModuleBuilder<'_> {
     /// `C(args)` for the user exception class `class_name`: an ordinary
     /// construction, whose constructor first takes the positional arguments
     /// packed when the class keeps them as `args` (each evaluated once).
+    /// `call` is `None` for a class raised without a call.
     fn user_exception_new(
         &mut self,
         class_name: &str,
-        call_args: &[Expr],
+        call: Option<&ruff_python_ast::ExprCall>,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let call_args = call.map_or(&[][..], |written| &written.arguments.args);
         let Some(&item_id) = self.items.get(class_name) else {
             return Err(if self.failed_definitions.contains(class_name) {
                 SmeltError::cascade(span, class_name)
@@ -460,6 +462,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, format!("abstract class '{class_name}' cannot be constructed")));
         }
         let class_sym = class.name;
+        let init = MemberCallee { item: class.constructor, label: &format!("class '{class_name}'"), is_bound: true };
         let class_ty = self.intern_type(Type::Class { name: class_sym, args: vec![] });
         let constructor = self
             .exception_constructors
@@ -467,11 +470,15 @@ impl ModuleBuilder<'_> {
             .copied()
             .unwrap_or(ExceptionConstructor { keeps_args: true, has_init: false });
         if !constructor.keeps_args {
-            let args = call_args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+            let args = call.map_or_else(|| Ok(Vec::new()), |written| self.member_call_args(written, init, body))?;
             return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
         }
         let args_ty = self.py_exception_args_type();
+        let keyword_call = call.filter(|written| !written.arguments.keywords.is_empty());
         if !constructor.has_init {
+            if keyword_call.is_some() {
+                return Err(SmeltError::unsupported(span, format!("{} takes no keyword arguments", init.label)));
+            }
             let values = self.exception_args_values(call_args, body)?;
             let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: values }, ty: args_ty, span });
             return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![packed], type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
@@ -481,6 +488,8 @@ impl ModuleBuilder<'_> {
         let block = body.push_block(span);
         let mut packed_reads = Vec::with_capacity(call_args.len());
         let mut passed = Vec::with_capacity(call_args.len());
+        // `args` keeps the positional arguments only; `__init__` takes them all.
+        let mut by_parameter = keyword_call.map(|written| self.member_call_args(written, init, body)).transpose()?.unwrap_or_default().into_iter();
         for arg in call_args {
             if matches!(arg, Expr::Starred(_)) {
                 return Err(SmeltError::unsupported(
@@ -488,7 +497,10 @@ impl ModuleBuilder<'_> {
                     "a starred exception constructor argument is not supported",
                 ));
             }
-            let value = self.expression(arg, body)?;
+            let value = match by_parameter.next() {
+                Some(value) => value,
+                None => self.expression(arg, body)?,
+            };
             self.require_exception_arg_text(value, arg.range(), body)?;
             let ty = Self::expr_ty(body, value);
             let index = usize::try_from(value.0).unwrap_or(usize::MAX);
@@ -507,6 +519,7 @@ impl ModuleBuilder<'_> {
         let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: packed_reads }, ty: args_ty, span });
         let mut args = vec![packed];
         args.extend(passed);
+        args.extend(by_parameter);
         let constructed = body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span });
         let block_index = usize::try_from(block.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[block_index].tail = Some(constructed);
@@ -683,22 +696,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// An instance of the exception class whose chain is `chain`, built from
-    /// the positional arguments `args`: a builtin exception's
-    /// `SmeltPyException`, or for a user exception class an ordinary
-    /// construction raised through `PyExceptionFromInstance`.
+    /// the arguments of `call` (`None` for a class raised without one): a
+    /// builtin exception's `SmeltPyException`, or for a user exception class an
+    /// ordinary construction raised through `PyExceptionFromInstance`.
     fn exception_new_expr(
         &mut self,
         chain: &[String],
-        args: &[Expr],
+        call: Option<&ruff_python_ast::ExprCall>,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(class) = chain.first()
             && self.exception_classes.contains_key(class)
         {
-            return self.user_exception_new(&class.clone(), args, span, body);
+            return self.user_exception_new(&class.clone(), call, span, body);
         }
-        let lowered = self.exception_args_values(args, body)?;
+        if call.is_some_and(|written| !written.arguments.keywords.is_empty()) {
+            return Err(SmeltError::unsupported(span, "keyword arguments to a builtin exception's constructor are not supported"));
+        }
+        let lowered = self.exception_args_values(call.map_or(&[][..], |written| &written.arguments.args), body)?;
         let classes = chain.iter().map(|class| self.intern_name(class)).collect();
         let ty = self.py_exception_type();
         Ok(body.push_expr(HirExpr {
@@ -720,13 +736,7 @@ impl ModuleBuilder<'_> {
         let Some(chain) = self.exception_class_chain(name.id.as_str()) else {
             return Ok(None);
         };
-        if !call.arguments.keywords.is_empty() {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "keyword arguments to an exception constructor are not supported",
-            ));
-        }
-        self.exception_new_expr(&chain, &call.arguments.args, self.span(call.range()), body)
+        self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)
             .map(Some)
     }
 
@@ -770,7 +780,7 @@ impl ModuleBuilder<'_> {
                 body.push_expr(HirExpr { kind: ExprKind::Local(caught), ty, span })
             }
             Some(Expr::Name(name)) if let Some(chain) = self.exception_class_chain(name.id.as_str()) => {
-                let value = self.exception_new_expr(&chain, &[], span, body)?;
+                let value = self.exception_new_expr(&chain, None, span, body)?;
                 self.raised_exception(value, span, body)
                     .ok_or_else(|| SmeltError::unsupported(span, "`raise` needs an exception class or instance"))?
             }

@@ -167,3 +167,21 @@ fn only_an_undeclared_object_type_is_guarded() {
         assert_eq!(guarded(&mir).len(), expected, "{ty}");
     }
 }
+
+/// A typed property that a wider view writes is guarded: the statement when it can
+/// be a call, a check before it when it cannot, and neither outside a `try`.
+#[test]
+fn a_typed_read_that_can_throw_is_guarded() {
+    let types = "interface Own { v: number }\ninterface Wide { v: number | string }\n\
+        function set(o: Wide): void { o.v = 'a'; }\n";
+    let source = |body: &str| lower_source(&format!("{types}function f(o: Own) {{\n{body}\n}}\n"));
+    let whole = source("try { const n = o.v + 1; return n; } catch { return 0; }");
+    assert!(matches!(guarded(&whole)[..], [Rvalue::Binary { .. }]));
+    let checked = source("try { return o.v; } catch { return 0; }");
+    assert!(matches!(
+        guarded(&checked)[..],
+        [Rvalue::PropertyReadCheck { read }] if is_read(&Rvalue::Use(read.clone()))
+    ));
+    assert_eq!(erased_temps(&checked), 0);
+    assert_eq!(guarded(&source("return o.v;")).len(), 0);
+}
