@@ -242,6 +242,9 @@ pub(crate) struct SettledLinks {
     pub(crate) elements: HashSet<String>,
     /// The typed elements some list is linked at with an erased view.
     pub(crate) erased: HashSet<TypeId>,
+    /// The typed elements a list read out of an erased value is linked at with
+    /// the array it was read from (`crate::list_narrows`).
+    pub(crate) narrowed: HashSet<TypeId>,
     /// The typed elements two lists are linked at, each pair once.
     pub(crate) typed: HashSet<(TypeId, TypeId)>,
     /// Who else holds each list the program hands on.
@@ -279,6 +282,7 @@ pub(crate) fn settle(
         functions: HashSet::new(),
         elements: HashSet::new(),
         erased: HashSet::new(),
+        narrowed: HashSet::new(),
         typed: HashSet::new(),
         holders: ListHolders::of(mir, context),
     };
@@ -286,18 +290,13 @@ pub(crate) fn settle(
         return Ok(settled);
     };
     let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
-    for (from, to) in typed_pairs(mir, &settled.holders) {
-        if let Some(types) = emitter.linked_element_types(from, to)? {
-            settled.links |= emitter.reads_erased_arm(from)? || emitter.reads_erased_arm(to)?;
-            settled.elements.extend(types);
-            settled.typed.insert(if from.0 < to.0 {
-                (from, to)
-            } else {
-                (to, from)
-            });
-        }
-    }
-    for element in elements_at_erased_slots(mir, context, calls)? {
+    settled.narrowed = crate::list_narrows::written_elements(mir, context)
+        .into_iter()
+        .filter(|element| emitter.links_element(*element) && emitter.list_erases_live(*element))
+        .collect();
+    let mut elements = elements_at_erased_slots(mir, context, calls)?;
+    elements.extend(&settled.narrowed);
+    for element in elements {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
         if crate::emitter::record_coercion::type_round_trips_with(mir, context, element, &functions)
@@ -306,6 +305,24 @@ pub(crate) fn settle(
             settled.elements.extend(emitter.erased_link_types(element)?);
             settled.erased.insert(element);
             settled.functions.extend(functions);
+        } else {
+            settled.narrowed.remove(&element);
+        }
+    }
+    // A list handed to a callee that only reads it is linked too once lists of
+    // its element are: another view may hold what this one cannot, and the
+    // callee's may be able to.
+    loop {
+        let grouped = settled.elements.len();
+        for (from, to) in typed_pairs(mir, &settled.holders, |item| emitter.is_grouped(&settled.elements, item))? {
+            if let Some(types) = emitter.linked_element_types(from, to)? {
+                settled.links |= emitter.reads_erased_arm(from)? || emitter.reads_erased_arm(to)?;
+                settled.elements.extend(types);
+                settled.typed.insert(if from.0 < to.0 { (from, to) } else { (to, from) });
+            }
+        }
+        if settled.elements.len() == grouped {
+            break;
         }
     }
     Ok(settled)
@@ -313,25 +330,40 @@ pub(crate) fn settle(
 
 /// The element types of every list some value flow of the program hands to a
 /// list slot of another element type, at any depth of the two types, where
-/// someone else may hold the list.
-fn typed_pairs(mir: &Mir, holders: &ListHolders) -> HashSet<(TypeId, TypeId)> {
+/// someone else may hold the list, or lists of its element are `grouped`.
+fn typed_pairs(
+    mir: &Mir,
+    holders: &ListHolders,
+    grouped: impl Fn(TypeId) -> Result<bool, EmitError>,
+) -> Result<HashSet<(TypeId, TypeId)>, EmitError> {
+    let mut failed = None;
     let mut found = HashSet::new();
     let mut seen = HashSet::new();
     crate::classify::for_each_typed_flow(mir, true, |body, operand, source, slot| {
         let (source, slot) = (present(mir, source), present(mir, slot));
         // A converted list needs no link, and the lists inside it still do.
         let pair = match (mir.types.get(source), mir.types.get(slot)) {
-            (Some(Type::List(from)), Some(Type::List(to)))
-                if holders.at(Some(body), operand, slot) != Holders::Shared =>
-            {
-                (*from, *to)
+            (Some(Type::List(from)), Some(Type::List(to))) => {
+                let shared = match holders.at(Some(body), operand, slot) {
+                    Holders::Shared => Ok(true),
+                    Holders::ReadOnly => grouped(*from),
+                    Holders::Moved => Ok(false),
+                };
+                match shared {
+                    Ok(true) => (source, slot),
+                    Ok(false) => (*from, *to),
+                    Err(error) => {
+                        failed.get_or_insert(error);
+                        return;
+                    }
+                }
             }
             _ => (source, slot),
         };
         let records = crate::classify::DeclaredRecords(mir);
         smelt_mir::value_flow::list_element_pairs(mir, &records, pair, &mut seen, &mut found);
     });
-    found
+    failed.map_or(Ok(found), Err)
 }
 
 /// The function types a value of type `ty` holds in its own representation: a
@@ -385,6 +417,24 @@ pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustEx
         expected = expected.escape_default(),
         list = list.tight(),
         element = element.delimited()
+    ))
+}
+
+/// The erased-element list `list` at a typed element, linked to it: `element`
+/// converts one `smelt_value` there and `erase` one back, and `expected` is the
+/// element's JavaScript kind.
+pub(crate) fn narrowed_list_expr(
+    list: &RustExpr,
+    expected: &str,
+    element: &RustExpr,
+    erase: &RustExpr,
+) -> RustExpr {
+    RustExpr::atom(format!(
+        "smelt_list_narrowed({list}, \"{expected}\", |smelt_value| {element}, |smelt_value| {erase})",
+        list = list.delimited(),
+        expected = expected.escape_default(),
+        element = element.delimited(),
+        erase = erase.delimited()
     ))
 }
 

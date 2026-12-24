@@ -543,7 +543,7 @@ impl FunctionEmitter<'_> {
                 return self.linked_list(&op, *source_item, &value_text, *target_item);
             }
             if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
+                return self.narrowed_list(&op, *target_item, &value_text);
             }
             return self.crossed_list(
                 &op,
@@ -894,10 +894,7 @@ impl FunctionEmitter<'_> {
                 );
             }
             if self.narrows_list_through_link(source, target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(
-                    &smelt_owned_value,
-                    &element_text,
-                ));
+                return self.narrowed_list(&smelt_owned_value, target_item, &element_text);
             }
             return self.crossed_list(
                 &smelt_owned_value,

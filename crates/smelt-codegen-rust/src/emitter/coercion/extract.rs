@@ -581,6 +581,8 @@ impl SharedItemConversion {
 ///
 /// `item_text` converts one erased element bound to `value`; `None` means the
 /// element type IS `SmeltUnknown`, so elements pass through unconverted.
+/// `link` is the element's JavaScript kind and the erasure of one, where the
+/// list is linked to the array it is read from (`crate::list_narrows`).
 /// `char_text` converts one `char` bound to `ch` for the string arm.
 ///
 /// # Why the array arm aliases when `item_text` is `None`
@@ -609,9 +611,10 @@ impl SharedItemConversion {
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
+    link: Option<&(String, RustExpr)>,
     char_text: &RustExpr,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None)
+    erased_to_bounded_list_expr(text, item_text, link, char_text, None)
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -624,6 +627,7 @@ pub(super) fn erased_to_list_expr(
 pub(in crate::emitter) fn erased_to_bounded_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
+    link: Option<&(String, RustExpr)>,
     char_text: &RustExpr,
     limit: Option<usize>,
 ) -> RustExpr {
@@ -646,9 +650,23 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
-        Some(item) => format!(
+        Some(item) => match link {
+            // The program writes such lists: this one stays the array it was
+            // read from (`crate::list_narrows`).
+            Some((expected, erase)) => format!(
+                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {narrowed} }}",
+                narrowed = crate::list_links::narrowed_list_expr(
+                    &RustExpr::path("smelt_values"),
+                    expected,
+                    &RustExpr::atom(item.to_owned()),
+                    erase,
+                )
+                .delimited()
+            ),
+            None => format!(
             "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
         ),
+        },
     };
     // A string iterates by code point; each `ch` is the `JsString` of one.
     let string_arm = format!(

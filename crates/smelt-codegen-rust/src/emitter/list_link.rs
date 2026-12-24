@@ -75,6 +75,40 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(target_item)
     }
 
+    /// The erased-element list `list` at a list of `item`s, each `smelt_value`
+    /// converted by `element`: linked to it where the program writes such a
+    /// list (`crate::list_narrows`), else a list of its own.
+    pub(super) fn narrowed_list(
+        &self,
+        list: &RustExpr,
+        item: TypeId,
+        element: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(match self.narrowed_link(item)? {
+            Some((expected, erase)) => {
+                crate::list_links::narrowed_list_expr(list, &expected, element, &erase)
+            }
+            None => crate::list_links::linked_typed_list_expr(list, element),
+        })
+    }
+
+    /// The JavaScript kind of an `item` and the erasure of one `smelt_value`,
+    /// where a list of them read out of an erased value is linked to it.
+    pub(super) fn narrowed_link(
+        &self,
+        item: TypeId,
+    ) -> Result<Option<(String, RustExpr)>, EmitError> {
+        let linked = self
+            .context
+            .list_links()
+            .is_some_and(|links| links.narrowed.contains(&item));
+        if !linked {
+            return Ok(None);
+        }
+        let erase = self.erase_rendered(&RustExpr::path("smelt_value"), item)?;
+        Ok(Some((self.js_type_name(item).to_string(), erase)))
+    }
+
     /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
     /// and a union only when it has an enum (one without is stored erased, so
     /// its list is an erased-element list already).

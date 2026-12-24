@@ -885,6 +885,7 @@ impl FunctionEmitter<'_> {
                 let list = coercion::erased_to_bounded_list_expr(
                     &self.operand_expr(source)?,
                     None,
+                    None,
                     &self.carrier_expr(
                         self.carrier()?,
                         &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),

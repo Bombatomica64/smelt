@@ -454,16 +454,22 @@ fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltL
     let address = smelt_list_address(&own);
     if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
     let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
-    let (group, at) = smelt_list_entry(address).map_or_else(|| {
-        let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
-        smelt_list_sweep_links();
-        smelt_list_join(&group, SmeltListView::new(&own, 0));
-        (group, 0)
-    }, |(group, view)| (group, view.at.get()));
+    let (group, at) = smelt_list_group_of(&own);
     smelt_list_join(&group, SmeltListView::new(&values, at));
     group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, true, move |value| Ok(to(value)), |_, _, _, _| {}), smelt_list_edge(&values, &own, true, back, adopt)]);
     group.settle_holds();
     SmeltList::with_storage(id, values)
+}
+
+/// The group of the buffer `values`, a new one when it has none, and the write
+/// its contents are of.
+fn smelt_list_group_of<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> (::std::rc::Rc<SmeltListGroup>, u64) {
+    let address = smelt_list_address(values);
+    if let Some((group, view)) = smelt_list_entry(address) { return (group, view.at.get()); }
+    let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
+    smelt_list_sweep_links();
+    smelt_list_join(&group, SmeltListView::new(values, 0));
+    (group, 0)
 }
 
 /// Let the views of the array `list` at the element types `A` and `C`, when it
@@ -561,6 +567,28 @@ fn smelt_list_same_element<T: Clone + IntoSmeltUnknown>(held: T, whole: &SmeltUn
 impl SmeltList<SmeltUnknown> {
     //~ This list as an element of an erased list: the same array, never a copy.
     fn into_shared_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(self.into()) }
+}
+
+/// The erased list `list` at a typed element, whose writes `list` sees: the view
+/// of the same array with that element, a new one when it has none, each
+/// element converted by `convert`. An array nobody else holds, or one with an
+/// element `T` does not hold unchanged (`[1] as unknown as string[]`), is
+/// converted to a list of its own, as `smelt_narrow_linked_list` does.
+fn smelt_list_narrowed<T: SmeltFromUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<T> {
+    let list: SmeltList<SmeltUnknown> = list.into();
+    if let Some(typed) = smelt_list_view_of::<T>(smelt_list_address(&list.values)) { return SmeltList::with_storage(list.id(), typed); }
+    let whole = list.to_vec();
+    let typed = SmeltList::with_id(list.id(), whole.iter().cloned().map(convert).collect::<Vec<T>>());
+    smelt_array_props_adopt(list.id(), &typed.values);
+    if ::std::rc::Rc::strong_count(&list.values) == 1 { return typed; }
+    let (erase, back, adopt) = smelt_list_unknown_ways(expected, erase);
+    let holds = typed.values.borrow().iter().zip(&whole).all(|(held, value)| smelt_live_same_content(&erase(held.clone()), value, 0));
+    if !holds { return typed; }
+    let (group, at) = smelt_list_group_of(&list.values);
+    smelt_list_join(&group, SmeltListView::new(&typed.values, at));
+    group.edges.borrow_mut().extend([smelt_list_edge(&typed.values, &list.values, true, move |value| Ok(erase(value)), |_, _, _, _| {}), smelt_list_edge(&list.values, &typed.values, true, back, adopt)]);
+    group.settle_holds();
+    typed
 }
 
 /// The erased list `list` at a typed element: the view of the same array with

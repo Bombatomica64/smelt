@@ -108,6 +108,7 @@ pub(crate) mod json_typed;
 pub(crate) mod lazy_view;
 pub(crate) mod list_holders;
 pub(crate) mod list_links;
+mod list_narrows;
 pub(crate) mod loose_equality;
 pub(crate) mod missing_elements;
 mod module_map;

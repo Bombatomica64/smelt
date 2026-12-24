@@ -197,9 +197,18 @@ impl FunctionEmitter<'_> {
                 links.holders.at(self.list_body, list, target)
             });
         match holders {
-            Holders::ReadOnly => return Ok((Crossing::OnlyRead, None)),
+            // A view of the array that holds what this list cannot is the one
+            // the callee reads.
+            Holders::ReadOnly
+                if !self
+                    .context
+                    .list_links()
+                    .is_some_and(|links| links.elements.contains(from.as_str())) =>
+            {
+                return Ok((Crossing::OnlyRead, None));
+            }
             Holders::Moved => return Ok((Crossing::Moved, None)),
-            Holders::Shared => {}
+            Holders::ReadOnly | Holders::Shared => {}
         }
         if self.renders_erased(source_item)? || self.renders_erased(target_item)? {
             return Ok((Crossing::Erased, None));
@@ -243,6 +252,16 @@ impl FunctionEmitter<'_> {
                 .into_string(),
             crate::rust::RustType::erased().into_string(),
         ])
+    }
+
+    /// Whether some list is linked at the Rust type of `item`, one of `elements`.
+    pub(crate) fn is_grouped(
+        &self,
+        elements: &HashSet<String>,
+        item: TypeId,
+    ) -> Result<bool, EmitError> {
+        let own = self.render_scope();
+        Ok(elements.contains(self.rust_type(item, false, &own.substitution())?.as_str()))
     }
 
     /// Whether a use of a list of `item`s goes through its group: some list of
