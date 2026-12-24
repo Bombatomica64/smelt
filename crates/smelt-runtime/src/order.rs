@@ -336,6 +336,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltCcTrace_for_erased_values"),
     Entry::Item("impl_SmeltCcCell_for_SmeltFunctionIdentityState"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltErasedFunction"),
+    Entry::Item("SmeltOutputErrors"),
+    Entry::Item("smelt_console_log"),
     Entry::Item("smelt_stream_write"),
     Entry::Item("smelt_process_stream"),
     Entry::Item("smelt_console"),

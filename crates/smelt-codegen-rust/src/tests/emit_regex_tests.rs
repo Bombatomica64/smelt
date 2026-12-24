@@ -304,7 +304,7 @@ _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
 if !(_smelt_tmp_8) { break; }
 __smelt_for_item = matches.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| SmeltMatch::default());
 index = __smelt_for_item.index();
-let _ = { println!("{}", smelt_console_number(index)); };
+let _ = { smelt_console_log(format_args!("{}", smelt_console_number(index))); };
 _smelt_tmp_6 = _smelt_tmp_6 + 1;
 }
 return;
@@ -333,7 +333,7 @@ console.log(m === null);
 let re: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<year>\\d{4})-(\\d{2})"), JsString::new());
 let m: Option<SmeltMatch> = re.exec(&JsString::from("2024-07"));
 let _smelt_tmp_4: bool = m.is_none();
-let _ = { println!("{}", _smelt_tmp_4); };
+let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
 return;
 }"#
     );
@@ -392,13 +392,13 @@ letter = _smelt_tmp_14.named_group_owned("letter").clone();
 digit = found.clone().group_owned(2.0 as usize);
 full = found.clone().group_owned(0.0 as usize);
 first = found.clone().group_owned(1.0 as usize);
-let _ = { println!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", smelt_console_number(found.index())); };
-let _ = { println!("{}", found.input_owned().clone()); };
+let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", smelt_console_number(found.index()))); };
+let _ = { smelt_console_log(format_args!("{}", found.input_owned().clone())); };
 _smelt_tmp_10 = _smelt_tmp_10 + 1;
 }
 return;
@@ -441,8 +441,8 @@ _smelt_tmp_12 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_8 = _smelt_tmp_12.clone();
 letter = _smelt_tmp_8.named_group_owned("letter").clone();
 boxed = _smelt_tmp_12.clone().into_smelt_unknown();
-let _ = { println!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-let _ = { println!("{}", SmeltInspect::smelt_console_text(&boxed)); };
+let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&boxed))); };
 }
 return;
 }"#

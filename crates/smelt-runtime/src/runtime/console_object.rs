@@ -4,14 +4,95 @@
 // in place, with typed arguments. These objects are what the same names are as
 // values: `.catch(console.error)`, `const out = process.stdout`.
 
-// @smelt:item smelt_stream_write when stream_write
-/// `process.stdout.write(text)`, or `process.stderr` with `stderr`: `true`.
-//~ Rust's standard output keeps what follows the last newline until the next
-//~ one; Node writes it at once.
-fn smelt_stream_write(text: impl ::std::fmt::Display, stderr: bool) -> bool {
-    if stderr { eprint!("{text}"); } else { print!("{text}"); let _ = ::std::io::Write::flush(&mut ::std::io::stdout()); }
-    true
+// @smelt:item SmeltOutputErrors when output_errors
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
 }
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+// @smelt:item-end
+
+// @smelt:item smelt_console_log when console_line
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+//~ A test harness captures `print!` only.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+// @smelt:if output_errors
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+// @smelt:end
+// @smelt:if !output_errors
+    let _ = (stderr, console);
+// @smelt:end
+    done
+}
+
+// @smelt:item-end
+
+// @smelt:item smelt_stream_write when stream_write
+/// `process.stdout.write(text)`, or `process.stderr` with `stderr`.
+fn smelt_stream_write(text: impl ::std::fmt::Display, stderr: bool) -> bool { smelt_write_output(format_args!("{text}"), stderr, false) }
 
 // @smelt:item-end
 
@@ -39,16 +120,19 @@ fn smelt_process_stream_write(args: &[SmeltUnknown], stderr: bool) -> Result<Sme
         Some(value) if smelt_host_buffer_marker_of(value) => smelt_host_buffer_raw_bytes(value).unwrap_or_default().iter().map(|byte| if let SmeltUnknown::Number(byte) = byte { *byte as u8 } else { 0 }).collect(),
         other => return Err(smelt_stream_chunk_error(other.unwrap_or(&SmeltUnknown::Undefined))),
     };
-    //~ Text goes through `print!`, which a test harness captures.
-    match ::std::str::from_utf8(&bytes) {
-        Ok(text) => { smelt_stream_write(text, stderr); }
-        Err(_) => { let _ = if stderr { ::std::io::Write::write_all(&mut ::std::io::stderr(), &bytes) } else { let mut out = ::std::io::stdout(); ::std::io::Write::write_all(&mut out, &bytes).and_then(|()| ::std::io::Write::flush(&mut out)) }; }
-    }
+    let written = match ::std::str::from_utf8(&bytes) {
+        Ok(text) => smelt_stream_write(text, stderr),
+        Err(_) => {
+            use ::std::io::Write;
+            let result = if stderr { ::std::io::stderr().write_all(&bytes) } else { let mut stdout = ::std::io::stdout().lock(); stdout.write_all(&bytes).and_then(|()| stdout.flush()) };
+            smelt_output_written(result, stderr, false)
+        }
+    };
     if let Some(SmeltUnknown::Function(callback)) = args.iter().skip(1).find(|argument| matches!(argument, SmeltUnknown::Function(_))) {
         let callback = callback.clone();
         smelt_spawn_promise_task(Box::pin(async move { if let Err(error) = callback(Vec::new()) { smelt_report_unhandled_rejection(&*error); } }));
     }
-    Ok(SmeltUnknown::Bool(true))
+    Ok(SmeltUnknown::Bool(written))
 }
 
 /// Whether `value` is a typed array, an `ArrayBuffer` or a `DataView`.
@@ -81,7 +165,7 @@ fn smelt_console() -> SmeltUnknown {
 fn smelt_console_method(stderr: bool) -> SmeltUnknown {
     SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
         let line = args.iter().map(SmeltInspect::smelt_console_text).collect::<Vec<_>>().join(" ");
-        if stderr { eprintln!("{line}"); } else { println!("{line}"); }
+        if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
         Ok(SmeltUnknown::Undefined)
     }))
 }

@@ -381,6 +381,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "node_path" => Need::NodePath,
         "node_hash" => Need::NodeHash,
         "text_encoding" => Need::TextEncoding,
+        "console_line" => Need::ConsoleLine,
+        "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
         "console_object" => Need::ConsoleObject,

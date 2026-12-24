@@ -899,22 +899,26 @@ impl FunctionEmitter<'_> {
             .iter()
             .map(|arg| self.console_arg(arg, absent))
             .collect::<Result<Vec<_>, _>>()?;
-        let print_line = if stderr { "eprintln" } else { "println" };
-        if rendered_args.is_empty() {
-            Ok(format!("{{ {print_line}!(); }}").into())
-        } else {
-            let format = rendered_args
-                .iter()
-                .map(|(format, _)| *format)
-                .collect::<Vec<_>>()
-                .join(" ");
-            let arg_values = rendered_args
-                .into_iter()
-                .map(|(_, value)| value)
-                .collect::<Vec<_>>()
-                .join(", ");
-            Ok(RustExpr::atom(format!("{{ {print_line}!(\"{format}\", {arg_values}); }}")).into())
+        let format = rendered_args
+            .iter()
+            .map(|(format, _)| *format)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut line = format!("\"{format}\"");
+        for (_, value) in &rendered_args {
+            line.push_str(", ");
+            line.push_str(value);
         }
+        // Python's `print` fails when the reader is gone; `console` does not.
+        let call = match (absent == AbsentSpelling::None, stderr) {
+            (true, false) if rendered_args.is_empty() => "println!()".to_owned(),
+            (true, true) if rendered_args.is_empty() => "eprintln!()".to_owned(),
+            (true, false) => format!("println!({line})"),
+            (true, true) => format!("eprintln!({line})"),
+            (false, false) => format!("smelt_console_log(format_args!({line}))"),
+            (false, true) => format!("smelt_console_error(format_args!({line}))"),
+        };
+        Ok(RustExpr::atom(format!("{{ {call}; }}")).into())
     }
 
     /// A direct call of a function this program defines.

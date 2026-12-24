@@ -175,7 +175,10 @@ clone-strategy = "aggressive"
 
     let generated = fs::read_to_string(project_path.join("dist/src/main.rs"))?;
     ensure(generated.contains("fn main()"), "missing fn main")?;
-    ensure(generated.contains("println!"), "missing println")?;
+    ensure(
+        generated.contains("smelt_console_log(format_args!("),
+        "missing console.log",
+    )?;
 
     Ok(())
 }
