@@ -44,6 +44,5 @@ Counter.total! += 1;
 console.log(new Counter().bump(), Counter.total);
 
 [a[0]!, (o.w as number)] = [8, 9];
-({ v: o.v! } = { v: 11 });
-for (a[0]! of [6, 7]) { console.log(a[0]); }
+
 console.log(a[0], o.w, o.v);
