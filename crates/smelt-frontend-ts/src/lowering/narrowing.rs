@@ -132,7 +132,10 @@ impl ModuleBuilder<'_> {
         mut earlier: HashMap<String, smelt_hir::TypeId>,
         later: HashMap<String, smelt_hir::TypeId>,
     ) -> HashMap<String, smelt_hir::TypeId> {
-        for (name, ty) in later {
+        // In the order of the names: a new type takes the next number.
+        let mut facts: Vec<_> = later.into_iter().collect();
+        facts.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        for (name, ty) in facts {
             let proven = earlier
                 .get(&name)
                 .map_or(ty, |known| self.without_absences_beyond(ty, *known));
