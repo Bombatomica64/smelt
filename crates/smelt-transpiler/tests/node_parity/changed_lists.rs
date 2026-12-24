@@ -80,12 +80,12 @@ fn callbacks_change_captured_variables() -> TestResult {
 /// function or method it calls, or itself. The other name is a second
 /// variable or parameter, a wider type, a list's element or a field.
 ///
-/// Type preservation, on the same source: the field read before the call is
-/// bound at the field's own type, in a generic record too.
+/// On the same source: the read lets go of the object at once, and one in a
+/// statement that stores nothing stays as it was.
 #[test]
 fn aliased_record_reads() -> TestResult {
     let program = verified_program("aliased_record_reads", &[])?;
-    for expected in [": f64 = w.n;", ": JsString = w.held.clone();"] {
+    for expected in ["{ let smelt_field = w.0.borrow().n.clone(); smelt_field }"] {
         ensure(
             program.contains(expected),
             format!("expected `{expected}` in the generated program:\n{program}"),

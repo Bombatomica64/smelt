@@ -106,6 +106,11 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.local_expr(*local)?.vec_into_smelt_list());
         }
+        if let Some(place) = operand.place()
+            && self.read_is_released(place)
+        {
+            return Ok(Self::released_field_read(&self.place_expr(place)?));
+        }
         match operand {
             Operand::Copy(place) => {
                 if matches!(
@@ -388,6 +393,13 @@ impl FunctionEmitter<'_> {
         // for; a borrow-only receiver is not worth a runtime panic.
         if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = operand
             && self.local_uses_shared_capture_storage(*local)
+        {
+            return self.operand_expr(operand);
+        }
+        // So does a field of an object the statement may store into.
+        if operand
+            .place()
+            .is_some_and(|place| self.read_is_released(place))
         {
             return self.operand_expr(operand);
         }

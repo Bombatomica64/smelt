@@ -64,6 +64,21 @@ use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
 use smelt_mir::list_borrow::ElementBorrow;
 
+/// Puts back the statement being rendered when dropped
+/// ([`FunctionEmitter::enter_statement`]).
+pub(super) struct StatementGuard<'a> {
+    /// The emitter's record of it.
+    cell: &'a std::cell::Cell<Option<Option<LocalId>>>,
+    /// What it held before.
+    previous: Option<Option<LocalId>>,
+}
+
+impl Drop for StatementGuard<'_> {
+    fn drop(&mut self) {
+        self.cell.set(self.previous);
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// How element reads of the list local `base` borrow in this body, or
     /// `None` when the emitter renders no analysed body.
@@ -122,6 +137,42 @@ impl FunctionEmitter<'_> {
     pub(super) fn released_element_read(read: &RustExpr) -> RustExpr {
         RustExpr::atom(format!(
             "({{ let smelt_element = {}; smelt_element }})",
+            read.delimited()
+        ))
+    }
+
+    /// Render the statement or terminator that defines `dest` until the guard
+    /// is dropped; see [`Self::read_is_released`].
+    pub(super) fn enter_statement(&self, dest: Option<LocalId>) -> StatementGuard<'_> {
+        StatementGuard {
+            previous: self.statement_dest.replace(Some(dest)),
+            cell: &self.statement_dest,
+        }
+    }
+
+    /// Whether the statement being rendered may store into the object `place`
+    /// reads a field of, through this name or another, so that the read must
+    /// end its borrow of the object's cell before the statement goes on
+    /// ([`smelt_mir::list_borrow::ListBorrowFacts::stored_reads`]).
+    pub(super) fn read_is_released(&self, place: &Place) -> bool {
+        let Place::Field { base, field } = place else {
+            return false;
+        };
+        let (Some(body), Some(dest)) = (self.list_body, self.statement_dest.get()) else {
+            return false;
+        };
+        self.context
+            .list_borrow_facts(self.mir)
+            .stored_reads(body, dest)
+            .is_some_and(|reads| reads.contains(&(*base, *field)))
+            && self.place_is_reference_class_field(place)
+    }
+
+    /// `read`, a field read of an object that may be stored into, scoped as
+    /// [`Self::released_element_read`] scopes an element read.
+    pub(super) fn released_field_read(read: &RustExpr) -> RustExpr {
+        RustExpr::atom(format!(
+            "({{ let smelt_field = {}; smelt_field }})",
             read.delimited()
         ))
     }

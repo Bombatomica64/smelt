@@ -9,22 +9,15 @@
 //! A closure writes a captured variable by assigning it, by storing through it,
 //! or by changing a map, a set or a record in place: each takes the cell
 //! mutably. A list is changed through its own handle and leaves the cell alone.
-//!
-//! A record's fields are in a cell too, one for all names of the object, so a
-//! statement that reads `w.n` while it may store into the same object has the
-//! same trouble ([`super::record_stores`]).
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::Type;
 
-use super::record_stores::objects;
 use super::{Analysis, BodyFacts, HazardRoute, Site, for_each_site, site_value};
 use crate::{BodyKey, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
 
-/// One statement that reads captured variables, or fields of records, which it
-/// or the code it runs may write.
+/// One statement that reads captured variables the code it runs may write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedReads {
     /// The body holding the statement.
@@ -34,59 +27,27 @@ pub struct CapturedReads {
     pub site: Site,
     /// The variables read.
     pub locals: Vec<LocalId>,
-    /// The record fields read.
-    pub fields: Vec<RecordRead>,
 }
 
-/// A read of a field of a record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RecordRead {
-    /// The local the record is read through.
-    pub base: LocalId,
-    /// The declared type of that local.
-    pub record: TypeId,
-    /// The field.
-    pub field: Symbol,
-}
-
-/// Every statement of `mir` that reads a captured variable some closure writes
-/// while it runs a closure, or a field of a record while the same object may be
-/// stored into.
+/// Every statement of `mir` that reads a captured variable while it runs a
+/// closure, for the variables some closure writes.
 #[must_use]
 pub fn captured_reads(mir: &Mir) -> Vec<CapturedReads> {
     let written = written_captures(mir);
-    let mut analysis = Analysis::new(mir);
-    let all = analysis.every_store();
-    if written.is_empty() && all.is_empty() {
+    if written.is_empty() {
         return Vec::new();
     }
+    let mut analysis = Analysis::new(mir);
     analysis.solve_effects();
-    let objects = objects(mir);
     let mut found = Vec::new();
     for body in &analysis.bodies {
         for_each_site(body.blocks, |site, statement, terminator| {
-            let mut locals = written_reads(body, &written, statement, terminator);
-            if !locals.is_empty() && !analysis.runs_a_closure(body, statement, terminator) {
-                locals.clear();
-            }
-            let mut fields = analysis.record_reads(body, statement, terminator);
-            if !fields.is_empty() {
-                let called = analysis.stores_of_called_code(body, statement, terminator, &all);
-                let own = analysis.own_store(body, statement, terminator);
-                fields.retain(|(read, record)| {
-                    // Codegen reads the value first where a statement stores
-                    // through the name it reads (`v.n = v.n + 1`).
-                    called.may_reach(*record, &objects)
-                        || (own.through != Some(read.base)
-                            && own.stores.may_reach(*record, &objects))
-                });
-            }
-            if !locals.is_empty() || !fields.is_empty() {
+            let locals = written_reads(body, &written, statement, terminator);
+            if !locals.is_empty() && analysis.runs_a_closure(body, statement, terminator) {
                 found.push(CapturedReads {
                     body: body.key,
                     site,
                     locals,
-                    fields: fields.into_iter().map(|(read, _)| read).collect(),
                 });
             }
         });
@@ -95,49 +56,6 @@ pub fn captured_reads(mir: &Mir) -> Vec<CapturedReads> {
 }
 
 impl Analysis<'_> {
-    /// The fields of records this statement or terminator reads, each with the
-    /// name of its record's type.
-    fn record_reads(
-        &self,
-        body: &BodyFacts<'_>,
-        statement: Option<&Statement>,
-        terminator: Option<&Terminator>,
-    ) -> Vec<(RecordRead, Symbol)> {
-        let mut reads = Vec::new();
-        let mut visit = |operand: &Operand| {
-            let (Operand::Copy(Place::Field { base, field })
-            | Operand::Move(Place::Field { base, field })) = operand
-            else {
-                return;
-            };
-            let Some(record) = body.local_ty(*base) else {
-                return;
-            };
-            let held = peel_optional(&self.mir.types, record).0;
-            if let Some(Type::Class { name, .. }) = self.mir.types.get(held)
-                && (self.mir.has_class(*name) || self.mir.has_interface(*name))
-            {
-                let read = RecordRead {
-                    base: *base,
-                    record,
-                    field: *field,
-                };
-                reads.push((read, *name));
-            }
-        };
-        if let Some(assigned) = statement {
-            assigned.reads(|read| {
-                if let Read::Operand(operand) = read {
-                    visit(operand);
-                }
-            });
-        }
-        if let Some(end) = terminator {
-            end.reads(visit);
-        }
-        reads
-    }
-
     /// Whether one statement or terminator of `body` may call a closure.
     fn runs_a_closure(
         &self,

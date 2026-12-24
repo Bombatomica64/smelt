@@ -1,5 +1,4 @@
-//! Read a captured variable, or a field of a record, before the statement that
-//! may write it.
+//! Read a captured variable before the statement that runs a closure writing it.
 //!
 //! ```text
 //! let mut n = 1;
@@ -12,19 +11,14 @@
 //! ([`crate::list_borrow::captured_reads`]). JavaScript and Python read each
 //! operand before the call, so the value is the same.
 //!
-//! The same holds for a field of a record, whose cell every name of the object
-//! shares: `step(w.n)` where `step` stores `v.n`, and `v` and `w` may be one
-//! object, or `v.n = w.n` itself.
-//!
 //! Runs once, last: copy propagation would put the read back into the call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use smelt_hir::{Type, TypeId};
 
 use super::Pass;
-use crate::list_borrow::{CapturedReads, RecordRead, captured_reads, operand_base};
-use crate::type_arguments::substitute_and_intern;
+use crate::list_borrow::{CapturedReads, captured_reads, operand_base};
 use crate::{
     BasicBlock, BodyKey, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place, ReadMut,
     Rvalue, Statement,
@@ -46,18 +40,11 @@ impl Pass for CapturedOperands {
         // Later statements first, so the positions of the earlier ones hold.
         reads.sort_by_key(|read| std::cmp::Reverse(read.site));
         let fields = plain_fields(mir);
-        let records = record_field_types(mir, &reads);
         let types = &mir.types;
         let settle = |key: BodyKey, locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock]| {
             for read in reads.iter().filter(|read| read.body == key) {
                 let ty = |declared: &[LocalDecl], place: &Place| {
-                    place_ty(types, &fields, declared, place).or_else(|| {
-                        let Place::Field { base, field } = place else {
-                            return None;
-                        };
-                        let record = declared.get(base.index())?.ty;
-                        records.get(&(record, *field)).copied()
-                    })
+                    place_ty(types, &fields, declared, place)
                 };
                 read_first(read, locals, blocks, &ty);
             }
@@ -84,7 +71,7 @@ impl Pass for CapturedOperands {
 type PlaceTypes<'a> = dyn Fn(&[LocalDecl], &Place) -> Option<TypeId> + 'a;
 
 /// Bind every operand of the statement `read` names that reads one of its
-/// variables or fields to a local of its own, right before the statement.
+/// variables to a local of its own, right before the statement.
 fn read_first(
     read: &CapturedReads,
     locals: &mut Vec<LocalDecl>,
@@ -100,17 +87,7 @@ fn read_first(
     };
     let mut first = Vec::new();
     let mut bind = |operand: &mut Operand| {
-        let Some(base) = operand_base(operand) else {
-            return;
-        };
-        // A field whose type cannot be stated stays: holding its record would
-        // not end the borrow.
-        let of_record = operand.place().is_some_and(|place| {
-            matches!(place, Place::Field { field, .. }
-                if read.fields.iter().any(|known| known.base == base && known.field == *field))
-                && ty(locals, place).is_some()
-        });
-        if of_record || read.locals.contains(&base) {
+        if operand_base(operand).is_some_and(|base| read.locals.contains(&base)) {
             bind_operand(operand, locals, &mut first, ty);
         }
     };
@@ -208,110 +185,6 @@ fn place_ty(
     }
 }
 
-/// The type of each record field `reads` names, by the type of the record.
-fn record_field_types(
-    mir: &mut Mir,
-    reads: &[CapturedReads],
-) -> HashMap<(TypeId, smelt_hir::Symbol), TypeId> {
-    let wanted: HashSet<RecordRead> = reads
-        .iter()
-        .flat_map(|read| read.fields.iter().copied())
-        .collect();
-    wanted
-        .into_iter()
-        .filter_map(|read| {
-            let ty = record_field_type(mir, read.record, read.field)?;
-            Some(((read.record, read.field), ty))
-        })
-        .collect()
-}
-
-/// The type a value of type `record` has its member `field` at: as the class or
-/// interface declares it, or the one it inherits it from, with the type
-/// arguments on the way filled in.
-fn record_field_type(mir: &mut Mir, record: TypeId, field: smelt_hir::Symbol) -> Option<TypeId> {
-    let held = smelt_hir::type_normalize::peel_optional(&mir.types, record).0;
-    let Some(Type::Class { name, args }) = mir.types.get(held) else {
-        return None;
-    };
-    let mut pending = vec![(*name, args.clone())];
-    let mut seen = HashSet::new();
-    while let Some((owner, arguments)) = pending.pop() {
-        if !seen.insert(owner) {
-            continue;
-        }
-        let shape = Shape::of(mir, owner, field)?;
-        if shape.params.len() != arguments.len() {
-            return None;
-        }
-        let bound: HashMap<_, _> = shape.params.into_iter().zip(arguments).collect();
-        if let Some(declared) = shape.member {
-            return Some(substitute_and_intern(&mut mir.types, declared, &bound));
-        }
-        for (parent, given) in shape.parents {
-            let given = given
-                .into_iter()
-                .map(|arg| substitute_and_intern(&mut mir.types, arg, &bound))
-                .collect();
-            pending.push((parent, given));
-        }
-    }
-    None
-}
-
-/// What [`record_field_type`] asks of one class or interface.
-struct Shape {
-    /// Its type parameters.
-    params: Vec<smelt_hir::Symbol>,
-    /// The type it declares the member at, if it does.
-    member: Option<TypeId>,
-    /// What it inherits from, with the type arguments given.
-    parents: Vec<(smelt_hir::Symbol, Vec<TypeId>)>,
-}
-
-impl Shape {
-    /// The class or interface `owner`, asked about its member `field`.
-    fn of(mir: &Mir, owner: smelt_hir::Symbol, field: smelt_hir::Symbol) -> Option<Self> {
-        if let Some(class) = mir.classes.iter().find(|class| class.name == owner) {
-            let getter = class
-                .descriptors
-                .iter()
-                .find(|member| member.name == field && member.getter.is_some())
-                .map(|member| member.read_ty);
-            let declared = class
-                .fields
-                .iter()
-                .find(|member| member.name == field)
-                .map(|member| member.ty);
-            let first = class.base.map(|base| (base, class.base_args.clone()));
-            let others = class.extra_bases.iter().map(|base| (*base, Vec::new()));
-            return Some(Self {
-                params: class.type_params.iter().map(|param| param.name).collect(),
-                member: getter.or(declared),
-                parents: first.into_iter().chain(others).collect(),
-            });
-        }
-        let interface = mir.interfaces.iter().find(|record| record.name == owner)?;
-        Some(Self {
-            params: interface
-                .type_params
-                .iter()
-                .map(|param| param.name)
-                .collect(),
-            member: interface
-                .fields
-                .iter()
-                .find(|member| member.name == field)
-                .map(|member| member.ty),
-            parents: interface
-                .extends
-                .iter()
-                .map(|heritage| (heritage.parent, heritage.args.clone()))
-                .collect(),
-        })
-    }
-}
-
 /// The fields and getters of the classes and records without type parameters.
 /// A getter's answer is held like any operand: it may write a variable a later
 /// operand reads.
@@ -397,78 +270,5 @@ mod tests {
         } else {
             Err(format!("{}\n{}", written.text, read_only.text))
         }
-    }
-
-    /// How many statements of `source` read a field of a record they may store
-    /// into: before the pass, and after it.
-    fn stored_reads(source: &str) -> Result<(usize, usize), String> {
-        let mut ctx = HirCtx::new();
-        to_hir(source, FileId(0), &mut ctx).map_err(|error| format!("{error:?}"))?;
-        let mut mir = lower_hir(&ctx.krate).map_err(|errors| format!("{errors:?}"))?;
-        let before = field_reads(&mir);
-        opt::optimize(&mut mir);
-        Ok((before, field_reads(&mir)))
-    }
-
-    /// How many statements of `mir` read a field of a record they may store
-    /// into.
-    fn field_reads(mir: &crate::Mir) -> usize {
-        captured_reads(mir)
-            .iter()
-            .filter(|read| !read.fields.is_empty())
-            .count()
-    }
-
-    #[test]
-    fn a_field_the_callee_may_store_into_is_read_before_the_call() -> Result<(), String> {
-        let types = "interface One { n: number; s: string }\n\
-             interface Left { a: number }\n\
-             interface Right { b: number }\n\
-             interface Both { a: number; b: number }\n\
-             interface Far { z: number }\n";
-        for (program, stored) in [
-            // One type, two names.
-            (
-                "function f(o: One, a: number): number { o.n = 5; return a; }\n\
-              export function g(v: One, w: One): number { return f(v, w.n); }",
-                true,
-            ),
-            // The store is two calls down.
-            (
-                "function h(o: One): void { o.n = 5; }\n\
-              function f(o: One, a: number): number { h(o); return a; }\n\
-              export function g(v: One, w: One): number { return f(v, w.n); }",
-                true,
-            ),
-            // Two views of `Both` with no member in common.
-            (
-                "function f(o: Left, a: number): number { o.a = 5; return a; }\n\
-              export function g(v: Left, w: Right): number { return f(v, w.b); }",
-                true,
-            ),
-            // The statement stores itself.
-            (
-                "export function g(v: One, w: One): void { v.n = w.n; }",
-                true,
-            ),
-            // No object is both.
-            (
-                "function f(o: Far, a: number): number { o.z = 5; return a; }\n\
-              export function g(v: Far, w: One): number { return f(v, w.n); }",
-                false,
-            ),
-            // Nothing is stored.
-            (
-                "function f(o: One, a: number): number { return o.n + a; }\n\
-              export function g(v: One, w: One): number { return f(v, w.n); }",
-                false,
-            ),
-        ] {
-            let (before, after) = stored_reads(&format!("{types}{program}\n"))?;
-            if (before > 0) != stored || after != 0 {
-                return Err(format!("{before} before, {after} after: {program}"));
-            }
-        }
-        Ok(())
     }
 }

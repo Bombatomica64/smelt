@@ -15,8 +15,30 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId};
 
-use super::{Analysis, BodyFacts, HazardRoute, site_value};
-use crate::{BodyKey, LocalId, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
+use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, for_each_site, site_value};
+use crate::{BodyKey, LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator};
+
+/// The record fields read by a statement that may store into the same object,
+/// by the body and what the statement defines (`None` for one that only
+/// stores).
+pub(super) type StoredReads = HashMap<(BodyKey, Option<LocalId>), HashSet<FieldRead>>;
+
+/// A field read: the local it goes through and the member.
+type FieldRead = (LocalId, Symbol);
+
+impl ListBorrowFacts {
+    /// The record fields the statement of `body` that defines `dest` has to
+    /// read and let go of before it goes on, because it, or code it runs, may
+    /// store into the same object.
+    #[must_use]
+    pub fn stored_reads(
+        &self,
+        body: BodyKey,
+        dest: Option<LocalId>,
+    ) -> Option<&HashSet<FieldRead>> {
+        self.stored_reads.get(&(body, dest))
+    }
+}
 
 /// The records some code may store a field into.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,10 +99,13 @@ pub(super) fn objects(mir: &Mir) -> Objects {
         .collect()
 }
 
+/// The members of one record, each with whether an object may not lack it.
+type Members = HashMap<Symbol, bool>;
+
 /// The members of each class and interface, inherited ones included, and
 /// whether an object may not lack them.
-fn members(mir: &Mir) -> HashMap<Symbol, HashMap<Symbol, bool>> {
-    let mut found: HashMap<Symbol, HashMap<Symbol, bool>> = HashMap::new();
+fn members(mir: &Mir) -> HashMap<Symbol, Members> {
+    let mut found: HashMap<Symbol, Members> = HashMap::new();
     let mut parents: Vec<(Symbol, Symbol)> = Vec::new();
     let required = |field: &MirField| {
         let optional = field.optional || peel_optional(&mir.types, field.ty).0 != field.ty;
@@ -234,10 +259,147 @@ impl Analysis<'_> {
     pub(super) fn every_store(&self) -> RecordStores {
         let mut all = RecordStores::default();
         for body in &self.bodies {
-            super::for_each_site(body.blocks, |_, statement, terminator| {
+            for_each_site(body.blocks, |_, statement, terminator| {
                 all.merge(&self.own_store(body, statement, terminator).stores);
             });
         }
         all
+    }
+
+    /// See [`ListBorrowFacts::stored_reads`].
+    pub(super) fn stored_reads(&self) -> StoredReads {
+        let mut found = StoredReads::new();
+        let all = self.every_store();
+        if all.is_empty() {
+            return found;
+        }
+        let objects = objects(self.mir);
+        for body in &self.bodies {
+            for_each_site(body.blocks, |_, statement, terminator| {
+                let mut reads = self.record_reads(body, statement, terminator);
+                if reads.is_empty() {
+                    return;
+                }
+                let called = self.stores_of_called_code(body, statement, terminator, &all);
+                let own = self.own_store(body, statement, terminator);
+                reads.retain(|((base, _), record)| {
+                    // Codegen reads the value first where a statement stores
+                    // through the name it reads (`v.n = v.n + 1`).
+                    called.may_reach(*record, &objects)
+                        || (own.through != Some(*base) && own.stores.may_reach(*record, &objects))
+                });
+                if !reads.is_empty() {
+                    let dest = statement
+                        .map_or_else(|| terminator.and_then(Terminator::defs), Statement::defs);
+                    found
+                        .entry((body.key, dest))
+                        .or_default()
+                        .extend(reads.into_iter().map(|(read, _)| read));
+                }
+            });
+        }
+        found
+    }
+
+    /// The fields of records this statement or terminator reads as values,
+    /// each with the name of its record's type.
+    fn record_reads(
+        &self,
+        body: &BodyFacts<'_>,
+        statement: Option<&Statement>,
+        terminator: Option<&Terminator>,
+    ) -> Vec<(FieldRead, Symbol)> {
+        // What the statement changes in place is not read as a value.
+        let changed = site_value(statement, terminator).and_then(Rvalue::mutated_receiver);
+        let mut reads = Vec::new();
+        let mut visit = |operand: &Operand| {
+            if Some(operand) == changed {
+                return;
+            }
+            let Some(Place::Field { base, field }) = operand.place() else {
+                return;
+            };
+            let Some(record) = body.local_ty(*base) else {
+                return;
+            };
+            let held = peel_optional(&self.mir.types, record).0;
+            if let Some(Type::Class { name, .. }) = self.mir.types.get(held)
+                && (self.mir.has_class(*name) || self.mir.has_interface(*name))
+            {
+                reads.push(((*base, *field), *name));
+            }
+        };
+        if let Some(assigned) = statement {
+            assigned.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    visit(operand);
+                }
+            });
+        }
+        if let Some(end) = terminator {
+            end.reads(visit);
+        }
+        reads
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! A field is read first only where the same object may be stored into.
+
+    use crate::list_borrow::ListBorrowFacts;
+    use crate::list_borrow::tests::mir_of;
+
+    #[test]
+    fn a_field_is_read_first_where_its_object_may_be_stored_into() -> Result<(), String> {
+        let types = "interface One { n: number; s: string }\n\
+             interface Left { a: number }\n\
+             interface Right { b: number }\n\
+             interface Both { a: number; b: number }\n\
+             interface Far { z: number }\n";
+        for (program, stored) in [
+            // One type, two names.
+            (
+                "function f(o: One, a: number): number { o.n = 5; return a; }\n\
+                 export function g(v: One, w: One): number { return f(v, w.n); }",
+                true,
+            ),
+            // The store is two calls down.
+            (
+                "function h(o: One): void { o.n = 5; }\n\
+                 function f(o: One, a: number): number { h(o); return a; }\n\
+                 export function g(v: One, w: One): number { return f(v, w.n); }",
+                true,
+            ),
+            // Two views of `Both` with no member in common.
+            (
+                "function f(o: Left, a: number): number { o.a = 5; return a; }\n\
+                 export function g(v: Left, w: Right): number { return f(v, w.b); }",
+                true,
+            ),
+            // The statement stores itself.
+            (
+                "export function g(v: One, w: One): void { v.n = w.n; }",
+                true,
+            ),
+            // No object is both.
+            (
+                "function f(o: Far, a: number): number { o.z = 5; return a; }\n\
+                 export function g(v: Far, w: One): number { return f(v, w.n); }",
+                false,
+            ),
+            // Nothing is stored.
+            (
+                "function f(o: One, a: number): number { return o.n + a; }\n\
+                 export function g(v: One, w: One): number { return f(v, w.n); }",
+                false,
+            ),
+        ] {
+            let facts = ListBorrowFacts::compute(&mir_of(&format!("{types}{program}\n"))?);
+            if facts.stored_reads.is_empty() == stored {
+                return Err(format!("{:?}: {program}", facts.stored_reads));
+            }
+        }
+        Ok(())
     }
 }

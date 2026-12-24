@@ -90,11 +90,11 @@ mod element_local;
 mod method_walk;
 mod record_stores;
 
-pub use captured_reads::{CapturedReads, RecordRead, captured_reads, operand_base};
+pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
-use record_stores::RecordStores;
+use record_stores::{RecordStores, StoredReads};
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::getters::{Getters, makes_erased_getters};
@@ -205,6 +205,9 @@ pub struct ListBorrowFacts {
     element_locals: Vec<ElementLocal>,
     /// Per body, the element locals that may be views, with their list.
     views: ViewTable,
+    /// The record fields a statement reads while it may store into the same
+    /// object.
+    stored_reads: StoredReads,
 }
 
 impl ListBorrowFacts {
@@ -1032,6 +1035,7 @@ impl<'mir> Analysis<'mir> {
             sites,
             element_locals,
             views,
+            stored_reads: self.stored_reads(),
         }
     }
 
