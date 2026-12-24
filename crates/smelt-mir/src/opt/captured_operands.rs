@@ -105,10 +105,11 @@ fn read_first(
         };
         // A field whose type cannot be stated stays: holding its record would
         // not end the borrow.
-        let of_record = matches!(operand, Operand::Copy(place) | Operand::Move(place)
-            if matches!(place, Place::Field { field, .. }
+        let of_record = operand.place().is_some_and(|place| {
+            matches!(place, Place::Field { field, .. }
                 if read.fields.iter().any(|known| known.base == base && known.field == *field))
-                && ty(locals, place).is_some());
+                && ty(locals, place).is_some()
+        });
         if of_record || read.locals.contains(&base) {
             bind_operand(operand, locals, &mut first, ty);
         }
