@@ -339,7 +339,10 @@ pub(crate) fn is_scalar_inspection(
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return bare(value);
+        return bare(value) || tells_union_arm(mir, locals, value);
+    }
+    if let Rvalue::InstanceOf { value, .. } = rvalue {
+        return tells_union_arm(mir, locals, value);
     }
     // Python's class tests are methods of a bound the parameter carries
     // (`SmeltPyTyped`), so the type argument answers them.
@@ -368,6 +371,22 @@ pub(crate) fn is_scalar_inspection(
         return bare(operand);
     }
     false
+}
+
+/// Whether a class or `typeof` test of `value` is answered by which arm of its
+/// union it is in: no arm is a bare type parameter or an erased value, so the test
+/// reads the arm and nothing inside it.
+fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
+    let tested = inspected_type(mir, locals, value).and_then(|ty| {
+        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        mir.types.get(payload)
+    });
+    matches!(tested, Some(Type::Union(arms)) if arms.iter().all(|arm| {
+        !matches!(
+            mir.types.get(*arm),
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
+        )
+    }))
 }
 
 /// Whether `rvalue` hands a value of the bare type parameter `name` to a
