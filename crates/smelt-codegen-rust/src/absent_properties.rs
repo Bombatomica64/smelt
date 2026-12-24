@@ -38,7 +38,7 @@ use crate::structural_views::view_source_fields;
 
 /// The properties of `mir` that may be left holding a value though their type is
 /// only an absence, by record.
-pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
+pub fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     let mut declared = absent_properties(mir);
     if declared.is_empty() {
         return declared;
@@ -89,7 +89,9 @@ impl<'mir> Reached<'mir> {
             let mut beside = |types: &[TypeId]| {
                 if types.iter().any(|ty| holds(mir, *ty, is_erased)) {
                     converts_to_param |= types.iter().any(|ty| holds(mir, *ty, is_param));
-                    types.iter().for_each(|ty| reached.add(*ty));
+                    for ty in types {
+                        reached.add(*ty);
+                    }
                 }
             };
             for_each_operand_flow(
@@ -114,7 +116,9 @@ impl<'mir> Reached<'mir> {
             }
         }
         if converts_to_param {
-            arguments.into_iter().for_each(|ty| reached.add(ty));
+            for ty in arguments {
+                reached.add(ty);
+            }
         }
         reached
     }

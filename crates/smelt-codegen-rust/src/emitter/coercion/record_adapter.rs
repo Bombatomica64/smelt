@@ -868,7 +868,7 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
-                let rebuild = crate::reference_origin::keeping_strays(
+                let kept = crate::reference_origin::keeping_strays(
                     self.mir,
                     self.context,
                     *name,
@@ -916,7 +916,7 @@ impl FunctionEmitter<'_> {
                 };
                 crate::reference_origin::restore_subclass_or_rebuild_expr(
                     &RustExpr::path("smelt_record_map"),
-                    &rebuild,
+                    &kept,
                     &subclass_origins,
                     self.context.is_live_record(*name),
                 )
