@@ -532,6 +532,26 @@ pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String,
     run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
 }
 
+/// Like [`cargo_run_manifest`], with stdout and stderr on one pipe, so the
+/// text returned shows the order in which the program wrote to them.
+pub(crate) fn cargo_run_manifest_merged(manifest: &Path) -> TestResult<String> {
+    // `_build` holds the build slot until the run is over.
+    let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), manifest)?;
+    let output = output_within(
+        &mut merged_streams(&binary),
+        program_run_limit(),
+        "the generated program",
+    )?;
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// A command that runs `program` with its stderr on its stdout.
+fn merged_streams(program: &Path) -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", "exec \"$0\" 2>&1"]).arg(program);
+    command
+}
+
 /// Like [`cargo_run_manifest`], with the generated crate built in its
 /// `release` profile: for a program whose run time is part of what the test
 /// pins, which an unoptimized build would measure instead of the generated

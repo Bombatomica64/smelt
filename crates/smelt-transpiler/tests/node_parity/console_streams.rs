@@ -4,8 +4,8 @@ use std::fs;
 
 use crate::build_fixture;
 use crate::common::{
-    TestResult, cargo_run_manifest_streams, ensure_eq, node_runs_typescript,
-    node_typescript_streams_in_zone, workspace_root,
+    TestResult, cargo_run_manifest_merged, cargo_run_manifest_streams, ensure_eq,
+    node_runs_typescript, node_typescript_streams_in_zone, workspace_root,
 };
 
 /// Check both streams of fixture `name` against `<name>.stdout` and
@@ -39,6 +39,18 @@ fn verify_streams(name: &str) -> TestResult {
 #[test]
 fn each_console_method_writes_to_its_stream() -> TestResult {
     verify_streams("console_streams")
+}
+
+/// Behaviour, against Node: text written with no newline is out before the
+/// next write to the other stream. `console_streams.merged` was recorded from
+/// Node with both streams on one pipe.
+#[test]
+fn text_without_a_newline_is_written_at_once() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join("console_streams.merged"))?;
+    let (_, project) = build_fixture("console_streams", &[])?;
+    let generated = cargo_run_manifest_merged(&project.path().join("dist/Cargo.toml"))?;
+    ensure_eq(&generated, &expected, "the order of both streams")
 }
 
 /// Behaviour, against Node: `console.error`, `process.stdout` and their
