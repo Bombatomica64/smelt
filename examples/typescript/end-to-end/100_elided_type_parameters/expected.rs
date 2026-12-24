@@ -5291,7 +5291,6 @@ fn main() {
     let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Session) -> JsString>;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_19: f64;
-    let _smelt_tmp_21: Route;
     let _smelt_tmp_4: Route = Route::new(JsString::from("/users"));
     route = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = route.describe();
@@ -5317,7 +5316,6 @@ fn main() {
     let _smelt_tmp_18: f64 = pair.carried();
     _smelt_tmp_19 = _smelt_tmp_18 + 1.0;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
-    _smelt_tmp_21 = pair.right.clone();
     let _smelt_tmp_22: JsString = pair.right.describe();
     let _ = { println!("{}", _smelt_tmp_22); };
     return;
@@ -5390,7 +5388,6 @@ impl<Carried: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> P
     return this;
     }
     fn carried(&self) -> Carried {
-    let _smelt_tmp_1: Cell<Carried> = self.left.clone();
     let _smelt_tmp_2: Carried = <Carried as SmeltFromUnknown>::smelt_from_unknown((self.left.get()).into_smelt_unknown());
     return _smelt_tmp_2;
     }
