@@ -358,11 +358,7 @@ impl FunctionEmitter<'_> {
     /// holds at this instance ([`Self::stays_one_object_erased`]). A tuple has no
     /// storage of its own. Any other container would be read as a copy that
     /// loses the writes made through it, and is not converted.
-    fn is_stored_as_declared(
-        &self,
-        ty: TypeId,
-        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
-    ) -> bool {
+    fn is_stored_as_declared(&self, ty: TypeId, substitutions: &HashMap<Symbol, TypeId>) -> bool {
         if !crate::deep_equality::mentions_type_param(self.mir, ty, 0) {
             return false;
         }
@@ -386,7 +382,7 @@ impl FunctionEmitter<'_> {
     fn is_function_over_erased_union(
         &self,
         ty: TypeId,
-        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
+        substitutions: &HashMap<Symbol, TypeId>,
     ) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Function(function))
         if function.params.iter().chain([&function.return_ty]).all(|part| {
@@ -397,11 +393,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether `ty` is a union stored erased whose every arm, at the instance
     /// `substitutions` gives, stays one object there.
-    fn is_shared_erased_union(
-        &self,
-        ty: TypeId,
-        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
-    ) -> bool {
+    fn is_shared_erased_union(&self, ty: TypeId, substitutions: &HashMap<Symbol, TypeId>) -> bool {
         self.is_erased_union(ty)
             && matches!(self.mir.types.get(ty), Some(Type::Union(arms))
             if arms.iter().all(|arm| {
