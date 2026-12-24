@@ -356,6 +356,9 @@ pub(crate) struct EmitContext {
     /// destination (`FunctionEmitter::call_result_at`): the callee's own
     /// type-parameter arms resolve through its bindings.
     pub(crate) union_return: RefCell<Option<UnionReturn>>,
+    /// The class or interface whose text is being written, by where the source
+    /// declares it; see [`Self::declaring`].
+    declaration: std::cell::Cell<Option<smelt_hir::Span>>,
     /// The function type parameters that lift to Rust generics
     /// (`crate::generic_lifting::liftable_type_params`), computed on first
     /// use: a union arm of one of them is a generic enum's parameter
@@ -799,6 +802,7 @@ impl EmitContext {
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
             union_return: ::std::cell::RefCell::default(),
+            declaration: std::cell::Cell::new(None),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),

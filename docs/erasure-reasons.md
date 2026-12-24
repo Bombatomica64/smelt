@@ -19,6 +19,10 @@ with the source span it was lowering:
   (`crates/smelt-codegen-rust/src/emitter/backend_erasure.rs`). Their span is
   the owning function's body (the entry block), because `rust_type` renders a
   `TypeId`, not a local; the detail names the type parameter, class or union.
+  What the text of a class or interface erases (its storage and its conversions)
+  is recorded once at the declaration, which decided the types of its fields
+  (`EmitContext::declaring`); an object type without a name is declared where it
+  is first written.
 
 Records live in `smelt_hir::Crate::erasures` (frontends) and are returned by
 `smelt_codegen_rust::emit_crate_with_modules_reporting` (backend).

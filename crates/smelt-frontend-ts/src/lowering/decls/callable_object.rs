@@ -284,7 +284,8 @@ impl ModuleBuilder<'_> {
         if self.find_interface(name).is_some() {
             return;
         }
-        let span = self.span(0, 0);
+        // The first place that writes the shape declares it.
+        let span = self.erasure_anchor;
         if !self.ctx.krate.types.is_mentioning() {
             let item = self.register_callable_object_interface(
                 name,

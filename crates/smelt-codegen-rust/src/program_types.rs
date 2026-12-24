@@ -43,10 +43,14 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
     for decl in crate::names::type_claim_order(mir) {
         match decl {
             crate::names::TypeDecl::Interface(interface) => {
-                emit_interface_type(&mut writer, mir, context, interface)?;
+                context.declaring(interface.span, || {
+                    emit_interface_type(&mut writer, mir, context, interface)
+                })?;
             }
             crate::names::TypeDecl::Class(class) => {
-                emit_class_type(&mut writer, mir, context, class)?;
+                context.declaring(class.span, || {
+                    emit_class_type(&mut writer, mir, context, class)
+                })?;
             }
         }
     }

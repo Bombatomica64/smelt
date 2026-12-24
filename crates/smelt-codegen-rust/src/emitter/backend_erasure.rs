@@ -22,7 +22,10 @@
 //! `rust_type` renders a `TypeId`, not a local, so it does not know which
 //! source value it is rendering. The record is attributed to the function
 //! being emitted: the span of its entry block, which MIR lowering sets to the
-//! function body. The detail names the erased construct (the type parameter,
+//! function body. The text of a class or interface (its storage and what
+//! converts it) belongs to no function: its records carry the span of the
+//! declaration, which decided the types of its fields
+//! ([`EmitContext::declaring`]). The detail names the erased construct (the type parameter,
 //! the class, the union's arm count). Trial renders (a generic function's
 //! body-cleanliness probe) can record the same decision twice; the consumer
 //! deduplicates by span, reason and detail with
@@ -40,6 +43,15 @@ impl EmitContext {
     /// Take every backend erasure recorded so far.
     pub(crate) fn take_backend_erasures(&self) -> Vec<ErasureRecord> {
         std::mem::take(&mut *self.minted.backend_erasures.borrow_mut())
+    }
+
+    /// `emit`, the text of the class or interface declared at `span`: what it
+    /// erases is recorded there, once however many of its impls spell it.
+    pub(crate) fn declaring<T>(&self, span: Span, emit: impl FnOnce() -> T) -> T {
+        let outer = self.declaration.replace(Some(span));
+        let emitted = emit();
+        self.declaration.set(outer);
+        emitted
     }
 
     /// Which stage kept `function` from declaring its own type parameter
@@ -88,19 +100,6 @@ impl FunctionEmitter<'_> {
             .push(ErasureRecord::new(reason, span, detail));
     }
 
-    /// `render`, without the erasures it records for this body: it converts a
-    /// value to a slot whose type was decided, and erased where it is, elsewhere.
-    /// What it records for another place (a union it is the first to name) stays.
-    pub(in crate::emitter) fn rendering_a_decided_type<T>(&self, render: impl FnOnce() -> T) -> T {
-        let before = self.context.minted.backend_erasures.borrow().len();
-        let rendered = render();
-        let own = self.backend_erasure_span();
-        let mut records = self.context.minted.backend_erasures.borrow_mut();
-        let added = records.split_off(before);
-        records.extend(added.into_iter().filter(|record| record.span != own));
-        rendered
-    }
-
     /// What `look` finds, without the erasures it records: a type rendered only
     /// to be looked at erases nothing, for no text of it is emitted.
     pub(super) fn without_erasure_records<R>(&self, look: impl FnOnce() -> R) -> R {
@@ -124,10 +123,14 @@ impl FunctionEmitter<'_> {
             .push(ErasureRecord::new(reason, span, detail));
     }
 
-    /// The span a backend erasure in this function is attributed to: the
-    /// entry block's span (the function body), or a zero span in the first
-    /// file when the function has no blocks.
+    /// The span a backend erasure is attributed to: the declaration whose text
+    /// is being written ([`EmitContext::declaring`]), else the entry block's
+    /// span (the function body), or a zero span in the first file when the
+    /// function has no blocks.
     fn backend_erasure_span(&self) -> Span {
+        if let Some(declaration) = self.context.declaration.get() {
+            return declaration;
+        }
         self.function
             .blocks
             .iter()
@@ -145,6 +148,8 @@ impl FunctionEmitter<'_> {
     ///   the body-cleanliness trial when the gate itself lifted it.
     /// - A callee's parameter at a call site: the binding matcher left it
     ///   unpinned, so the callee is rendered erased there.
+    /// - In the text of a class or interface: a parameter its declaration does
+    ///   not carry to Rust.
     /// - Inside a closure: the enclosing function's parameter, which that
     ///   function does not lift (its own records name why).
     /// - Anything else: another function's parameter reaching this body
@@ -155,6 +160,11 @@ impl FunctionEmitter<'_> {
         substitution: &TypeSubstitution<'_>,
     ) -> String {
         let param = self.symbol_name(name).unwrap_or("?");
+        if self.context.declaration.get().is_some() {
+            return format!(
+                "{param}: a field's type names it and the declaration does not carry it"
+            );
+        }
         let owns = self
             .function
             .type_params

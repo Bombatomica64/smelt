@@ -375,6 +375,8 @@ pub struct MirClosureCapture {
 pub struct MirClass {
     /// Name of the class.
     pub name: Symbol,
+    /// Where the source declares it.
+    pub span: Span,
     /// Propagated from HIR for codegen (e.g. emit `#[derive(PartialEq, Eq)]`
     /// for frozen dataclasses).
     pub kind: smelt_hir::ClassKind,
@@ -470,6 +472,8 @@ pub struct MirDescriptor {
 pub struct MirInterface {
     /// Name of the interface.
     pub name: Symbol,
+    /// Where the source declares it.
+    pub span: Span,
     /// Generic type parameters declared by the interface.
     pub type_params: Vec<smelt_hir::TypeParamDef>,
     /// Interfaces extended by this interface.

@@ -667,6 +667,7 @@ fn lower_class_table_entry(
 ) {
     mir.classes.push(crate::MirClass {
         name: class.name,
+        span: class.span,
         kind: class.kind.clone(),
         type_params: class.type_params.clone(),
         is_abstract: matches!(class.kind, smelt_hir::ClassKind::Abstract),
@@ -786,6 +787,7 @@ fn lower_interface_table_entry(
         lower_effective_interface_fields(krate, mir, interface, &HashMap::new(), flattening);
     mir.interfaces.push(crate::MirInterface {
         name: interface.name,
+        span: interface.span,
         type_params: interface.type_params.clone(),
         extends: interface.extends.clone(),
         fields: fields

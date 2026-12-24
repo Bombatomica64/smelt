@@ -640,7 +640,7 @@ pub(crate) fn function_field_text(
     };
     let inherited =
         class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
-    let converted = emitter.rendering_a_decided_type(|| match inherited {
+    let converted = match inherited {
         Some((declared, arguments))
             if let Some(Type::Function(function)) = mir.types.get(present(declared)) =>
         {
@@ -663,7 +663,7 @@ pub(crate) fn function_field_text(
             }
             _ => emitter.extract_rendered(&value, present(field.ty), &emitter.render_scope()),
         },
-    })?;
+    }?;
     Ok(Some(converted.into_string()))
 }
 

@@ -287,6 +287,7 @@ mod closure_binding_tests;
 mod closure_capture_frame_tests;
 mod console_inspect_tests;
 mod cycle_collection_tests;
+mod declaration_erasure_tests;
 mod deep_equality_tests;
 mod deref_template_tests;
 mod discriminated_union_tests;

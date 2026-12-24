@@ -194,6 +194,7 @@ mod tests {
         let mut mir = Mir::new(types, symbols, OriginalNameTable::default());
         mir.interfaces.push(MirInterface {
             name: interface_name,
+            span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
             type_params: vec![TypeParamDef {
                 name: param_name,
                 constraint: None,

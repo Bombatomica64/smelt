@@ -637,6 +637,7 @@ fn a_capture_before_assignment_shares_maybe_unbound_storage() {
 fn a_repeated_class_name_is_rejected() {
     let class = |name| crate::MirClass {
         name,
+        span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
         kind: smelt_hir::ClassKind::Plain,
         type_params: Vec::new(),
         is_abstract: false,
@@ -683,6 +684,7 @@ fn globals_and_member_ids_are_range_checked() {
     with_class.push_function(returning());
     with_class.classes.push(crate::MirClass {
         name: Symbol(1),
+        span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
         kind: smelt_hir::ClassKind::Plain,
         type_params: Vec::new(),
         is_abstract: false,

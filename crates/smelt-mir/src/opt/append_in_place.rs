@@ -618,6 +618,7 @@ mod tests {
         );
         mir.interfaces.push(MirInterface {
             name: Symbol(0),
+            span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
             type_params: Vec::new(),
             extends: Vec::new(),
             fields: vec![MirField {

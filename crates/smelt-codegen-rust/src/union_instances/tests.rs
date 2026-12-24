@@ -104,6 +104,7 @@ fn slot_program(types: TypeInterner, union: TypeId) -> Mir {
     );
     mir.interfaces.push(smelt_mir::MirInterface {
         name: SLOT,
+        span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
         type_params: vec![smelt_hir::TypeParamDef {
             name: T,
             constraint: None,

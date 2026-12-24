@@ -325,6 +325,7 @@ mod tests {
     fn class(name: Symbol, base: Option<Symbol>) -> MirClass {
         MirClass {
             name,
+            span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
             kind: ClassKind::Plain,
             type_params: Vec::new(),
             is_abstract: false,
@@ -349,6 +350,7 @@ mod tests {
     fn interface(name: Symbol) -> MirInterface {
         MirInterface {
             name,
+            span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
             type_params: Vec::new(),
             extends: Vec::new(),
             fields: Vec::new(),
