@@ -11,6 +11,7 @@ use smelt_hir::{Body, Expr, ExprKind, Item, Type};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::support::source_spelling;
 
 impl ModuleBuilder<'_> {
@@ -41,6 +42,12 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let return_ty = function.return_ty;
+        // The item's parameters start with its receiver, as the arguments do.
+        let params = if function.rest.is_none() {
+            function.params.iter().map(|param| param.ty).collect()
+        } else {
+            Vec::new()
+        };
         let span = self.span(call.span.start, call.span.end);
         let callee_ty = self.item_expr_type(item, span)?;
         let callee = body.push_expr(Expr {
@@ -50,7 +57,11 @@ impl ModuleBuilder<'_> {
         });
         let mut args = vec![this];
         for argument in &call.arguments {
-            args.push(self.argument(argument, body)?);
+            let slot = Self::asserted_slot(&CallArg::Source(argument), &params, args.len());
+            args.push(match slot {
+                Some(slot) => self.argument_with_hint(argument, body, Some(slot))?,
+                None => self.argument(argument, body)?,
+            });
         }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
