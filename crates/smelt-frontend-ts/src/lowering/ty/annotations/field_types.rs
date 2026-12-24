@@ -337,26 +337,31 @@ impl ModuleBuilder<'_> {
                 may_throw: false,
             })))
         });
-        let interface = self.find_interface(name).cloned();
-        let interface_field = if let Some(interface) = interface {
-            let substitutions =
-                self.type_argument_substitution(&interface.type_params, args, self.span(0, 0))?;
+        // The one member read, not a copy of the interface: this runs for each
+        // property of a literal.
+        let interface = self.find_interface(name).map(|interface| {
             let field_data = interface
                 .fields
                 .iter()
                 .find(|item| item.name == field)
                 .map(|item| (item.ty, item.optional));
+            let method = interface.methods.iter().find(|item| item.name == field);
+            (interface.type_params.clone(), field_data, method.cloned())
+        });
+        let interface_field = if let Some((type_params, field_data, _)) = &interface {
+            let substitutions =
+                self.type_argument_substitution(type_params, args, self.span(0, 0))?;
             field_data
                 .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
                 .or_else(|| self.interfaces.index_value(name))
         } else {
             None
         };
-        let interface_method = self.find_interface(name).cloned().and_then(|iface| {
+        let interface_method = interface.and_then(|(type_params, _, declared)| {
+            let method = declared?;
             let substitutions = self
-                .type_argument_substitution(&iface.type_params, args, self.span(0, 0))
+                .type_argument_substitution(&type_params, args, self.span(0, 0))
                 .ok()?;
-            let method = iface.methods.iter().find(|item| item.name == field)?;
             let params = method
                 .params
                 .iter()

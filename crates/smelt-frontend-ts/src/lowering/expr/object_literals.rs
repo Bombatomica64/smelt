@@ -1483,7 +1483,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 }
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<HashSet<_>>>()?;
         // Compared by SOURCE spelling: a literal writes `hasNext`, the field
         // symbol renders `has_next`.
         if fields.iter().any(|field| {
@@ -1493,7 +1493,7 @@ impl ModuleBuilder<'_> {
                     .krate
                     .symbols
                     .source(field.name)
-                    .is_some_and(|name| supplied_keys.iter().any(|key| key == name))
+                    .is_some_and(|name| supplied_keys.contains(name))
         }) {
             return None;
         }
