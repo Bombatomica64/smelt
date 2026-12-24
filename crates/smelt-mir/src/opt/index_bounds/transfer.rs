@@ -109,6 +109,8 @@ pub(super) struct Vars {
     lists: HashSet<LocalId>,
     /// Lists no statement can resize without naming them.
     confined: HashSet<LocalId>,
+    /// Locals a closure shares with this body, so any call may write them.
+    captured: HashSet<LocalId>,
     /// Per-local flags: whether its declared type is a primitive that no
     /// operator can run source code on.
     primitive: Vec<bool>,
@@ -159,18 +161,30 @@ impl Definition {
 }
 
 impl Vars {
-    /// The variables of a body.
+    /// The variables of a body. `captured` are the locals it takes from the body
+    /// that made it.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         types: &TypeInterner,
         confined: HashSet<LocalId>,
+        mut captured: HashSet<LocalId>,
     ) -> Self {
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            if let Statement::Assign { value, .. }
+            | Statement::AssignPlace { value, .. }
+            | Statement::DictEntryUpdate { value, .. } = statement
+                && let Rvalue::Closure { captures, .. } = value
+            {
+                captured.extend(captures.iter().filter_map(Operand::local));
+            }
+        }
         let mut vars = Self {
             columns: HashMap::new(),
             never_negative: Vec::new(),
             lists: HashSet::new(),
             confined,
+            captured,
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
         };
@@ -611,7 +625,9 @@ impl Vars {
     ///
     /// The condition must be defined in `block` by a comparison (through any
     /// number of `!`) of two integer operands that nothing after the
-    /// comparison in the block redefines; otherwise it says nothing.
+    /// comparison in the block redefines, and any local on the way to it must
+    /// be out of every closure's reach (`ok = i < n; f(); if (ok)`, where `f`
+    /// sets `ok`); otherwise it says nothing.
     pub(super) fn apply_guard(
         &self,
         block: &BasicBlock,
@@ -655,6 +671,9 @@ impl Vars {
         let mut negated = false;
         let mut cursor = statements.len();
         loop {
+            if self.captured.contains(&target) {
+                return None;
+            }
             let (position, value) = statements
                 .get(..cursor)?
                 .iter()

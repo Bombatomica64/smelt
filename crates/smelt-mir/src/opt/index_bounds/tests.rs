@@ -393,3 +393,16 @@ fn callback_that_shortens_another_list_keeps_the_length() {
         assert_read_after_callbacks("ps: number[]", "const xs = [1, 2, 3];", "ps", write, true);
     }
 }
+
+/// A flag holds the guard's comparison until a closure that captured it writes
+/// it, in the body that declares the flag or in another closure.
+#[test]
+fn flag_a_closure_writes_is_not_a_guard() {
+    let program = |force: &str| {
+        format!(
+            "export function run(): number {{ let s = 0; const xs = [1, 2, 3]; let ok = false; const force = () => {{ {force} }}; for (let i = 0; i < 6; i++) {{ ok = !(i >= xs.length); force(); if (ok) s += xs[i]; }} return s; }}\n"
+        )
+    };
+    assert_proven(&program("ok = true;"), "run", 0);
+    assert_proven(&program("s += 1;"), "run", 1);
+}
