@@ -459,13 +459,10 @@ impl FunctionEmitter<'_> {
         // that throws, as a field holding no function does when it is
         // called; no program calls a default's member before the
         // field's own value replaces it.
-        let return_value = answer.map_or_else(
-            || {
-                self.default_value_with_scoped_type_params(function.return_ty, substitution)
-                    .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"))
-            },
-            |text| text,
-        );
+        let return_value = answer.unwrap_or_else(|| {
+            self.default_value_with_scoped_type_params(function.return_ty, substitution)
+                .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"))
+        });
         let body = if function.may_throw {
             format!(
                 "Ok::<_, {ERROR_BOX}>({return_value})",

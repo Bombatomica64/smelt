@@ -1,7 +1,8 @@
 //! An object converting itself to a primitive: `ToPrimitive` through its own
 //! `[Symbol.toPrimitive]`, `toString` and `valueOf`.
 
-use super::*;
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
 
 /// Behaviour, against Node: a template, `String(x)`, `+`, `+=`, `join`, an
 /// array's string, a computed key, `Number(x)`, unary `+`, arithmetic and `<`
