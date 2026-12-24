@@ -203,16 +203,7 @@ impl ModuleBuilder<'_> {
                     && (self.is_module_global_array_initializer(init)
                         || Self::object_const_initializer(init).is_some())
                 {
-                    let ty = self
-                        .infer_module_global_literal_type(init, binding)
-                        .unwrap_or_else(|_| {
-                            let span = self.span(init.span().start, init.span().end);
-                            self.erase_at(
-                                ErasureReason::MissingAnnotation,
-                                span,
-                                "module global initializer",
-                            )
-                        });
+                    let ty = self.unannotated_global_type(init, binding);
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
                     if let Some(mut collection) = self.const_collection_from_initializer(init, ty) {
@@ -230,16 +221,7 @@ impl ModuleBuilder<'_> {
                     && let Some(init) = &declarator.init
                     && !matches!(init, Expression::ArrowFunctionExpression(_))
                 {
-                    let ty = self
-                        .infer_module_global_literal_type(init, binding)
-                        .unwrap_or_else(|_| {
-                            let span = self.span(init.span().start, init.span().end);
-                            self.erase_at(
-                                ErasureReason::MissingAnnotation,
-                                span,
-                                "module global initializer",
-                            )
-                        });
+                    let ty = self.unannotated_global_type(init, binding);
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
                 }
@@ -263,6 +245,30 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+    }
+
+    /// The type of an unannotated module `const`, before the module's
+    /// functions are lowered: its initializer's own type, else (the
+    /// initializer calls a function declared further down) the checker's.
+    fn unannotated_global_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: &BindingIdentifier<'_>,
+    ) -> smelt_hir::TypeId {
+        if let Ok(ty) = self.infer_module_global_literal_type(init, binding) {
+            return ty;
+        }
+        let checked = self.checker_binding_type(binding.span.start, binding.span.end);
+        checked
+            .filter(|ty| self.ctx.krate.types.get(*ty) != Some(&Type::Unknown))
+            .unwrap_or_else(|| {
+                let span = self.span(init.span().start, init.span().end);
+                self.erase_at(
+                    ErasureReason::MissingAnnotation,
+                    span,
+                    "module global initializer",
+                )
+            })
     }
 
     /// Drop folded collection metadata for bindings lifted to mutable globals.

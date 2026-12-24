@@ -10,7 +10,7 @@ use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Type};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Type};
 
 impl ModuleBuilder<'_> {
     /// Call `object[key](..)` through the value the member read produces.
@@ -667,59 +667,33 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Call a name that resolves to no item: a module global, an import, or a
-    /// callable declared later in the source.
+    /// Call a name that resolves to no item: a module global or an import.
+    ///
+    /// The value the name reads is what is called, so a call is never answered
+    /// without one.
     pub(in crate::lowering) fn unresolved_callee_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
         callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(callee_ty) = self.module_globals.get(callee_ident.name.as_str()).copied() {
-            let args = call
-                .arguments
-                .iter()
-                .map(|arg| self.argument(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
-            if let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() {
-                let callee = self.identifier_expression(
-                    callee_ident.name.as_str(),
-                    callee_ident.span.start,
-                    callee_ident.span.end,
-                    body,
-                )?;
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ClosureCall { callee, args },
-                    ty: function.return_ty,
-                    span: self.span(call.span.start, call.span.end),
-                }));
-            }
-            let ty = self.erase_with(ErasureReason::ByName, "module global");
+        let name = callee_ident.name.as_str();
+        if self.module_globals.contains_key(name) || self.names_import_value(name) {
+            let mut callee = self.identifier_expression(
+                name,
+                callee_ident.span.start,
+                callee_ident.span.end,
+                body,
+            )?;
+            let callee_ty = Self::expr_ty(body, callee);
+            let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned()
+            else {
+                return self.erased_value_call(callee, callee_ident.span, call, body);
+            };
+            let args = self.value_call_arguments(&mut callee, &function, call, body)?;
             return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        }
-        if self.names_import_value(callee_ident.name.as_str()) {
-            for arg in &call.arguments {
-                let _ = self.argument(arg, body)?;
-            }
-            let ty = self.erase(ErasureReason::UntypedPackage);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        }
-        if self.source_contains_forward_callable(callee_ident.name.as_str()) {
-            for arg in &call.arguments {
-                let _ = self.argument(arg, body)?;
-            }
-            let ty = self.erase_with(ErasureReason::ByName, "forward callable");
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
+                kind: ExprKind::ClosureCall { callee, args },
+                ty: function.return_ty,
                 span: self.span(call.span.start, call.span.end),
             }));
         }

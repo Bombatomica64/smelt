@@ -139,6 +139,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// Build an `Object.values` collection from a reusable static object const.
+    ///
+    /// Only an object of plain values has one: an array, an object or a regular
+    /// expression inside it is the one the object holds, not a value to write
+    /// out again.
     pub(in crate::lowering) fn const_collection_from_object_const(
         &mut self,
         value: &ObjectConst,
@@ -150,21 +154,19 @@ impl ModuleBuilder<'_> {
             .entries
             .iter()
             .map(|entry| {
-                let item_value = match &entry.value {
-                    ObjectConstValue::Literal(literal) => {
-                        ConstCollectionValue::Expr(ExprKind::Literal(literal.clone()))
-                    }
-                    ObjectConstValue::RegExp { .. } => ConstCollectionValue::UnknownObject,
-                    ObjectConstValue::Expr(kind) => ConstCollectionValue::Expr(kind.clone()),
-                    ObjectConstValue::List(_) => ConstCollectionValue::UnknownArray,
-                    ObjectConstValue::Object(_) => ConstCollectionValue::UnknownObject,
+                let kind = match &entry.value {
+                    ObjectConstValue::Literal(literal) => ExprKind::Literal(literal.clone()),
+                    ObjectConstValue::Expr(kind) => kind.clone(),
+                    ObjectConstValue::RegExp { .. }
+                    | ObjectConstValue::List(_)
+                    | ObjectConstValue::Object(_) => return None,
                 };
-                ConstCollectionItem {
-                    value: item_value,
+                Some(ConstCollectionItem {
+                    value: ConstCollectionValue::Expr(kind),
                     ty: entry.value_ty,
-                }
+                })
             })
-            .collect();
+            .collect::<Option<Vec<_>>>()?;
         let ty = self.ctx.krate.types.intern(Type::List(*value_ty));
         Some(ConstCollection {
             items,
@@ -174,12 +176,11 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Build an approximate erased collection for `Object.values` over dynamic objects.
+    /// Build the erased `Object.values` collection of an object of mixed
+    /// literals, keeping `null` apart from `undefined`.
     ///
-    /// Mixed JavaScript value-provider objects are frequently exported as module
-    /// constants and projected in tests. The object itself still lowers as a
-    /// runtime const; this side table only gives nested function/test bodies a
-    /// stable list shape while preserving null versus undefined.
+    /// An object holding anything else has none, and `Object.values` reads it
+    /// when it runs.
     pub(in crate::lowering) fn const_unknown_value_collection_from_object(
         &mut self,
         object: &oxc::ast::ast::ObjectExpression<'_>,
@@ -200,7 +201,7 @@ impl ModuleBuilder<'_> {
             if object_property.computed || object_property.method {
                 return None;
             }
-            items.push(self.const_unknown_value_item(&object_property.value, unknown_ty));
+            items.push(self.const_unknown_value_item(&object_property.value, unknown_ty)?);
         }
         let span = self.span(object.span.start, object.span.end);
         // Same interned `Type::Unknown` as `unknown_ty`; called for the record.
@@ -218,13 +219,13 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Approximate one dynamic object value as an optional erased JS value.
+    /// The literal `expression` as an erased JS value, if it is one.
     pub(in crate::lowering) fn const_unknown_value_item(
         &mut self,
         expression: &Expression<'_>,
         unknown_ty: smelt_hir::TypeId,
-    ) -> ConstCollectionItem {
-        match expression {
+    ) -> Option<ConstCollectionItem> {
+        let item = match expression {
             Expression::StringLiteral(literal) => ConstCollectionItem {
                 value: ConstCollectionValue::Expr(ExprKind::Literal(js_str_literal(literal.value))),
                 ty: self.ctx.krate.types.intern(Type::String),
@@ -247,32 +248,20 @@ impl ModuleBuilder<'_> {
                     ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                 }
             }
-            Expression::ArrayExpression(_) | Expression::NewExpression(_) => ConstCollectionItem {
-                value: ConstCollectionValue::UnknownArray,
-                ty: unknown_ty,
-            },
-            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
-                ConstCollectionItem {
-                    value: ConstCollectionValue::UnknownFunction,
-                    ty: unknown_ty,
-                }
-            }
             Expression::TSAsExpression(as_expr) => {
-                self.const_unknown_value_item(&as_expr.expression, unknown_ty)
+                return self.const_unknown_value_item(&as_expr.expression, unknown_ty);
             }
             Expression::TSSatisfiesExpression(satisfies) => {
-                self.const_unknown_value_item(&satisfies.expression, unknown_ty)
+                return self.const_unknown_value_item(&satisfies.expression, unknown_ty);
             }
             Expression::TSNonNullExpression(non_null) => {
-                self.const_unknown_value_item(&non_null.expression, unknown_ty)
+                return self.const_unknown_value_item(&non_null.expression, unknown_ty);
             }
             Expression::ParenthesizedExpression(parenthesized) => {
-                self.const_unknown_value_item(&parenthesized.expression, unknown_ty)
+                return self.const_unknown_value_item(&parenthesized.expression, unknown_ty);
             }
-            _ => ConstCollectionItem {
-                value: ConstCollectionValue::UnknownObject,
-                ty: unknown_ty,
-            },
-        }
+            _ => return None,
+        };
+        Some(item)
     }
 }

@@ -7,6 +7,43 @@ use oxc::ast::ast::Statement;
 use smelt_hir::{Body, MatchArm, Stmt};
 
 impl ModuleBuilder<'_> {
+    /// Lower the statements of a case, and those of a block among them in a
+    /// scope of their own, up to the first that leaves the case. Answers whether
+    /// one does; a plain `break` emits nothing.
+    fn case_statements(
+        &mut self,
+        statements: &[Statement<'_>],
+        body: &mut Body,
+        case_block: smelt_hir::BlockId,
+    ) -> Result<bool, SmeltError> {
+        for statement in statements {
+            let ends = match statement {
+                Statement::BreakStatement(exit) if exit.label.is_none() => true,
+                Statement::BlockStatement(block_stmt) => {
+                    let saved = self.scope.snapshot_bindings();
+                    self.predeclare_block_forward_reads(&block_stmt.body, body, case_block)?;
+                    let ends = self.case_statements(&block_stmt.body, body, case_block)?;
+                    self.scope.close_lexical_block(
+                        &saved,
+                        &Self::lexically_declared_names(&block_stmt.body),
+                    );
+                    ends
+                }
+                other => {
+                    self.statement_in_block(other, body, case_block)?;
+                    matches!(
+                        other,
+                        Statement::BreakStatement(_) | Statement::ContinueStatement(_)
+                    )
+                }
+            };
+            if ends {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Lower a `switch` whose cases each end (no fallthrough) and whose labels
     /// are literals the scrutinee compares with as a HIR `Match`, one arm per
     /// case. With `switch_break_label` set (a `break` below a
@@ -126,30 +163,9 @@ impl ModuleBuilder<'_> {
             // escaper (`utils/html.ts`, `default: continue` inside the
             // scan loop) was a blocker. The `===` chain used for real
             // fallthrough emits it the same way.
-            let case_ends =
-                self.with_narrowing(case_narrowing, |this| -> Result<bool, SmeltError> {
-                    let mut case_ends = false;
-                    let statements = case.consequent.iter().flat_map(|statement| match statement {
-                        Statement::BlockStatement(block_stmt) => block_stmt.body.as_slice(),
-                        other => std::slice::from_ref(other),
-                    });
-                    for case_statement in statements {
-                        if matches!(case_statement, Statement::BreakStatement(exit) if exit.label.is_none())
-                        {
-                            case_ends = true;
-                            break;
-                        }
-                        this.statement_in_block(case_statement, body, case_block)?;
-                        if matches!(
-                            case_statement,
-                            Statement::BreakStatement(_) | Statement::ContinueStatement(_)
-                        ) {
-                            case_ends = true;
-                            break;
-                        }
-                    }
-                    Ok(case_ends)
-                })?;
+            let case_ends = self.with_narrowing(case_narrowing, |this| {
+                this.case_statements(&case.consequent, body, case_block)
+            })?;
             let saw_break = case_ends;
             let is_last_case = case_index + 1 == case_count;
             if !saw_break && !is_last_case && !case.consequent.iter().any(statement_terminates) {

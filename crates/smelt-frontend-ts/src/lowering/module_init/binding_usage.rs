@@ -329,29 +329,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Every identifier the program uses as a call's callee (`name(..)`).
-    pub(super) fn collect_called_identifiers(program: &Program<'_>) -> HashSet<String> {
-        use oxc::ast_visit::Visit;
-        /// AST visitor recording identifier callees.
-        struct CalledNames {
-            /// The collected callee names.
-            names: HashSet<String>,
-        }
-        impl<'a> Visit<'a> for CalledNames {
-            fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
-                if let Expression::Identifier(callee) = call.callee.without_parentheses() {
-                    self.names.insert(callee.name.to_string());
-                }
-                oxc::ast_visit::walk::walk_call_expression(self, call);
-            }
-        }
-        let mut collector = CalledNames {
-            names: HashSet::new(),
-        };
-        collector.visit_program(program);
-        collector.names
-    }
-
     /// Collect every name the program reads as a VALUE whose identity can be
     /// observed, anywhere (module body and items alike).
     ///
