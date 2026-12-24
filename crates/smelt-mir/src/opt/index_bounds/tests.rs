@@ -495,9 +495,9 @@ fn assert_marks(body: &str, reads: usize, stores: usize) {
     );
     let text = optimized_function(&source, "run");
     // `xs[i]!inb = value` against `dest = copy xs[i]!inb`.
-    let marks = text.matches("!inb").count();
     let stored = text.matches("!inb = ").count();
-    assert_eq!((marks - stored, stored), (reads, stores), "{body}\n{text}");
+    let read = text.replace("!inb = ", " = ").matches("!inb").count();
+    assert_eq!((read, stored), (reads, stores), "{body}\n{text}");
 }
 
 /// A store into a slot that a guard proves is there.
