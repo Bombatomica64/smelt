@@ -991,9 +991,17 @@ impl FunctionEmitter<'_> {
                         && let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty)
                     {
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
+                        let read = field_base.postfix(format!(".{field_name}"));
+                        // The getter may write a shared record: its accessor is
+                        // taken out of the cell.
+                        let slot = if self.is_reference_class_type(target) {
+                            read.cloned_value()
+                        } else {
+                            RustExpr::atom(format!("&{}", read.tight()))
+                        };
                         return Ok(format!(
                             "{{ let smelt_accessor = {slot}; if smelt_accessor.is_present() {{ smelt_object_entries.push(({source_name:?}.to_owned(), match smelt_accessor.get() {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }} }}",
-                            slot = field_base.postfix(format!(".{field_name}")).cloned_value().delimited(),
+                            slot = slot.delimited(),
                             field_value = field_value.delimited()
                         ));
                     }

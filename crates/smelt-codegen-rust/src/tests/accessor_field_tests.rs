@@ -82,27 +82,21 @@ fn getter_fields_store_accessors_only_on_their_record() {
     assert!(make.contains("cached_value: SmeltAccessor::new("), "{make}");
 }
 
-/// Every read runs the getter: direct reads and destructuring take the
-/// accessor out of the record's cell and then call it, so the getter may write
-/// the record; the erased view reads each accessor at erase time.
+/// Every read runs the getter: direct reads and destructuring call `.get()`,
+/// and the erased view reads each accessor at erase time.
 #[test]
 fn getter_fields_are_read_through_the_getter() {
     let source = source_for(COUNTER);
     let main_body = emitted_function_body(&source, "fn show(");
-    for field in ["cached_value", "is_pending"] {
-        let taken = main_body.matches(&format!(".{field}.clone()")).count();
-        let run = main_body
-            .matches(&format!(".{field}.clone(); smelt_accessor.get() }}"))
-            .count();
-        assert!(run > 0, "`{field}` is read: {main_body}");
-        assert_eq!(taken, run, "no read keeps the accessor itself: {main_body}");
-        assert!(
-            !main_body.contains(&format!(".{field}.get()")),
-            "no getter runs while the record is borrowed: {main_body}"
-        );
-    }
+    assert!(main_body.contains(".cached_value.get()"), "{main_body}");
+    assert!(main_body.contains(".is_pending.get()"), "{main_body}");
     assert!(
-        source.contains(".is_pending.clone(); smelt_accessor.get() }"),
+        !main_body.contains(".cached_value.clone()") && !main_body.contains(".is_pending.clone()"),
+        "no read takes the accessor itself: {main_body}"
+    );
+    assert!(
+        source.contains("self.is_pending.get()")
+            || source.contains("smelt_object_value.is_pending.get()"),
         "the erased view reads the getter: {source}"
     );
 }

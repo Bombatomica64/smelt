@@ -435,3 +435,33 @@ fn along(
     }
     getters
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ClassShape, Classes, Getters};
+    use smelt_hir::Symbol;
+
+    /// A read through a class can run the getter a subclass at any depth
+    /// answers the member with, and one through a sibling cannot. Python lets
+    /// a property replace an attribute the base class declares.
+    #[test]
+    fn a_class_has_the_getters_of_its_subclasses() {
+        let [base, middle, leaf, sibling, step] = [1, 2, 3, 4, 5].map(Symbol);
+        let class = |bases: &[Symbol], getters: &[Symbol]| ClassShape {
+            bases: bases.to_vec(),
+            getters: getters.iter().copied().collect(),
+            ..ClassShape::default()
+        };
+        let classes = Classes::from([
+            (base, class(&[], &[])),
+            (middle, class(&[base], &[])),
+            (leaf, class(&[middle], &[step])),
+            (sibling, class(&[base], &[])),
+        ]);
+        let found = Getters::of(&classes, &Vec::new(), &[]).members;
+        for owner in [base, middle, leaf] {
+            assert!(found.contains(&(owner, step)), "{owner:?} in {found:?}");
+        }
+        assert!(!found.contains(&(sibling, step)), "{found:?}");
+    }
+}
