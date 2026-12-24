@@ -336,7 +336,7 @@ impl FunctionEmitter<'_> {
                 // A callable field is a slot with the ABI it declares, which its
                 // writes and its calls adapt (`emitter::record_slot_abi`).
                 let is_slot = matches!(self.mir.types.get(field.ty), Some(Type::Function(_)));
-                if is_slot || !self.is_stored_as_declared(field.ty) {
+                if is_slot || !self.is_stored_as_declared(field.ty, &substitutions) {
                     field.ty = substitute_existing_type(self.mir, field.ty, &substitutions);
                 } else if self.is_erased_union(field.ty)
                     && let Some(unknown) = self.existing_type_id(Type::Unknown)
@@ -349,28 +349,33 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether the field type `ty` of a generic record is stored the same at
-    /// every instantiation: the type parameters it mentions all stand inside a
-    /// union that is stored erased (`T | string`, `(T | string)[]`).
+    /// every instantiation, and read at the one `substitutions` gives: the type
+    /// parameters it mentions all stand inside a union that is stored erased
+    /// (`T | string`, `(T | string)[]`).
     ///
     /// A read of the field converts it to the instance's type, so the conversion
-    /// must stay the object the record holds. A list of such a union does
-    /// ([`Self::narrows_list_through_link`]), and a tuple has no storage of its
-    /// own. Any other container would be read as a copy that loses the writes
-    /// made through it, and is not converted.
-    fn is_stored_as_declared(&self, ty: TypeId) -> bool {
+    /// must stay the object the record holds, which depends on what the union
+    /// holds at this instance ([`Self::stays_one_object_erased`]). A tuple has no
+    /// storage of its own. Any other container would be read as a copy that
+    /// loses the writes made through it, and is not converted.
+    fn is_stored_as_declared(
+        &self,
+        ty: TypeId,
+        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
+    ) -> bool {
         if !crate::deep_equality::mentions_type_param(self.mir, ty, 0) {
             return false;
         }
         match self.mir.types.get(ty) {
-            Some(Type::Union(_)) => self.is_erased_union(ty),
-            Some(Type::List(item)) => self.is_erased_union(*item),
+            Some(Type::Union(_)) => self.is_shared_erased_union(ty, substitutions),
+            Some(Type::List(item)) => self.is_shared_erased_union(*item, substitutions),
             Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
-                self.is_stored_as_declared(*inner)
+                self.is_stored_as_declared(*inner, substitutions)
             }
             Some(Type::Tuple(items)) => items.iter().all(|item| {
                 !crate::deep_equality::mentions_type_param(self.mir, *item, 0)
-                    || self.is_stored_as_declared(*item)
-                    || self.is_function_over_erased_union(*item)
+                    || self.is_stored_as_declared(*item, substitutions)
+                    || self.is_function_over_erased_union(*item, substitutions)
             }),
             _ => false,
         }
@@ -378,12 +383,69 @@ impl FunctionEmitter<'_> {
 
     /// Whether `ty` is a function whose type parameters all stand inside unions
     /// that are stored erased. A callable is adapted, never written to.
-    fn is_function_over_erased_union(&self, ty: TypeId) -> bool {
+    fn is_function_over_erased_union(
+        &self,
+        ty: TypeId,
+        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
+    ) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Function(function))
         if function.params.iter().chain([&function.return_ty]).all(|part| {
             !crate::deep_equality::mentions_type_param(self.mir, *part, 0)
-                || self.is_stored_as_declared(*part)
+                || self.is_stored_as_declared(*part, substitutions)
         }))
+    }
+
+    /// Whether `ty` is a union stored erased whose every arm, at the instance
+    /// `substitutions` gives, stays one object there.
+    fn is_shared_erased_union(
+        &self,
+        ty: TypeId,
+        substitutions: &HashMap<smelt_hir::Symbol, TypeId>,
+    ) -> bool {
+        self.is_erased_union(ty)
+            && matches!(self.mir.types.get(ty), Some(Type::Union(arms))
+            if arms.iter().all(|arm| {
+                self.stays_one_object_erased(substitute_existing_type(self.mir, *arm, substitutions))
+            }))
+    }
+
+    /// Whether a value of type `ty` read from an erased slot is the object that
+    /// was stored there, whatever type arguments the reader asks for.
+    ///
+    /// A primitive has no identity, and a record without type parameters is one
+    /// Rust type, whose handle the erasure hands back. A list is shared through
+    /// its link ([`Self::narrows_list_through_link`]). A generic record is not:
+    /// its handle is a `Box<f64>`, and code that is generic itself asks for a
+    /// `Box<SmeltUnknown>`, which is built anew. The same goes for a `Map`, a
+    /// `Set`, a dictionary and a function.
+    fn stays_one_object_erased(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::Float
+                | Type::FixedInt(_)
+                | Type::BigInt
+                | Type::String
+                | Type::PyStr
+                | Type::Symbol
+                | Type::None(_)
+                | Type::Never
+                | Type::Unknown
+                | Type::TypeParam { .. },
+            ) => true,
+            Some(Type::Class { name, args }) => {
+                args.is_empty()
+                    && crate::structural_views::record_type_params(self.mir, *name).is_empty()
+            }
+            Some(Type::List(item)) => self.stays_one_object_erased(*item),
+            Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
+                self.stays_one_object_erased(*inner)
+            }
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.stays_one_object_erased(*arm)),
+            _ => false,
+        }
     }
 
     /// Whether `ty` is a union without a generated enum.
