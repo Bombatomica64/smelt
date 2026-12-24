@@ -230,7 +230,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.range());
         let (target, return_ty, receiver) = self.super_target(method, span, body)?;
         let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
-        self.super_alias_call((receiver, span), method, args, return_ty, body)
+        self.super_alias_call((receiver, span), (method, args), return_ty, body)
     }
 
     /// Lower `super().name` read as a value where the class after the
@@ -244,7 +244,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(attr.range());
         let getter = Self::super_getter_name(attr.attr.as_str());
         let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
-        self.super_alias_call((receiver, span), &getter, Vec::new(), return_ty, body)
+        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
     }
 
     /// The method a property `name` read through `super()` calls.
@@ -315,8 +315,7 @@ impl ModuleBuilder<'_> {
     fn super_alias_call(
         &mut self,
         (receiver, span): (smelt_hir::ExprId, Span),
-        method: &str,
-        args: Vec<smelt_hir::ExprId>,
+        (method, args): (&str, Vec<smelt_hir::ExprId>),
         return_ty: TypeId,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {

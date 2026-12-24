@@ -70,10 +70,9 @@ impl ModuleBuilder<'_> {
             // `super.ask(n)` where `ask` is a getter calls what it returns.
             Some((SuperMember::Accessor { .. }, _)) => {
                 let read = self.super_member_read(&member.object, name, member.span, body)?;
-                return match read {
-                    Some(callee) => self.callable_member_value_call(call, callee, body),
-                    None => Ok(None),
-                };
+                return read.map_or(Ok(None), |callee| {
+                    self.callable_member_value_call(call, callee, body)
+                });
             }
             None => return Ok(None),
         };

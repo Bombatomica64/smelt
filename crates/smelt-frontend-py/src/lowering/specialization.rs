@@ -434,10 +434,10 @@ impl ModuleBuilder<'_> {
         // A property's type is what its own accessors declare. The manifest
         // carries an annotation's text under `from __future__ import
         // annotations`, which names no class.
-        let read_ty = match getter.and_then(|item| self.property_accessor(item, "get", &descriptor.name)) {
-            Some(accessor) => accessor.return_ty,
-            None => self.materialized_static_type(&descriptor.read_type),
-        };
+        let read_ty = getter
+            .and_then(|item| self.property_accessor(item, "get", &descriptor.name))
+            .map(|accessor| accessor.return_ty)
+            .unwrap_or_else(|| self.materialized_static_type(&descriptor.read_type));
         let written = setter
             .and_then(|item| self.property_accessor(item, "set", &descriptor.name))
             .and_then(|accessor| accessor.params.get(1))
