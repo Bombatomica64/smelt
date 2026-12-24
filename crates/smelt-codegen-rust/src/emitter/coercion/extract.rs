@@ -95,8 +95,21 @@ impl FunctionEmitter<'_> {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
+                // A function that is its own property is found open under its
+                // identity (`crate::self_holding`).
+                let members = if self.is_self_holding_record_type(target)
+                    && crate::runtime_prelude::flag(self.context, "js_string") == Some(true)
+                {
+                    format!(
+                        "smelt_function_members(&smelt_function_value, [{call_entry}{entries}])"
+                    )
+                } else {
+                    format!(
+                        "SmeltRecord::from_iter([{call_entry}{entries}].into_iter().filter(|(_, smelt_value)| !matches!(smelt_value, SmeltUnknown::Undefined)))"
+                    )
+                };
                 self.carrier_format(self.carrier()?, format_args!(
-                    " smelt_function_value @ SmeltUnknown::Function(_) => {{ let smelt_record_map = SmeltRecord::from_iter([{call_entry}{entries}].into_iter().filter(|(_, smelt_value)| !matches!(smelt_value, SmeltUnknown::Undefined))); {adapter} }},", adapter = adapter.delimited()
+                    " smelt_function_value @ SmeltUnknown::Function(_) => {{ let smelt_record_map = {members}; {adapter} }},", adapter = adapter.delimited()
                 ))
             } else {
                 String::new()

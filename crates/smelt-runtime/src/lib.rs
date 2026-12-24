@@ -142,6 +142,7 @@ mod runtime {
     include!("runtime/number_format.rs");
     include!("runtime/object.rs");
     include!("runtime/object_model.rs");
+    include!("runtime/open_record.rs");
     include!("runtime/prim_set.rs");
     include!("runtime/promise.rs");
     include!("runtime/property_access.rs");

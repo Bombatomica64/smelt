@@ -162,6 +162,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // indirection it is; before the heritage closure, so a lifted class's
     // chain follows it.
     collect_by_value_cycle_triggers(mir, &mut references);
+    // Only a handle can be answered before its fields are converted.
+    references.extend(crate::self_holding::self_holding_records(mir));
     // A record built from a typed dictionary adopts it: the dictionary
     // becomes a live view of the record, which only a reference record has
     // (`crate::dict_adoption`).
