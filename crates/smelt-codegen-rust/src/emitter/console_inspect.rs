@@ -546,8 +546,10 @@ pub(crate) fn emit_console_inspect_support(
             .filter(|field| field.visibility.is_own_property())
             .map(|field| -> Result<InspectField, EmitError> {
                 let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
+                let accessor = crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name);
                 Ok(InspectField {
                     presence,
+                    accessor,
                     key: mir
                         .names
                         .get(field.name)
@@ -569,7 +571,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape && !presence =>
+                            if record.is_shape && !presence && !accessor =>
                         {
                             item.console_inspector_in(*inner, &record.params)?
                         }
