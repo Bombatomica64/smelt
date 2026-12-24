@@ -1368,18 +1368,15 @@ impl ModuleBuilder<'_> {
         let records: Vec<_> = fitting
             .iter()
             .copied()
-            .filter(|fit| !self.is_program_class(*fit))
+            .filter(|fit| {
+                !matches!(self.ctx.krate.types.get(*fit), Some(Type::Class { name, .. })
+                    if self.is_program_class(*name))
+            })
             .collect();
         match (records.as_slice(), fitting.as_slice()) {
             ([single], _) | ([], [single]) => Some(*single),
             _ => None,
         }
-    }
-
-    /// Whether `ty` is a class the program declares.
-    fn is_program_class(&self, ty: smelt_hir::TypeId) -> bool {
-        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
-            if self.class_by_symbol(*name).is_some())
     }
 
     /// Whether arm `member` declares every key the object literal writes.

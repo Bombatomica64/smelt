@@ -35,3 +35,10 @@ fn getter_order() -> TestResult {
 fn union_attributes() -> TestResult {
     verify_python_parity("union_attributes")
 }
+
+/// A class body that names a class declared further down, or its own: the
+/// conditional it returns is the object made, at the declared union.
+#[test]
+fn classes_ahead_of_their_declaration() -> TestResult {
+    verify_python_parity("classes_ahead")
+}

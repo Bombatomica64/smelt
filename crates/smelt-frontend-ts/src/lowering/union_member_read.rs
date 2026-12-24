@@ -295,15 +295,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `name` is a class whose item does not exist yet: one of this module,
-    /// or one an import cycle lowers after it, known by its predeclared members.
-    fn class_lowers_later(&self, name: Symbol) -> bool {
-        self.class_by_symbol(name).is_none()
-            && self.find_interface(name).is_none()
-            && self.find_type_alias(name).is_none()
-            && (self.names_class_ahead(name) || self.types.alias_fields(name).is_some())
-    }
-
     /// Whether the class or interface `name` declares or inherits a method `field`.
     fn member_is_method(&self, name: Symbol, field: Symbol) -> bool {
         let mut seen = HashSet::new();
@@ -346,7 +337,7 @@ impl ModuleBuilder<'_> {
 
     /// Return whether a class arm has a runtime identity `instanceof` can test.
     fn arm_is_nominal_class(&self, name: Symbol) -> bool {
-        self.class_by_symbol(name).is_some() || self.stdlib_class_of_symbol(name).is_some()
+        self.is_program_class(name) || self.stdlib_class_of_symbol(name).is_some()
     }
 
     /// The joined type of every arm's read.
