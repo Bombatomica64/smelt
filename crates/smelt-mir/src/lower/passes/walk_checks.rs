@@ -14,7 +14,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::list_borrow::{CollectionStep, collection_walks_that_write};
 use crate::{
-    BasicBlock, BlockId, BodyKey, Callee, LocalId, Mir, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyKey, BodyOwner, Callee, LocalId, Mir, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Drops the size check of every walk whose loop cannot resize the collection
@@ -23,13 +24,17 @@ pub(in crate::lower) fn drop_settled_walk_checks(mir: &mut Mir) {
     let (loops, steps): (Vec<CollectionStep>, Vec<Step>) = mir
         .bodies()
         .flat_map(|body| {
+            let key = match body.owner {
+                BodyOwner::Function(id) => BodyKey::Function(id),
+                BodyOwner::Closure(id) => BodyKey::Closure(id),
+            };
             body.blocks
                 .iter()
                 .enumerate()
                 .filter_map(move |(latch, block)| {
                     let step = checked_step(block)?;
                     let around = CollectionStep {
-                        body: body.key,
+                        body: key,
                         collection: step.collection,
                         blocks: loop_blocks(body.blocks, latch, step.target),
                     };

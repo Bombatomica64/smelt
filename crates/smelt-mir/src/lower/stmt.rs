@@ -480,7 +480,7 @@ impl LoweringCtx<'_> {
             let dest = self.push_temp(returned, span);
             let next = self.function.push_block(span);
             self.terminate(Terminator::Call {
-                callee: crate::Callee::Static(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
+                callee: Callee::Static(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                 args: vec![receiver_operand, lowered_value],
                 dest,
                 target: next,
