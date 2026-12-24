@@ -45,3 +45,15 @@ function either(c: Rule): string {
   return c.key;
 }
 for (const c of [["a", "b"], { key: "k" }, "s", null, undefined] as Rule[]) { console.log(both(c), either(c)); }
+
+// A separator two tests leave a `RegExp` or a string.
+type Separator = RegExp | number | string;
+function parted(by: Separator | undefined, text: string): string[] {
+  return typeof by === "number" || by === undefined ? text.split(",", by) : text.split(by);
+}
+function firstTwo(by: Separator | null, text: string): string[] {
+  if (by !== null && typeof by !== "number") return text.split(by, 2);
+  return [text];
+}
+console.log(parted(/[;,]/u, "a,b;c"), parted(";", "a,b;c"), parted(2, "a,b,c"), parted(undefined, "a,b"));
+console.log(firstTwo(/[;,]/u, "a,b;c"), firstTwo(";", "a,b;c"), firstTwo(1, "a"), firstTwo(null, "a"));
