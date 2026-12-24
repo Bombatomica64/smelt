@@ -201,15 +201,15 @@ impl ModuleBuilder<'_> {
         span: SourceSpan,
         body: &mut Body,
     ) -> Option<ExprId> {
-        let (place, narrowed) = match &body.expr_at(current)?.kind {
+        let (place, narrowed) = if let ExprKind::TypeAssert { value } = &body.expr_at(current)?.kind
+        {
             // A local's narrowing holds: no other name reaches it.
-            ExprKind::TypeAssert { value }
-                if matches!(body.expr_at(*value)?.kind, ExprKind::Local(_)) =>
-            {
+            if matches!(body.expr_at(*value)?.kind, ExprKind::Local(_)) {
                 return None;
             }
-            ExprKind::TypeAssert { value } => (*value, Some(Self::expr_ty(body, current))),
-            _ => (current, None),
+            (*value, Some(Self::expr_ty(body, current)))
+        } else {
+            (current, None)
         };
         let declared = Self::expr_ty(body, place);
         let (present, undefined, null) = peel_optional(&self.ctx.krate.types, declared);
