@@ -2416,6 +2416,32 @@ impl FunctionEmitter<'_> {
         }
         let lhs_text = self.erase(lhs)?;
         let rhs_text = self.erase(rhs)?;
+        // Both operands are evaluated before either is converted. A primitive
+        // is its own conversion.
+        let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
+        let mut to_primitives = String::new();
+        let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
+            let already_primitive = matches!(
+                self.mir.types.get(ty),
+                Some(
+                    Type::Number
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::BigInt
+                        | Type::String
+                        | Type::Bool
+                )
+            );
+            if !converts || already_primitive {
+                return primitive;
+            }
+            to_primitives.push_str(&format!(
+                "let {primitive} = smelt_erased_to_primitive({value}, \"default\"); "
+            ));
+            value
+        };
+        let lhs_name = bound_name(lhs_ty, "smelt_add_left", "smelt_add_lhs");
+        let rhs_name = bound_name(rhs_ty, "smelt_add_right", "smelt_add_rhs");
         let to_text = self.js_string_coercion_match_expr(
             &RustExpr::path("smelt_add_operand"),
             self.absent_spelling(),
@@ -2426,7 +2452,7 @@ impl FunctionEmitter<'_> {
              (SmeltUnknown::BigInt(_), _) | (_, SmeltUnknown::BigInt(_)) => smelt_add_type_error(\"Cannot mix BigInt and other types, use explicit conversions\"),",
         );
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_add_lhs: SmeltUnknown = {lhs_text}; let smelt_add_rhs: SmeltUnknown = {rhs_text}; {to_primitives}\
+            "{{ let {lhs_name}: SmeltUnknown = {lhs_text}; let {rhs_name}: SmeltUnknown = {rhs_text}; {to_primitives}\
              let smelt_add_type_error = |smelt_message: &str| -> SmeltUnknown {{ smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(::std::vec::Vec::from([(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"TypeError\".into())), (\"message\".to_owned(), SmeltUnknown::String(smelt_message.into())), (\"stack\".to_owned(), SmeltUnknown::Undefined), (\"cause\".to_owned(), SmeltUnknown::Undefined)]))))) }}; \
              let smelt_add_concatenates = |smelt_value: &SmeltUnknown| matches!(smelt_value, SmeltUnknown::String(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)); \
              let smelt_add_strings = smelt_add_concatenates(&smelt_add_lhs) || smelt_add_concatenates(&smelt_add_rhs); \
@@ -2439,11 +2465,6 @@ impl FunctionEmitter<'_> {
             lhs_text = lhs_text.delimited(),
             rhs_text = rhs_text.delimited(),
             to_text = to_text.delimited(),
-            to_primitives = if self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty) {
-                "let smelt_add_lhs = smelt_erased_to_primitive(smelt_add_lhs, \"default\"); let smelt_add_rhs = smelt_erased_to_primitive(smelt_add_rhs, \"default\"); "
-            } else {
-                ""
-            },
         )))))
     }
 

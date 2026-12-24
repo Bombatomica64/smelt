@@ -180,6 +180,9 @@ class Shelf {
   }
 }
 console.log(new Shelf().read());
+// A record of functions beside an operand only the program knows.
+const counted: Record<string, () => number> = { valueOf: () => 40 };
+console.log((turns as any) + (counted as any), (counted as any) + 1, 1 + (counted as any), "" + (counted as any));
 console.log(textOf([turn], 0), textOf([turn], 1), textOf(["a"], 0), textOf<string>([], 0), lessOne([turn], 0), lessOne<number>([], 0));
 
 // A base-typed value converts through the class it really is.
