@@ -180,3 +180,15 @@ const routers = [new Router(), new Router()];
 let turn = 0;
 console.log(site.router.redirect("/b", site.hits), site.hits, site.router.redirect("/b", site.inner.asked), site.hits);
 console.log(routers[turn++]!.redirect("/c", turn), turn);
+
+// `Bag` has the getter and takes `size` from the class it extends, so it can be
+// what is behind `Totals`.
+interface Totals { readonly total: number; readonly size: number; }
+class Bag extends Map<string, number> {
+  asked = 0;
+  get total(): number { this.asked += 1; return this.asked * 10; }
+}
+function throughHost(totals: Totals, bag: Bag): string {
+  return three(bag.asked, totals.total, bag.asked);
+}
+console.log(throughHost({ total: 10, size: 0 }, new Bag()));

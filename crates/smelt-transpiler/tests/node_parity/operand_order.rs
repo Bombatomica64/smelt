@@ -131,5 +131,10 @@ fn getter_order() -> TestResult {
     ensure(
         !unrelated.contains("= ticket.step") && !unrelated.contains("= stair.step"),
         format!("a field is held for a getter of a class the interface refuses:\n{unrelated}"),
+    )?;
+    let through_host = generated_fn(&program, "through_host")?;
+    ensure(
+        through_host.contains("= bag.0.borrow().asked.clone();"),
+        format!("a member taken from a host class rules the getter's class out:\n{through_host}"),
     )
 }
