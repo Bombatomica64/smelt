@@ -393,7 +393,7 @@ impl ModuleBuilder<'_> {
     /// fixes the flags and they have `g`, or no `RegExp` can be there, the
     /// pattern is used as it is; any other is tested when it is read.
     pub(in crate::lowering) fn global_pattern(
-        &mut self,
+        &self,
         pattern: smelt_hir::ExprId,
         method: GlobalPatternMethod,
         body: &mut Body,

@@ -13,7 +13,7 @@ use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement}
 use smelt_hir::{
     Body, Expr, ExprKind, Function, FunctionOwner, Item, Literal, Module, Type, Visibility,
 };
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
     /// Classify module-level `let`/`var` bindings that are mutated anywhere in
@@ -187,15 +187,13 @@ impl ModuleBuilder<'_> {
         // item the declaration's own statement creates later.
         let read_above = Self::collect_reads_above_declarations(program);
         read_outside_the_body.extend(read_above.iter().cloned());
-        for name in read_outside_the_body
+        // The order does not matter: each name is marked on its own.
+        read_outside_the_body
             .iter()
             .cloned()
             .chain(Self::exported_variable_names(program))
             .chain(self.specifier_exported_names(program))
-            .collect::<BTreeSet<_>>()
-        {
-            self.consts.share_regexp(&name);
-        }
+            .for_each(|name| self.consts.share_regexp(&name));
         if read_outside_the_body.is_empty() {
             return;
         }
