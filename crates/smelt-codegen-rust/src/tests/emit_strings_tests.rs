@@ -191,7 +191,7 @@ let _smelt_tmp_3: i64 = smelt_date_now();
 let fallback: SmeltDate = SmeltDate::new((_smelt_tmp_3) as f64);
 let _smelt_tmp_5: bool = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 let selected: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.clone().into_smelt_unknown() };
-let _ = { println!("{}", SmeltInspect::smelt_console_text(&selected)); };
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&selected))); };
 return;
 }"#
     );
@@ -242,7 +242,7 @@ pivot = { let smelt_shift_value = (_smelt_tmp_9 as f64).trunc(); let smelt_shift
 number_left = ((({ let smelt_int32_v = (1.0 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (31.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
 _smelt_tmp_12 = -8.0;
 number_right = ((({ let smelt_int32_v = (_smelt_tmp_12 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (1.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-let _ = { println!("{} {} {}", smelt_console_number(pivot), smelt_console_number(number_left), smelt_console_number(number_right)); };
+let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(pivot), smelt_console_number(number_left), smelt_console_number(number_right))); };
 return Ok(());
 }"#
     );

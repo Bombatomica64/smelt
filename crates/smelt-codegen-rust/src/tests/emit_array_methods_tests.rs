@@ -629,7 +629,7 @@ let literal: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(JsString::from("a"),
 let has: bool = mapping.contains_key(&JsString::from("a"));
 let value: Option<f64> = mapping.get(&JsString::from("a"));
 let _smelt_tmp_8: f64 = literal.len() as f64;
-let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
 return;
 }"#
     );

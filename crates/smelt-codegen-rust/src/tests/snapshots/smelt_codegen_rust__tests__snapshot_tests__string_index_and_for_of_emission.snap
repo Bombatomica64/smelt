@@ -27,6 +27,6 @@ fn main() {
     joined = joined + &ch;
     _smelt_tmp_7 = _smelt_tmp_7 + 1;
     }
-    let _ = { println!("{}", joined); };
+    let _ = { smelt_console_log(format_args!("{}", joined)); };
     return;
 }
