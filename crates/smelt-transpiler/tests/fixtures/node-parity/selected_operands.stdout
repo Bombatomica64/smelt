@@ -2487,3 +2487,5 @@ in place number 2 2 7 3
 not reached false 3
 in a loop 2,none,1
 record miss [ true, false, false ] [ false, true, true ] [ false, false, false ]
+false 1
+kept abcdef

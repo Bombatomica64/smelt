@@ -170,3 +170,12 @@ function missing(first: string, key: string): boolean[] {
   return [either === undefined, both === undefined, (first && table[key]) === undefined];
 }
 console.log("record miss", missing("", "zz"), missing("own", "zz"), missing("own", "a"));
+
+// The left side of `??` runs even where its type says it is always absent.
+const ran: string[] = [];
+function noted<T>(tag: string, value: T): T {
+  ran.push(tag);
+  return value;
+}
+console.log(noted("a", null) ?? noted("b", false), noted("c", undefined) ?? noted("d", null) ?? noted("e", 1));
+console.log(null ?? noted("f", "kept"), ran.join(""));

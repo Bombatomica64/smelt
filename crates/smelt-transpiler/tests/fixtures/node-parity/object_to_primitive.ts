@@ -215,3 +215,13 @@ const failures: unknown[] = [new Loud("one"), new TypeError("two"), new Error(""
 console.log("erased errors");
 for (const failure of failures) console.log(`${failure}`, "" + failure, String(failure));
 console.log(failures.join("; "));
+
+// `-` and `~` read the number of an object that converts itself as text too.
+class Digits {
+  toString(): string {
+    return "10";
+  }
+}
+const digits = new Digits();
+const cash = new Money(8);
+console.log(-digits, ~digits, +digits, -cash, ~cash);
