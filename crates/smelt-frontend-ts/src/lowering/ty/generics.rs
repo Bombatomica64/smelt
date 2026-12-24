@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use oxc::ast::ast::{Declaration, Program, Statement};
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::declared_arguments::DeclaredParams;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::ty::callable_params::CallableParts;
 use smelt_hir::{ErasureReason, Field, FunctionType, MethodSig, Span, Type, TypeParamDef};

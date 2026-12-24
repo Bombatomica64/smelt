@@ -10,17 +10,8 @@
 use oxc::ast::ast::Argument;
 use smelt_hir::{Body, ExprId, FunctionType, Item, Symbol, Type, TypeId};
 
-use super::{ModuleBuilder, RestParam};
+use super::{DeclaredParams, ModuleBuilder, RestParam};
 use crate::SmeltError;
-
-/// The parameters of a constructor or method, as its callers see them.
-#[derive(Debug, Clone, Default)]
-pub struct DeclaredParams {
-    /// The parameter types; a rest parameter's is the type of its list.
-    pub types: Vec<TypeId>,
-    /// The position of the rest parameter.
-    pub rest: Option<usize>,
-}
 
 impl ModuleBuilder<'_> {
     /// The parameters of the constructor of `class`, after the `hidden` leading

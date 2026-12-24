@@ -576,8 +576,7 @@ pub struct HirCtx {
     /// `class_type_params`. A `new C(..)` lowered while `C` is still pending
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
-    pub class_constructor_params:
-        HashMap<smelt_hir::Symbol, crate::lowering::declared_arguments::DeclaredParams>,
+    pub class_constructor_params: HashMap<smelt_hir::Symbol, crate::lowering::DeclaredParams>,
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,

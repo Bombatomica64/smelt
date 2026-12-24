@@ -11,7 +11,7 @@ mod body_arena;
 mod checker_types;
 mod compound_operators;
 mod conditional_base;
-pub(crate) mod declared_arguments;
+mod declared_arguments;
 mod early_reads;
 mod erasure;
 mod function_consts;
@@ -399,6 +399,15 @@ pub struct RestParam {
     index: usize,
     /// Element type accepted by each extra source-language argument.
     item_ty: smelt_hir::TypeId,
+}
+
+/// The parameters of a constructor or method, as its callers see them.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredParams {
+    /// The parameter types; a rest parameter's is the type of its list.
+    pub types: Vec<smelt_hir::TypeId>,
+    /// The position of the rest parameter.
+    pub rest: Option<usize>,
 }
 
 /// A lowered `extends Parent<Args...>` edge kept for lazy interface field lookup.

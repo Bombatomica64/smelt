@@ -24,9 +24,9 @@ use smelt_hir::{
 use std::collections::HashMap;
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
-use crate::lowering::declared_arguments::DeclaredParams;
 use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::support::source_spelling;
 
@@ -83,16 +83,15 @@ impl ModuleBuilder<'_> {
         let declared_return = function.return_ty;
         // The item's parameters start with its receiver.
         let rest = function.rest.and_then(|rest| rest.checked_sub(1));
-        let declared = function
+        let mut types = function
             .params
             .iter()
             .skip(1)
             .map(|param| param.ty)
             .collect::<Vec<_>>();
-        let types = declared
-            .into_iter()
-            .map(|param| self.substitute_type_params(param, &at_base))
-            .collect();
+        for ty in &mut types {
+            *ty = self.substitute_type_params(*ty, &at_base);
+        }
         let params = DeclaredParams { types, rest };
         let return_ty = self.substitute_type_params(declared_return, &at_base);
         let callee_ty = self.item_expr_type(item, span)?;

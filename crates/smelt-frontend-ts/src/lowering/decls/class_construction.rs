@@ -4,8 +4,8 @@
 
 use super::classes::ClassFieldInit;
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::declared_arguments::DeclaredParams;
 use crate::lowering::decls::super_call;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
@@ -304,25 +304,16 @@ impl ModuleBuilder<'_> {
         // cross-module collision has been renamed apart.
         let constructor = self.class_by_symbol(base)?.constructor?;
         let constructor_index = usize::try_from(constructor.0).unwrap_or(usize::MAX);
+        let params = self.base_constructor_params(base, &base_args, 0);
         let Some(Item::Function(function)) = self.ctx.krate.items.get(constructor_index) else {
             return None;
         };
-        // Owned before substituting: substitution interns types, which needs
-        // the crate mutably while `function` borrows it.
-        let names = function
-            .params
-            .iter()
-            .map(|param| param.name)
-            .collect::<Vec<_>>();
-        let required_params = function.required_params;
-        let params = self.base_constructor_params(base, &base_args, 0);
-        let rest = params.rest;
-        let parameters = names.into_iter().zip(params.types).collect();
+        let names = function.params.iter().map(|param| param.name);
         Some(ForwardedBaseConstructor {
             base,
-            parameters,
-            rest,
-            required_params,
+            parameters: names.zip(params.types).collect(),
+            rest: params.rest,
+            required_params: function.required_params,
         })
     }
 

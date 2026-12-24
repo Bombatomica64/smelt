@@ -29,8 +29,8 @@
 //!   every standard error subclass go through one rule.
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::declared_arguments::DeclaredParams;
 use oxc::ast::ast::{Expression, Statement};
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Field, Literal, Span, Stmt, Type};
 
