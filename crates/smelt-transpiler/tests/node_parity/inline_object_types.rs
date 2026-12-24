@@ -327,3 +327,19 @@ fn arms_left_by_two_tests() -> TestResult {
         "`and` reads the property off the record",
     )
 }
+
+/// Behaviour, against Node: a callee answers new values under the keys of the
+/// object it is given, of the type that object holds or of another, or that
+/// object's own values under some of its keys.
+///
+/// Type preservation, on the same source: the new values stay a dictionary of
+/// their type.
+#[test]
+fn values_under_given_keys() -> TestResult {
+    let program = verified_program("values_under_given_keys", &[])?;
+    ensure(
+        program.contains("Record<f64> = map_values(")
+            && program.contains("Record<JsString> = map_values("),
+        "a result of new values is a dictionary of them",
+    )
+}

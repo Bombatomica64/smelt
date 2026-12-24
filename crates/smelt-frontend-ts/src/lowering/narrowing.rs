@@ -129,16 +129,13 @@ impl ModuleBuilder<'_> {
         let mut facts: Vec<_> = later.into_iter().collect();
         facts.sort_unstable_by(|left, right| left.0.cmp(&right.0));
         for (name, ty) in facts {
-            let proven = match earlier.get(&name).copied() {
-                Some(known) => {
-                    let tested = self.narrowed_type(&name).or_else(|| {
-                        let local = self.scope.lookup(&name)?;
-                        Some(Self::local_ty(body, local))
-                    });
-                    self.left_by_both(ty, known, tested)
-                }
-                None => ty,
-            };
+            let proven = earlier.get(&name).copied().map_or(ty, |known| {
+                let tested = self.narrowed_type(&name).or_else(|| {
+                    let local = self.scope.lookup(&name)?;
+                    Some(Self::local_ty(body, local))
+                });
+                self.left_by_both(ty, known, tested)
+            });
             earlier.insert(name, proven);
         }
         earlier

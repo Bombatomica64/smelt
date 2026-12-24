@@ -44,7 +44,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use oxc::ast::ast::{Expression, StaticMemberExpression};
-use smelt_hir::{Body, Expr, ExprKind, Literal, Stmt, Type, UnknownKind};
+use smelt_hir::{Body, Expr, ExprKind, Literal, LocalDecl, Pattern, Stmt, Type, UnknownKind};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -366,6 +366,7 @@ impl ModuleBuilder<'_> {
         ) {
             self.push_stmt_to_sink(body, Stmt::Expr(receiver));
         }
+        self.read_once(read, body);
         let cond = body.push_expr(Expr {
             kind: ExprKind::UnknownIs {
                 value: read,
@@ -393,6 +394,38 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })
+    }
+
+    /// Evaluate `read` into a local of its own, which every use of `read` then
+    /// reads: a member may be an accessor, which runs once where the source
+    /// reads it once.
+    fn read_once(&mut self, read: smelt_hir::ExprId, body: &mut Body) {
+        let Some(source) = body.expr_at(read).cloned() else {
+            return;
+        };
+        if matches!(source.kind, ExprKind::Local(_)) {
+            return;
+        }
+        let (ty, span) = (source.ty, source.span);
+        let member = body.push_local(LocalDecl {
+            name: Some(self.intern_synthesized_name("smelt_member")),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(member));
+        let value = body.push_expr(source);
+        self.push_stmt_to_sink(
+            body,
+            Stmt::Let {
+                pat,
+                ty,
+                value: Some(value),
+            },
+        );
+        if let Some(bound) = body.expr_at_mut(read) {
+            bound.kind = ExprKind::Local(member);
+        }
     }
 
     /// `asserted`, a read [`Self::asserted_value`] looks behind, made of `value`,

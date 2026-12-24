@@ -1462,6 +1462,23 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// The type parameters the return types of `call`'s callee name, by their
+    /// source names: `None` without facts or a signature to read.
+    fn checker_callee_return_names(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<TypeParameterNames> {
+        use oxc::span::GetSpan as _;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let mut names = TypeParameterNames::default();
+        for signature in callee_signatures(facts, callee, false, 0)? {
+            collect_type_parameter_names(facts, signature.return_type, &mut names, 0);
+        }
+        Some(names)
+    }
+
     /// The property names `call`'s own arguments left to run time, of those the
     /// checker inferred a type parameter of the callee's result as.
     ///
@@ -1475,11 +1492,8 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         named: &[Vec<String>],
     ) -> Vec<String> {
-        use oxc::span::GetSpan as _;
         let open = || {
             let facts = self.ts_facts?;
-            let callee = call.callee.span();
-            let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
             let instance = facts.instantiation(&self.path, call.span.start, call.span.end)?;
             let left = instance
                 .arguments
@@ -1500,10 +1514,7 @@ impl ModuleBuilder<'_> {
             if left.is_empty() {
                 return None;
             }
-            let mut returned = TypeParameterNames::default();
-            for signature in callee_signatures(facts, callee, false, 0)? {
-                collect_type_parameter_names(facts, signature.return_type, &mut returned, 0);
-            }
+            let returned = self.checker_callee_return_names(call)?;
             let keys = left
                 .into_iter()
                 .filter(|(name, _)| returned.opaque || returned.found.contains(*name))
@@ -1518,6 +1529,11 @@ impl ModuleBuilder<'_> {
     /// of an object the call was given: `pick(obj, keys)` answers a part of
     /// `obj`. The keys of `groupBy(items, keyOf)` are the callee's own, and its
     /// result is a dictionary in the source too.
+    ///
+    /// The object counts only where the callee's return type names the type
+    /// parameter it was given for. `mapValues<T, K extends keyof T, V>(obj: T,
+    /// f: (value: T[K]) => V): Record<K, V>` answers new values under the same
+    /// keys, also where `V` happens to be the type `obj` holds.
     pub(in crate::lowering) fn call_keeps_properties_given(
         &self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -1536,20 +1552,28 @@ impl ModuleBuilder<'_> {
         ) else {
             return false;
         };
+        let answered = self.checker_callee_return_names(call);
         instance
             .arguments
             .iter()
+            .filter(|(name, _)| {
+                answered
+                    .as_ref()
+                    .is_some_and(|names| names.opaque || names.found.contains(name))
+            })
             .filter_map(|(_, given)| object(*given))
             .any(|given| {
                 result.properties.iter().all(|kept| {
                     let named = given.properties.iter().find(|own| own.name == kept.name);
-                    match named {
-                        Some(own) => own.ty == kept.ty,
-                        None => given
-                            .index_signatures
-                            .iter()
-                            .any(|signature| signature.value == kept.ty),
-                    }
+                    named.map_or_else(
+                        || {
+                            given
+                                .index_signatures
+                                .iter()
+                                .any(|signature| signature.value == kept.ty)
+                        },
+                        |own| own.ty == kept.ty,
+                    )
                 })
             })
     }

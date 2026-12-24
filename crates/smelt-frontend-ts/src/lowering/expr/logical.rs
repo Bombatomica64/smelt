@@ -265,10 +265,9 @@ impl ModuleBuilder<'_> {
             ty: lhs_ty,
             span,
         });
-        let selector_value = match asserted {
-            Some(asserted) => Self::asserted_again(asserted, selector_value, body),
-            None => selector_value,
-        };
+        let selector_value = asserted.map_or(selector_value, |asserted| {
+            Self::asserted_again(asserted, selector_value, body)
+        });
         let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
             (rhs, selector_value)
         } else {

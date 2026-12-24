@@ -64,3 +64,13 @@ set has taken true
 map get taken 1
 receiver runs [ false, 1 ]
 function in
+once indexOf 1 1 1
+once indexOf gone -1 1 1
+once includes true 1 1
+once has true 1 1
+once delete true 1 1
+once get 1 0 1
+once guarded true 1 1
+once not reached false 0 0
+once or x 0 1
+once equal true 0 1

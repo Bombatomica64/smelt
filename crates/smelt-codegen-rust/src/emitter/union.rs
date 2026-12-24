@@ -1914,17 +1914,17 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Option<String> {
         let mut payload = optional_ty;
-        let mut layers = 0;
+        let mut layers = 0_usize;
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(payload) {
             payload = inner;
-            layers += 1;
+            layers += 1_usize;
         }
-        if layers == 0 {
+        if layers == 0_usize {
             return None;
         }
         let arms = self.concrete_union_class_arms(payload, class)?;
         Some(class_arms_check(value_text, &arms, |pattern| {
-            (0..layers).fold(pattern, |inner, _| format!("Some({inner})"))
+            (0_usize..layers).fold(pattern, |inner, _| format!("Some({inner})"))
         }))
     }
 
