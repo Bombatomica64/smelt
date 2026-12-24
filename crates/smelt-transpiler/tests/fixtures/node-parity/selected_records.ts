@@ -98,3 +98,13 @@ function up(x: Base | undefined, y: Sub): string { const r = x ?? y; return JSON
 function down(x: Sub | undefined, y: Base): string { const r = x ?? y; return JSON.stringify(r) + r.hi() + (r === y) + (r instanceof Sub); }
 function upOr(x: Base | undefined, y: Sub): string { const r = x || y; return JSON.stringify(r) + r.hi() + (r === y) + (r instanceof Sub); }
 console.log("class", up(undefined, new Sub()), up(new Base(), new Sub()), down(undefined, new Base()), down(new Sub(), new Base()), upOr(undefined, new Sub()), upOr(new Base(), new Sub()));
+
+// A fallback with an absence the first operand does not have.
+function gone(x: Count | undefined, y?: Count | null) { return x || y; }
+function goneNull(x: Count | null, y?: More | null) { return x || y; }
+function goneIf(x: Count | undefined, on: boolean, y?: More | null) { return x || (on ? count : y); }
+function goneNullish(x: Count | null, y?: Count | null) { return x ?? y; }
+console.log("absent ||", show(gone(undefined)), show(gone(undefined, null)), gone(undefined, count) === count, gone(count, null) === count);
+console.log("absent ||", show(goneNull(null)), show(goneNull(null, null)), goneNull(null, m) === m, goneNull(count, m) === count);
+console.log("absent ||", show(goneIf(undefined, false)), show(goneIf(undefined, false, null)), goneIf(undefined, false, m) === m, goneIf(undefined, true) === count, goneIf(m, true) === m);
+console.log("absent ??", show(goneNullish(null)), show(goneNullish(null, null)), goneNullish(null, count) === count, goneNullish(count) === count);

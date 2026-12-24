@@ -626,8 +626,19 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
+        let left = if smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0
+            == present_ty
+        {
+            // As for `??`: room for an absence only the fallback has.
+            self.left_seen_beside(optional, ty, span, body)
+        } else {
+            optional
+        };
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
+            kind: ExprKind::OptionalCoalesce {
+                optional: left,
+                fallback,
+            },
             ty,
             span,
         })))

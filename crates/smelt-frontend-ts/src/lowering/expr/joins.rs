@@ -268,7 +268,8 @@ impl ModuleBuilder<'_> {
     /// [`Self::are_records`] accepts: nothing is converted, added or dropped.
     ///
     /// An interface holds what has each of its members at the member's own
-    /// type; one it declares optional may be missing. A class holds its own
+    /// type, or an int32 where the member is a number; one it declares optional
+    /// may be missing. A class holds its own
     /// instances and those of the classes that extend it.
     fn holds_record(&mut self, slot: TypeId, value: TypeId) -> bool {
         if slot == value {
@@ -319,13 +320,13 @@ impl ModuleBuilder<'_> {
         match (types.get(slot), types.get(value)) {
             _ if slot == value => true,
             (Some(Type::Unknown), _) => true,
-            (Some(Type::Optional(item, _)), _) => *item == value,
-            (Some(Type::Union(arms)), _) => arms.contains(&value),
+            (Some(Type::Optional(item, _)), _) if *item == value => true,
+            (Some(Type::Union(arms)), _) if arms.contains(&value) => true,
             // A function is called through the slot's signature, not copied.
             (Some(Type::Function(_)), Some(Type::Function(_))) => {
                 self.type_assignable_to(value, slot)
             }
-            _ => false,
+            _ => self.int32_seen_as_number(slot, value),
         }
     }
 

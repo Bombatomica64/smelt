@@ -20,3 +20,7 @@ write && 14 21
 write view 30
 literal {"n":9,"label":"x"} {"n":9,"label":"x"} {"n":9} {"kind":"k","n":5} {"n":9} {"n":1,"note":"t"}
 class {"k":"base","extra":1}sub 1truetrue {"k":"base"}hi basefalsefalse {"k":"base"}hi basetruefalse {"k":"base","extra":1}sub 1falsetrue {"k":"base","extra":1}sub 1truetrue {"k":"base"}hi basefalsefalse
+absent || undefined null true true
+absent || undefined null true true
+absent || undefined null true true true
+absent ?? undefined null true true
