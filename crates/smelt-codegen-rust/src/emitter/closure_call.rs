@@ -224,9 +224,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
         value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if !self.context.demand().has(Need::FunctionLengths)
-            || !self.context.demand().has(Need::Unknown)
-        {
+        if !self.context.demand().has(Need::FunctionLengths) {
             return Ok(value);
         }
         let Some(Type::Function(signature)) = self.mir.types.get(dest_ty) else {

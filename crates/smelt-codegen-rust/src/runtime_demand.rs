@@ -459,6 +459,8 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    // The length a function was created with is on its identity.
+    (Need::FunctionLengths, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -1679,9 +1681,7 @@ impl RuntimeDemand {
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
         if let Rvalue::Len { operand } = value
-            && operand
-                .local()
-                .and_then(|local| local_type(locals, local))
+            && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
