@@ -1199,11 +1199,7 @@ impl FunctionEmitter<'_> {
             &self.render_scope(),
         )?;
         // A spread reads each property: a getter's value is copied.
-        let member_text = value_text;
-        let value_text = RustExpr::atom(format!(
-            "{{ let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); {} }}",
-            member_text.delimited()
-        ));
+        let read = "let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone()));";
         let source_text = self.operand_expr(source)?;
         // The spread-merge match inspects a dynamic `SmeltUnknown::Object`, so a
         // source that still carries a concrete static shape (a typed options
@@ -1231,11 +1227,11 @@ impl FunctionEmitter<'_> {
         // object's entries as they are.
         if self.context.demand().has(Need::ClassValue) {
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map.clone()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| {{ let smelt_value = {value_text}; (smelt_key, smelt_value) }})) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {member_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited(), member_text = member_text.delimited()
+                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map.clone()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
             ))));
         }
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| {{ let smelt_value = {value_text}; (smelt_key, smelt_value) }})), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {member_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited(), member_text = member_text.delimited()
+            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
         ))))
     }
 

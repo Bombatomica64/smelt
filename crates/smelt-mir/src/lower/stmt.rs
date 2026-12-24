@@ -557,6 +557,11 @@ impl LoweringCtx<'_> {
         if let Some(plan) = &finally {
             plan.arm(self)?;
         }
+        if let Some(caught) = catch_binding
+            && let Some(dest) = self.locals.get(&caught).copied()
+        {
+            self.start_binding(caught, dest, self.in_loop())?;
+        }
         self.terminate(Terminator::Goto(try_block))?;
 
         let clause = finally.as_ref().map(FinallyPlan::clause);
