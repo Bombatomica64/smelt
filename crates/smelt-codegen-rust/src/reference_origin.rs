@@ -406,7 +406,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                         "if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<{subclass}>() {{ {answer} }}"
                     ));
                 }
-                let open = context.is_self_holding_record(class).then(|| OpenRecord {
+                let open = context.is_self_holding_record(class).then_some(OpenRecord {
                     context,
                     class,
                     record_type: "Self",

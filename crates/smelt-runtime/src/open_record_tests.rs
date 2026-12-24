@@ -38,7 +38,7 @@ fn convert(heap: &[Erased], at: usize) -> Result<Chain, String> {
     if heap[at].broken {
         return Err(format!("object {at} misses a field"));
     }
-    let id = u32::try_from(at).expect("a small id");
+    let id = u32::try_from(at).map_err(|error| error.to_string())?;
     let cell = Rc::new(RefCell::new(ChainInner { id, next }));
     let built = if let Some(lent) = open.lent() {
         lent.0.swap(&cell);
