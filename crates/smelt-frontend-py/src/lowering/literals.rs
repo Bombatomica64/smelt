@@ -2534,7 +2534,7 @@ impl ModuleBuilder<'_> {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if needle_ty == *item_ty => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },
@@ -2606,11 +2606,14 @@ impl ModuleBuilder<'_> {
     /// `value` converted to `slot` when that only stores numbers of it where a
     /// wider number is declared (`numbers += flags`, `floats += numbers`).
     pub(crate) fn numbers_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
-            let span = Self::expr_span(body, value);
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
+        // The `float`s first: that conversion raises for an `int` past their
+        // range, where the code generator's own would round it.
+        let numbers = self.number_parts_at_slot(value, slot, body)?;
+        if !smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, numbers), slot) {
+            return Ok(numbers);
         }
-        self.number_parts_at_slot(value, slot, body)
+        let span = Self::expr_span(body, numbers);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: numbers }, ty: slot, span }))
     }
 
     /// Lower a unary expression.

@@ -37,6 +37,18 @@ def apply(function: Callable[[T], U], value: T) -> U:
 def pair(left: T, right: T) -> list[T]:
     return [left, right]
 
+def counted() -> tuple[int, str]:
+    return (1, "x")
+
+def maybe_counted() -> tuple[int, str] | None:
+    return (1, "x")
+
+def weigh(entry: tuple[float, int]) -> float:
+    return entry[0]
+
+def weigh_maybe(entry: tuple[float, int] | None) -> bool:
+    return entry is None
+
 "#);
 
 /// Lowers `call` after the declarations, and answers the types of its
@@ -134,6 +146,10 @@ fn disagreeing_arguments_are_refused() -> TestResult {
         "check(\"a\", positive)",
         "pair(1, \"x\")",
         "pair([1], [\"x\"])",
+        // The `int` goes where a `float` is declared; the `str` goes nowhere.
+        "weigh(counted())",
+        "weigh_maybe(counted())",
+        "weigh_maybe(maybe_counted())",
     ] {
         let source = format!("{DECLARATIONS}\ndef run() -> None:\n    result = {call}\n");
         let mut ctx = HirCtx::new();

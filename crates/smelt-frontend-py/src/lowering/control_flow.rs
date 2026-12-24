@@ -353,14 +353,14 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(aug.range);
         let written = self.expression(&aug.target, body)?;
-        let target = self.subscript_update_read(written, body);
+        let current = self.subscript_update_read(written, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
-        if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
+        if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
-        if self.list_in_place_update(aug.op, target, rhs, span, body, block)? {
+        if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
@@ -370,10 +370,10 @@ impl ModuleBuilder<'_> {
                 format!("augmented assignment operator '{op:?}' is not supported"),
             )
         })?;
-        let target_ty = Self::expr_ty(body, target);
-        let compound = match self.dynamic_arithmetic(op, true, target, rhs, span, body) {
+        let target_ty = Self::expr_ty(body, current);
+        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
             Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
-            None => self.python_arithmetic(op, target, rhs, span, body)?,
+            None => self.python_arithmetic(op, current, rhs, span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);
         if matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt))

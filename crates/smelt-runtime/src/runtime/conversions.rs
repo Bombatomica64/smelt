@@ -140,6 +140,10 @@ impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self.into())
     }
+// @smelt:if py_tuple_keys
+    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         smelt_json_quote_str(self, out);
@@ -428,7 +432,7 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
-// @smelt:if nested_absence
+// @smelt:if optional_members
     //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
     //~ `undefined`, the inner one `null`, and a `Set` holds both. Both erase to
     //~ `undefined` here, so the layers are compared and not the erasures. The
@@ -437,9 +441,22 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
         match (self, other) {
             (Some(left), Some(right)) => left.smelt_same_member(right),
             (None, None) => true,
+// @smelt:if nested_absence
             (Some(value), None) | (None, Some(value)) => value.smelt_is_undefined(),
+// @smelt:else
+//=             _ => false,
+// @smelt:end
         }
     }
+// @smelt:end
+// @smelt:if py_tuple_keys
+    //~ The erasure's key for `None`, the value's own for a present one: a tuple
+    //~ in an `Optional` is still a member by value.
+    fn smelt_member_hash_key(&self) -> Option<u64> {
+        self.as_ref().map_or_else(|| smelt_js_member_hash_key(&SmeltUnknown::Undefined), T::smelt_member_hash_key)
+    }
+// @smelt:end
+// @smelt:if nested_absence
     fn smelt_is_undefined(&self) -> bool {
         self.as_ref().is_some_and(T::smelt_is_undefined)
     }
@@ -506,10 +523,17 @@ impl SmeltUnitExt for () {
     }
 }
 
-impl<A: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for (A,) {
+//~ A Python tuple is a set member and a dict key by value: two are one member
+//~ when each pair of their items is, at the items' own types. A JavaScript
+//~ tuple is an array, a member by identity, and keeps the erased comparison.
+impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnknown for (A,) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown()].into())
     }
+// @smelt:if py_tuple_keys
+    fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?])) }
+// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         out.push('[');
@@ -520,10 +544,14 @@ impl<A: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for
 // @smelt:end
 }
 
-impl<A: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/, B: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for (A, B) {
+impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnknown for (A, B) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown(), self.1.into_smelt_unknown()].into())
     }
+// @smelt:if py_tuple_keys
+    fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) && self.1.smelt_same_member(&other.1) }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?, self.1.smelt_member_hash_key()?])) }
+// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         out.push('[');
@@ -571,12 +599,20 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
 //~ not shadow a tuple struct, and the program may declare one named like a
 //~ type parameter (`class A` in es-toolkit, E0530).
 macro_rules! smelt_unknown_tuple {
-    ($($name:ident $value:ident),+) => {
-        impl<$($name: IntoSmeltUnknown),+> IntoSmeltUnknown for ($($name,)+) {
+    ($($name:ident $value:ident/*@if py_tuple_keys*/ $index:tt/*@end*/),+) => {
+        impl<$($name: IntoSmeltUnknown/*@if py_tuple_keys*/ + Clone/*@end*/),+> IntoSmeltUnknown for ($($name,)+) {
             fn into_smelt_unknown(self) -> SmeltUnknown {
                 let ($($value,)+) = self;
                 SmeltUnknown::Array(vec![$($value.into_smelt_unknown()),+].into())
             }
+            // @smelt:if py_tuple_keys
+            fn smelt_same_member(&self, other: &Self) -> bool {
+                $(self.$index.smelt_same_member(&other.$index))&&+
+            }
+            fn smelt_member_hash_key(&self) -> Option<u64> {
+                Some(smelt_js_hash_one(&[$(self.$index.smelt_member_hash_key()?),+]))
+            }
+            // @smelt:end
         }
         impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {
             // @smelt:if list_links
@@ -592,16 +628,16 @@ macro_rules! smelt_unknown_tuple {
         }
     };
 }
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k);
-smelt_unknown_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k, L smelt_l);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/, K smelt_k/*@if py_tuple_keys*/ 10/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/, K smelt_k/*@if py_tuple_keys*/ 10/*@end*/, L smelt_l/*@if py_tuple_keys*/ 11/*@end*/);
 
 //~ Its own item, so only a program with such a tuple AND the erased carrier
 //~ emits it: a wholly typed program has neither trait to implement.
