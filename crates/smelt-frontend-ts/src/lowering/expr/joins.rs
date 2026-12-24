@@ -88,6 +88,48 @@ impl ModuleBuilder<'_> {
         self.string_join(left, right, span)
     }
 
+    /// The type of `value ?? fallback` where `value`, once present, is a
+    /// `present` and the fallback can be another kind of value: an erased one
+    /// (`name ?? o.n`), or one with a type of its own (`p?.name ?? part` over
+    /// `string` and `Part | null` is `string | Part | null`).
+    ///
+    /// `None` where the two are one kind of value, which the fallback then
+    /// takes the type of.
+    pub(in crate::lowering) fn nullish_join(
+        &mut self,
+        present: TypeId,
+        fallback: TypeId,
+        span: Span,
+    ) -> Option<TypeId> {
+        let base = peel_optional(&self.ctx.krate.types, fallback).0;
+        if base == present
+            || !self.is_other_kind(present, base)
+            || self.checker_type_of(span, present).is_some()
+        {
+            return None;
+        }
+        self.string_join(present, fallback, span)
+            .or_else(|| Some(self.either_type(present, fallback)))
+    }
+
+    /// Whether a value of type `other`, not an absent one, can be something
+    /// that `ty` does not hold.
+    fn is_other_kind(&mut self, ty: TypeId, other: TypeId) -> bool {
+        if self.type_contains_unknown(other)
+            || self.erased_or_union_surface(other) && !self.is_structural_object_surface(ty)
+        {
+            return true;
+        }
+        if !self.union_arm_has_concrete_storage(ty) || !self.union_arm_has_concrete_storage(other) {
+            return false;
+        }
+        let wider = matches!(self.ctx.krate.types.get(other), Some(Type::Union(arms)) if arms.contains(&ty));
+        wider
+            || !self.nullish_fallback_types_are_structurally_compatible(ty, other)
+                && !self.type_assignable_to(other, ty)
+                && !self.numeric_type_compatible(ty, other)
+    }
+
     /// The type holding every value of `left` and of `right`: their union, or
     /// the erased type when one of them is held erased.
     pub(in crate::lowering) fn either_type(&mut self, left: TypeId, right: TypeId) -> TypeId {

@@ -6,35 +6,6 @@ use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
-    /// The filler JavaScript leaves in an array hole when an index write grows it.
-    ///
-    /// `arr[2] = 3` on a one-element array creates a hole at index 1, and reading
-    /// that hole yields `undefined` — never `null`. At an erased element type the
-    /// two are distinguishable, and deep-equality code sees the difference:
-    /// es-toolkit's `isEqualWith` compares `[1, <hole>, 3]` against an explicitly
-    /// written `[1, undefined, 3]` and must call them equal. A TypeScript `number`
-    /// element stores the hole itself; other typed element types cannot represent
-    /// a hole at all, so they keep their ordinary default.
-    pub(super) fn array_hole_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
-        // A TypeScript `number[]` stores a real hole (`smelt_number_hole`), which
-        // reads as `undefined` and shows as an empty item; Python has no holes.
-        if self.function.language == smelt_hir::Language::TypeScript
-            && matches!(self.mir.types.get(item_ty), Some(Type::Float))
-        {
-            return Ok(RustExpr::chain("smelt_number_hole()"));
-        }
-        if matches!(self.mir.types.get(item_ty), Some(Type::Unknown)) {
-            return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
-        }
-        if matches!(
-            self.mir.types.get(item_ty),
-            Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name)
-        ) {
-            return self.generic_missing_value(item_ty);
-        }
-        self.default_value(item_ty)
-    }
-
     /// The `undefined` of an in-scope type parameter `T`: what a slot of a
     /// `T[]` that JavaScript leaves empty reads as.
     ///
@@ -61,16 +32,19 @@ impl FunctionEmitter<'_> {
     /// `None` either way.
     ///
     /// A typed parameter takes the `undefined` its type holds, as an array
-    /// hole does ([`Self::array_hole_value`]): a TypeScript `number` the number
+    /// hole does ([`Self::element_missing_value`]): a TypeScript `number` the number
     /// hole (`const pair: AnyFn = (a, b) => a * 10 + b; pair(1)` computes
     /// `NaN`, as Node does, where the default `0.0` computed `10`), an
     /// in-scope type parameter `smelt_missing::<T>()`. A type with no
     /// `undefined` of its own keeps its ordinary default.
     pub(super) fn missing_argument_value(&self, ty: TypeId) -> Result<RustExpr, EmitError> {
-        if matches!(self.mir.types.get(ty), Some(Type::Unknown)) {
-            return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
+        // A Python parameter of an erased `T` has no `undefined` to take.
+        if self.function.language == smelt_hir::Language::Python
+            && !matches!(self.mir.types.get(ty), Some(Type::Unknown))
+        {
+            return self.default_value(ty);
         }
-        self.array_hole_value(ty)
+        self.element_missing_value(ty)
     }
 
     /// Gets the default value for a given type.

@@ -347,7 +347,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(thrown.range());
         let value = match thrown {
             Expr::Name(name) if let Some(chain) = self.exception_class_chain(name.id.as_str()) => {
-                self.exception_new_expr(&chain, &[], span, body)?
+                self.exception_new_expr(&chain, None, span, body)?
             }
             other => self.expression(other, body)?,
         };

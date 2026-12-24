@@ -1259,12 +1259,11 @@ pub(crate) fn zero() -> f64 {
 pub(crate) fn read_p(key: JsString) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)> = SMELT_GLOBAL_P_2.with(|smelt_value| smelt_value.borrow().clone());
     let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(&key);
-    let _smelt_tmp_4: (f64, JsString) = entry.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
+    let _smelt_tmp_4: (f64, JsString) = entry.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(":");
-    let _smelt_tmp_8: (f64, JsString) = entry.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
-    let _smelt_tmp_9: JsString = _smelt_tmp_8.1.clone();
+    let _smelt_tmp_9: JsString = _smelt_tmp_4.1.clone();
     let _smelt_tmp_10: JsString = _smelt_tmp_7 + &_smelt_tmp_9;
     return _smelt_tmp_10;
 }

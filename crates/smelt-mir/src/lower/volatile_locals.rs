@@ -9,10 +9,17 @@
 //! * a local a closure writes, at any nesting depth: any later call can run it;
 //! * in a closure body, a capture of such a local, since a sibling closure holds
 //!   the same cell;
-//! * a local an expression writes in place: `pair(a, a++)`, where the write is a
-//!   statement of an [`ExprKind::Block`] operand.
+//! * a local one operand reads and a later one writes: `pair(a, a++)`, where the
+//!   write is a statement of an [`ExprKind::Block`] operand. The object, the key
+//!   and the value of an assignment are such operands: `xs[i] = (i = 2, 7)`
+//!   writes the element the old `i` names ([`operand_order`](super::operand_order)).
 //!
 //! Reads of these are snapshotted into a temporary at the point of evaluation.
+//! A collection an operation changes in place is read where it is changed, so that
+//! the change reaches the local; it is snapshotted too when a later operand can
+//! replace it: `xs.push((xs = [], 4))` pushes onto the old list, which the
+//! snapshot is another handle on. A module global is held the same way.
+//!
 //! The optimizer's [`TempCopyForwarding`](crate::opt::TempCopyForwarding) removes
 //! every snapshot nothing can invalidate, so this costs nothing when the operands
 //! around it are plain.
@@ -26,9 +33,12 @@
 //! any receiver when the target is wholly erased). A member read of an erased
 //! value throws when the value is absent, and does so before the sibling runs, so
 //! it is snapshotted whatever its name.
-//! A property read on a string-keyed record of erased values can itself run a
-//! getter, so it counts as running code and is snapshotted ahead of a later
-//! sibling that runs code or reads a module global.
+//! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as
+//! running code. It is snapshotted ahead of a later sibling that runs code or reads
+//! state a getter can write, and does so before the operation:
+//! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote. A
+//! constant or `"a" + n` after it is the same whenever it is made.
+//! Two such reads side by side stay in place, where they run in order.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
@@ -54,11 +64,13 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, PatternId, Stmt, Type,
-    TypeInterner,
+    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId, Span,
+    Stmt, Type, TypeInterner,
 };
 
 use super::erased_receivers::ErasedReceivers;
+use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
+use crate::getters::Getters;
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]
@@ -67,6 +79,9 @@ pub(super) struct VolatileLocals {
     by_body: HashMap<BodyId, HashSet<LocalId>>,
     /// Field and element reads a later sibling can invalidate, by owning body.
     early_reads: HashMap<BodyId, HashSet<ExprId>>,
+    /// Reads of a local or a module global whose object a later sibling can
+    /// replace, by owning body.
+    replaced: HashMap<BodyId, HashSet<ExprId>>,
     /// The `&&` and `||` whose right side must not run needlessly, by body.
     branches: HashMap<BodyId, HashSet<ExprId>>,
     /// The types whose members are read off an erased value.
@@ -74,14 +89,18 @@ pub(super) struct VolatileLocals {
 }
 
 impl VolatileLocals {
-    /// Computes the volatile locals of every body of `krate`.
-    pub(super) fn of(krate: &smelt_hir::Crate) -> Self {
+    /// Computes the volatile locals of every body of `krate`, whose files are in
+    /// the language `language` names.
+    pub(super) fn of(
+        krate: &smelt_hir::Crate,
+        language: impl Fn(Span) -> smelt_hir::Language,
+    ) -> Self {
         let bodies: HashMap<BodyId, &Body> =
             krate.bodies.iter().map(|body| (body.id, body)).collect();
         let written = closure_written_captures(&krate.bodies, &bodies);
         let mut by_body: HashMap<BodyId, HashSet<LocalId>> = HashMap::new();
         for body in &krate.bodies {
-            let mut volatile = written_in_expression(body);
+            let mut volatile = HashSet::new();
             for closure in closures_of(body) {
                 let writes = written.get(&closure.body);
                 volatile.extend(
@@ -99,21 +118,50 @@ impl VolatileLocals {
             by_body.insert(body.id, volatile);
         }
         spread_into_captures(&krate.bodies, &mut by_body);
+        let groups: HashMap<BodyId, OperandGroups> = krate
+            .bodies
+            .iter()
+            .map(|body| (body.id, operand_groups(body, &language)))
+            .collect();
+        let no_groups = OperandGroups::new();
+        let groups_of = |body: &Body| groups.get(&body.id).unwrap_or(&no_groups);
+        let reassigned = reassigned_globals(krate);
+        let getters = GetterReads {
+            types: &krate.types,
+            getters: Getters::of_hir(krate),
+        };
+        let mut replaced = HashMap::new();
+        for body in &krate.bodies {
+            let volatile = by_body.entry(body.id).or_default();
+            let later = LaterWrites::of(body, &getters, groups_of(body), volatile, &reassigned);
+            volatile.extend(later.locals);
+            replaced.insert(body.id, later.replaced);
+        }
         let assigned_fields = assigned_fields(krate);
         let erased = ErasedReceivers::of_hir(krate);
+        let no_locals = HashSet::new();
         let early_reads = krate
             .bodies
             .iter()
-            .map(|body| (body.id, early_reads(body, krate, &assigned_fields, &erased)))
+            .map(|body| {
+                let siblings = Siblings {
+                    groups: groups_of(body),
+                    volatile: by_body.get(&body.id).unwrap_or(&no_locals),
+                };
+                let reads =
+                    early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
+                (body.id, reads)
+            })
             .collect();
         let branches = krate
             .bodies
             .iter()
-            .map(|body| (body.id, branches(body, &krate.types, &erased)))
+            .map(|body| (body.id, branches(body, &getters, &erased)))
             .collect();
         Self {
             by_body,
             early_reads,
+            replaced,
             branches,
             erased,
         }
@@ -138,6 +186,13 @@ impl VolatileLocals {
             .is_some_and(|reads| reads.contains(&expr))
     }
 
+    /// Whether `expr` of `body` reads an object a later sibling can replace.
+    pub(super) fn is_replaced(&self, body: BodyId, expr: ExprId) -> bool {
+        self.replaced
+            .get(&body)
+            .is_some_and(|reads| reads.contains(&expr))
+    }
+
     /// Whether `expr` of `body` is an `&&` or `||` to lower as a branch.
     pub(super) fn is_branch(&self, body: BodyId, expr: ExprId) -> bool {
         self.branches
@@ -147,7 +202,7 @@ impl VolatileLocals {
 }
 
 /// The `&&` and `||` of `body` whose right side can run code or throw.
-fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> HashSet<ExprId> {
+fn branches(body: &Body, getters: &GetterReads<'_>, erased: &ErasedReceivers) -> HashSet<ExprId> {
     let mut runs_code = HashMap::new();
     let mut throws = HashMap::new();
     (0..)
@@ -165,8 +220,8 @@ fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> Hash
             Some((id, rhs))
         })
         .filter(|(_, rhs)| {
-            can_run_code(body, types, *rhs, &mut runs_code)
-                || can_throw(body, types, erased, *rhs, &mut throws)
+            can_run_code(body, getters, *rhs, &mut runs_code)
+                || can_throw(body, getters.types, erased, *rhs, &mut throws)
         })
         .map(|(id, _)| id)
         .collect()
@@ -233,18 +288,16 @@ fn children(kind: &ExprKind) -> Vec<ExprId> {
     kind.child_exprs()
 }
 
-/// The expression at `id` of `body`.
+/// The kind of the expression at `id` of `body`.
 fn expr_kind(body: &Body, id: ExprId) -> Option<&ExprKind> {
-    body.exprs
-        .get(usize::try_from(id.0).ok()?)
-        .map(|expr| &expr.kind)
+    expr_at(body, id).map(|expr| &expr.kind)
 }
 
 /// Whether evaluating `id` can run source code or store, given what `memo` knows:
 /// it does so itself, a child does, or it is handed a function it can call.
 fn can_run_code(
     body: &Body,
-    types: &TypeInterner,
+    getters: &GetterReads<'_>,
     id: ExprId,
     memo: &mut HashMap<ExprId, bool>,
 ) -> bool {
@@ -258,63 +311,120 @@ fn can_run_code(
         usize::try_from(child.0)
             .ok()
             .and_then(|index| body.exprs.get(index))
-            .is_some_and(|expr| matches!(types.get(expr.ty), Some(Type::Function(_))))
+            .is_some_and(|expr| matches!(getters.types.get(expr.ty), Some(Type::Function(_))))
     };
     let kids = children(kind);
     let answer = kind.runs_code_or_stores()
-        || read_may_run_accessor(body, types, kind)
+        || getters.may_run(body, kind)
         || (!matches!(
             kind,
             ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::TupleLit(_)
         ) && kids.iter().any(takes_function))
         || kids
             .into_iter()
-            .any(|child| can_run_code(body, types, child, memo));
+            .any(|child| can_run_code(body, getters, child, memo));
     memo.insert(id, answer);
     answer
 }
 
-/// Whether `kind` is a property read that can run a getter: a field or element
-/// read on a string-keyed record of erased values, where an object literal
-/// stores its `get` and the read calls it. A read of a wholly erased value is
-/// not counted: an erased object rarely carries a getter, and counting it would
-/// add an erased temporary to every read ahead of one.
-fn read_may_run_accessor(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
-    let (ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) = kind else {
-        return false;
-    };
-    let Some(receiver_expr) = usize::try_from(receiver.0)
-        .ok()
-        .and_then(|index| body.exprs.get(index))
-    else {
-        return false;
-    };
-    match types.get(receiver_expr.ty) {
-        Some(Type::Dict(key, value)) => {
-            matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown))
+/// Whether the operand `id` is still read by the operation itself, after its
+/// siblings: a constant, a local nothing else writes, or a member of one that is
+/// not among the `held` reads. Any other operand has its value before that.
+fn is_read_in_place(
+    body: &Body,
+    id: ExprId,
+    volatile: &HashSet<LocalId>,
+    held: &HashSet<ExprId>,
+) -> bool {
+    let is_settled = |operand: ExprId| {
+        let kind = expr_kind(body, operand);
+        if let Some(ExprKind::Local(local)) = kind {
+            !volatile.contains(local)
+        } else {
+            matches!(
+                kind,
+                Some(ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(_))
+            )
         }
-        _ => false,
+    };
+    if let Some(ExprKind::Field { receiver, .. }) = expr_kind(body, id) {
+        is_settled(*receiver) && !held.contains(&id)
+    } else if let Some(ExprKind::Index { receiver, index }) = expr_kind(body, id) {
+        is_settled(*receiver) && is_settled(*index) && !held.contains(&id)
+    } else {
+        is_settled(id)
     }
 }
 
-/// Whether evaluating `id` reads a module global, itself or in a child.
-///
-/// `memo` holds the answer for every expression already asked, so asking it of
-/// each expression of a body visits every expression once instead of once per
-/// enclosing expression.
-fn reads_global(body: &Body, id: ExprId, memo: &mut HashMap<ExprId, bool>) -> bool {
+/// Whether the value of `id` depends on something a getter can write: a volatile
+/// local, a module global, a field or an element, or what an object holds. A
+/// constant, and an operation on constants and on unshared locals of immutable
+/// types, do not; nor does a cast or a literal that only takes an object's handle.
+fn reads_state(
+    body: &Body,
+    types: &TypeInterner,
+    volatile: &HashSet<LocalId>,
+    id: ExprId,
+    memo: &mut HashMap<ExprId, bool>,
+) -> bool {
     if let Some(known) = memo.get(&id) {
         return *known;
     }
-    let answer = expr_kind(body, id).is_some_and(|kind| {
-        matches!(kind, ExprKind::GlobalGet { .. })
-            || children(kind)
-                .into_iter()
-                .any(|child| reads_global(body, child, memo))
-    });
+    let Some(kind) = expr_kind(body, id) else {
+        return false;
+    };
+    let answer = if let ExprKind::Local(local) = kind {
+        volatile.contains(local)
+    } else if matches!(kind, ExprKind::Closure(_)) {
+        false
+    } else if matches!(
+        kind,
+        ExprKind::GlobalGet { .. }
+            | ExprKind::Field { .. }
+            | ExprKind::OptionalField { .. }
+            | ExprKind::Index { .. }
+    ) {
+        true
+    } else {
+        let takes_handle = matches!(
+            kind,
+            ExprKind::ListLit(_)
+                | ExprKind::DictLit(_)
+                | ExprKind::TupleLit(_)
+                | ExprKind::TypeAssert { .. }
+                | ExprKind::UnknownCast { .. }
+                | ExprKind::UnknownIs { .. }
+        );
+        children(kind).into_iter().any(|child| {
+            !takes_handle
+                && matches!(expr_kind(body, child), Some(ExprKind::Local(_)))
+                && expr_type(body, child).is_none_or(|ty| !is_immutable(types, ty))
+                || reads_state(body, types, volatile, child, memo)
+        })
+    };
     memo.insert(id, answer);
     answer
+}
+
+/// Whether a value of type `ty` never changes once it is made.
+fn is_immutable(types: &TypeInterner, ty: smelt_hir::TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::Optional(inner, _)) => is_immutable(types, *inner),
+        Some(Type::Union(members)) => members.iter().all(|member| is_immutable(types, *member)),
+        other => matches!(
+            other,
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::BigInt
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_)
+                    | Type::Function(_)
+            )
+        ),
+    }
 }
 
 /// Which fields the statements of the crate can write.
@@ -444,40 +554,64 @@ fn state_updated_types(
     updated
 }
 
-/// The field and element reads of `body` followed by a sibling that can run code.
+/// The getters of the program, asked about one HIR expression.
+struct GetterReads<'hir> {
+    /// The types of the program.
+    types: &'hir TypeInterner,
+    /// The getters.
+    getters: Getters,
+}
+
+impl GetterReads<'_> {
+    /// Whether the expression `kind` of `body` is a read that can run a getter.
+    fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
+        let (receiver, member) = if let ExprKind::Field { receiver, field }
+        | ExprKind::OptionalField { receiver, field } = kind
+        {
+            (*receiver, Some(*field))
+        } else if let ExprKind::Index { receiver, .. } = kind {
+            (*receiver, None)
+        } else {
+            return false;
+        };
+        expr_type(body, receiver)
+            .is_some_and(|ty| self.getters.read_may_run(self.types, ty, member))
+    }
+}
+
+/// The operands of one body, and the locals of it that are volatile.
+#[derive(Clone, Copy)]
+struct Siblings<'a> {
+    /// The operands of each operation, in the order they are evaluated.
+    groups: &'a [Vec<ExprId>],
+    /// The volatile locals.
+    volatile: &'a HashSet<LocalId>,
+}
+
+/// The field and element reads of `body` followed by a sibling that can run code,
+/// and those that run a getter ahead of one that runs code or reads state.
 fn early_reads(
     body: &Body,
+    siblings: Siblings<'_>,
     krate: &smelt_hir::Crate,
-    assigned_fields: &FieldWrites,
-    erased: &ErasedReceivers,
+    (assigned_fields, erased): (&FieldWrites, &ErasedReceivers),
+    getters: &GetterReads<'_>,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
     // holding a property of that expression's subtree alone (it runs code, it
-    // reads a module global, the receiver types it updates). None depends on
+    // reads state, the receiver types it updates). None depends on
     // where the expression sits among its siblings, so an answer is the same
     // whichever sibling asks first; the ordering rules below combine them.
     let mut memo = HashMap::new();
-    let mut global_memo = HashMap::new();
     let mut state_memo = HashMap::new();
+    let mut seen_memo = HashMap::new();
     let mut reads = HashSet::new();
-    for expr in &body.exprs {
-        let siblings = children(&expr.kind);
+    for operands in siblings.groups {
         let mut later_runs_code = false;
-        let mut later_reads_global = false;
+        let mut later_sees_getter = false;
         let mut later_updates_state: HashSet<smelt_hir::TypeId> = HashSet::new();
-        for &child in siblings.iter().rev() {
-            // A read that can run a getter happens where it is evaluated: ahead
-            // of a later sibling that runs code, or that reads a module global
-            // (a global read is taken at its own point, so a lazy read placed
-            // after it would run the getter too late).
-            if (later_runs_code || later_reads_global)
-                && expr_kind(body, child)
-                    .is_some_and(|kind| read_may_run_accessor(body, types, kind))
-            {
-                reads.insert(child);
-            }
-            later_reads_global |= reads_global(body, child, &mut global_memo);
+        for &child in operands.iter().rev() {
             let is_lazy_read = match expr_kind(body, child) {
                 Some(ExprKind::Field { receiver, field }) => {
                     let receiver_ty = usize::try_from(receiver.0)
@@ -502,6 +636,14 @@ fn early_reads(
             if later_runs_code && is_lazy_read && !is_callable {
                 reads.insert(child);
             }
+            // A getter runs where it is read, ahead of what a later sibling does
+            // or reads before the operation; so does one that answers a function,
+            // called (`lower_called_value` keeps the receiver) or passed on.
+            if later_sees_getter
+                && expr_kind(body, child).is_some_and(|kind| getters.may_run(body, kind))
+            {
+                reads.insert(child);
+            }
             // A field read of a value whose state a later op changes.
             if let Some(ExprKind::Field { receiver, .. }) = expr_kind(body, child)
                 && let Some(receiver_expr) = usize::try_from(receiver.0)
@@ -511,7 +653,11 @@ fn early_reads(
             {
                 reads.insert(child);
             }
-            later_runs_code |= can_run_code(body, types, child, &mut memo);
+            let runs_code = can_run_code(body, getters, child, &mut memo);
+            later_sees_getter |= !is_read_in_place(body, child, siblings.volatile, &reads)
+                && (runs_code
+                    || reads_state(body, types, siblings.volatile, child, &mut seen_memo));
+            later_runs_code |= runs_code;
             later_updates_state.extend(state_updated_types(body, child, &mut state_memo));
         }
     }
@@ -527,7 +673,7 @@ fn closures_of(body: &Body) -> impl Iterator<Item = &ClosureExpr> {
 }
 
 /// The local a statement of `body` assigns as a whole, if it does.
-fn assigned_local(body: &Body, stmt: &Stmt) -> Option<LocalId> {
+pub(super) fn assigned_local(body: &Body, stmt: &Stmt) -> Option<LocalId> {
     let (Stmt::Assign { target, .. }
     | Stmt::WhileUpdate {
         update_target: target,
@@ -569,26 +715,66 @@ fn assigned_locals(body: &Body) -> HashSet<LocalId> {
         .collect()
 }
 
-/// The locals assigned by a block that is an operand of another expression.
-///
-/// A block with no parent expression is a whole statement, `x = 1;`, with no
-/// sibling to be read around.
-fn written_in_expression(body: &Body) -> HashSet<LocalId> {
-    let operands: HashSet<ExprId> = body
-        .exprs
+/// Every module global an expression of the crate stores into.
+fn reassigned_globals(krate: &smelt_hir::Crate) -> HashSet<ItemId> {
+    krate
+        .bodies
         .iter()
-        .flat_map(|expr| children(&expr.kind))
-        .collect();
-    operands
-        .into_iter()
-        .filter_map(|id| match expr_kind(body, id)? {
-            ExprKind::Block(block) => body.blocks.get(usize::try_from(block.0).ok()?),
+        .flat_map(|body| &body.exprs)
+        .filter_map(|expr| match &expr.kind {
+            ExprKind::GlobalSet { item, .. } => Some(*item),
             _ => None,
         })
-        .flat_map(|block| &block.stmts)
-        .filter_map(|stmt| body.stmts.get(usize::try_from(stmt.0).ok()?))
-        .filter_map(|stmt| assigned_local(body, stmt))
         .collect()
+}
+
+/// What the later siblings of one body's operands write.
+struct LaterWrites {
+    /// The locals an operand reads and a later one assigns.
+    locals: HashSet<LocalId>,
+    /// The operands that name a local or a module global a later one can assign.
+    replaced: HashSet<ExprId>,
+}
+
+impl LaterWrites {
+    /// The writes of `body`, whose operands are `groups`. A call can write the
+    /// locals `shared` with a closure and the `reassigned` globals.
+    fn of(
+        body: &Body,
+        getters: &GetterReads<'_>,
+        groups: &[Vec<ExprId>],
+        shared: &HashSet<LocalId>,
+        reassigned: &HashSet<ItemId>,
+    ) -> Self {
+        let mut found = Self {
+            locals: HashSet::new(),
+            replaced: HashSet::new(),
+        };
+        let mut writes = Writes::of(body);
+        let mut runs_code = HashMap::new();
+        for siblings in groups {
+            let mut later = HashSet::new();
+            let mut later_runs_code = false;
+            for &operand in siblings.iter().rev() {
+                found.locals.extend(locals_read(body, operand, &later));
+                let is_replaced = match expr_kind(body, operand) {
+                    Some(ExprKind::Local(local)) => {
+                        later.contains(local) || later_runs_code && shared.contains(local)
+                    }
+                    Some(ExprKind::GlobalGet { item }) => {
+                        later_runs_code && reassigned.contains(item)
+                    }
+                    _ => false,
+                };
+                if is_replaced {
+                    found.replaced.insert(operand);
+                }
+                later.extend(writes.locals(operand));
+                later_runs_code |= can_run_code(body, getters, operand, &mut runs_code);
+            }
+        }
+        found
+    }
 }
 
 /// Per closure body, the capture locals a call of it can write: assigned there,

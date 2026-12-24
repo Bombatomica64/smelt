@@ -28,8 +28,7 @@ fn add (FuncId(1)) -> None
     %3 temp: Float
   bb0:
     %2 = copy %0.field7
-    %3 = list_push copy %2, move %1
-    %0.field7 = move %2
+    %3 = list_push move %2, move %1
     return undefined
 
 fn describe (FuncId(2)) -> String throws

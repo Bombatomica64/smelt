@@ -106,6 +106,18 @@ function overloaded(on: boolean, headers: Headers2): void {
   show("absent ??", headers.get("absent") ?? "none"); show("on && origin", (on && headers.get("origin")) || "none");
   show("on ? origin", on ? headers.get("absent") : "none");
 }
+// `??` over an optional read, with a fallback of another kind.
+interface Parts { name?: string; part?: Named; list?: string[]; twice?: string | null }
+function read(p: Parts | undefined, u: unknown, o: any, part: Named | null, text: string | null, numbers: number[]): void {
+  const l = name(u);
+  show(`${l} p?.name ?? u`, p?.name ?? u); show(`${l} p?.name ?? o.n`, p?.name ?? o.n);
+  show(`${l} p?.twice ?? u`, p?.twice ?? u); show(`${l} p?.part ?? u`, p?.part ?? u);
+  const held = p?.name ?? u; show(`${l} held`, held);
+  show("p?.name ?? part", p?.name ?? part); show("p?.part ?? text", p?.part ?? text);
+  const list = p?.list ?? numbers; show("p?.list ?? numbers", list);
+  numbers.push(3); console.log("one list", list === numbers, list.length);
+}
+function missed(texts: string[], at: number, o: any): void { show("texts[at] ?? o.n", texts[at] ?? o.n); }
 // The source gives the result a type: nothing to widen where it fits.
 function asked(on: boolean, o: any): string { return (on && o.s) || "none"; }
 function askedNumber(on: boolean, o: any): number { return (on && o.i) || 7; }
@@ -120,5 +132,10 @@ for (const on of [true, false]) {
   generic(on, 5, "f"); generic(on, 0, "f"); generic(on, true, "f"); generic<Point | null>(on, null, "f"); generic(on, new Point(3), "f"); generic(on, "g", "f");
   for (const id of [5, 0, NaN, "s", ""]) tested(on, id, id); tested(on, 1, new Point(4));
   overloaded(on, new Headers2({ origin: "here", empty: "" }));
+  for (const u of [4, null, undefined, { k: 1 }]) {
+    read(on ? { name: "n", part: { name: "a" }, list: ["l"], twice: "t" } : undefined, u, { n: u }, { name: "b" }, "x", [1, 2]);
+    read({ twice: null }, u, { n: u }, null, null, []);
+    missed(["a"], on ? 0 : 5, { n: u });
+  }
   show("asked", asked(on, { s: "own" })); show("asked empty", asked(on, { s: "" })); show("asked number", askedNumber(on, { i: 4 }));
 }

@@ -1229,9 +1229,7 @@ impl ModuleBuilder<'_> {
             && fallback_inner == ty
         {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
-        } else if let Some(joined) =
-            self.nullish_join_with_erased(optional_ty, ty, fallback_ty, logical.span)
-        {
+        } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical.span) {
             joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)
             && self.erased_or_union_surface(fallback_ty)
@@ -1369,30 +1367,6 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(logical.span.start, logical.span.end),
         }))
-    }
-
-    /// The type of `optional ?? fallback` for a fallback that can be a value the
-    /// left operand's type `present` cannot hold: an erased one (`name ?? o.n`),
-    /// or a class or union beside a primitive or a container. `None` when the
-    /// fallback converts to `present` unchanged, or the left is never absent.
-    fn nullish_join_with_erased(
-        &mut self,
-        optional: smelt_hir::TypeId,
-        present: smelt_hir::TypeId,
-        fallback: smelt_hir::TypeId,
-        span: oxc::span::Span,
-    ) -> Option<smelt_hir::TypeId> {
-        let types = &self.ctx.krate.types;
-        let may_be_absent =
-            matches!(types.get(optional), Some(Type::Optional(inner, _)) if *inner == present);
-        let foreign = self.type_contains_unknown(fallback)
-            || self.erased_or_union_surface(fallback)
-                && !self.is_structural_object_surface(present);
-        if !may_be_absent || !foreign || self.checker_type_of(span, present).is_some() {
-            return None;
-        }
-        self.string_join(present, fallback, span)
-            .or_else(|| Some(self.either_type(present, fallback)))
     }
 
     /// Whether a value of type `ty` can be `null`/`undefined` at run time: an

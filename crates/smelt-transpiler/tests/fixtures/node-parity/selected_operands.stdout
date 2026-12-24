@@ -2242,6 +2242,82 @@ empty: string none
 absent ??: string none
 on && origin: string here
 on ? origin: undefined undefined
+4 p?.name ?? u: string n
+4 p?.name ?? o.n: string n
+4 p?.twice ?? u: string t
+4 p?.part ?? u: object {"name":"a"}
+4 held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+null p?.name ?? u: string n
+null p?.name ?? o.n: string n
+null p?.twice ?? u: string t
+null p?.part ?? u: object {"name":"a"}
+null held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+undefined p?.name ?? u: string n
+undefined p?.name ?? o.n: string n
+undefined p?.twice ?? u: string t
+undefined p?.part ?? u: object {"name":"a"}
+undefined held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+{"k":1} p?.name ?? u: string n
+{"k":1} p?.name ?? o.n: string n
+{"k":1} p?.twice ?? u: string t
+{"k":1} p?.part ?? u: object {"name":"a"}
+{"k":1} held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
 asked: string own
 asked empty: string none
 asked number: number 4
@@ -2327,6 +2403,82 @@ empty: string none
 absent ??: string none
 on && origin: string none
 on ? origin: string none
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: number 4
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: object null
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: undefined undefined
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: object {"k":1}
 asked: string none
 asked empty: string none
 asked number: number 7

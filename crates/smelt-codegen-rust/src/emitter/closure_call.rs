@@ -648,7 +648,12 @@ impl FunctionEmitter<'_> {
                     {
                         match zero_defaulted {
                             Some(value) => RustExpr::loose(format!("&mut ({})", value.delimited())),
-                            None => self.mutable_reference_argument_expr(arg, *param, None)?,
+                            None => match self
+                                .container_handle_argument(args, index, *param, None)?
+                            {
+                                Some(value) => value,
+                                None => self.mutable_reference_argument_expr(arg, *param, None)?,
+                            },
                         }
                     } else if abi_function.as_ref().map_or_else(
                         || {
