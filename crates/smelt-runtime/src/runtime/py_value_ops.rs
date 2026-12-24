@@ -124,6 +124,12 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
             // @smelt:if py_collections
             if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(left.minus(&right).into_py_value()); }
             // @smelt:end
+            // @smelt:if py_frozenset
+            if left.type_name() == "frozenset" && let (Some(SmeltPyParts::Set(members)), Some(SmeltPyParts::Set(taken))) = (left.parts(), right.parts()) {
+                let taken = taken.into_iter().collect::<SmeltPyFrozenSet<SmeltPyValue>>();
+                return Ok(members.into_iter().filter(|member| !taken.contains(member)).collect::<SmeltPyFrozenSet<SmeltPyValue>>().into_py_value());
+            }
+            // @smelt:end
             // @smelt:if prim_set
             if let (Some(SmeltPyParts::Set(members)), Some(SmeltPyParts::Set(taken))) = (left.parts(), right.parts()) {
                 return Ok(members.into_iter().filter(|member| !taken.contains(member)).collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value());

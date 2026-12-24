@@ -303,6 +303,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_collections.rs"),
     },
     RuntimeModule {
+        name: "py_frozen",
+        source: include_str!("runtime/py_frozen.rs"),
+    },
+    RuntimeModule {
         name: "py_exception",
         source: include_str!("runtime/py_exception.rs"),
     },
