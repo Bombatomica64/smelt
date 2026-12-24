@@ -275,8 +275,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(value);
         }
-        let rendered = self.rendered_type(dest_ty)?.to_string();
-        if !rendered.starts_with("::std::rc::Rc<") || rendered.contains('\'') {
+        if !self.is_shared_function_type(dest_ty)? {
             return Ok(value);
         }
         // Read before the closure takes the target it may be read off.
@@ -309,11 +308,7 @@ impl FunctionEmitter<'_> {
         value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
-            || !matches!(self.mir.types.get(dest_ty), Some(Type::Function(_)))
-            || !self
-                .rendered_type(dest_ty)?
-                .to_string()
-                .starts_with("::std::rc::Rc<")
+            || !self.is_shared_function_type(dest_ty)?
         {
             return Ok(value);
         }

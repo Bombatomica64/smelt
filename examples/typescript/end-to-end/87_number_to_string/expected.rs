@@ -3122,6 +3122,25 @@ fn smelt_unknown_iterator_take(source: SmeltUnknown, limit: usize) -> Vec<SmeltU
 fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
     match receiver {
         SmeltUnknown::Function(function) => {
+            if method == "bind" {
+                return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
+                    let mut args = args.into_iter();
+                    let this_arg = args.next().unwrap_or(SmeltUnknown::Undefined);
+                    let bound_arguments: Vec<SmeltUnknown> = args.collect();
+                    let count = bound_arguments.len();
+                    let target = function.clone();
+                    let bound = SmeltUnknown::Function(::std::rc::Rc::new(move |rest: Vec<SmeltUnknown>| { let mut all = bound_arguments.clone(); all.extend(rest); target(all) }));
+                    let _ = this_arg;
+                    if let SmeltUnknown::Function(callable) = &bound {
+                        let target_identity = smelt_canonical_function_identity(&function);
+                        let length = target_identity.0.length.get().unwrap_or(0.0);
+                        smelt_register_function_length(callable, (length - count as f64).max(0.0));
+                        let name = format!("bound {}", target_identity.0.name.borrow().as_deref().unwrap_or_default());
+                        smelt_register_function_name_once(callable, &name);
+                    }
+                    Ok(bound)
+                }));
+            }
             let method = method.to_owned();
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);

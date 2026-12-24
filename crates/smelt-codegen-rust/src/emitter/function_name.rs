@@ -105,18 +105,35 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let ty = self.operand_ty(operand)?;
-        if !matches!(self.mir.types.get(ty), Some(Type::Function(_)))
-            || !self
-                .rendered_type(ty)?
-                .to_string()
-                .starts_with("::std::rc::Rc<")
+        // The erased callable of an all-rest function holds its allocation.
+        if matches!(self.mir.types.get(ty), Some(Type::Function(_)))
+            && self.callee_uses_erased_call_method(operand)?
         {
+            return Ok(Some(RustExpr::atom(format!(
+                "smelt_typed_function_name(&*{}.callback)",
+                self.operand_expr(operand)?.tight()
+            ))));
+        }
+        if !self.is_shared_function_type(ty)? {
             return Ok(None);
         }
         Ok(Some(RustExpr::atom(format!(
             "smelt_typed_function_name(&*{})",
             self.operand_expr(operand)?.tight()
         ))))
+    }
+
+    /// Whether a value of the function type `ty` is a shared `'static` handle,
+    /// the only one whose allocation can carry a length and a name.
+    ///
+    /// The type is looked at, not emitted, so an `unknown` in the signature is
+    /// no use of the erased carrier: the generic trial must not count it.
+    pub(super) fn is_shared_function_type(&self, ty: TypeId) -> Result<bool, EmitError> {
+        if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
+            return Ok(false);
+        }
+        let shape = self.lexical_rust_type(ty, false)?.to_string();
+        Ok(shape.starts_with("::std::rc::Rc<") && !shape.contains('\''))
     }
 
     /// The name of the one function `operand` can hold, when that is known

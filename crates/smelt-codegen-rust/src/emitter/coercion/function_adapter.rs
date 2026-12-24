@@ -2257,7 +2257,13 @@ impl FunctionEmitter<'_> {
                 // a fresh wrapper limited to the narrowed parameters, is the
                 // value's erased form.
                 "{{ let smelt_source_fn = {function_text}.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) {{ smelt_narrowed_fn }} else {{ {inner} }}; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); {register}(&smelt_erased_fn, {length}.0); {class_registration}smelt_erased_fn }}",
-                register = smelt_stdlib::runtime_symbols::function_length::REGISTER,
+                // A length recorded when the function was created is its
+                // own; the one its type implies stands in for none.
+                register = if self.context.demand().has(Need::FunctionLengths) {
+                    smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
+                } else {
+                    smelt_stdlib::runtime_symbols::function_length::REGISTER
+                },
                 length = self.operand_function_length(operand)?,
                 class_registration = self
                     .constructed_class_registration_expr(source.return_ty)

@@ -27,3 +27,10 @@ fn a_bound_function_keeps_its_rest_and_optional_parameters() -> TestResult {
 fn bind_takes_spread_arguments() -> TestResult {
     verify_node_parity("bound_function_arguments")
 }
+
+/// A function erased or adapted first answered its new type's length, and no
+/// name, in a program that reads neither off a typed function.
+#[test]
+fn an_erased_function_keeps_its_length_and_name() -> TestResult {
+    verify_node_parity("erased_function_properties")
+}

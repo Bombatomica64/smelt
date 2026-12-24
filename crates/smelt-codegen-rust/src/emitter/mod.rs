@@ -1384,7 +1384,7 @@ fn compute_owned_callback_params(
             if function.is_generator
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_function_length(function, *param)
+                || callback_param_reads_own_property(function, *param)
                 || bound_targets.contains(param)
             {
                 owned.insert((function.id, *param));
@@ -1495,7 +1495,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
         .any(|operand| operand.reads_local(local))
 }
 
-/// Whether the callback parameter `local` has its `length` read.
+/// Whether the callback parameter `local` has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1512,7 +1512,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) -> bool {
+fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
     function
         .blocks
         .iter()
@@ -1520,8 +1520,10 @@ fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) 
         .any(|statement| {
             matches!(
                 statement,
-                Statement::Assign { value: Rvalue::Len { operand }, .. }
-                    if operand.reads_local(local)
+                Statement::Assign {
+                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    ..
+                } if operand.reads_local(local)
             )
         })
 }
