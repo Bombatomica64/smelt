@@ -940,6 +940,22 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(StaticArgumentKind::AtType(substituted));
             }
+            // A union of the class's parameters is a generic enum, which only
+            // the bindings name. The argument is one already, or enters it.
+            let source_ty = self.operand_ty(arg)?;
+            if source_ty != target_ty && self.type_mentions_any(target_ty, class_type_params) {
+                if let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, &bindings) {
+                    return Ok(StaticArgumentKind::MonomorphizingPassthrough {
+                        source_ty: passed_ty,
+                    });
+                }
+                if self.enters_generic_union(target_ty, source_ty, &bindings) {
+                    return Ok(StaticArgumentKind::GenericUnion {
+                        declared_ty: target_ty,
+                        bindings: Some(bindings),
+                    });
+                }
+            }
         }
         Ok(StaticArgumentKind::AtType(target_ty))
     }

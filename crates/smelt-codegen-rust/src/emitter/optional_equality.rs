@@ -328,7 +328,7 @@ impl FunctionEmitter<'_> {
             None if self.list_item_uses_same_value_zero(base) => vec![(
                 LEFT.to_owned(),
                 RIGHT.to_owned(),
-                self.carrier_format(self.carrier()?, format_args!("{LEFT}.same_js_key({RIGHT})")),
+                self.same_value_zero(base, &RustExpr::path(LEFT), RIGHT)?,
             )],
             None => return Ok(None),
         };
@@ -338,6 +338,71 @@ impl FunctionEmitter<'_> {
             &arms,
             absences == BOTH,
         )))
+    }
+
+    /// The test that `left` and `right`, references to two values of `ty`, are
+    /// one value to `includes`.
+    ///
+    /// A type parameter has no key equality of its own unless the class keeps a
+    /// map by it, so two of its values meet erased.
+    pub(super) fn same_value_zero(
+        &self,
+        ty: TypeId,
+        left: &RustExpr,
+        right: &str,
+    ) -> Result<String, EmitError> {
+        let carrier = self.carrier()?;
+        if !self.is_lifted_type_param(ty) || self.has_key_equality(ty) {
+            return Ok(self.carrier_format(
+                carrier,
+                format_args!("{}.same_js_key({right})", left.parenthesized_if_needed()),
+            ));
+        }
+        self.meet_erased(ty, left, right, "same_js_key")
+    }
+
+    /// The test a search for `smelt_needle` applies to each item of type `ty`,
+    /// `smelt_item` being a reference to it; `strict` for JavaScript's `===`,
+    /// which `indexOf` asks and `NaN` never passes.
+    pub(super) fn item_is_needle(&self, ty: TypeId, strict: bool) -> Result<String, EmitError> {
+        let item = RustExpr::path("smelt_item");
+        if strict && self.is_lifted_type_param(ty) && !self.has_key_equality(ty) {
+            return self.meet_erased(ty, &item, "&smelt_needle", "js_strict_eq");
+        }
+        self.same_value_zero(ty, &item, "&smelt_needle")
+    }
+
+    /// `method` of the erased `left` and `right`, references to values of `ty`.
+    fn meet_erased(
+        &self,
+        ty: TypeId,
+        left: &RustExpr,
+        right: &str,
+        method: &str,
+    ) -> Result<String, EmitError> {
+        let own = self.erase_rendered(&left.cloned_value(), ty)?;
+        let other =
+            self.erase_rendered(&RustExpr::atom(format!("({right})")).cloned_value(), ty)?;
+        Ok(self.carrier_format(
+            self.carrier()?,
+            format_args!("({}).{method}(&{})", own.delimited(), other.tight()),
+        ))
+    }
+
+    /// Whether the type parameter `ty` is one the class of this method keeps a
+    /// map by, whose `impl` bounds it by `SmeltJsKeyEq`.
+    fn has_key_equality(&self, ty: TypeId) -> bool {
+        let Some(&Type::TypeParam { name }) = self.mir.types.get(ty) else {
+            return false;
+        };
+        let (HirOrigin::ClassMethod { class, .. } | HirOrigin::ClassConstructor { class, .. }) =
+            self.function.origin
+        else {
+            return false;
+        };
+        crate::classes::find_class(self.mir, class).is_some_and(|declared| {
+            crate::classes::class_type_param_used_as_map_key(self.mir, declared, name)
+        })
     }
 
     /// Whether a value of type `needle` is one a list of the optional type

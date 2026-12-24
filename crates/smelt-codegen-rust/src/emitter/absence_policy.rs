@@ -236,6 +236,14 @@ impl AbsencePolicies {
             .map(|(_, name)| *name)
     }
 
+    /// Whether the type parameter `name` of a class or an interface can be
+    /// absent itself.
+    fn absent_in_a_record(&self, name: Symbol) -> bool {
+        self.absent
+            .iter()
+            .any(|(owner, param)| matches!(owner, Owner::Record(_)) && *param == name)
+    }
+
     /// The type parameters of `function` that carry one.
     pub(crate) fn carried_by(&self, function: FuncId) -> &[Symbol] {
         self.carried.get(&function).map_or(&[], Vec::as_slice)
@@ -352,7 +360,14 @@ impl FunctionEmitter<'_> {
         if let emit_role::EmitRole::Closure(scope) = &self.role {
             return scope.absent_params.clone();
         }
-        self.context.absences.absent_in(self.function.id).collect()
+        let absences = &self.context.absences;
+        let mut params: HashSet<Symbol> = absences.absent_in(self.function.id).collect();
+        params.extend(
+            self.current_function_type_params()
+                .into_iter()
+                .filter(|name| absences.absent_in_a_record(*name)),
+        );
+        params
     }
 
     /// Whether a value of `ty` is a type parameter's that can be absent itself.

@@ -209,7 +209,7 @@ pub(crate) fn class_type_args_text(
 /// not satisfied"). This scans field types for `T` appearing in a `Dict` key
 /// position so the bound can be inferred from field usage generally, rather
 /// than special-casing any particular class.
-fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
+pub(crate) fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
     class
         .fields
         .iter()

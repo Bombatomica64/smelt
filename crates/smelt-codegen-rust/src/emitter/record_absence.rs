@@ -103,6 +103,9 @@ pub(super) fn collect_record_instances(
             if emitter.own_reading_differs(*arg, 0) {
                 uses.given_null.insert(target);
             }
+            if emitter.can_be_absent(*arg) {
+                uses.given_absent.insert(target);
+            }
             let mut names = HashSet::new();
             collect_type_param_occurrences(mir, *arg, &mut names);
             for name in names {

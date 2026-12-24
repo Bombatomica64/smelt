@@ -247,7 +247,7 @@ impl FunctionEmitter<'_> {
 
     /// The parameters of the enum that stores the union `ty` as its declaration
     /// lists them.
-    fn union_listed_params(&self, ty: TypeId) -> Result<Vec<String>, EmitError> {
+    pub(super) fn union_listed_params(&self, ty: TypeId) -> Result<Vec<String>, EmitError> {
         self.union_type_params(ty)?
             .into_iter()
             .zip(self.union_policies(ty)?)
