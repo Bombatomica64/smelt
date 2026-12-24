@@ -34,7 +34,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether the class named `name` itself (not its bases) declares
     /// `method` as a method; see [`Self::receiver_declares_method`].
-    fn class_symbol_declares_method(
+    pub(in crate::lowering) fn class_symbol_declares_method(
         &self,
         name: smelt_hir::Symbol,
         method: smelt_hir::Symbol,

@@ -102,12 +102,8 @@ impl FunctionEmitter<'_> {
         // The read sits in a closure over the present value, which returns no
         // `Result`.
         if let Some(read) = self.descriptor_getter_on(receiver, receiver_ty, field, false)?
-            && let Some((_, descriptor)) = self.descriptor_for_field(receiver_ty, field)
+            && let Some(ty) = self.getter_read_ty(receiver_ty, field)
         {
-            let getter = descriptor.getter.and_then(|id| self.function_by_id(id));
-            let ty = getter.map_or(descriptor.read_ty, |function| {
-                self.source_method_substituted_ty(receiver_ty, function, function.return_ty)
-            });
             return Ok((read, ty));
         }
         let read = self.slot_read_at_substituted_abi(
@@ -116,6 +112,15 @@ impl FunctionEmitter<'_> {
             field,
         )?;
         Ok((read, self.field_access_type(receiver_ty, field)?))
+    }
+
+    /// The type a read of `field` answers when a getter of `receiver_ty` runs.
+    pub(super) fn getter_read_ty(&self, receiver_ty: TypeId, field: Symbol) -> Option<TypeId> {
+        let (_, descriptor) = self.descriptor_for_field(receiver_ty, field)?;
+        let function = self.function_by_id(descriptor.getter?);
+        Some(function.map_or(descriptor.read_ty, |getter| {
+            self.source_method_substituted_ty(receiver_ty, getter, getter.return_ty)
+        }))
     }
 
     /// Emits an `Option<T>` for a *dynamically* read field whose static type is
