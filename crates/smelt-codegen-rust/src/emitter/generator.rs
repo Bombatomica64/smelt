@@ -211,6 +211,7 @@ impl FunctionEmitter<'_> {
         generator: &Operand,
         value: Option<&Operand>,
         kind: smelt_hir::GeneratorResumeKind,
+        receiver: &RustExpr,
         method: &str,
     ) -> Result<RustExpr, EmitError> {
         // The value `next(value)` sends is converted to the generator's
@@ -278,10 +279,7 @@ impl FunctionEmitter<'_> {
                 )
             }
         };
-        Ok({
-            let receiver = self.operand_expr(generator)?;
-            receiver.postfix(format!(".{method}({command})"))
-        })
+        Ok(receiver.postfix(format!(".{method}({command})")))
     }
 
     /// A generator resume as the fallible call its terminator makes, with the
@@ -310,12 +308,15 @@ impl FunctionEmitter<'_> {
             yield_ty,
             return_ty,
         })?;
+        // The body the resume runs may reach the generator again, so no borrow
+        // of where it is held may last through it.
+        let receiver = self.operand_expr(generator)?;
         if is_async {
-            let resume = self.generator_next_expr(generator, value, kind, "resume")?;
+            let resume = self.generator_next_expr(generator, value, kind, &receiver, "resume")?;
             let future_ty = self.type_id(Type::Future(result_ty))?;
             return Ok((call::RenderedCall::plain(resume), future_ty));
         }
-        let resume = self.generator_next_expr(generator, value, kind, "try_resume")?;
+        let resume = self.generator_next_expr(generator, value, kind, &receiver, "try_resume")?;
         Ok((call::RenderedCall::propagating(resume), result_ty))
     }
 
@@ -341,8 +342,9 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("an iterator step needs an iterator"));
         };
+        let receiver = self.operand_borrow_expr(generator)?;
         let list = |method: String| -> Result<(RustExpr, TypeId), EmitError> {
-            let items = self.operand_expr(generator)?.postfix(method);
+            let items = receiver.postfix(method);
             Ok((
                 RustExpr::atom(format!("SmeltList::new({})", items.delimited())),
                 self.type_id(Type::List(yield_ty))?,
@@ -351,7 +353,7 @@ impl FunctionEmitter<'_> {
         let (answer, answer_ty) = match step {
             Rvalue::GeneratorTake { count, .. } => list(format!(".take_yields({count})"))?,
             Rvalue::GeneratorNext { value, kind, .. } => (
-                self.generator_next_expr(generator, value.as_ref(), *kind, "resume")?,
+                self.generator_next_expr(generator, value.as_ref(), *kind, &receiver, "resume")?,
                 self.type_id(Type::GeneratorResult {
                     yield_ty,
                     return_ty,
@@ -366,7 +368,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn generator_done_expr(&self, result: &Operand) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(format!(
             "matches!({}, SmeltGeneratorResult::Complete(_))",
-            self.operand_expr(result)?.delimited()
+            self.operand_borrow_expr(result)?.delimited()
         )))
     }
 
