@@ -898,7 +898,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(target.range());
-        self.reject_immutable_store(container.class, span)?;
+        Self::reject_immutable_store(container.class, span)?;
         let receiver = self.expression(&sub.value, body)?;
         let (_, index) = self.py_collection_index_operand(&container, &sub.slice, body)?;
         let stored = self.py_collection_operand(value, container.value, "the stored value", body)?;
@@ -934,7 +934,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(aug.range);
-        self.reject_immutable_store(container.class, span)?;
+        Self::reject_immutable_store(container.class, span)?;
         let evaluated = self.expression(&sub.value, body)?;
         let receiver = Self::py_collection_temporary(evaluated, span, body, block);
         let (_, operand) = self.py_collection_index_operand(&container, &sub.slice, body)?;
@@ -963,7 +963,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Refuses a store to an item of an immutable container, a `TypeError`.
-    fn reject_immutable_store(&self, class: PyCollectionClass, span: Span) -> Result<(), SmeltError> {
+    fn reject_immutable_store(class: PyCollectionClass, span: Span) -> Result<(), SmeltError> {
         if !matches!(class, PyCollectionClass::VarTuple | PyCollectionClass::FrozenSet) {
             return Ok(());
         }
@@ -1018,7 +1018,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(sub.range);
-        self.reject_immutable_store(container.class, span)?;
+        Self::reject_immutable_store(container.class, span)?;
         if container.class == PyCollectionClass::Deque {
             return Err(SmeltError::unsupported(span, "`del d[i]` on a deque is not supported; use `d.remove(x)`"));
         }

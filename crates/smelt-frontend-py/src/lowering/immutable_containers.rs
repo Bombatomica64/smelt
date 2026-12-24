@@ -161,9 +161,7 @@ impl ModuleBuilder<'_> {
             ExprKind::TupleLit(items) => Some(items.clone()),
             _ => None,
         });
-        let (block, items) = if let Some(items) = written {
-            (None, items)
-        } else {
+        let read_parts = || {
             let source = Self::expr_ty(body, tuple);
             let block = body.push_block(span);
             let whole = self.bind_temporary(tuple, span, body, block);
@@ -177,6 +175,7 @@ impl ModuleBuilder<'_> {
                 .collect();
             (Some(block), read)
         };
+        let (block, items) = written.map_or_else(read_parts, |items| (None, items));
         let converted = items.into_iter().map(|read| self.at_dynamic_slot(read, item, body)).collect::<Result<Vec<_>, _>>()?;
         let list_ty = self.intern_type(Type::List(item));
         let list = body.push_expr(HirExpr { kind: ExprKind::ListLit(converted), ty: list_ty, span });
