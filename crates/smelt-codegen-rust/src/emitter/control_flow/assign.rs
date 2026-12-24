@@ -3,6 +3,34 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// Emits [`Rvalue::StoreBack`]: stores `changed` into `place` where reading
+    /// the place converted it.
+    ///
+    /// Only a field whose type mentions the parameters of its class is
+    /// converted, and only by a handle that is a view of an object built at
+    /// other arguments, which the handle knows at run time.
+    fn emit_store_back(
+        &self,
+        place: &Place,
+        changed: &Operand,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Place::Field { base, field } = place else {
+            return Ok(());
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        if !self.field_goes_through_accessors(*base, base_ty)
+            || !crate::class_widening::is_generic_field(self.mir, base_ty, *field)
+        {
+            return Ok(());
+        }
+        let handle = self.local_value(*base)?;
+        out.push_str(&format!("    if {}.smelt_is_view() {{\n", handle.tight()));
+        self.emit_assign_place_statement(place, &Rvalue::Use(changed.clone()), out)?;
+        out.push_str("    }\n");
+        Ok(())
+    }
+
     /// Emits an assignment to a local, field, or index place.
     pub(in crate::emitter) fn emit_assign_place_statement(
         &self,
@@ -10,6 +38,9 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if let Rvalue::StoreBack(changed) = value {
+            return self.emit_store_back(place, changed, out);
+        }
         match place {
             // A write through a module-level mutable global goes straight into
             // the cell; see `global_place_assign_expr` for why it must not go
@@ -296,7 +327,7 @@ impl FunctionEmitter<'_> {
             let unknown_ty = self.type_id(Type::Unknown)?;
             let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
             let field_name = self.symbol_source_name(field)?;
-            let union_text = self.union_rust_type(base_ty)?;
+            let union_text = union::union_name(base_ty);
             let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
             out.push_str(&format!(
                 "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
@@ -474,8 +505,8 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_index_expr(&base_read.postfix(".len()"), index, negative)?;
                 // Growing past the end leaves JS *holes*, which read as
-                // `undefined`, not `null` (see `array_hole_value`).
-                let default_value = self.array_hole_value(*item)?;
+                // `undefined`, not `null` (see `element_missing_value`).
+                let default_value = self.element_missing_value(*item)?;
                 // The assigned value is bound before the write for the same
                 // reason the index is: `a[i] = a[j]` would otherwise evaluate
                 // a READ borrow of the same shared cell whose guard is still
@@ -552,7 +583,7 @@ impl FunctionEmitter<'_> {
                 // A union with no generated enum still renders as
                 // `SmeltUnknown` and keeps the direct call below.
                 if self.concrete_union_members(base_ty).is_some() {
-                    let union_text = self.union_rust_type(base_ty)?;
+                    let union_text = union::union_name(base_ty);
                     let erased =
                         self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
                     out.push_str(&format!(

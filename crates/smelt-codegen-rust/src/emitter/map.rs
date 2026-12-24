@@ -855,7 +855,7 @@ impl FunctionEmitter<'_> {
     /// `SmeltJsMap` already keep order under their own `remove`.
     pub(super) fn dict_remove_method(&self, dict_ty: TypeId, key_ty: TypeId) -> &'static str {
         if matches!(self.mir.types.get(dict_ty), Some(Type::Dict(_, _)))
-            && dict_renders_as_index_map(self.mir, key_ty)
+            && smelt_mir::shared_storage::dict_renders_as_index_map(&self.mir.types, key_ty)
         {
             "shift_remove"
         } else {
@@ -1968,17 +1968,27 @@ impl FunctionEmitter<'_> {
             )
         {
             let typed = self.operand_expr(value)?;
-            if optional_text {
+            // The absent value of a `T | null` has a text, `null`.
+            let always_has_text = matches!(
+                self.mir.types.get(value_ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Null))
+            );
+            if optional_text && !always_has_text {
                 let text = self.text_from_string("smelt_text");
                 return Ok(RustExpr::chain(format!(
                     "smelt_json_text_value(&{typed}).expect(\"JSON serialization failed\").map(|smelt_text| {text})",
                     typed = typed.delimited()
                 )));
             }
-            return Ok(RustExpr::chain(self.text_from_string(&format!(
+            let text = self.text_from_string(&format!(
                 "smelt_json_text(&{typed}).expect(\"JSON serialization failed\")",
                 typed = typed.delimited()
-            ))));
+            ));
+            return Ok(RustExpr::chain(if optional_text {
+                format!("Some({text})")
+            } else {
+                text
+            }));
         }
         // The operand-based erasure keeps a constant's own value (`undefined`
         // stays `undefined`, where its `None` type alone would say `null`).

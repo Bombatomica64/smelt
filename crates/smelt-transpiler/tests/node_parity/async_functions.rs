@@ -62,3 +62,16 @@ fn async_returned_promise_exits() -> TestResult {
         format!("the exits keep their types:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `await null` and `await undefined` resume a turn
+/// later with the value awaited, in a `try` and outside one.
+///
+/// Type preservation, on the same source: an awaited `null` is a `JsNull`.
+#[test]
+fn awaited_absences() -> TestResult {
+    let program = verified_program("awaited_absences", &[])?;
+    ensure(
+        program.contains(": JsNull = "),
+        format!("an awaited `null` keeps its type:\n{program}"),
+    )
+}

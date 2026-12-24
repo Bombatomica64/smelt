@@ -1,0 +1,21 @@
+argument 3
+second x2
+optional sum 3
+type argument 5
+no assertion 6
+method 7
+union w7
+elements 3,7
+null used TypeError Cannot read properties of null (reading 'a')
+null, no assertion TypeError Cannot read properties of null (reading 'a')
+null tested false
+null optional none
+null method TypeError Cannot read properties of null (reading 'b')
+declared b2
+declared null null
+keys false undefined true 5
+unset 1 false undefined
+seen true null null, false undefined t, true 3 t
+unseen null null null, undefined undefined undefined
+unseen held 4 t 6
+absent elements 1,null

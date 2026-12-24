@@ -17,7 +17,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType};
 use smelt_ts_types::model::{TsTupleElementKind, TsTypeKind};
-use smelt_ts_types::{SourceInput, TsType, TsTypeFacts, TsTypeId, analyze};
+use smelt_ts_types::{Absences, SourceInput, TsType, TsTypeFacts, TsTypeId, analyze};
 
 /// `(start, end)` byte span of a probed node.
 type Span = (u32, u32);
@@ -652,6 +652,122 @@ export function area(shapes: readonly Shape[], scale = 2): number {
     assert!(
         missing.is_empty(),
         "oxc expression spans without a checker type: {missing:#?}"
+    );
+    Ok(())
+}
+
+/// The parameters named `p_*` of `source` that an unchecked absent value
+/// reaches, in source order.
+fn reached(source: &str) -> Result<Vec<String>, String> {
+    let facts = facts(source)?;
+    Ok(source
+        .match_indices("p_")
+        .filter(|(offset, _)| {
+            u32::try_from(*offset)
+                .is_ok_and(|start| !facts.unchecked_absences(FILE, start).is_empty())
+        })
+        .map(|(start, _)| {
+            source[start..]
+                .chars()
+                .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
+                .collect()
+        })
+        .collect())
+}
+
+/// An unchecked value reaches the parameter it is passed to, whatever hides its
+/// type, and one built on the spot or checked does not.
+#[test]
+fn an_unchecked_argument_reaches_its_parameter() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const checked: Part
+function direct(p_direct: Part): void {}
+function asserted(p_asserted: Part): void {}
+function literal(p_literal: Part): void {}
+function second(first: number, p_second: Part): void {}
+function built(p_built: Part): void {}
+function typed(p_typed: Part): void {}
+function uncalled(p_uncalled: Part): void {}
+class Box { constructor(p_new: Part) {} take(p_method: Part): void {} }
+direct(loose)
+asserted(loose as Part)
+literal(null as any)
+second(1, loose)
+built({ name: 'b' } as any)
+typed(checked)
+new Box(loose).take(loose)
+";
+    assert_eq!(
+        reached(source)?,
+        [
+            "p_direct",
+            "p_asserted",
+            "p_literal",
+            "p_second",
+            "p_new",
+            "p_method"
+        ]
+    );
+    Ok(())
+}
+
+/// A parameter is given only the absent values its arguments can be.
+#[test]
+fn an_unchecked_value_brings_only_the_absences_it_can_be() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const maybe: Part | undefined
+function last(p_last: Part): void {}
+function nulled(p_nulled: Part): void { last(p_nulled) }
+function missing(p_missing: Part): void {}
+function either(p_either: Part): void {}
+function anything(p_anything: Part): void {}
+nulled(null as any)
+missing(maybe as any)
+either(null as any)
+either(undefined as any)
+anything(loose)
+";
+    let facts = facts(source)?;
+    let of = |name: &str| -> Result<Absences, String> {
+        let offset = source.find(name).ok_or("the parameter is not declared")?;
+        let start = u32::try_from(offset).map_err(|error| error.to_string())?;
+        Ok(facts.unchecked_absences(FILE, start))
+    };
+    assert_eq!(of("p_last")?, Absences::new(true, false));
+    assert_eq!(of("p_nulled")?, Absences::new(true, false));
+    assert_eq!(of("p_missing")?, Absences::new(false, true));
+    assert_eq!(of("p_either")?, Absences::new(true, true));
+    assert_eq!(of("p_anything")?, Absences::new(true, true));
+    Ok(())
+}
+
+/// A parameter is reached through the functions, locals and assignments that
+/// pass the value on, and through every override of the method called.
+#[test]
+fn an_unchecked_value_is_followed_to_every_parameter() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const checked: Part
+function last(p_last: Part): void {}
+function middle(p_middle: Part): void { const held = p_middle; last(held) }
+function outer(p_outer: Part): void { middle(p_outer) }
+outer(loose)
+function other(p_other: Part): void {}
+other(checked)
+class Base { read(p_base: Part): void {} }
+class Derived extends Base { read(p_derived: Part): void {} }
+new Base().read(loose)
+";
+    // A use of a reached parameter is not a declaration of one, so each name is
+    // listed once.
+    assert_eq!(
+        reached(source)?,
+        ["p_last", "p_middle", "p_outer", "p_base", "p_derived"]
     );
     Ok(())
 }

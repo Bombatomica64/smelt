@@ -101,8 +101,8 @@ fn generic_callback_takes_the_types_it_receives() -> TestResult {
     )
 }
 
-/// Arguments of a base class and of a class extending it, or of `int` and
-/// `int | None`, bind `T` to the wider one in either order, and each argument
+/// Arguments of a base class and of a class extending it, of `int` and
+/// `int | None`, or of `int` and `float`, bind `T` to the wider one in either order, and each argument
 /// enters the call at that type.
 #[test]
 fn arguments_meet_at_the_type_accepting_both() -> TestResult {
@@ -111,6 +111,8 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
         "pair(Animal(), Dog())",
         "pair(1, maybe)",
         "pair(maybe, 1)",
+        "pair(1, 2.5)",
+        "pair(2.5, 1)",
     ] {
         let (args, _) = call_types(call)?;
         ensure(
@@ -123,15 +125,14 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
 
 /// A disagreement is reported, not settled by the first argument.
 ///
-/// `pair(1, "x")` and `pair(1, 2.5)` are a known gap, not the rule: they are
-/// valid Python, where `T` is the union of the two.
+/// `pair(1, "x")` is a known gap, not the rule: it is valid Python, where `T`
+/// is the union of the two.
 #[test]
 fn disagreeing_arguments_are_refused() -> TestResult {
     for call in [
         "check(2, short)",
         "check(\"a\", positive)",
         "pair(1, \"x\")",
-        "pair(1, 2.5)",
         "pair([1], [\"x\"])",
     ] {
         let source = format!("{DECLARATIONS}\ndef run() -> None:\n    result = {call}\n");
@@ -174,4 +175,48 @@ fn bare_alias_does_not_capture_the_functions_parameter() -> TestResult {
             && matches!(ctx.krate.types.get(other.ty), Some(Type::Optional(inner, _)) if *inner != value.ty),
         "the alias's `T` is not the function's",
     )
+}
+
+/// The first diagnostic of a function giving its parameter, of type `given`, to
+/// one declared to take `taken`, or `None` where that is accepted.
+fn refusal_of_argument(given: &str, taken: &str) -> Result<Option<String>, String> {
+    let source = format!(
+        "def show(x: {taken}) -> None:\n    print(x)\n\ndef run(v: {given}) -> None:\n    show(v)\n"
+    );
+    let mut ctx = HirCtx::new();
+    if lower_module(&source, &mut ctx).is_ok() {
+        return Ok(None);
+    }
+    let errors = lower_errors(&source, &mut HirCtx::new())?;
+    Ok(Some(first_error(&errors)?.message.clone()))
+}
+
+/// A union goes into a union arm by arm: an `int` or a `bool` where `float` is
+/// declared, any other arm where it is declared itself.
+#[test]
+fn a_union_argument_is_taken_arm_by_arm() -> TestResult {
+    for (given, taken) in [
+        ("int | str", "float | str"),
+        ("bool | str", "float | str"),
+        ("bool | str", "int | str"),
+        ("int | str | None", "float | str | None"),
+        ("int | str", "float | str | None"),
+    ] {
+        ensure_eq(
+            &refusal_of_argument(given, taken)?,
+            &None,
+            &format!("`{given}` given as `{taken}`"),
+        )?;
+    }
+    for (given, taken) in [
+        ("int | bytes", "float | str"),
+        ("int | list[int]", "float | str"),
+        ("float | str", "int | str"),
+    ] {
+        ensure(
+            refusal_of_argument(given, taken)?.is_some(),
+            format!("`{given}` given as `{taken}` is refused"),
+        )?;
+    }
+    Ok(())
 }

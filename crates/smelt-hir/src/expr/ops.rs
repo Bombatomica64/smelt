@@ -103,6 +103,14 @@ pub enum PrimitiveCastOp {
     /// conversion is exact for every such value, so it neither wraps nor
     /// checks; the proof is `smelt_frontend_ts`'s `lowering::int32`.
     ToInt32,
+    /// Store a Python `bool` in an `int` slot. The value stays that `bool`: it
+    /// prints `True` and is an instance of `bool`, where [`Self::ToInt`]
+    /// (`int(flag)`) is the number `0` or `1`.
+    BoolAtInt,
+    /// A Python `bool` as the operand of `&`, `|` or `^` beside an `int`: the
+    /// `bool` where that `int` may hold one, since two `bool`s answer a `bool`,
+    /// and its number in a program where none does. Nothing stores it.
+    BoolBesideInt,
     /// Parse a JavaScript-coerced string as a floating-point number.
     ParseFloat,
     /// Convert with JavaScript `Number(...)` and unary-plus semantics.

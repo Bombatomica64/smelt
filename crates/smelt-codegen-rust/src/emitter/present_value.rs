@@ -2,6 +2,7 @@
 //! JavaScript needs an object.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -54,6 +55,17 @@ impl FunctionEmitter<'_> {
             return Ok(present);
         }
         self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope())
+    }
+
+    /// The record in `value`, which tells `null` from `undefined`, or the
+    /// `TypeError` of using the one it holds.
+    pub(super) fn present_record(&self, value: &RustExpr) -> RustExpr {
+        self.context.note_emitted_need(Need::AbsentRead);
+        let message = |absence: smelt_hir::Absence| {
+            format!("Cannot read properties of {}", absence.js_text())
+        };
+        let defined = present_or_throw(value, &message(smelt_hir::Absence::Undefined));
+        present_or_throw(&defined, &message(smelt_hir::Absence::Null))
     }
 }
 
