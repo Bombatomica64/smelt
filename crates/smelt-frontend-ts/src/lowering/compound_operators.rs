@@ -313,14 +313,17 @@ impl ModuleBuilder<'_> {
             return None;
         }
         // One arm without a test (a record) is what the tests of all others leave.
-        if complete && let [Some(answer)] = *untested.as_slice() {
+        let remaining = if complete && let [Some(answer)] = *untested.as_slice() {
+            Some(answer)
+        } else {
+            self.untested_text(place, held, &untested, operation, body)
+        };
+        if let Some(answer) = remaining {
             for guard in refused_guards {
                 let refused = self.refused_arm(place, held, operation, body);
                 values.push((guard, refused));
             }
             values.push((ArmGuard::None, answer));
-        } else if let Some(joined) = self.untested_text(place, held, &untested, operation, body) {
-            values.push((ArmGuard::None, joined));
         } else if !(complete && untested.is_empty() && refused_guards.is_empty()) {
             let refused = self.refused_arm(place, held, operation, body);
             values.push((ArmGuard::None, refused));
