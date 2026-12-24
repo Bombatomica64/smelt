@@ -405,9 +405,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::ListIndex { .. }
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::GlobalPattern { .. }
-            | Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            | Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
             | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
@@ -985,7 +985,6 @@ impl FunctionEmitter<'_> {
             } => self.list_sort_expr(list, comparator.as_ref(), key.as_ref(), *reverse, dest_ty),
             Rvalue::ListPop { list, .. } => self.list_pop_expr(list, dest_ty),
             Rvalue::ListShift { list } => self.list_shift_expr(list, dest_ty),
-            Rvalue::ListNext { list } => self.list_next_expr(list, dest_ty),
             Rvalue::TupleContains { tuple, item } => self.tuple_contains_expr(tuple, item),
             Rvalue::TupleIndex { tuple, index } => self.tuple_index_expr(tuple, *index, dest_ty),
             Rvalue::TupleSlice { tuple, start, end } => {
@@ -1068,7 +1067,13 @@ impl FunctionEmitter<'_> {
                 checked,
                 collection,
             } => self.collection_iterator_expr(*op, *set, *checked, collection),
-            Rvalue::ListIterator { list } => self.list_iterator_expr(list),
+            Rvalue::ListIterator { op, list } => self.list_iterator_expr(*op, list, dest_ty),
+            // The steps of a built-in iterator, which cannot throw.
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. } => {
+                self.builtin_iterator_step_expr(value, dest_ty)
+            }
             Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
                 "{} != usize::MAX",
                 self.operand_expr(position)?.as_binary_operand()

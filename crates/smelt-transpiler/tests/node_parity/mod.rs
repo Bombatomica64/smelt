@@ -11,6 +11,7 @@ mod absent_object_parameters;
 mod absent_type_parameters;
 mod absent_values;
 mod asserted_targets;
+mod array_iterators;
 mod asserted_values;
 mod async_functions;
 mod bound_functions;

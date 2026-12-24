@@ -1298,7 +1298,7 @@ impl ModuleBuilder<'_> {
                         ..
                     }) => {
                         let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                        list = Self::generator_items_expr(
+                        list = self.generator_items_expr(
                             list,
                             items_ty,
                             self.span(argument.span().start, argument.span().end),
@@ -1573,7 +1573,7 @@ impl ModuleBuilder<'_> {
             self.sync_generator_list_ty(value_ty)
                 .map_or((value, value_ty), |list_ty| {
                     (
-                        Self::generator_items_expr(value, list_ty, hir_span, body),
+                        self.generator_items_expr(value, list_ty, hir_span, body),
                         list_ty,
                     )
                 });

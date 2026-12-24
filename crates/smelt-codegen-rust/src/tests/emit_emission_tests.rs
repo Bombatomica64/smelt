@@ -697,7 +697,7 @@ __smelt_delegate = _smelt_tmp_2;
 let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
-_smelt_tmp_4 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -727,7 +727,7 @@ __smelt_delegate = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
-_smelt_tmp_5 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };

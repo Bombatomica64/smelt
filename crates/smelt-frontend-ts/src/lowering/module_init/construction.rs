@@ -110,6 +110,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             type_param_owners: HashMap::new(),
             receiver_frames: Vec::new(),
             kept_receivers: Vec::new(),
+            iterated_constants: HashMap::new(),
             enum_folding_scope: None,
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),

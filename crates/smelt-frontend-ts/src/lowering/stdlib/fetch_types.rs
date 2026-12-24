@@ -194,7 +194,7 @@ impl ModuleBuilder<'_> {
             .map(|argument| self.argument(argument, body))
             .collect::<Result<Vec<_>, _>>()?;
         let ty = self.headers_op_result_type(op);
-        Ok(Some(body.push_expr(Expr {
+        let answered = body.push_expr(Expr {
             kind: ExprKind::HeadersOp {
                 op,
                 headers: receiver,
@@ -202,7 +202,13 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(match op {
+            HeadersOp::Keys | HeadersOp::Values | HeadersOp::Entries => {
+                self.snapshot_iterator(answered, body)
+            }
+            _ => answered,
+        }))
     }
 
     /// Dispatch a modeled `URLSearchParams` method on a concrete receiver.
@@ -252,7 +258,7 @@ impl ModuleBuilder<'_> {
             .map(|argument| self.argument(argument, body))
             .collect::<Result<Vec<_>, _>>()?;
         let ty = self.url_search_params_op_result_type(op);
-        Ok(Some(body.push_expr(Expr {
+        let answered = body.push_expr(Expr {
             kind: ExprKind::UrlSearchParamsOp {
                 op,
                 params: receiver,
@@ -260,7 +266,13 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(match op {
+            smelt_hir::UrlSearchParamsOp::Keys
+            | smelt_hir::UrlSearchParamsOp::Values
+            | smelt_hir::UrlSearchParamsOp::Entries => self.snapshot_iterator(answered, body),
+            _ => answered,
+        }))
     }
 
     /// Return the modeled `URLSearchParams` class type.

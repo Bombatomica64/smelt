@@ -584,6 +584,23 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span: iter_span,
         });
+        // A built-in iterator has no `return()` for `IteratorClose` to call, so
+        // leaving the loop early only stops stepping it.
+        if Self::builtin_iterator(iter, body) {
+            let update_value =
+                self.generator_resume_expr(generator_local, generator_ty, iter_span, body);
+            body.push_stmt_to_block(
+                block,
+                Stmt::WhileUpdate {
+                    cond,
+                    body: loop_body,
+                    update_target,
+                    update_value,
+                },
+            );
+            return Ok(());
+        }
+
         // Whether the loop is inside its body: cleared around each resume, so
         // a `next()` that throws leaves the iterator unclosed, as
         // `IteratorClose` specifies (only an abrupt exit of the body closes
@@ -726,6 +743,7 @@ impl ModuleBuilder<'_> {
                 generator: generator_expr,
                 value: None,
                 kind: smelt_hir::GeneratorResumeKind::Return,
+                builtin: false,
             },
             ty: result_ty,
             span: iter_span,
@@ -777,6 +795,110 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
+    /// as the projection of the array a loop over it reads item by item, with
+    /// no iterator object. `None` for any other iterable.
+    pub(in crate::lowering) fn list_walk(
+        &mut self,
+        iter: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let fresh = body.expr_at(iter)?;
+        let ExprKind::ListIterator { op, list } = fresh.kind else {
+            return None;
+        };
+        // A constant holds a snapshot for this one loop
+        // ([`Self::collection_iterated_once`]), so nothing else reaches it.
+        let made = match body.expr_at(list)?.kind {
+            ExprKind::Local(local) => Self::const_initializer(body, local).unwrap_or(list),
+            _ => list,
+        };
+        if op == smelt_hir::ListProjectionOp::Values && Self::is_fresh_snapshot(made, body) {
+            return Some(list);
+        }
+        let span = fresh.span;
+        let ty = self.sync_generator_list_ty(fresh.ty)?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ListProjection { op, list },
+            ty,
+            span,
+        }))
+    }
+
+    /// What a constant declared as `declarator` holds for its lowered
+    /// initializer `value`: the collection itself, when `value` makes a built-in
+    /// iterator over one (`const it = xs.values()`) and the constant's one use
+    /// iterates it. The iterator is then made at that use
+    /// ([`Self::iterator_of_constant`]), so a loop walks the collection and a
+    /// spread copies it as if the source had made the iterator there.
+    ///
+    /// Nothing can tell the difference: nothing steps the iterator before its
+    /// one use, an iterator not stepped yet sees every change of its collection
+    /// whenever it was made, and the collection is evaluated where it was.
+    pub(in crate::lowering) fn collection_iterated_once(
+        &mut self,
+        declarator: &oxc::ast::ast::VariableDeclarator<'_>,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+            return value;
+        };
+        let Some(place) = self
+            .source_facts
+            .iterated_once(binding.name.as_str(), binding.span)
+        else {
+            return value;
+        };
+        // One declaration can be lowered more than once, not always alike.
+        self.iterated_constants.remove(&place);
+        let Some(made) = body.expr_at(value) else {
+            return value;
+        };
+        let (ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator {
+            collection,
+            checked: false,
+            ..
+        }) = made.kind
+        else {
+            return value;
+        };
+        if declarator.type_annotation.is_some() {
+            return value;
+        }
+        self.iterated_constants.insert(place, made.clone());
+        collection
+    }
+
+    /// The built-in iterator the constant `name` stands for, made at this its
+    /// one use over the collection the constant holds
+    /// ([`Self::collection_iterated_once`]). `None` for any other name.
+    ///
+    /// # Errors
+    /// As [`Self::identifier_expression`].
+    pub(in crate::lowering) fn iterator_of_constant(
+        &mut self,
+        name: &oxc::ast::ast::IdentifierReference<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(mut iterator) = self.iterated_constants.get(&name.span.start).cloned() else {
+            return Ok(None);
+        };
+        let held =
+            self.identifier_expression(name.name.as_str(), name.span.start, name.span.end, body)?;
+        if let ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator { collection, .. } = &mut iterator.kind
+        {
+            *collection = held;
+        }
+        Ok(Some(body.push_expr(iterator)))
     }
 
     /// The live iterator over the keys, values or entries of the `Map` or `Set`
@@ -892,15 +1014,37 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span,
         });
+        let builtin = Self::builtin_iterator(generator_expr, body);
         body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator: generator_expr,
                 value: None,
                 kind: smelt_hir::GeneratorResumeKind::Next,
+                builtin,
             },
             ty: result_ty,
             span,
         })
+    }
+
+    /// Whether `iterator` is one of the language's own iterators, an array's, a
+    /// `Map`'s or a `Set`'s: one made right here, or held by a constant of this
+    /// body made as one.
+    ///
+    /// Such an iterator runs no program code, so stepping it cannot throw, and
+    /// it has no `return()`, so there is nothing to close. Any other iterator,
+    /// one reached through a parameter or a field for instance, answers `false`
+    /// and keeps the full protocol, which is right for a built-in one too.
+    pub(in crate::lowering) fn builtin_iterator(iterator: smelt_hir::ExprId, body: &Body) -> bool {
+        match body.expr_at(iterator).map(|expr| &expr.kind) {
+            // A `checked` one is Python's, which raises when resized.
+            Some(
+                ExprKind::ListIterator { .. } | ExprKind::CollectionIterator { checked: false, .. },
+            ) => true,
+            Some(ExprKind::Local(local)) => Self::const_initializer(body, *local)
+                .is_some_and(|made| Self::builtin_iterator(made, body)),
+            _ => false,
+        }
     }
 
     /// Adapt TypeScript for-of iterables whose Rust representation is not indexable.

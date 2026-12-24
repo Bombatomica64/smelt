@@ -668,6 +668,42 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
+    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
+    /// what the callee receives, and any other operand as it is.
+    pub(in crate::lowering) fn spread_argument_value(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(&spread.argument, body)?;
+        self.iterated_argument_value(value, spread.span, body)
+    }
+
+    /// [`Self::spread_argument_value`] for an already lowered `value`.
+    pub(in crate::lowering) fn iterated_argument_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(
+                Type::Set(_)
+                    | Type::Generator {
+                        is_async: false,
+                        ..
+                    }
+            )
+        ) {
+            return Ok(value);
+        }
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(value, list_ty, span, body)
+    }
+
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
     /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
     /// other iterable as the list of its elements.
@@ -714,12 +750,13 @@ impl ModuleBuilder<'_> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut packed = None;
         let mut current_items = Vec::new();
+        let joined_span = self.span(span.start, span.end);
         let mut append = |target: &mut Body, right: smelt_hir::ExprId| {
             packed = Some(packed.map_or(right, |left| {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(span.start, span.end),
+                    span: joined_span,
                 })
             }));
         };
@@ -886,7 +923,7 @@ impl ModuleBuilder<'_> {
 
     /// Convert an iterable spread operand into the list value required by list concatenation.
     pub(in crate::lowering) fn list_expr_from_spread_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: oxc::span::Span,
@@ -939,7 +976,7 @@ impl ModuleBuilder<'_> {
             })),
             Some(Type::Generator {
                 is_async: false, ..
-            }) => Ok(Self::generator_items_expr(
+            }) => Ok(self.generator_items_expr(
                 value,
                 list_ty,
                 self.span(span.start, span.end),
