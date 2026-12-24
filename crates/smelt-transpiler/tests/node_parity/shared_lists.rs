@@ -74,3 +74,15 @@ fn shared_list_foreign_reads() -> TestResult {
         ),
     )
 }
+
+/// Behaviour, against Node: two record types that differ in how a field stores
+/// its number are one array when a list of the first is seen as a list of the
+/// second, whichever write is made, through whichever name.
+#[test]
+fn shared_list_of_wider_records() -> TestResult {
+    let program = verified_program("shared_list_of_wider_records", &[])?;
+    ensure(
+        program.contains("smelt_list_link::<Cursor, Loose>"),
+        format!("the two lists are not linked:\n{program}"),
+    )
+}

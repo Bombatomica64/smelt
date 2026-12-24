@@ -358,11 +358,27 @@ impl ReadOnlyArguments {
 /// reports diff cleanly between runs.
 #[must_use]
 pub fn analyze_list_escapes(mir: &Mir) -> Vec<BodyListEscape> {
-    let summaries = CallSummaries::compute(mir, false, summarize_function);
+    analyze_bodies(mir, false)
+}
+
+/// [`analyze_list_escapes`], asked who holds a list where it is handed on at
+/// another element type, for optional and erased values that may hold one too.
+///
+/// Such a use makes another list of a moved one, so it hands the list off
+/// instead of naming it a second time, and an absent value is no list anybody
+/// could hold.
+#[must_use]
+pub fn analyze_list_holders(mir: &Mir) -> Vec<BodyListEscape> {
+    analyze_bodies(mir, true)
+}
+
+/// Classify the lists of every body; `holders` as [`analyze_list_holders`] asks.
+fn analyze_bodies(mir: &Mir, holders: bool) -> Vec<BodyListEscape> {
+    let summaries = CallSummaries::compute(mir, holders, summarize_function);
     let mut out = Vec::new();
     for function in &mir.functions {
         let body = FunctionBody::from_function(function);
-        let facts = analyze_body(mir, &summaries, &body);
+        let facts = analyze_body(mir, &summaries, &body, holders);
         if !facts.is_empty() {
             out.push(BodyListEscape {
                 key: BodyKey::Function(function.id),
@@ -378,7 +394,7 @@ pub fn analyze_list_escapes(mir: &Mir) -> Vec<BodyListEscape> {
     }
     for closure in &mir.closures {
         let body = FunctionBody::from_closure(closure);
-        let facts = analyze_body(mir, &summaries, &body);
+        let facts = analyze_body(mir, &summaries, &body, holders);
         if !facts.is_empty() {
             out.push(BodyListEscape {
                 key: BodyKey::Closure(closure.id),
@@ -775,13 +791,15 @@ impl Groups {
 }
 
 /// Classify the list-typed locals of one body, refining statically resolved
-/// calls with `summaries`.
+/// calls with `summaries`; `holders` as [`analyze_list_holders`] asks.
 fn analyze_body(
     mir: &Mir,
     summaries: &CallSummaries,
     body: &FunctionBody<'_>,
+    holders: bool,
 ) -> Vec<ListLocalFact> {
     let mut walk = BodyWalk::new(mir, summaries, body);
+    walk.holders = holders;
     walk.run();
     walk.finish()
 }
@@ -823,6 +841,8 @@ struct BodyWalk<'a> {
     /// are dead, and counting them would inflate the population with lists the
     /// program never allocates.
     touched: Vec<bool>,
+    /// Whether the walk answers [`analyze_list_holders`].
+    holders: bool,
 }
 
 impl<'a> BodyWalk<'a> {
@@ -834,6 +854,7 @@ impl<'a> BodyWalk<'a> {
             summaries,
             groups: Groups::new(body.locals.len()),
             touched: vec![false; body.locals.len()],
+            holders: false,
         }
     }
 
@@ -841,17 +862,21 @@ impl<'a> BodyWalk<'a> {
     /// carriers, a value that may hold a list buffer without being typed as
     /// one: the erased carrier (`unknown`) or an optional of either.
     fn is_list(&self, local: LocalId) -> bool {
-        self.body.local_ty(local).is_some_and(|declared| {
-            let carriers = self.summaries.tracks_carriers();
-            let payload = match self.mir.types.get(declared) {
-                Some(Type::Optional(inner, _)) if carriers => *inner,
-                _ => declared,
-            };
-            match self.mir.types.get(payload) {
+        self.payload_ty(local)
+            .is_some_and(|payload| match self.mir.types.get(payload) {
                 Some(Type::List(_)) => true,
-                Some(Type::Unknown) => carriers,
+                Some(Type::Unknown) => self.summaries.tracks_carriers(),
                 _ => false,
-            }
+            })
+    }
+
+    /// The type of the value `local` holds: of an optional's payload where the
+    /// summaries track carriers.
+    fn payload_ty(&self, local: LocalId) -> Option<TypeId> {
+        let declared = self.body.local_ty(local)?;
+        Some(match self.mir.types.get(declared) {
+            Some(Type::Optional(inner, _)) if self.summaries.tracks_carriers() => *inner,
+            _ => declared,
         })
     }
 
@@ -1245,8 +1270,27 @@ impl<'a> BodyWalk<'a> {
             return;
         }
         self.touch(target);
+        if self.holders {
+            let slot = self.payload_ty(target);
+            let (same, converted): (Vec<_>, Vec<_>) = alias_sources
+                .into_iter()
+                .partition(|(source, _)| self.payload_ty(*source) == slot);
+            for (source, concurrent) in &converted {
+                self.escape_local(*source, EscapeReason::StoredInContainer, !concurrent);
+            }
+            if !converted.is_empty() {
+                self.groups
+                    .escape(target.0, EscapeReason::UnprovenDefinition);
+            }
+            if same.is_empty() && !converted.is_empty() {
+                return;
+            }
+            alias_sources = same;
+        }
         if alias_sources.is_empty() {
-            if !rvalue_mints_fresh_list(value) {
+            let absent =
+                self.holders && matches!(value, Rvalue::Use(operand) if operand.place().is_none());
+            if !absent && !rvalue_mints_fresh_list(value) {
                 self.groups
                     .escape(target.0, EscapeReason::UnprovenDefinition);
             }

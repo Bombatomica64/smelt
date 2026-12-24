@@ -69,11 +69,21 @@ impl ListHolders {
                 closure.return_ty,
             )
         });
+        let frame_owned: HashMap<BodyKey, HashSet<LocalId>> = smelt_mir::analyze_list_holders(mir)
+            .into_iter()
+            .map(|body| {
+                let owned = body
+                    .locals
+                    .iter()
+                    .filter(|fact| fact.class.is_frame_owned());
+                (body.key, owned.map(|fact| fact.local).collect())
+            })
+            .collect();
         let mut found = Self::default();
         for (key, locals, blocks, return_ty) in functions.chain(closures) {
             let owned = |local: LocalId| {
-                context
-                    .frame_owned_lists(mir, key)
+                frame_owned
+                    .get(&key)
                     .is_some_and(|lists| lists.contains(&local))
             };
             let read_only = read_only_arguments(mir, context, blocks, &quiet, &owned);

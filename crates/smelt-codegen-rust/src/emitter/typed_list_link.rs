@@ -150,6 +150,14 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// Whether the list `operand` holds reaches a slot of the list type
+    /// `target` with nobody else left to see it.
+    pub(super) fn converts_held_list(&self, operand: &Operand, target: TypeId) -> bool {
+        self.context.list_links().is_some_and(|links| {
+            links.holders.at(self.list_body, operand, target) == Holders::Moved
+        })
+    }
+
     /// Whether a list of `source_item`s that others hold is the same array at
     /// the list type `target`.
     pub(super) fn shares_list(

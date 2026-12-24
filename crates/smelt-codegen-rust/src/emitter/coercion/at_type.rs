@@ -295,6 +295,20 @@ impl FunctionEmitter<'_> {
             if source_inner == target_inner {
                 return Ok(value_text);
             }
+            if let (Some(&Type::List(from)), Some(&Type::List(to))) = (
+                self.mir.types.get(*source_inner),
+                self.mir.types.get(*target_inner),
+            ) && self.converts_held_list(operand, *target_inner)
+            {
+                let list = self.crossed_list(
+                    &RustExpr::path("smelt_value"),
+                    (Some(operand), from),
+                    *target_inner,
+                    &self.list_element_at(from, to, scope)?,
+                    scope,
+                )?;
+                return Ok(value_text.postfix(format!(".map(|smelt_value| {})", list.delimited())));
+            }
             return self.optional_value_map_expr(&value_text, *source_inner, *target_inner, scope);
         }
         // A union asserted to be one of its arms (`raw as string`) fills the
@@ -543,6 +557,9 @@ impl FunctionEmitter<'_> {
                 return self.linked_list(&op, *source_item, &value_text, *target_item);
             }
             if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
+                if self.converts_held_list(operand, target) {
+                    return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
+                }
                 return self.narrowed_list(&op, *target_item, &value_text);
             }
             return self.crossed_list(

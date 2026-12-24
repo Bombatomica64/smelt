@@ -378,7 +378,7 @@ fn per_body_class_of(source: &str, function: &str, binding: &str) -> ListLocalCl
             continue;
         }
         let body = FunctionBody::from_function(candidate);
-        for fact in analyze_body(&mir, &summaries, &body) {
+        for fact in analyze_body(&mir, &summaries, &body, false) {
             if fact.name.as_deref() == Some(binding) {
                 return fact.class;
             }
@@ -658,4 +658,27 @@ fn a_callee_that_hands_back_its_parameter_does_not_return_a_fresh_list() {
     let (class, reason) = class_of(source, "run", "second");
     assert_eq!(class, ListLocalClass::Escaping);
     assert_eq!(reason, Some(EscapeReason::UnprovenDefinition));
+}
+
+/// Asked who holds a list, the analysis follows one held in an optional: built
+/// here and moved to a slot of another element type it is handed off, and a
+/// parameter's stays the caller's.
+#[test]
+fn a_list_in_an_optional_has_holders() {
+    let class = |chosen: &str| {
+        let mir = mir_of(&format!(
+            "export function pick(given: string[], some: boolean): (string | undefined)[] | undefined {{\n\
+             \x20 const list: string[] | undefined = some ? {chosen} : undefined;\n\
+             \x20 const wider: (string | undefined)[] | undefined = list;\n\
+             \x20 return wider;\n\
+             }}\n"
+        ));
+        super::analyze_list_holders(&mir)
+            .iter()
+            .flat_map(|body| &body.locals)
+            .find(|fact| fact.name.as_deref() == Some("list"))
+            .map(|fact| fact.class)
+    };
+    assert_eq!(class("['a']"), Some(ListLocalClass::HandedOff));
+    assert_eq!(class("given"), Some(ListLocalClass::Escaping));
 }

@@ -87,3 +87,26 @@ export function main(dogs: Dog[]): number {
         "{source}"
     );
 }
+
+/// Nor where the list built on the spot is held in an optional, chosen by a
+/// branch, while one a caller holds is linked there too.
+#[test]
+fn an_optional_list_is_linked_only_when_somebody_holds_it() {
+    let program = |list: &str| {
+        source_for(&format!(
+            r"
+class Animal {{ name = 'a'; }}
+class Dog extends Animal {{ tricks = 1; }}
+let kept: Animal[] | undefined;
+export function main(dogs: Dog[], some: boolean): void {{
+  const chosen: Dog[] | undefined = some ? {list} : undefined;
+  kept = chosen;
+}}
+"
+        ))
+    };
+    let built = program("[new Dog()]");
+    assert!(!built.contains("smelt_list_link::<"), "{built}");
+    let held = program("dogs");
+    assert!(held.contains("smelt_list_link::<Dog, Animal>"), "{held}");
+}
