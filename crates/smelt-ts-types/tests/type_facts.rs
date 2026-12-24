@@ -1306,3 +1306,76 @@ apart({ m_apart: 1 })
     assert!(!at("interface Apart", "m_apart")?);
     Ok(())
 }
+
+/// The tuple types of `source`, each written once after a `/*name*/`, that have
+/// a shared value.
+fn shared(facts: &TsTypeFacts, source: &str) -> Vec<String> {
+    source
+        .match_indices("*/[")
+        .filter(|(end, _)| {
+            u32::try_from(end + 2).is_ok_and(|start| facts.tuple_is_shared(FILE, start))
+        })
+        .filter_map(|(end, _)| Some(source[..end].rsplit_once("/*")?.1.to_owned()))
+        .collect()
+}
+
+/// A write, an identity test and a computed index share the tuple type they
+/// see, and every type its values come from; a value only read stays one.
+#[test]
+fn a_tuple_the_program_can_tell_from_a_copy_is_shared() -> Result<(), String> {
+    let source = r"
+const written: /*written*/[number, 1] = [1, 1]; written[0] = 2
+const compared: /*compared*/[number, 2] = [1, 2]; const same = compared === compared
+const chosen: /*switched*/[number, 3] = [1, 3]; switch (chosen) { case chosen: break }
+const key: /*key*/[number, 4] = [1, 4]; new Map([[key, 1]]).get(key)
+const at: /*indexed*/[number, 5] = [1, 5]; let i = 0; const item = at[1 - i]
+const patterned: /*patterned*/[number, 6] = [1, 6]; [patterned[0]] = [2]
+const loose: /*erased*/[number, 7] = [1, 7]; const any: any = loose; any[0] = 2
+const list: /*list*/[number, 8] = [1, 8]; const all: number[] = list; all.push(3)
+function change(items: number[]): void { items.sort() }
+const cut: /*cut*/[number, 11] = [1, 11]; cut.length = 2
+const passed: /*passed*/[number, 9] = [1, 9]; change(passed)
+const read: /*read*/[number, 10] = [1, 10]; const [a, b] = read; const sum = a + b + read[0]
+const numbers: number[] = read; const first = numbers[0]
+for (const [name, value] of Object.entries({ a: 1 })) console.log(name, value)
+";
+    assert_eq!(
+        shared(&facts(source)?, source),
+        [
+            "written",
+            "compared",
+            "switched",
+            "key",
+            "indexed",
+            "patterned",
+            "erased",
+            "list",
+            "cut",
+            "passed"
+        ]
+    );
+    Ok(())
+}
+
+/// A tuple of different elements one of which is a type parameter stays a
+/// value, and so does one a module exports to Python.
+#[test]
+fn a_tuple_no_list_holds_stays_a_value() -> Result<(), String> {
+    let generic = r"
+function tag<T>(item: T): void { const made: /*generic*/[T, number] = [item, 0]; made[1] = 5 }
+function both<T>(item: T): void { const made: /*one*/[T, T] = [item, item]; made[1] = item }
+";
+    assert_eq!(shared(&facts(generic)?, generic), ["one"]);
+    let exported = r"
+export function grown(): /*exported*/[number, 1] { const span: /*same*/[number, 1] = [1, 1]; span[0] = 2; return span }
+function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
+";
+    assert_eq!(
+        shared(&facts(exported)?, exported),
+        ["exported", "same", "own"]
+    );
+    let read = analyze(vec![SourceInput::new(FILE, exported).read_by_python(true)])
+        .map_err(|error| error.to_string())?;
+    assert_eq!(shared(&read, exported), ["own"]);
+    Ok(())
+}

@@ -353,6 +353,20 @@ impl ModuleBuilder<'_> {
                         ty: item_ty,
                         span: self.span(element.span().start, element.span().end),
                     });
+                    // A tuple stored as a list types all its positions as one.
+                    let extracted = if tuple_items.is_some() {
+                        extracted
+                    } else {
+                        self.checker_tuple_pattern_element(
+                            array.span,
+                            usize::try_from(idx).unwrap_or(usize::MAX),
+                            matches!(element, BindingPattern::AssignmentPattern(_)),
+                            element.span().end,
+                            extracted,
+                            body,
+                        )
+                    };
+                    let item_ty = Self::expr_ty(body, extracted);
                     self.binding_declaration(
                         element,
                         Some(extracted),
@@ -364,7 +378,7 @@ impl ModuleBuilder<'_> {
                 }
                 if let Some(rest) = &array.rest {
                     let start = array.elements.len();
-                    let (rest_ty, extracted) = if let Some(items) = &tuple_items {
+                    let extracted = if let Some(items) = &tuple_items {
                         let end = items.len();
                         let selected = if start <= end {
                             items.get(start..).unwrap_or_default().to_vec()
@@ -406,7 +420,7 @@ impl ModuleBuilder<'_> {
                             ty,
                             span: self.span(rest.span.start, rest.span.end),
                         });
-                        (ty, extracted)
+                        extracted
                     } else {
                         let item_ty = self.index_type(receiver_ty)?;
                         let ty = self.ctx.krate.types.intern(Type::List(item_ty));
@@ -422,19 +436,22 @@ impl ModuleBuilder<'_> {
                             ty: index_ty,
                             span: self.span(rest.span.start, rest.span.end),
                         });
-                        (
+                        body.push_expr(Expr {
+                            kind: ExprKind::ListSlice {
+                                list: receiver,
+                                start: Some(start_expr),
+                                end: None,
+                            },
                             ty,
-                            body.push_expr(Expr {
-                                kind: ExprKind::ListSlice {
-                                    list: receiver,
-                                    start: Some(start_expr),
-                                    end: None,
-                                },
-                                ty,
-                                span: self.span(rest.span.start, rest.span.end),
-                            }),
-                        )
+                            span: self.span(rest.span.start, rest.span.end),
+                        })
                     };
+                    let extracted = if tuple_items.is_some() {
+                        extracted
+                    } else {
+                        self.checker_tuple_pattern_rest(array.span, start, extracted, body)
+                    };
+                    let rest_ty = Self::expr_ty(body, extracted);
                     self.binding_declaration(
                         &rest.argument,
                         Some(extracted),

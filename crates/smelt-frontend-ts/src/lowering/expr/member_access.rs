@@ -2258,7 +2258,8 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(member.span.start, member.span.end),
         });
-        Ok(self.record_lookup(read, body))
+        let read = self.record_lookup(read, body);
+        Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
     }
 
     /// Lower `receiver[KEY]` as a member read when `KEY` names a static member.

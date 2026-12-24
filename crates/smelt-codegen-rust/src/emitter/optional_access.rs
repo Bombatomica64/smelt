@@ -514,7 +514,9 @@ impl FunctionEmitter<'_> {
             )));
             if matches!(
                 self.mir.types.get(dest_ty),
-                Some(Type::Optional(inner, _)) if self.has_dynamic_shape(*inner)
+                Some(Type::Optional(inner, _))
+                    if self.has_dynamic_shape(*inner)
+                        && self.concrete_union_members(*inner).is_none()
             ) {
                 return Ok(RustExpr::chain(format!(
                     "Some({coalesced})",

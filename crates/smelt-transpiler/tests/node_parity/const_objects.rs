@@ -158,11 +158,35 @@ fn const_object_tuple_writes() -> TestResult {
     )
 }
 
-/// A tuple is a value in the generated Rust, so a write into a tuple held
-/// inside a constant would miss the tuple's other names: `held[0]` would still
-/// be 1 here, where Node prints 2. The build says so instead.
+/// Behaviour, against Node: a tuple inside a constant's literal, written through
+/// the constant by assignment, `++`, `+=`, destructuring, `reverse`, `sort` and
+/// `fill`, is the tuple its other name holds. So is a list held in a field, for
+/// `fill` and `copyWithin`, which took only a local variable.
+///
+/// Type preservation, on the same source: the writes go through typed places.
 #[test]
-fn a_write_into_a_tuple_inside_a_constant_is_a_build_error() -> TestResult {
+fn const_object_tuple_aliases() -> TestResult {
+    let program = verified_program("const_object_tuple_aliases", &[])?;
+    ensure_typed(
+        &program,
+        &[
+            "assign",
+            "increment",
+            "add",
+            "destructure",
+            "reverse",
+            "sort",
+            "fill",
+        ],
+    )
+}
+
+/// A tuple type that a Python module reads stays a value in the generated Rust,
+/// so a write into such a tuple held inside a constant would miss the tuple's
+/// other names: `held[0]` would still be 1 here, where Node prints 2. The build
+/// says so instead.
+#[test]
+fn a_write_into_a_tuple_python_reads_inside_a_constant_is_a_build_error() -> TestResult {
     for write in [
         "conf.pair[0] = 2;",
         "conf.pair[0]++;",
@@ -176,18 +200,23 @@ fn a_write_into_a_tuple_inside_a_constant_is_a_build_error() -> TestResult {
         let root = project.path();
         fs::create_dir_all(root.join("src"))?;
         fs::write(
-            root.join("src/main.ts"),
+            root.join("src/main.py"),
+            "from conf import current\n\nprint(current()[0])\n",
+        )?;
+        fs::write(
+            root.join("src/conf.ts"),
             format!(
                 "const conf: {{ pair: [number, number] }} = {{ pair: [1, 0] }};\n\
                  const held = conf.pair;\n\
                  function write(): void {{ {write} }}\n\
                  write();\n\
-                 console.log(conf.pair[0], held[0]);\n"
+                 console.log(conf.pair[0], held[0]);\n\
+                 export function current(): [number, number] {{ return held; }}\n"
             ),
         )?;
         fs::write(
             root.join("Smelt.toml"),
-            "[project]\nname = \"tuples\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+            "[project]\nname = \"tuples\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.py\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
         )?;
         let Err(error) = smelt_in(root, &["build"]) else {
             return Err(format!("`{write}` was accepted").into());

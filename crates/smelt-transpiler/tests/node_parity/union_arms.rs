@@ -118,3 +118,19 @@ fn present_receivers_of_in() -> TestResult {
     }
     Ok(())
 }
+
+/// An interface among the arms of its own list type, or one declared further
+/// down, stands beside `null` and `undefined` as any other arm does. Type
+/// preservation: the list holds an optional union; before, naming the interface
+/// before it was declared erased the list.
+#[test]
+fn an_interface_is_an_arm_of_its_own_nullable_list() -> TestResult {
+    let program = verified_program("recursive_null_unions", &[])?;
+    for field in ["items", "later"] {
+        ensure(
+            program.contains(&format!("    {field}: SmeltList<Option<SmeltUnion")),
+            format!("`{field}` is a list of an optional union"),
+        )?;
+    }
+    Ok(())
+}

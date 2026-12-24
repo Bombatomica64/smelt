@@ -95,6 +95,25 @@ pub struct TsTypeFacts {
     /// The members a value can lack although its type requires them (see
     /// [`Self::member_may_be_missing`]).
     missing_members: HashSet<(String, u32)>,
+    /// The written tuple types with a shared value, by path and start (see
+    /// [`Self::tuple_is_shared`]).
+    shared_tuples: HashSet<(String, u32)>,
+    /// The element reads of such tuples whose use is no plain use of the
+    /// element's type, by path and end (see [`Self::tuple_read`]).
+    tuple_reads: HashMap<(String, u32), TupleRead>,
+}
+
+/// A use of the element at a position of a shared tuple.
+///
+/// A tuple changed as an array can hold another type at that position, or
+/// nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TupleRead {
+    /// It takes any value (`String(p[0])`): it sees what the position holds.
+    Anything,
+    /// It is a member of the element (`p[0].length`), which nothing has when the
+    /// position is gone.
+    Member,
 }
 
 /// By file path and the start of the parameter's name (or pattern), the absent
@@ -201,6 +220,8 @@ impl TsTypeFacts {
             declared_keys: HashMap::new(),
             unchecked_parameters: HashMap::new(),
             missing_members: HashSet::new(),
+            shared_tuples: HashSet::new(),
+            tuple_reads: HashMap::new(),
         }
     }
 
@@ -271,6 +292,39 @@ impl TsTypeFacts {
     #[must_use]
     pub fn member_may_be_missing(&self, path: &str, start: u32) -> bool {
         !self.missing_members.is_empty() && self.missing_members.contains(&(path.to_owned(), start))
+    }
+
+    /// Adds the written tuple types with a shared value (see
+    /// [`Self::tuple_is_shared`]) and how elements of such tuples are used (see
+    /// [`Self::tuple_read`]).
+    #[must_use]
+    pub fn with_shared_tuples(
+        mut self,
+        tuples: HashSet<(String, u32)>,
+        reads: HashMap<(String, u32), TupleRead>,
+    ) -> Self {
+        self.shared_tuples = tuples;
+        self.tuple_reads = reads;
+        self
+    }
+
+    /// Whether the program can tell a tuple of the type written at `start` in
+    /// `path` from a copy of it: `[number, number]` where some value of that
+    /// type is written through, compared by identity, or read at a computed
+    /// index. Such a tuple is the JavaScript array it is.
+    #[must_use]
+    pub fn tuple_is_shared(&self, path: &str, start: u32) -> bool {
+        !self.shared_tuples.is_empty() && self.shared_tuples.contains(&(path.to_owned(), start))
+    }
+
+    /// What the read of a shared tuple's element that ends at `end` in `path` is
+    /// used for, when that is no plain use of the element's type.
+    #[must_use]
+    pub fn tuple_read(&self, path: &str, end: u32) -> Option<TupleRead> {
+        if self.tuple_reads.is_empty() {
+            return None;
+        }
+        self.tuple_reads.get(&(path.to_owned(), end)).copied()
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).

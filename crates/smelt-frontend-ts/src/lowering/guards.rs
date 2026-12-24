@@ -1308,7 +1308,8 @@ impl ModuleBuilder<'_> {
         if matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(Type::List(_))
-        ) && matches!(self.ctx.krate.types.get(target), Some(Type::Tuple(_)))
+        ) && (matches!(self.ctx.krate.types.get(target), Some(Type::Tuple(_)))
+            || self.annotates_tuple(annotation.span()))
         {
             return Ok(value);
         }

@@ -1521,7 +1521,9 @@ impl ModuleBuilder<'_> {
                 // An object gives its entries through `[Symbol.iterator]()`.
                 let span = self.span(argument.span().start, argument.span().end);
                 let value = self.iterated_value(value, span, body)?;
-                return self.map_from_iterable(value, new_expr.span, body).map(Some);
+                return self
+                    .map_from_iterable(value, argument.span(), new_expr.span, body)
+                    .map(Some);
             }
             _ => {
                 return Err(SmeltError::unsupported(
@@ -1554,6 +1556,7 @@ impl ModuleBuilder<'_> {
     fn map_from_iterable(
         &mut self,
         value: smelt_hir::ExprId,
+        written: oxc::span::Span,
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -1566,14 +1569,12 @@ impl ModuleBuilder<'_> {
         // A synchronous generator of entries (`new Map(other.entries())`, a
         // `function*` of pairs) is drained into the list of entries it yields,
         // as `Array.from(gen)` does, and then read as that list.
-        let (value, value_ty) =
-            self.sync_generator_list_ty(value_ty)
-                .map_or((value, value_ty), |list_ty| {
-                    (
-                        Self::generator_items_expr(value, list_ty, hir_span, body),
-                        list_ty,
-                    )
-                });
+        let value = match self.sync_generator_list_ty(value_ty) {
+            Some(list_ty) => Self::generator_items_expr(value, list_ty, hir_span, body),
+            None => value,
+        };
+        let value = self.shared_entries_elements(value, written, body);
+        let value_ty = self.type_param_constraint_or_self(Self::expr_ty(body, value));
         let (list, key_ty, value_item_ty) = match self.ctx.krate.types.get(value_ty).cloned() {
             Some(Type::Dict(key_ty, item_ty) | Type::JsMap(key_ty, item_ty)) => {
                 let entry_ty = self

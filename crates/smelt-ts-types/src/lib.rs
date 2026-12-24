@@ -35,9 +35,11 @@ mod layered_fs;
 mod missing_members;
 mod node_types;
 mod project;
+mod shared_tuples;
 mod unchecked_values;
 mod walk;
 
+use smelt_ts_model::TupleRead;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -49,6 +51,7 @@ pub use smelt_ts_model::{
 
 use crate::convert::Converter;
 use crate::missing_members::MissingMembers;
+use crate::shared_tuples::SharedTuples;
 use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
@@ -203,6 +206,53 @@ fn missing_members(
         .collect())
 }
 
+/// Places of a program, by input path and byte offset.
+type Places = HashSet<(String, u32)>;
+
+/// The tuple types written in `inputs` that have a shared value, by their
+/// start, and the element reads of such tuples with another use than a plain
+/// one of the element's type, by their end.
+fn shared_tuples(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<(Places, HashMap<(String, u32), TupleRead>), TsTypesError> {
+    let mut files = Vec::new();
+    let mut shared = SharedTuples::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or(TsTypesError::MissingFile(program_path))?;
+        shared.collect(converter, file);
+        if input.read_by_python {
+            shared.keep_exported(converter, file);
+        }
+        files.push((input.path.as_str(), file));
+    }
+    let reached = shared.reached(converter);
+    if reached.is_empty() {
+        return Ok((HashSet::new(), HashMap::new()));
+    }
+    converter.mark_shared(&reached);
+    let mut written = HashSet::new();
+    let mut reads = HashMap::new();
+    for (path, file) in files {
+        let place = |offset| (path.to_owned(), offset);
+        written.extend(
+            shared_tuples::written_at(converter, file, &reached)
+                .into_iter()
+                .map(place),
+        );
+        reads.extend(
+            shared_tuples::element_reads(converter, file, &reached)
+                .into_iter()
+                .map(|(end, read)| (place(end), read)),
+        );
+    }
+    Ok((written, reads))
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -267,6 +317,7 @@ fn analyze_on_checker_thread(
     }
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
     let missing_members = missing_members(&mut converter, program, inputs)?;
+    let (shared_tuples, tuple_reads) = shared_tuples(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -277,7 +328,8 @@ fn analyze_on_checker_thread(
         .with_generic_value_slots(generic_value_slots)
         .with_declared_keys(declared_keys)
         .with_unchecked_parameters(unchecked_parameters)
-        .with_missing_members(missing_members))
+        .with_missing_members(missing_members)
+        .with_shared_tuples(shared_tuples, tuple_reads))
 }
 
 /// Best-effort text of a thread panic payload.

@@ -254,6 +254,19 @@ fn py_imports_ts_errors() -> TestResult {
     verify_case("py_imports_ts_errors")
 }
 
+/// A tuple TypeScript writes under two names beside a Python module that keys
+/// sets and dictionaries by tuples, which stay values.
+#[test]
+fn ts_imports_py_tuples() -> TestResult {
+    verify_case("ts_imports_py_tuples")
+}
+
+/// A tuple TypeScript changes reaches Python as a tuple, which equals by value.
+#[test]
+fn py_imports_ts_tuples() -> TestResult {
+    verify_case("py_imports_ts_tuples")
+}
+
 /// Python awaits a TypeScript async function.
 #[test]
 fn py_imports_ts_async() -> TestResult {

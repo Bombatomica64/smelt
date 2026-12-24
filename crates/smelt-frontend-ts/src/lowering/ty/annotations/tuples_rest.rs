@@ -300,6 +300,28 @@ impl ModuleBuilder<'_> {
         Ok(Some(self.ctx.krate.types.intern(Type::List(element))))
     }
 
+    /// The list a tuple type the program shares is stored as
+    /// (`TsTypeFacts::tuple_is_shared`): a JavaScript tuple is an array, and
+    /// two names of one tuple have to be one list. `None` for every other
+    /// tuple type, a value nobody can tell from a copy.
+    pub(in crate::lowering) fn shared_tuple_list_type(
+        &mut self,
+        tuple: &oxc::ast::ast::TSTupleType<'_>,
+    ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
+        if !self
+            .ts_facts
+            .is_some_and(|facts| facts.tuple_is_shared(&self.path, tuple.span.start))
+        {
+            return Ok(None);
+        }
+        let mut items = Vec::new();
+        for item in &tuple.element_types {
+            items.push(self.tuple_element_type_to_hir(item)?);
+        }
+        let element = self.union_of_member_types(&items);
+        Ok(Some(self.ctx.krate.types.intern(Type::List(element))))
+    }
+
     /// Convert tuple element type to HIR type.
     pub(in crate::lowering) fn tuple_element_type_to_hir(
         &mut self,
@@ -320,6 +342,9 @@ impl ModuleBuilder<'_> {
                 Ok(self.ctx.krate.types.intern(Type::List(element_ty)))
             }
             TSTupleElement::TSTupleType(tuple) => {
+                if let Some(ty) = self.shared_tuple_list_type(tuple)? {
+                    return Ok(ty);
+                }
                 if let Some(ty) = self.homogeneous_tuple_rest_type(tuple)? {
                     return Ok(ty);
                 }

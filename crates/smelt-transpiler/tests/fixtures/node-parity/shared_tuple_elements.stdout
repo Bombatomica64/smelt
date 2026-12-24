@@ -1,0 +1,13 @@
+6 b,c [ { x: 6, tags: [ 'n' ] }, { x: 9, tags: [ 'b', 'c' ] } ]
+30 8 [[7,8],[30,4]]
+ax 1
+word undefined
+word use TypeError
+word len TypeError
+word same true
+num undefined
+num use TypeError
+num sum NaN
+num pattern TypeError
+flag false
+12

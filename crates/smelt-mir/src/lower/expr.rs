@@ -491,6 +491,36 @@ impl LoweringCtx<'_> {
                     writeback,
                 )?
             }
+            ExprKind::ListFill {
+                list,
+                value,
+                start,
+                end,
+            } => {
+                let (list, writeback) = self.lower_mutation_receiver(*list)?;
+                let fill = Rvalue::ListFill {
+                    list,
+                    value: self.lower_expr(*value)?,
+                    start: start.map(|start| self.lower_expr(start)).transpose()?,
+                    end: end.map(|end| self.lower_expr(end)).transpose()?,
+                };
+                self.assign_temp_with_writeback(expr.ty, expr.span, fill, writeback)?
+            }
+            ExprKind::ListCopyWithin {
+                list,
+                target,
+                start,
+                end,
+            } => {
+                let (list, writeback) = self.lower_mutation_receiver(*list)?;
+                let copy = Rvalue::ListCopyWithin {
+                    list,
+                    target: self.lower_expr(*target)?,
+                    start: self.lower_expr(*start)?,
+                    end: end.map(|end| self.lower_expr(end)).transpose()?,
+                };
+                self.assign_temp_with_writeback(expr.ty, expr.span, copy, writeback)?
+            }
             ExprKind::ListClear { list } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
                 self.assign_temp_with_writeback(
