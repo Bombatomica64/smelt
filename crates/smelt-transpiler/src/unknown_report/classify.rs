@@ -428,10 +428,11 @@ const BOUNDARY_MARKERS: [&str; 62] = [
     boundary::TYPEOF_CALL,
     // `ToNumber` of an erased value: which conversion runs is decided by the
     // value's runtime tag. The inline table a program without converting
-    // objects emits is classified here through its `SmeltUnknown::Function`
-    // arm; a program with a `valueOf` calls this helper at the same site, for
-    // the same operand, and is classified the same way. A number conversion of
-    // a concrete value names no `SmeltUnknown`. Proven in
+    // objects emits is classified here through its last arm, the
+    // `SmeltUnknown::Function` and `Promise` tags that answer `NaN`. A program
+    // with a `valueOf` calls this helper at the same site, for the same
+    // operand, and is classified the same way. A number conversion of a
+    // concrete value names no `SmeltUnknown`. Proven in
     // `erased_number_conversion_call_is_a_boundary`.
     boundary::UNKNOWN_TO_NUMBER_CALL,
     boundary::TAG_CHECK,

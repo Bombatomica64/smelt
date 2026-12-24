@@ -402,7 +402,7 @@ fn erased_number_conversion_call_is_a_boundary() {
     // asks an object for its primitive: the report counts both alike.
     let operand = "(match a.clone() { SmeltUnknown::Array(v) => SmeltUnknown::Number(v.len() as f64), other => other })";
     let table = format!(
-        "    small = i < (match {operand} {{ SmeltUnknown::Number(n) => n, SmeltUnknown::Function(_) => f64::NAN, _ => 0.0 }});"
+        "    small = i < (match {operand} {{ SmeltUnknown::Number(n) => n, SmeltUnknown::Bool(b) => f64::from(b), SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }});"
     );
     let call = format!("    small = i < (smelt_unknown_to_number(&{operand}));");
     for line in [table.as_str(), call.as_str()] {
