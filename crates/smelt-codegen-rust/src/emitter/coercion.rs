@@ -314,15 +314,16 @@ impl FunctionEmitter<'_> {
         // concrete inner or a tagged union with no nullish arm) keep the
         // collapsed `None` encoding. A slot whose type has a `null` layer of
         // its own stores `null` there instead (`absent_value_at` below).
-        if matches!(operand, Operand::Const(Constant::None))
+        // `undefined` in a `T | null` slot is a value of `T` the same way.
+        if let Some((tag, layered)) = self.absent_constant_tag(operand, target)
+            && !layered
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
-            && !smelt_hir::type_normalize::peel_optional(&self.mir.types, target).2
             && self.optional_inner_preserves_erased_singletons(*inner)
         {
             return Ok(RustExpr::chain(format!(
                 "Some({})",
                 self.rendered_at_type(
-                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom(tag)),
                     self.type_id(Type::Unknown)?,
                     *inner,
                     scope
@@ -360,6 +361,25 @@ impl FunctionEmitter<'_> {
             return Ok(slot);
         }
         self.value_at_optional(operand, target, scope, source_ty, &operand_expr)
+    }
+
+    /// The erased tag of the absent value `operand` is written as, `null` or
+    /// `undefined`, and whether `target` has an optional layer of its own for it.
+    fn absent_constant_tag(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Option<(&'static str, bool)> {
+        let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand else {
+            return None;
+        };
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, target);
+        Some(if matches!(constant, Constant::None) {
+            ("SmeltUnknown::Null", null)
+        } else {
+            ("SmeltUnknown::Undefined", undefined)
+        })
     }
 
     /// Marks a `source` → `target` structural coercion as being expanded.
