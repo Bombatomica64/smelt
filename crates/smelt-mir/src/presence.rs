@@ -83,6 +83,23 @@ struct Observation {
     deep: bool,
 }
 
+/// Whether `class` descends from a class the program does not declare, an
+/// `Error` or a `DOMException` say, whose own properties it did not name.
+#[must_use]
+pub fn has_built_in_base(mir: &Mir, class: &crate::MirClass) -> bool {
+    let mut base = class.base;
+    for _ in 0..=mir.classes.len() {
+        let Some(name) = base else {
+            return false;
+        };
+        let Some(parent) = mir.classes.iter().find(|parent| parent.name == name) else {
+            return true;
+        };
+        base = parent.base;
+    }
+    false
+}
+
 /// The `(record, field)` pairs whose key presence some construct of `mir`
 /// observes, sorted by symbol id and without duplicates.
 #[must_use]
@@ -90,7 +107,15 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     let program = Program::new(mir);
     let mut observations = Vec::new();
     let mut deleted = BTreeSet::new();
-    let mut collect = |locals: &[LocalDecl], blocks: &[BasicBlock]| {
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    for (locals, blocks) in functions.chain(closures) {
         for block in blocks {
             for statement in &block.statements {
                 if let Statement::Assign { value, .. } = statement {
@@ -107,12 +132,6 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                 deleted.extend(program.deleted_property(locals, rvalue));
             }
         }
-    };
-    for function in &mir.functions {
-        collect(&function.locals, &function.blocks);
-    }
-    for closure in &mir.closures {
-        collect(&closure.locals, &closure.blocks);
     }
     let mut marked = BTreeSet::new();
     let mut erased = ErasedKeys::default();
@@ -162,9 +181,11 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                 .iter()
                 .filter(|field| {
                     program.admits_undefined(field)
-                        && program
-                            .source_name(field.name)
-                            .is_some_and(|name| deleted.contains(name))
+                        && program.source_name(field.name).is_some_and(|name| {
+                            deleted.contains(name)
+                                && !(matches!(name, "stack" | "cause")
+                                    && has_built_in_base(mir, class))
+                        })
                 })
                 .map(|field| (class.name.0, field.name.0)),
         );

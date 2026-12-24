@@ -558,6 +558,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The storage of `field` of a new instance of `class` holding `value`: an
+    /// instance owns every field it declares, one without a value too, so one
+    /// stored with its presence starts present.
+    fn constructed_field(
+        &self,
+        class: Symbol,
+        field: &smelt_mir::MirField,
+        value: RustExpr,
+    ) -> RustExpr {
+        if crate::presence_storage::is_presence_field(self.mir, class, field.name) {
+            crate::presence_storage::present_expr(&value)
+        } else {
+            value
+        }
+    }
+
     /// A class instance built from its field initializers.
     pub(super) fn struct_literal_expr(
         &self,
@@ -589,6 +605,7 @@ impl FunctionEmitter<'_> {
                     &field,
                 )?;
                 let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, value);
                 parts.push(format!("{name}: {}", value.delimited()));
             } else {
                 // A default callback is spelled at the substituted field type;
@@ -602,6 +619,7 @@ impl FunctionEmitter<'_> {
                     .into_string();
                 let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
                 let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, value);
                 parts.push(format!("{name}: {}", value.delimited()));
             }
         }

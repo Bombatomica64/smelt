@@ -612,7 +612,11 @@ impl ModuleBuilder<'_> {
     /// a record that may lack it: the result of `pick(user, keys)`, whose keys
     /// only the run knows, has the property as an optional one, and so has a
     /// type a value was asserted to that lacks it (`{} as Options`).
-    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+    pub(in crate::lowering) fn lacks_a_declared_property(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
         let Some(expr) = body.expr_at(value) else {
             return false;
         };

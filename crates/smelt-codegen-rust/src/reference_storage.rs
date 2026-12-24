@@ -1116,9 +1116,12 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             false,
                         ),
                     };
-                    let presence = declared_record(mir, name).is_some_and(|record| {
-                        crate::presence_storage::is_presence_field(mir, record, field.name)
-                    });
+                    let presence = declared_record(mir, name)
+                        .into_iter()
+                        .chain(classes::find_class(mir, class).map(|found| found.name))
+                        .any(|record| {
+                            crate::presence_storage::is_presence_field(mir, record, field.name)
+                        });
                     let accessor = declared_record(mir, name).is_some_and(|record| {
                         crate::accessor_prelude::is_accessor_field(mir, record, field.name)
                     });
@@ -1173,9 +1176,13 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     // A field stored with its presence drops its key exactly
                     // when the record lacks it.
                     if field.visibility.is_own_property()
-                        && declared.is_some_and(|interface| {
-                            crate::presence_storage::is_presence_field(mir, interface.name, field.name)
-                        })
+                        && declared
+                            .map(|interface| interface.name)
+                            .into_iter()
+                            .chain(classes::find_class(mir, class).map(|found| found.name))
+                            .any(|record| {
+                                crate::presence_storage::is_presence_field(mir, record, field.name)
+                            })
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         // A view target reads its cell through its accessors.

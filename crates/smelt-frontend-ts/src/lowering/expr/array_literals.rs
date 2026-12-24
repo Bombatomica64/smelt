@@ -197,8 +197,8 @@ impl ModuleBuilder<'_> {
 
     /// Whether `assertion` says what its operand is built as: the operand is a
     /// literal, and the type asserted has a representation of its own. Any
-    /// other operand has a type already, and an erased type (`any`, `Error`)
-    /// takes the literal as it is.
+    /// other operand has a type already, and a type no declaration gives a
+    /// representation (`any`, `Error`) takes the literal as it is.
     fn assertion_types_a_literal(&mut self, assertion: &TSAsExpression<'_>) -> bool {
         if !matches!(
             peel(&assertion.expression, Wrappers::Casts),
@@ -207,8 +207,10 @@ impl ModuleBuilder<'_> {
             return false;
         }
         self.ts_type_to_hir(&assertion.type_annotation)
-            .is_ok_and(|asserted| {
-                !matches!(self.ctx.krate.types.get(asserted), Some(Type::Unknown))
+            .is_ok_and(|asserted| match self.ctx.krate.types.get(asserted) {
+                Some(Type::Unknown) => false,
+                Some(Type::Class { .. }) => self.declared_class_type(asserted),
+                _ => true,
             })
     }
 

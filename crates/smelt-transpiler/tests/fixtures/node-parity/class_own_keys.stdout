@@ -14,3 +14,9 @@ a,c,d Plain { a: 1, c: undefined, d: undefined }
 1 { b: undefined, c: undefined, d: undefined } b,c,d
 a,c,d a true
 a,b,c,d true a,c,d {"a":1}
+code code false true
+a,b,c,note true {"a":1,"note":null}
+a,c,note false true {"a":1,"note":null}
+a,c,note,b 2 {"a":1,"note":null,"b":2}
+x:undefined name name,tag Text { name: 'x' }
+true false

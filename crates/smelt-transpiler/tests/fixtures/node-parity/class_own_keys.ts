@@ -27,6 +27,25 @@ const { a, ...rest } = new Plain();
 console.log(a, rest, Object.keys(rest).join());
 function drop(shape: Shape): string { delete shape.b; return Object.keys(shape).join(); }
 console.log(drop(new Plain()), drop({ a: 1, b: 2 }), "b" in new Plain());
-class Again extends Plain { b = 5; }
+class Again extends Plain { b?: number = 5; }
 const again = new Again();
 console.log(Object.keys(again).join(), delete again.b, Object.keys(again).join(), JSON.stringify(again));
+class Failure extends Error { code?: number; constructor(message: string) { super(message); } }
+const failure = new Failure("f");
+const seen: unknown = failure;
+console.log(Object.keys(failure).join(), Object.keys(seen as object).join(), "cause" in failure, "code" in failure);
+
+// Never shared, so held by value where that is enough.
+class Alone { a = 1; b?: number; c?: string; note: string | null = null; }
+const one = new Alone();
+console.log(Object.keys(one).join(), "b" in one, JSON.stringify(one));
+delete one.b;
+console.log(Object.keys(one).join(), "b" in one, "c" in one, JSON.stringify(one));
+one.b = 2;
+console.log(Object.keys(one).join(), one.b, JSON.stringify({ ...one }));
+class Text { constructor(public name: string, public tag?: string) {} show(): string { return `${this.name}:${this.tag}`; } }
+const text = new Text("x");
+delete text.tag;
+console.log(text.show(), Object.keys(text).join(), Object.keys(new Text("y", "z")).join(), text);
+const back = JSON.parse(JSON.stringify(new Text("j"))) as { name: string; tag?: string };
+console.log(back.tag === undefined, "tag" in back);
