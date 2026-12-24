@@ -163,7 +163,6 @@ async fn run (FuncId(0)) -> None
     %65 = request_headers move %64
     %66 = headers_get move %65, "content-type"
     %8 = move %66 ?? ""
-    %68 = copy %8
     %69 = "multipart/form-data; boundary="
     %70 = string_starts_with move %8, move %69
     %71 = call @console_log(move %70) -> bb9

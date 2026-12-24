@@ -1,0 +1,357 @@
+//! Drops an assignment nothing reads, when computing its value does nothing
+//! else.
+//!
+//! ```ts
+//! class Pool {
+//!   async acquire() { await this.semaphore.acquire(); }  // %1 = copy this.semaphore, never read
+//! }
+//! ```
+//!
+//! Lowering binds a value to a temporary before it knows whether anything reads
+//! it, and the other passes leave a copy behind when they forward its source.
+//! Each costs a clone.
+//!
+//! [`super::MoveOnLastUse`] calls this, since both ask which locals are live.
+//!
+//! # What is unread
+//!
+//! The local is not live after the assignment: no path from there reads it
+//! before writing it again. Liveness follows every edge, so a value a `catch` or
+//! a `finally` reads is read. A parameter, a closure's capture and a local a
+//! closure captures stay: something outside the statements of the body can read
+//! them.
+//!
+//! A binding's first assignment also declares it, so while a reassignment of it
+//! remains the first one stays, read or not: `let s = a; if (c) { s = b; } …`.
+//! The writes of a local nothing reads go together or not at all, so that no
+//! branch is left empty beside one that still writes.
+//!
+//! A source binding that names a constant, or the result of a computation that
+//! stays, keeps it: `const answer = ask();` computes nothing the bare call does
+//! not, and the generated code reads better with the name.
+//!
+//! # What does nothing else
+//!
+//! [`Effects::none`] lists it; anything not listed stays. An op without a
+//! `side_effect` fact in the op table is no proof: a file write and a date
+//! setter have none.
+//!
+//! * A copy or move of another local **of the same type**. Between two types the
+//!   emitter converts, and a conversion can throw: `x!.name` reads `name` from a
+//!   copy of `x` that must be present. A local that can be read before it is
+//!   bound stays too, since that read is the `ReferenceError`.
+//! * A read of a field **stored** by the class that declares it, where no getter
+//!   of that name exists in the program. A getter can be on a subclass, and an
+//!   interface can be answered by one, so the name alone decides.
+//! * A constant, or a list, tuple or record of constants, in a temporary.
+//! * In TypeScript, a length and a test ([`Effects::only_tests`]) of locals
+//!   already read. Python's can call `__len__`, `__eq__` and `__bool__`.
+//!
+//! An element read stays: a getter of an object literal kept as a record, or a
+//! proxy, can answer it.
+
+use std::collections::HashSet;
+
+use smelt_hir::{BinOp, Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, UnaryOp};
+
+use super::liveness::{Liveness, LocalSet, Point};
+use crate::{
+    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
+    Rvalue, Statement,
+};
+
+/// Drops the unread assignments of one body. Returns whether there were any;
+/// dropping one can leave what it read unread.
+///
+/// `private` are the locals only the body reads.
+pub(super) fn drop_unread(
+    blocks: &mut [BasicBlock],
+    effects: &Effects<'_>,
+    liveness: &Liveness,
+    private: &LocalSet,
+) -> bool {
+    let uses = Uses::of(blocks, effects);
+    let mut dropped = false;
+    for block in blocks {
+        let mut unread = Vec::new();
+        liveness.walk_back(block, |point, live| {
+            if let Point::Statement(index, statement) = point
+                && uses
+                    .droppable(statement, effects)
+                    .is_some_and(|dest| private.contains(dest) && !live.contains(dest))
+            {
+                unread.push(index);
+            }
+        });
+        // From the last to the first, so the positions left stay right.
+        for index in &unread {
+            block.statements.remove(*index);
+        }
+        dropped |= !unread.is_empty();
+    }
+    dropped
+}
+
+/// How the statements and terminators of one body use its locals.
+#[derive(Default)]
+struct Uses {
+    /// The locals something reads.
+    read: LocalSet,
+    /// The locals something other than a [`Statement::Assign`] writes, which
+    /// does not declare them.
+    reassigned: LocalSet,
+    /// The locals a write that stays gives a value: a computation that does
+    /// something, or the name of one's result.
+    computed: LocalSet,
+    /// The locals that hold a constant or the result of a computation, which
+    /// temporaries can hand on: `%4 = ask(); %3 = %4;`.
+    results: LocalSet,
+}
+
+impl Uses {
+    /// The uses of the locals of `blocks`.
+    fn of(blocks: &[BasicBlock], effects: &Effects<'_>) -> Self {
+        let mut uses = Self::default();
+        for block in blocks {
+            for statement in &block.statements {
+                statement.read_locals(|local| {
+                    uses.read.insert(local);
+                });
+                let Some(dest) = statement.defs() else {
+                    continue;
+                };
+                if !matches!(statement, Statement::Assign { .. }) {
+                    uses.reassigned.insert(dest);
+                }
+                match statement.value() {
+                    Some(value) if effects.none(dest, value) => {
+                        if is_constant(value) {
+                            uses.results.insert(dest);
+                        }
+                    }
+                    Some(_) | None => {
+                        uses.computed.insert(dest);
+                        uses.results.insert(dest);
+                    }
+                }
+            }
+            if let Some(terminator) = &block.terminator {
+                terminator.read_locals(|local| {
+                    uses.read.insert(local);
+                });
+                if let Some(dest) = terminator.defs() {
+                    uses.reassigned.insert(dest);
+                    uses.computed.insert(dest);
+                    uses.results.insert(dest);
+                }
+            }
+        }
+        uses.follow_results(blocks, effects);
+        uses
+    }
+
+    /// Follows each result through the temporaries that hand it on, up to the
+    /// source names it gets.
+    fn follow_results(&mut self, blocks: &[BasicBlock], effects: &Effects<'_>) {
+        let mut found = true;
+        while found {
+            found = false;
+            for statement in blocks.iter().flat_map(|block| &block.statements) {
+                let (Some(dest), Some(value)) = (statement.defs(), statement.value()) else {
+                    continue;
+                };
+                if !self.takes_result(value, effects) {
+                    continue;
+                }
+                if !effects.is_temp(dest) {
+                    self.computed.insert(dest);
+                } else if !self.results.contains(dest) {
+                    self.results.insert(dest);
+                    found = true;
+                }
+            }
+        }
+    }
+
+    /// The local `statement` writes, if the statement can go once that local is
+    /// not live: see the module docs.
+    fn droppable(&self, statement: &Statement, effects: &Effects<'_>) -> Option<LocalId> {
+        let (dest, value) = match statement {
+            Statement::Assign { dest, value } if !self.reassigned.contains(*dest) => (*dest, value),
+            Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } => (*dest, value),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => return None,
+        };
+        let some_write_stays = self.computed.contains(dest) && !self.read.contains(dest);
+        let names_result = !effects.is_temp(dest) && self.takes_result(value, effects);
+        (!some_write_stays && !names_result && effects.none(dest, value)).then_some(dest)
+    }
+
+    /// Whether `value` is a temporary that holds a constant or the result of a
+    /// computation that stays.
+    fn takes_result(&self, value: &Rvalue, effects: &Effects<'_>) -> bool {
+        let Rvalue::Use(operand) = value else {
+            return false;
+        };
+        operand
+            .local()
+            .is_some_and(|source| effects.is_temp(source) && self.results.contains(source))
+    }
+}
+
+/// The fields a read of which only loads a value: see the module docs.
+pub(super) struct StoredFields(HashSet<(Symbol, Symbol)>);
+
+impl StoredFields {
+    /// Every `(class, field)` the program's classes store, less the names a
+    /// getter answers anywhere.
+    pub(super) fn of(classes: &[MirClass], accessor_fields: &[(Symbol, Symbol)]) -> Self {
+        let computed: HashSet<Symbol> = classes
+            .iter()
+            .flat_map(|class| class.descriptors.iter().map(|descriptor| descriptor.name))
+            .chain(accessor_fields.iter().map(|(_, field)| *field))
+            .collect();
+        Self(
+            classes
+                .iter()
+                .flat_map(|class| class.fields.iter().map(|field| (class.name, field.name)))
+                .filter(|(_, field)| !computed.contains(field))
+                .collect(),
+        )
+    }
+}
+
+/// What computing a value does, in one body.
+pub(super) struct Effects<'a> {
+    /// The type table.
+    pub(super) types: &'a TypeInterner,
+    /// The fields a read of which only loads a value.
+    pub(super) fields: &'a StoredFields,
+    /// The body's locals.
+    pub(super) locals: &'a [LocalDecl],
+    /// The body's language.
+    pub(super) language: Language,
+}
+
+impl Effects<'_> {
+    /// Whether assigning `value` to `dest` does nothing but write `dest`: it
+    /// cannot throw, suspend or run source code. See the module docs.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an allowlist: a value not proven to do nothing stays"
+    )]
+    pub(super) fn none(&self, dest: LocalId, value: &Rvalue) -> bool {
+        let Some(decl) = self.local(dest) else {
+            return false;
+        };
+        if matches!(decl.kind, LocalKind::Param { .. }) {
+            return false;
+        }
+        match value {
+            Rvalue::Use(Operand::Copy(place) | Operand::Move(place)) => match place {
+                Place::Local(source) => self.bound_type(*source) == Some(decl.ty),
+                Place::Field { base, field } => self.loads_field(*base, *field),
+                Place::Index { .. } | Place::Global { .. } => false,
+            },
+            _ if is_constant(value) => self.is_temp(dest),
+            _ => self.language == Language::TypeScript && self.only_tests(value),
+        }
+    }
+
+    /// Whether `value` measures or tests locals already read, in a way that
+    /// never calls the source's code. A loose `==` between two values does: it
+    /// converts an object with its `valueOf`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an allowlist: a value not proven to do nothing stays"
+    )]
+    fn only_tests(&self, value: &Rvalue) -> bool {
+        let mut read_already = true;
+        value.reads(|operand| {
+            read_already &= matches!(operand, Operand::Const(_))
+                || operand
+                    .local()
+                    .is_some_and(|local| self.bound_type(local).is_some());
+        });
+        let is_absent = |operand: &Operand| {
+            matches!(
+                operand,
+                Operand::Const(Constant::Undefined | Constant::None)
+            )
+        };
+        read_already
+            && match value {
+                Rvalue::Len { operand } => {
+                    operand.local().is_some_and(|local| self.is_counted(local))
+                }
+                Rvalue::UnknownIs { .. } => true,
+                Rvalue::Unary { op, .. } => *op == UnaryOp::Not,
+                Rvalue::PrimitiveCast { op, .. } => *op == PrimitiveCastOp::ToBool,
+                Rvalue::Binary { op, lhs, rhs } => match op {
+                    BinOp::StrictEq
+                    | BinOp::StrictNotEq
+                    | BinOp::JsStrictEq
+                    | BinOp::JsStrictNotEq => true,
+                    BinOp::Eq | BinOp::NotEq => is_absent(lhs) || is_absent(rhs),
+                    _ => false,
+                },
+                _ => false,
+            }
+    }
+
+    /// Whether the length of `local` is stored with it.
+    fn is_counted(&self, local: LocalId) -> bool {
+        self.bound_type(local).is_some_and(|ty| {
+            matches!(
+                self.types.get(ty),
+                Some(Type::List(_) | Type::String | Type::Tuple(_))
+            )
+        })
+    }
+
+    /// Whether `base.field` is a field a class of the program stores.
+    fn loads_field(&self, base: LocalId, field: Symbol) -> bool {
+        self.language == Language::TypeScript
+            && self.bound_type(base).is_some_and(|ty| {
+                matches!(
+                    self.types.get(ty),
+                    Some(Type::Class { name, .. }) if self.fields.0.contains(&(*name, field))
+                )
+            })
+    }
+
+    /// The type of `local`, unless a read of it can find it unbound.
+    fn bound_type(&self, local: LocalId) -> Option<TypeId> {
+        let decl = self.local(local)?;
+        matches!(decl.init, LocalInit::Definite).then_some(decl.ty)
+    }
+
+    /// Whether `local` is a temporary, which has no name in the source.
+    fn is_temp(&self, local: LocalId) -> bool {
+        self.local(local)
+            .is_some_and(|decl| matches!(decl.kind, LocalKind::Temp))
+    }
+
+    /// The declaration of `local`.
+    fn local(&self, local: LocalId) -> Option<&LocalDecl> {
+        self.locals.get(usize::try_from(local.0).ok()?)
+    }
+}
+
+/// Whether `value` is a constant, or a list, tuple or record of constants.
+fn is_constant(value: &Rvalue) -> bool {
+    let mut constant = matches!(
+        value,
+        Rvalue::Use(_) | Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_)
+    );
+    value.reads(|operand| constant &= matches!(operand, Operand::Const(_)));
+    constant
+}
+
+#[cfg(test)]
+mod tests;

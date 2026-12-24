@@ -14,7 +14,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::transfer::{Facts, Vars};
+use super::transfer::{Exit, Facts, Vars};
+use crate::flow_graph::FlowGraph;
 use crate::{BasicBlock, BlockId, IndexBounds, Operand, Place, Statement, Terminator};
 
 /// Rounds before a body that has not settled is given up (no read marked).
@@ -33,11 +34,6 @@ type EdgeStates = HashMap<(usize, usize), Option<Facts>>;
 /// The state along each outgoing edge of one block.
 type Successors = Vec<(usize, Option<Facts>)>;
 
-/// The position of a block in the body's block list.
-fn slot(id: BlockId) -> usize {
-    usize::try_from(id.0).unwrap_or(usize::MAX)
-}
-
 /// The analysis of one body.
 pub(super) struct Flow<'body> {
     /// The body's blocks.
@@ -46,72 +42,39 @@ pub(super) struct Flow<'body> {
     vars: &'body Vars,
 }
 
-/// The shape of the control-flow graph the fixpoint needs.
-#[derive(Default)]
-struct Graph {
-    /// Predecessors of each reached block.
-    predecessors: HashMap<usize, Vec<usize>>,
-    /// Targets of retreating edges.
-    heads: HashSet<usize>,
-    /// Blocks an exception handler enters.
-    handlers: HashSet<usize>,
-}
-
 impl<'body> Flow<'body> {
     /// An analysis of `blocks`.
     pub(super) const fn new(blocks: &'body [BasicBlock], vars: &'body Vars) -> Self {
         Self { blocks, vars }
     }
 
-    /// The predecessors, loop heads and handler entries of the reached blocks.
-    fn graph(&self, order: &[usize]) -> Graph {
-        let position: HashMap<usize, usize> = order
+    /// The blocks an exception handler enters from one of `order`.
+    fn handlers(&self, order: &[usize]) -> HashSet<usize> {
+        order
             .iter()
-            .enumerate()
-            .map(|(at, block)| (*block, at))
-            .collect();
-        let mut graph = Graph::default();
-        for (at, block) in order.iter().enumerate() {
-            let Some(terminator) = self
-                .blocks
-                .get(*block)
-                .and_then(|data| data.terminator.as_ref())
-            else {
-                continue;
-            };
-            if let Terminator::Call {
-                unwind: Some(handler),
-                ..
-            }
-            | Terminator::Await {
-                unwind: Some(handler),
-                ..
-            } = terminator
-            {
-                graph.handlers.insert(slot(handler.catch_block));
-            }
-            for target in terminator.successors().into_iter().map(slot) {
-                let preds = graph.predecessors.entry(target).or_default();
-                if !preds.contains(block) {
-                    preds.push(*block);
-                }
-                if position
-                    .get(&target)
-                    .is_some_and(|target_at| *target_at <= at)
-                {
-                    graph.heads.insert(target);
-                }
-            }
-        }
-        graph
+            .filter_map(|block| self.blocks.get(*block)?.terminator.as_ref())
+            .filter_map(|terminator| match terminator {
+                Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. } => *unwind,
+                Terminator::Goto(_)
+                | Terminator::Switch { .. }
+                | Terminator::Match { .. }
+                | Terminator::Return(_)
+                | Terminator::Throw(_) => None,
+            })
+            .map(|handler| handler.catch_block.index())
+            .collect()
     }
 
     /// Entry state of every block a run can reach from `entry`; none when the
     /// iteration did not settle.
     pub(super) fn solve(&self, entry: BlockId) -> States {
-        let first = slot(entry);
-        let order = reverse_post_order(self.blocks, first);
-        let graph = self.graph(&order);
+        let first = entry.index();
+        let targets = (0..self.blocks.len()).map(|block| self.targets(block));
+        let graph = FlowGraph::new(first, targets.collect());
+        let order = graph.reverse_post_order();
+        let heads = graph.loop_heads(&order);
+        let predecessors = graph.predecessors();
+        let handlers = self.handlers(&order);
         let mut states = States::new();
         // What each loop head still claims, not closed; see `Zone::widen`.
         let mut claims = States::new();
@@ -119,18 +82,17 @@ impl<'body> Flow<'body> {
         for _ in 0..MAX_ROUNDS {
             let mut changed = false;
             for block in &order {
-                let mut next = if *block == first || graph.handlers.contains(block) {
+                let mut next = if *block == first || handlers.contains(block) {
                     Some(self.vars.anything())
                 } else {
-                    graph
-                        .predecessors
-                        .get(block)
+                    predecessors
+                        .get(*block)
                         .into_iter()
                         .flatten()
                         .filter_map(|pred| edges.get(&(*pred, *block))?.clone())
                         .reduce(|left, right| left.merge(&right))
                 };
-                if graph.heads.contains(block)
+                if heads.get(*block) == Some(&true)
                     && let Some(incoming) = next
                 {
                     let claim = match claims.get(block) {
@@ -176,31 +138,30 @@ impl<'body> Flow<'body> {
             .try_for_each(|statement| self.vars.apply(statement, &mut facts))
             .and_then(|()| self.vars.apply_terminator(terminator, &mut facts));
         let exit = reached.is_ok().then_some(facts);
-        if let Terminator::Switch {
-            cond,
-            then_block,
-            else_block,
-        } = terminator
-            && then_block != else_block
-        {
-            let refine = |sense: bool| {
-                let mut refined = exit.clone()?;
-                self.vars
-                    .apply_guard(data, cond, sense, &mut refined)
-                    .is_ok()
-                    .then_some(refined)
-            };
-            return vec![
-                (slot(*then_block), refine(true)),
-                (slot(*else_block), refine(false)),
-            ];
-        }
-        let mut targets: Vec<usize> = terminator.successors().into_iter().map(slot).collect();
-        targets.dedup();
-        targets
+        self.vars
+            .exits(self.blocks, data)
             .into_iter()
-            .map(|target| (target, exit.clone()))
+            .map(|Exit { target, test }| {
+                let refined = exit.clone().and_then(|mut state| {
+                    let possible = test.map_or(Ok(()), |(cond, sense)| {
+                        self.vars.apply_guard(data, cond, sense, &mut state)
+                    });
+                    possible.is_ok().then_some(state)
+                });
+                (target.index(), refined)
+            })
             .collect()
+    }
+
+    /// The blocks that the edges out of `block` enter.
+    fn targets(&self, block: usize) -> Vec<usize> {
+        self.blocks.get(block).map_or_else(Vec::new, |data| {
+            self.vars
+                .exits(self.blocks, data)
+                .into_iter()
+                .map(|exit| exit.target.index())
+                .collect()
+        })
     }
 }
 
@@ -260,33 +221,4 @@ fn mark_read(operand: &mut Operand, vars: &Vars, facts: &Facts) -> bool {
     }
     *bounds = IndexBounds::ProvenInBounds;
     true
-}
-
-/// Reverse post-order of the blocks reachable from `entry`.
-fn reverse_post_order(blocks: &[BasicBlock], entry: usize) -> Vec<usize> {
-    let mut order = Vec::new();
-    let mut visited: HashSet<usize> = HashSet::new();
-    let mut stack = vec![(entry, false)];
-    while let Some((block, expanded)) = stack.pop() {
-        if expanded {
-            order.push(block);
-            continue;
-        }
-        let Some(data) = blocks.get(block) else {
-            continue;
-        };
-        if !visited.insert(block) {
-            continue;
-        }
-        stack.push((block, true));
-        if let Some(terminator) = &data.terminator {
-            for target in terminator.successors().into_iter().rev().map(slot) {
-                if target < blocks.len() && !visited.contains(&target) {
-                    stack.push((target, false));
-                }
-            }
-        }
-    }
-    order.reverse();
-    order
 }

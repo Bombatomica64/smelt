@@ -564,7 +564,7 @@ impl FunctionEmitter<'_> {
                     // (`emitter::element_ref`).
                     _ => match self.element_view_definition(*dest, value)? {
                         Some(view) => view.into_string(),
-                        None => self.rvalue_expr_for_dest(value, local.ty)?.into_string(),
+                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
                     },
                 };
                 if self.local_is_maybe_unbound(*dest)? {
@@ -841,33 +841,6 @@ impl FunctionEmitter<'_> {
         EmitError::new(format!(
             "control flow of `{name}` could not be structured: {detail}"
         ))
-    }
-}
-
-/// Returns successor blocks for MIR terminators that continue execution.
-pub(super) fn control_flow_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
-    match terminator {
-        Terminator::Goto(target) => vec![*target],
-        Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {
-            unwind
-                .iter()
-                .map(|handler| handler.catch_block)
-                .chain(std::iter::once(*target))
-                .collect()
-        }
-        Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        Terminator::Match { arms, default, .. } => {
-            let mut successors = arms.iter().map(|arm| arm.target).collect::<Vec<_>>();
-            if let Some(default_block) = default {
-                successors.push(*default_block);
-            }
-            successors
-        }
-        Terminator::Return(_) | Terminator::Throw(_) => Vec::new(),
     }
 }
 

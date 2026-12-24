@@ -88,7 +88,6 @@ async fn run (FuncId(2)) -> None
     %24 = call fn5(1.0, 2.0) -> bb16
   bb16:
     %6 = move %24
-    %7 = copy %5
     %25 = copy %5 == copy %5
     %26 = copy %5 == copy %6
     %27 = move %5 != move %6

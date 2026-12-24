@@ -94,6 +94,7 @@ pub fn is_unshadowable_module(module: &str) -> bool {
 
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
+pub use lowering::ProgramClasses;
 pub use smelt_py_types::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
 
 use std::path::Path;
@@ -366,6 +367,9 @@ pub struct HirCtx {
         std::collections::HashMap<String, std::collections::HashMap<String, smelt_hir::ItemId>>,
     /// Targeted Python `IntEnum` member values visible to later files.
     pub enum_members: std::collections::HashMap<String, std::collections::HashMap<String, i64>>,
+    /// The classes of the whole program, read before its first file is
+    /// lowered; empty for a file lowered by itself.
+    pub program_classes: std::rc::Rc<ProgramClasses>,
 }
 
 impl HirCtx {
@@ -376,6 +380,7 @@ impl HirCtx {
             krate: HirCrate::new(),
             module_namespaces: std::collections::HashMap::new(),
             enum_members: std::collections::HashMap::new(),
+            program_classes: std::rc::Rc::default(),
         }
     }
 }

@@ -220,6 +220,7 @@ impl ModuleBuilder<'_> {
             | ExprKind::DictClear { .. }
             | ExprKind::CollectionLen { .. }
             | ExprKind::Len { .. }
+            | ExprKind::IsEmpty { .. }
             | ExprKind::StringJoin { .. } => read_rest(Vec::new()),
             ExprKind::ListCallback { op, list, .. } => {
                 let given = vec![Some(item_of(*list)), None, Some(ty_of(*list))];

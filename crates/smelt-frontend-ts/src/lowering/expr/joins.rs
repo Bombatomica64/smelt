@@ -450,7 +450,7 @@ impl ModuleBuilder<'_> {
         let mut found: Vec<DeclaredField> = Vec::new();
         for (level, _) in chain {
             let class = self.find_class(level)?;
-            if !class.type_params.is_empty() || class.statics_of.is_some() {
+            if !class.type_params.is_empty() {
                 return None;
             }
             for field in &class.fields {

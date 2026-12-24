@@ -8,6 +8,50 @@
 // frontend hands a bound past a machine word over already saturated, which
 // clamps the same way.
 
+// @smelt:item smelt_py_str_offset when py_str_positions
+/// The byte offset of code point `index` of `text` (its byte length for the
+/// position after the last one), or `None` further out. A negative `index`
+/// counts from the end.
+///
+/// Only the text between the position and the nearer named end is looked at, and
+/// an ASCII stretch of it holds one byte per code point.
+#[allow(dead_code)]
+fn smelt_py_str_offset(text: &str, index: i64) -> Option<usize> {
+    let distance = usize::try_from(index.unsigned_abs()).ok().filter(|distance| *distance <= text.len())?;
+    let mut chars = text.chars();
+    if index < 0 {
+        let at = text.len() - distance;
+        if text.as_bytes()[at..].is_ascii() {
+            return Some(at);
+        }
+        chars.nth_back(distance - 1)?;
+        return Some(chars.as_str().len());
+    }
+    if text.as_bytes()[..distance].is_ascii() {
+        return Some(distance);
+    }
+    chars.nth(distance - 1)?;
+    Some(text.len() - chars.as_str().len())
+}
+
+/// `text[index]`: one code point, or `CPython`'s `IndexError` outside the text.
+#[allow(dead_code)]
+fn smelt_py_str_item(text: &str, index: i64) -> Result<String, Box<dyn ::std::error::Error>> {
+    smelt_py_str_offset(text, index)
+        .and_then(|at| text[at..].chars().next())
+        .map(String::from)
+        .ok_or_else(|| smelt_py_index_error("string index out of range"))
+}
+
+/// `text[start:end]`: a bound past either end stops there, and bounds that
+/// cross select nothing.
+#[allow(dead_code)]
+fn smelt_py_str_slice(text: &str, start: i64, end: i64) -> String {
+    let clamped = |index: i64| smelt_py_str_offset(text, index).unwrap_or(if index < 0 { 0 } else { text.len() });
+    text.get(clamped(start)..clamped(end)).unwrap_or_default().to_owned()
+}
+// @smelt:item-end
+
 // @smelt:item smelt_py_str_title when py_str_methods
 /// The characters whose Unicode title case differs from their upper case, with
 /// that title case (Unicode 16, `CPython` 3.14).
@@ -81,18 +125,14 @@ fn smelt_py_str_swapcase(text: &str) -> String {
     out
 }
 
-/// The code-point range `[start, end)` `CPython` reads for bounds `start` and
-/// `end` over `len` code points (`ADJUST_INDICES`), or `None` when
-/// `start` lies past the end.
+/// The byte range of the text `CPython` searches for bounds `start` and `end`
+/// (`ADJUST_INDICES`), or `None` when `start` lies past the end of the text or
+/// past `end`.
 #[allow(dead_code)]
-fn smelt_py_str_bounds(len: usize, start: i64, end: i64) -> Option<(usize, usize)> {
-    let len = i64::try_from(len).unwrap_or(i64::MAX);
-    let adjust = |bound: i64| if bound < 0 { bound.saturating_add(len).max(0) } else { bound.min(len) };
-    let (first, last) = (adjust(start), adjust(end));
-    if start > len && start >= 0 {
-        return None;
-    }
-    Some((usize::try_from(first).unwrap_or(0), usize::try_from(last).unwrap_or(0)))
+fn smelt_py_str_window(text: &str, start: i64, end: i64) -> Option<(usize, usize)> {
+    let first = smelt_py_str_offset(text, start).or_else(|| (start < 0).then_some(0))?;
+    let last = smelt_py_str_offset(text, end).unwrap_or(if end < 0 { 0 } else { text.len() });
+    (first <= last).then_some((first, last))
 }
 
 /// `str.zfill(width)`: zeros after a leading sign, up to `width` code points.
@@ -137,45 +177,24 @@ fn smelt_py_str_pad(text: &str, width: i64, fill: &str, side: char) -> Result<St
 /// an empty `sub` counts the positions, one more than the code points.
 #[allow(dead_code)]
 fn smelt_py_str_count(text: &str, sub: &str, start: i64, end: i64) -> i64 {
-    let chars: Vec<char> = text.chars().collect();
-    let Some((first, last)) = smelt_py_str_bounds(chars.len(), start, end) else {
+    let Some((first, last)) = smelt_py_str_window(text, start, end) else {
         return 0;
     };
-    if first > last {
-        return 0;
-    }
-    let needle: Vec<char> = sub.chars().collect();
-    if needle.is_empty() {
-        return i64::try_from(last - first + 1).unwrap_or(i64::MAX);
-    }
-    let (mut count, mut at) = (0_i64, first);
-    while at + needle.len() <= last {
-        if chars[at..at + needle.len()] == needle[..] {
-            count += 1;
-            at += needle.len();
-        } else {
-            at += 1;
-        }
-    }
-    count
+    let window = &text[first..last];
+    let count = if sub.is_empty() { window.chars().count() + 1 } else { window.matches(sub).count() };
+    i64::try_from(count).unwrap_or(i64::MAX)
 }
 
 /// `str.find`/`rfind(sub, start, end)`: the code-point position of the first
 /// (last, when `reverse`) occurrence in the bounds, or `-1`.
 #[allow(dead_code)]
 fn smelt_py_str_find(text: &str, sub: &str, start: i64, end: i64, reverse: bool) -> i64 {
-    let chars: Vec<char> = text.chars().collect();
-    let Some((first, last)) = smelt_py_str_bounds(chars.len(), start, end) else {
+    let Some((first, last)) = smelt_py_str_window(text, start, end) else {
         return -1;
     };
-    let needle: Vec<char> = sub.chars().collect();
-    if first > last || last - first < needle.len() {
-        return -1;
-    }
-    let candidates = first..=last - needle.len();
-    let matches = |at: &usize| chars[*at..*at + needle.len()] == needle[..];
-    let found = if reverse { candidates.rev().find(matches) } else { candidates.into_iter().find(matches) };
-    found.map_or(-1, |at| i64::try_from(at).unwrap_or(i64::MAX))
+    let window = &text[first..last];
+    let found = if reverse { window.rfind(sub) } else { window.find(sub) };
+    found.map_or(-1, |at| i64::try_from(text[..first + at].chars().count()).unwrap_or(i64::MAX))
 }
 
 /// `str.index`/`rindex`: `find` that raises `ValueError` when absent.

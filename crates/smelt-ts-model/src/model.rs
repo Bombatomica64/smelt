@@ -273,6 +273,18 @@ pub struct TsSymbolRef {
     pub declaration: Option<TsLocation>,
 }
 
+impl TsSymbolRef {
+    /// The checker's internal name for the symbol of an object literal's type.
+    const OBJECT_LITERAL: &str = "\u{7f}object";
+
+    /// Whether this is the symbol of an object literal, so the type behind it
+    /// is the one inferred from the literal and not one the program declares.
+    #[must_use]
+    pub fn is_object_literal(&self) -> bool {
+        self.name == Self::OBJECT_LITERAL
+    }
+}
+
 /// A source range in one of the analysed files or a bundled lib file.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct TsLocation {

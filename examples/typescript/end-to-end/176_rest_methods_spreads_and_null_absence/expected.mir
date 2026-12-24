@@ -194,7 +194,7 @@ fn main (FuncId(7)) -> None
     %31 = copy %0.field7
     %32 = closure_call move %31(copy %6[0])
     %33 = move %4
-    %34 = closure_call move %33(copy %3[0], copy %3[1])
+    %34 = closure_call move %33(copy %3[0]!inb, copy %3[1])
     %35 = copy %0.field7
     %36 = closure_call move %35(copy %3[0], copy %3[1])
     %37 = call @console_log(move %30, move %32, move %34, move %36) -> bb11

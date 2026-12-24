@@ -48,6 +48,31 @@ fn absent_object_writes() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: the same for a parameter typed as a union with an
+/// object among its arms. `typeof`, `instanceof`, `Array.isArray`, truthiness
+/// and `===` answer for the absent value; a read of the member that tells the
+/// arms apart, and `in`, throw.
+///
+/// Type preservation, on the same source: the parameter keeps its union, in an
+/// option per absence that arrives, and stays bare where none does.
+#[test]
+fn absent_union_parameters() -> TestResult {
+    let program = verified_program("absent_union_parameters", &["surface.ts", "shapes.ts"])?;
+    for (name, layers) in [
+        ("part", "p: Option<Option<SmeltUnion"),
+        ("measure", "p: Option<Option<SmeltUnion"),
+        ("only_null", "p: Option<SmeltUnion"),
+        ("only_checked", "p: SmeltUnion"),
+    ] {
+        let function = generated_fn(&program, name)?;
+        ensure(
+            function.contains(layers) && !function.contains("SmeltUnknown"),
+            format!("`{name}` does not take `{layers}`:\n{function}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: an asserted value reaches an instance, overridden,
 /// static, private and `super` method, and a function held in a field, as it
 /// reaches a function: a `null` in it throws at its first use there.

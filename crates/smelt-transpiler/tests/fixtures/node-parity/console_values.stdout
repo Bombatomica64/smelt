@@ -1,0 +1,13 @@
+10
+20
+a 0 [ 'a', 'b' ]
+b 1 [ 'a', 'b' ]
+field out
+from a binding
+aliased
+true
+hi
+hi!
+then the callback runs later
+TypeError The "chunk" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received type number (5)
+callback

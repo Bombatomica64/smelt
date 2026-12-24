@@ -59,6 +59,11 @@ impl ModuleBuilder<'_> {
             BinOp::Or
         };
         let lhs = self.expression(&logical.left, body)?;
+        let lhs = if op == BinOp::Or {
+            self.asserted_read_or_absent(lhs, body)
+        } else {
+            lhs
+        };
         if let Some(expr) = Self::short_circuited_logical_operand(logical, lhs, body) {
             return Ok(expr);
         }
@@ -225,11 +230,17 @@ impl ModuleBuilder<'_> {
             ty
         };
         let span = self.span(logical.span.start, logical.span.end);
+        // `&&` answers its left operand only where that is falsy. An asserted
+        // read is tested as the value it finds, and it throws for a missing
+        // member where that value is then used at the declared type.
+        let read = self.asserted_value(body, lhs);
+        let asserted = (read != lhs).then(|| body.expr_at(lhs).cloned()).flatten();
+        let (lhs, lhs_ty) = (read, Self::expr_ty(body, read));
         let name = self.intern_synthesized_name("smelt_logical");
         // The left operand is bound where the expression is evaluated: bound in
         // front of the statement, it would be read before the operands written
         // to its left (`f(reads, level.value && reads)`).
-        let selected = self.lower_in_place(body, span, |this, arena| {
+        let answer = self.lower_in_place(body, span, |this, arena| {
             let selector = arena.push_local(LocalDecl {
                 name: Some(name),
                 ty: lhs_ty,
@@ -242,14 +253,16 @@ impl ModuleBuilder<'_> {
                 value: Some(lhs),
             };
             this.push_stmt_to_sink(arena, let_stmt);
-            let read = Expr {
+            let bound = Expr {
                 kind: ExprKind::Local(selector),
                 ty: lhs_ty,
                 span,
             };
-            let tested = arena.push_expr(read.clone());
+            let tested = arena.push_expr(bound.clone());
             let cond = this.lowered_condition_expression(tested, span, arena)?;
-            let left = arena.push_expr(read);
+            let selected = arena.push_expr(bound);
+            let left =
+                asserted.map_or(selected, |expr| Self::asserted_again(expr, selected, arena));
             let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
                 (rhs, left)
             } else {
@@ -266,7 +279,7 @@ impl ModuleBuilder<'_> {
             }))
         });
         // The only failure is a left operand without a truthiness test.
-        Ok(selected.ok())
+        Ok(answer.ok())
     }
 
     /// Lower `a && b` / `a || b` that is consumed only for its truthiness.
@@ -327,11 +340,14 @@ impl ModuleBuilder<'_> {
         // operand (`x.flag?: boolean`) is tested here, absent being falsy: in
         // the boolean arm as it stands, the backend reads an `Option` at `bool`
         // as a narrowed unwrap and panicked ("absent after narrowing") for an
-        // absent member. Other operands keep the backend's coercion at `bool`.
-        let rhs = if matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, rhs)),
-            Some(Type::Optional(..))
-        ) {
+        // absent member. So is an asserted member that may be missing. Other
+        // operands keep the backend's coercion at `bool`.
+        let looked_at = self.inspected_value(body, rhs);
+        let rhs = if looked_at != rhs
+            || matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, rhs)),
+                Some(Type::Optional(..))
+            ) {
             self.lowered_condition_expression(rhs, self.expression_span(&logical.right), body)?
         } else {
             rhs
@@ -430,6 +446,7 @@ impl ModuleBuilder<'_> {
             }
         }
         let optional = self.expression(&logical.left, body)?;
+        let optional = self.asserted_read_or_absent(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         if self.ctx.krate.types.get(optional_ty) == Some(&Type::Unknown)
             || self.type_contains_unknown(optional_ty)
@@ -927,7 +944,9 @@ impl ModuleBuilder<'_> {
             if self.is_plain_read(&left.right) && !self.read_may_run_code(value, body) {
                 (self.condition_expression(&outer.left, body)?, value)
             } else {
-                let guarded = self.guarded_value(left, value, body)?;
+                // The test looks at the value, so an asserted member may be missing.
+                let looked_at = self.asserted_read_or_absent(value, body);
+                let guarded = self.guarded_value(left, looked_at, body)?;
                 let cond = self.lowered_condition_expression(guarded, span, body)?;
                 let present = if Self::expr_ty(body, guarded) == value_ty {
                     guarded
@@ -1202,6 +1221,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
+        let optional = self.asserted_read_or_absent(optional, body);
         let mut optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {

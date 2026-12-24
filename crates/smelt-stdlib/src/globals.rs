@@ -168,6 +168,16 @@ pub fn is_javascript_global_builtin(name: &str) -> bool {
         )
 }
 
+/// Whether no value of a program is an instance of the global class `name`.
+///
+/// Smelt refuses to construct an `Event` and has no other source of one, so
+/// `x instanceof Event` is `false`. `EventTarget` and `Iterator` have instances
+/// under other names (an `AbortSignal`, a generator).
+#[must_use]
+pub fn is_global_class_without_instances(name: &str) -> bool {
+    name == "Event"
+}
+
 /// Whether the JavaScript global `name` is a FUNCTION value in the target
 /// profile (a constructor such as `Date`, `Uint8Array` or `Promise`, or a
 /// global function such as `parseInt`), so `typeof name` is `"function"`.

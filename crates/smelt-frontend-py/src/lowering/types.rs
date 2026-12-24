@@ -758,12 +758,22 @@ impl ModuleBuilder<'_> {
     /// Apply Optional vs Union logic — mirrors `ts_type_to_hir`'s union branch.
     pub(super) fn union_from_types(
         &mut self,
-        mut types: Vec<TypeId>,
+        members: Vec<TypeId>,
         span: Span,
     ) -> Result<TypeId, SmeltError> {
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let has_none = types.iter().any(|&t| t == none_ty);
-        types.retain(|&t| t != none_ty);
+        // A member that can itself be `None` (`A | (B | None)`, as the branches
+        // of `a if x else b if y else None` give) puts its `None` beside the
+        // others: Python has one `None`, wherever it was written.
+        let mut has_none = false;
+        let mut types = Vec::with_capacity(members.len());
+        for member in members {
+            let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, member);
+            has_none |= undefined || null || present == none_ty;
+            if present != none_ty && !types.contains(&present) {
+                types.push(present);
+            }
+        }
 
         match (types.len(), has_none) {
             (0, _) => Ok(none_ty),

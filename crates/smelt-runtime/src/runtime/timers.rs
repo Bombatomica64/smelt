@@ -150,7 +150,9 @@ fn smelt_fire_next_timers() -> bool {
         //~ an interval against the other timers).
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        /*@if output_errors*/smelt_check_output();/*@end*/
         smelt_run_jobs();
+        /*@if output_errors*/smelt_check_output();/*@end*/
         smelt_check_rejections();
     }
     true

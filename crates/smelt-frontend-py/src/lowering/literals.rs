@@ -376,6 +376,9 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
+                if Self::super_attribute(attr).is_some() {
+                    return self.super_property_read(attr, body);
+                }
                 if let Some(constant) = self.math_constant_expression(attr, body) {
                     return Ok(constant);
                 }
@@ -406,20 +409,7 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
-                let receiver_ty = Self::expr_ty(body, receiver);
-                if receiver_ty == self.py_exception_type() {
-                    return self.exception_attribute_expr(receiver, attr, body);
-                }
-                if let Some(read) = self.instance_class_variable_read(attr, receiver_ty, body)? {
-                    return Ok(read);
-                }
-                let field = self.intern_name(attr.attr.as_str());
-                let field_ty = self.field_type(receiver_ty, field)?;
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::Field { receiver, field },
-                    ty: field_ty,
-                    span: self.span(attr.range),
-                }))
+                self.attribute_expression(receiver, attr, body)
             }
 
             // --- Subscript: `obj[index]` ---
@@ -450,8 +440,9 @@ impl ModuleBuilder<'_> {
                 let index_ty = self.index_type(receiver_ty)?;
                 let mut index = self.expression(&sub.slice, body)?;
                 index = match self.ctx.krate.types.get(receiver_ty) {
-                    // The key a store adds is the object given.
-                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.number_at_slot(index, key_ty, body),
+                    // The key a store adds is the object given, made the dict's
+                    // own type in [`Self::subscript_store_target`].
+                    Some(Type::Dict(..)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => index,
                     Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
                     _ => {
                         let int = self.intern_type(Type::PyInt);
@@ -1691,6 +1682,35 @@ impl ModuleBuilder<'_> {
         local
     }
 
+    /// Read the attribute `attr` of the evaluated `receiver`. One held in a
+    /// union reads it from the member it is, so a property of one member runs
+    /// where another member stores the attribute.
+    fn attribute_expression(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range);
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+            && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
+        {
+            return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if receiver_ty == self.py_exception_type() {
+            return self.exception_attribute_expr(receiver, attr, body);
+        }
+        if let Some(read) = self.instance_class_variable_read(attr, receiver, body)? {
+            return Ok(read);
+        }
+        let field = self.intern_name(attr.attr.as_str());
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
+            return self.attribute_place(receiver, field, span, body);
+        }
+        self.attribute_read(receiver, field, span, body)
+    }
+
     /// An operation on `value`, a concrete union, run on the member it holds:
     /// `lower` builds the operation once per member, from the value read as
     /// that member, and the member test (`ExprKind::UnionArmTest`) picks the
@@ -2018,28 +2038,75 @@ impl ModuleBuilder<'_> {
 
     /// The place a lowered subscript writes to: reading `d[k]` raises on a missing
     /// key, storing to it inserts one; reading `xs[i]` raises past the end,
-    /// storing to it is the plain indexed store.
+    /// storing to it is the plain indexed store. A key is stored at the type the
+    /// dict declares.
     fn subscript_store_target(
+        &mut self,
         target: smelt_hir::ExprId,
         body: &mut Body,
-    ) -> smelt_hir::ExprId {
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let read_index = usize::try_from(target.0).unwrap_or(usize::MAX);
         let read = &body.exprs[read_index];
-        let (dict, key) = match read.kind {
-            ExprKind::PythonDictRead { dict, key } => (dict, key),
+        let (ty, span) = (read.ty, read.span);
+        let (receiver, index) = match read.kind {
+            ExprKind::PythonDictRead { dict, key } => match self.ctx.krate.types.get(Self::expr_ty(body, dict)) {
+                Some(&Type::Dict(key_ty, _)) => (dict, self.numbers_at_slot(key, key_ty, body)?),
+                _ => (dict, key),
+            },
             ExprKind::PythonListRead { list, index } => (list, index),
             ExprKind::PythonSequenceRead { sequence, index } => (sequence, index),
-            _ => return target,
+            _ => return Ok(target),
         };
+        Ok(body.push_expr(HirExpr { kind: ExprKind::Index { receiver, index }, ty, span }))
+    }
+
+    /// `read`, the `d[k]` of `d[k] += 1`, over names for `d` and `k` when the
+    /// store makes a `float` of `k`. That conversion can raise, and `CPython`
+    /// reads the item and adds first, so the store is a statement of its own
+    /// ([`Self::aug_assign`]) that still writes the dict and key first read. The
+    /// name shares the dict: one with `float`s in its key is a shared handle.
+    fn named_update_read(&mut self, read: smelt_hir::ExprId, body: &mut Body, block: smelt_hir::BlockId) -> smelt_hir::ExprId {
+        let item = &body.exprs[usize::try_from(read.0).unwrap_or(usize::MAX)];
+        let (ty, span) = (item.ty, item.span);
+        let ExprKind::PythonDictRead { dict, key } = item.kind else {
+            return read;
+        };
+        let dict_ty = Self::expr_ty(body, dict);
+        let Some(&Type::Dict(slot, _)) = self.ctx.krate.types.get(dict_ty) else {
+            return read;
+        };
+        let given_ty = Self::expr_ty(body, key);
+        if !self.holds_float(slot) || !self.has_int_at_float(given_ty, slot) {
+            return read;
+        }
+        let dict_name = self.bind_temporary(dict, span, body, block);
+        let key_name = self.bind_temporary(key, span, body, block);
+        let named_dict = body.push_expr(HirExpr { kind: ExprKind::Local(dict_name), ty: dict_ty, span });
+        let named_key = body.push_expr(HirExpr { kind: ExprKind::Local(key_name), ty: given_ty, span });
+        body.push_expr(HirExpr { kind: ExprKind::PythonDictRead { dict: named_dict, key: named_key }, ty, span })
+    }
+
+    /// Whether a value of type `ty` has a `float` in it.
+    fn holds_float(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| matches!(kind, Type::Float) || kind.children().any(|child| self.holds_float(child)))
+    }
+
+    /// The value `d[k] += 1` reads: the item under the key equal to `k`, which
+    /// is not yet the key the store makes of it.
+    fn subscript_update_read(&self, target: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let read = &body.exprs[usize::try_from(target.0).unwrap_or(usize::MAX)];
         let (ty, span) = (read.ty, read.span);
-        body.push_expr(HirExpr {
-            kind: ExprKind::Index {
-                receiver: dict,
-                index: key,
-            },
-            ty,
-            span,
-        })
+        let ExprKind::PythonDictRead { dict, key } = read.kind else {
+            return target;
+        };
+        let Some(&Type::Dict(key_ty, _)) = self.ctx.krate.types.get(Self::expr_ty(body, dict)) else {
+            return target;
+        };
+        let looked_up = self.number_beside(key, key_ty, body);
+        if looked_up == key {
+            return target;
+        }
+        body.push_expr(HirExpr { kind: ExprKind::PythonDictRead { dict, key: looked_up }, ty, span })
     }
 
     /// Whether an operand is a numeric constant other than zero, which `/`, `//`
@@ -2517,7 +2584,7 @@ impl ModuleBuilder<'_> {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if needle_ty == *item_ty => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },
@@ -2589,11 +2656,14 @@ impl ModuleBuilder<'_> {
     /// `value` converted to `slot` when that only stores numbers of it where a
     /// wider number is declared (`numbers += flags`, `floats += numbers`).
     pub(crate) fn numbers_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
-            let span = Self::expr_span(body, value);
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
+        // The `float`s first: that conversion raises for an `int` past their
+        // range, where the code generator's own would round it.
+        let numbers = self.number_parts_at_slot(value, slot, body)?;
+        if !smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, numbers), slot) {
+            return Ok(numbers);
         }
-        self.number_parts_at_slot(value, slot, body)
+        let span = Self::expr_span(body, numbers);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: numbers }, ty: slot, span }))
     }
 
     /// Lower a unary expression.
