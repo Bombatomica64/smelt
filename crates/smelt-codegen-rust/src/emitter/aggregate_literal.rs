@@ -798,6 +798,12 @@ impl FunctionEmitter<'_> {
                 let default = self.default_value(field.ty)?;
                 if accessor {
                     crate::accessor_prelude::constant_expr(&default)
+                } else if self
+                    .record_slot_abi_adapter(&default, dest_ty, &field)?
+                    .is_some()
+                {
+                    // The slot's own type is not the one `default` spells.
+                    RustExpr::path("None")
                 } else {
                     default
                 }

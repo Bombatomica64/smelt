@@ -44,7 +44,7 @@ use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 use smelt_hir::{FunctionType, Symbol, Type, TypeId};
-use smelt_mir::{LocalId, MirField, Operand, Place, Rvalue, Statement};
+use smelt_mir::{LocalId, LocalKind, MirField, Operand, Place, Rvalue, Statement};
 
 /// How one parameter position is passed on each side of the slot seam.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -816,6 +816,34 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         self.slot_read_at_substituted_abi(value, self.local_decl(base)?.ty, field)
+    }
+
+    /// `rendered`, the value a source binding `dest` takes from `value`: a
+    /// callable read off a record slot (`const f = box.hit`) is held at the type
+    /// the binding is declared at. A temporary copied from a slot is only the
+    /// callee of a call, which passes its arguments as the slot does
+    /// ([`Self::callee_slot_field`]).
+    pub(super) fn slot_copy_at_local_abi(
+        &self,
+        rendered: RustExpr,
+        dest: LocalId,
+        value: &Rvalue,
+    ) -> Result<RustExpr, EmitError> {
+        let (Rvalue::Use(operand), false) = (
+            value,
+            matches!(self.local_decl(dest)?.kind, LocalKind::Temp),
+        ) else {
+            return Ok(rendered);
+        };
+        let (Operand::Copy(Place::Field { base, field })
+        | Operand::Move(Place::Field { base, field })) = operand
+        else {
+            return Ok(rendered);
+        };
+        if self.operand_ty(operand)? != self.local_decl(dest)?.ty {
+            return Ok(rendered);
+        }
+        self.slot_read_at_substituted_abi(rendered, self.local_decl(*base)?.ty, *field)
     }
 
     /// Whether `operand` is a callable as a record slot stores it, whose Rust

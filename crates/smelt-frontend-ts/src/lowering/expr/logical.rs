@@ -449,6 +449,27 @@ impl ModuleBuilder<'_> {
             }
         }
         let optional = self.expression(&logical.left, body)?;
+        let read = self.asserted_value(body, optional);
+        if read == optional {
+            return self.logical_or_of_value(logical, optional, body);
+        }
+        // The value is tested and then answered: a member an assertion reads is
+        // read once for both.
+        let span = self.span(logical.span.start, logical.span.end);
+        self.lower_in_place_if_taken(body, span, |this, body| {
+            this.read_once(read, body);
+            this.logical_or_of_value(logical, optional, body)
+        })
+    }
+
+    /// [`Self::logical_or_fallback_expression`] once the left operand is
+    /// lowered, to `optional`.
+    fn logical_or_of_value(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        optional: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let optional = self.asserted_read_or_absent(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         if self.ctx.krate.types.get(optional_ty) == Some(&Type::Unknown)

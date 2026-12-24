@@ -51,7 +51,7 @@ fn class_value_slots() -> TestResult {
     let program = verified_program("class_value_slots", &[])?;
     let bump = generated_fn(&program, "bump")?;
     ensure(
-        bump.starts_with("mut v: V)") && !bump.contains("SmeltUnknown"),
+        bump.starts_with("(mut v: V)") && !bump.contains("SmeltUnknown"),
         format!("the class is read at the declared type:\n{bump}"),
     )
 }

@@ -312,8 +312,11 @@ impl ModuleBuilder<'_> {
         // they are lowered (below). Only a literal element reads that hint: any
         // other element has its own type.
         let arm_elements = self.list_arm_elements(type_hint);
-        let arm_element_hint =
-            (!arm_elements.is_empty()).then(|| self.union_of_member_types(&arm_elements));
+        // A union Smelt cannot name says nothing of the element, which then has
+        // its own type.
+        let arm_element_hint = (!arm_elements.is_empty())
+            .then(|| self.union_of_member_types(&arm_elements))
+            .filter(|hint| self.hint_preserves_argument_shape(*hint));
         for (index, element) in array.elements.iter().enumerate() {
             if matches!(element, ArrayExpressionElement::SpreadElement(_)) {
                 return Err(SmeltError::unsupported(

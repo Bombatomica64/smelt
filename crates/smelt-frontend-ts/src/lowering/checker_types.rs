@@ -853,7 +853,9 @@ impl ModuleBuilder<'_> {
     ///
     /// An array of such objects at a `T[]` is of the same kind when the
     /// signature takes a `T` itself as well (`put<T>(items: T[], x: T)`): the
-    /// call has one `T`, so its literals have one representation.
+    /// call has one `T`, so its literals have one representation. An array
+    /// handed whole to a `T` is not: `first<T extends readonly unknown[]>` is
+    /// given the array, and answers its objects as they are.
     fn literal_value_stands_alone(
         &mut self,
         argument: &ArgumentUse,
@@ -862,21 +864,22 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return false;
         };
+        let Some(held) = self.checker_record_type(argument.value_start, argument.value_end) else {
+            return false;
+        };
+        let item = match self.ctx.krate.types.get(held) {
+            Some(Type::List(item)) => Some(*item),
+            Some(Type::Tuple(items)) => items
+                .split_first()
+                .filter(|(first, rest)| rest.iter().all(|item| item == *first))
+                .map(|(first, _)| *first),
+            _ => None,
+        };
+        let record = item.unwrap_or(held);
         let one_value_type = self
-            .checker_record_type(argument.value_start, argument.value_end)
-            .map(|held| match self.ctx.krate.types.get(held) {
-                Some(Type::List(item)) => *item,
-                Some(Type::Tuple(items)) => match items.split_first() {
-                    Some((first, rest)) if rest.iter().all(|item| item == first) => *first,
-                    _ => held,
-                },
-                _ => held,
-            })
-            .is_some_and(|record| {
-                self.contextual_record_literal_fields(record)
-                    .is_some_and(|fields| fields.is_empty())
-                    || self.uniform_dictionary(record).is_some()
-            });
+            .contextual_record_literal_fields(record)
+            .is_some_and(|fields| fields.is_empty())
+            || self.uniform_dictionary(record).is_some();
         one_value_type
             && signatures.iter().all(|signature| {
                 let kind_at = |index| {
@@ -885,7 +888,7 @@ impl ModuleBuilder<'_> {
                         .map(|ty| &ty.kind)
                 };
                 let name = match kind_at(argument.index) {
-                    Some(TsTypeKind::TypeParameter { name, .. }) => name,
+                    Some(TsTypeKind::TypeParameter { name, .. }) if item.is_none() => name,
                     Some(TsTypeKind::Array { element, .. }) => {
                         let Some(TsTypeKind::TypeParameter { name, .. }) =
                             facts.types.get(*element).map(|ty| &ty.kind)

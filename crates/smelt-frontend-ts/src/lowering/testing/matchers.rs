@@ -2125,6 +2125,15 @@ impl ModuleBuilder<'_> {
         if is_record(actual_ty) && actual_ty == expected_ty {
             return (actual, expected);
         }
+        // A record beside a union of others is compared where the two meet, as
+        // any other pair of plain values is: neither needs an erased copy.
+        let is_union =
+            |ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_)));
+        if (is_record(actual_ty) && is_union(expected_ty))
+            || (is_union(actual_ty) && is_record(expected_ty))
+        {
+            return (actual, expected);
+        }
         let present = |value: smelt_hir::ExprId, slot: smelt_hir::TypeId, target: &mut Body| {
             let span = self.span(span.start, span.end);
             target.push_expr(Expr {

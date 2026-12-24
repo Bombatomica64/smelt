@@ -1050,7 +1050,7 @@ fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
-            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+            "::std::cell::RefCell<SmeltRecord805b206381579c73>",
         ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
         (

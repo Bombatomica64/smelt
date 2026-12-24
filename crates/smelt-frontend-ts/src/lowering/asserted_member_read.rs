@@ -34,16 +34,17 @@
 //! A write through the assertion (`(value as { seen: boolean }).seen = true`)
 //! is a write of the erased value's own property, for the same reason.
 //!
-//! Only a receiver that is a plain read (a binding, a static member chain over
-//! one, or an element at a literal index, `values[0]`) is taken this way,
-//! because its type can be inspected by lowering it without duplicating any
-//! side effect; any other operand keeps the ordinary assertion path.
+//! A receiver that is a plain read (a binding, a static member chain over one,
+//! or an element at a literal index, `values[0]`) is taken this way, and so is
+//! any other the checker types as `any` or `unknown` (`(load() as User).name`);
+//! the rest keep the ordinary assertion path.
 
 use crate::lowering::assertion_views::{asserted_operand, is_plain_read};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use oxc::ast::ast::{Expression, StaticMemberExpression};
+use oxc::span::GetSpan as _;
 use smelt_hir::{Body, Expr, ExprKind, Literal, LocalDecl, Pattern, Stmt, Type, UnknownKind};
 
 use crate::SmeltError;
@@ -126,7 +127,10 @@ impl ModuleBuilder<'_> {
         member: &StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if member.optional || asserted_operand(&member.object).is_none() {
+        if member.optional
+            || !asserted_operand(&member.object)
+                .is_some_and(|(operand, _)| is_plain_read(peel(operand, Wrappers::Casts)))
+        {
             return Ok(None);
         }
         self.speculate(body, |this, body| {
@@ -179,7 +183,8 @@ impl ModuleBuilder<'_> {
         member: &StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::TypeId)>, SmeltError> {
-        self.speculate(body, |this, body| {
+        let span = self.span(member.span.start, member.span.end);
+        self.speculate_statements(span, body, |this, body| {
             let Some((receiver, target)) = this.asserted_erased_object(&member.object, body)?
             else {
                 return Ok(None);
@@ -196,11 +201,10 @@ impl ModuleBuilder<'_> {
             // not a new erasure: compared against, and the receiver is already erased
             let unknown_ty = this.unknown_type(NotNewErasure::ErasedUpstream);
             if Self::expr_ty(body, receiver) != unknown_ty {
-                // A plain read has no effect, so the probe is dropped and the
-                // ordinary assertion path lowers the operand itself.
+                // The probe is dropped with what it lowered, and the ordinary
+                // assertion path lowers the operand itself.
                 return Ok(None);
             }
-            let span = this.span(member.span.start, member.span.end);
             let place = body.push_expr(Expr {
                 kind: if member.optional {
                     ExprKind::OptionalField { receiver, field }
@@ -225,7 +229,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::TypeId)>, SmeltError> {
         if let Some((operand, annotation)) = asserted_operand(object) {
             let read = peel(operand, Wrappers::Casts);
-            if !is_plain_read(read) {
+            // Any other operand is lowered only to find its type, so it has to be
+            // one the source knows nothing of.
+            let operand_span = read.span();
+            if !is_plain_read(read)
+                && !self.checker_types_as_erased(operand_span.start, operand_span.end)
+            {
                 return Ok(None);
             }
             let Ok(target) = self.ts_type_to_hir(annotation) else {
@@ -359,14 +368,18 @@ impl ModuleBuilder<'_> {
         if read == asked || self.admits_absent(item) {
             return found;
         }
-        // The receiver is evaluated whatever the member is.
-        if !matches!(
-            body.expr_at(receiver).map(|place| &place.kind),
-            Some(ExprKind::Local(_) | ExprKind::Field { .. })
-        ) {
-            self.push_stmt_to_sink(body, Stmt::Expr(receiver));
-        }
-        self.read_once(read, body);
+        // Both statements stay with the search, which `go && ..` may skip.
+        let block = body.push_block(span);
+        self.with_stmt_block(block, |this| {
+            // The receiver is evaluated first, whatever the member is.
+            if !matches!(
+                body.expr_at(receiver).map(|place| &place.kind),
+                Some(ExprKind::Local(_) | ExprKind::Field { .. })
+            ) {
+                this.push_stmt_to_sink(body, Stmt::Expr(receiver));
+            }
+            this.read_once(read, body);
+        });
         let cond = body.push_expr(Expr {
             kind: ExprKind::UnknownIs {
                 value: read,
@@ -385,7 +398,7 @@ impl ModuleBuilder<'_> {
             ty: missing_ty,
             span,
         });
-        body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
                 then_expr: missing,
@@ -393,13 +406,14 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span,
-        })
+        });
+        Self::block_value(block, answer, span, body)
     }
 
     /// Evaluate `read` into a local of its own, which every use of `read` then
     /// reads: a member may be an accessor, which runs once where the source
     /// reads it once.
-    fn read_once(&mut self, read: smelt_hir::ExprId, body: &mut Body) {
+    pub(in crate::lowering) fn read_once(&mut self, read: smelt_hir::ExprId, body: &mut Body) {
         let Some(source) = body.expr_at(read).cloned() else {
             return;
         };
