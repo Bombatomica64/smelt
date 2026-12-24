@@ -11,7 +11,7 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Expression, TSType, TSTypeName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
-use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Type, UnaryOp, UnknownKind};
+use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind};
 
 impl ModuleBuilder<'_> {
     /// Return whether a source constructor name resolves to a modeled TypeScript stdlib class.
@@ -78,12 +78,7 @@ impl ModuleBuilder<'_> {
                     Expression::Identifier(object) if self.names_import_value(object.name.as_str())
                 ))
         {
-            let ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(false)),
-                ty,
-                span: self.span(span.start, span.end),
-            }));
+            return Ok(self.settled_test(value, false, span, body));
         }
         // A constructor read from a value (`pair.errorClass`) is only known at
         // run time, so the prototype-chain walk runs there too. So is a class
@@ -130,24 +125,7 @@ impl ModuleBuilder<'_> {
                     span: self.span(span.start, span.end),
                 }));
             };
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(result)),
-                ty,
-                span: self.span(span.start, span.end),
-            }));
-        }
-        // A `Future` is the Rust side of a `Promise`, so its static type settles
-        // `x instanceof Promise`.
-        if class_text == "Promise"
-            && !self.classes.contains("Promise")
-            && matches!(self.ctx.krate.types.get(value_ty), Some(Type::Future(_)))
-        {
-            let ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(true)),
-                ty,
-                span: self.span(span.start, span.end),
-            }));
+            return Ok(self.settled_test(value, result, span, body));
         }
         // An optional value can be absent, and `undefined instanceof Date` is `false`,
         // so only a value that is always present folds.
@@ -155,57 +133,26 @@ impl ModuleBuilder<'_> {
             && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Optional(..)))
             && self.expression_is_known_date_value(value, body)
         {
-            let ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(true)),
-                ty,
-                span: self.span(span.start, span.end),
-            }));
+            return Ok(self.settled_test(value, true, span, body));
         }
-        // `Date` and `RegExp` both erase to marker-bearing objects
-        // (`__smelt_date` / `__smelt_regexp`), so an ERASED operand's identity is
-        // recoverable at runtime and must not be folded away — `instance_of_expr`
-        // emits the marker probe. Folding `RegExp` unconditionally is what made
-        // es-toolkit `cloneDeepWithImpl` skip its `valueToClone instanceof RegExp`
-        // branch for an `unknown`-typed regex and fall through to the generic
-        // `Object.create(getPrototypeOf(x))` path, losing `source` and `flags`.
-        // Concrete operands still fold: their storage carries no marker.
-        //
-        // RegExp exempts only the fully erased types, NOT `Union`/`Optional` as
-        // Date does. A concrete union stores a tagged enum (`SmeltUnion*`), and
-        // routing one into the marker probe emits a `SmeltUnknown` match against
-        // that enum — which is what broke `truncate.rs`, where the receiver is an
-        // `Optional<Union>` separator. Date's wider set is left exactly as it was.
-        let regexp_target =
-            Self::is_ts_stdlib_class_name(class_text, smelt_stdlib::StdlibClass::RegExp);
-        let date_target =
-            Self::is_ts_stdlib_class_name(class_text, smelt_stdlib::StdlibClass::Date);
-        let operand_keeps_marker_identity = (date_target
-            && matches!(
-                self.ctx.krate.types.get(value_ty),
-                Some(
-                    Type::Unknown
-                        | Type::TypeParam { .. }
-                        | Type::Mapped(_)
-                        | Type::Union(_)
-                        | Type::Optional(..)
-                )
-            ))
-            || (regexp_target
-                && matches!(
-                    self.ctx.krate.types.get(value_ty),
-                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-                ));
+        // `Date` and `RegExp` are typed classes, and an erased one keeps a marker,
+        // so `instance_of_expr` answers for any operand that may hold one. An
+        // operand that cannot (a `number`, a list) settles the answer here.
+        let may_hold_class_value = matches!(
+            self.ctx.krate.types.get(value_ty),
+            Some(
+                Type::Unknown
+                    | Type::TypeParam { .. }
+                    | Type::Mapped(_)
+                    | Type::Union(_)
+                    | Type::Optional(..)
+            )
+        );
         if Self::instanceof_fold_false_builtin_target(class_text)
-            && !operand_keeps_marker_identity
+            && !may_hold_class_value
             && !self.instanceof_concrete_class(value_ty)
         {
-            let ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(false)),
-                ty,
-                span: self.span(span.start, span.end),
-            }));
+            return Ok(self.settled_test(value, false, span, body));
         }
         let builtin_target = Self::instanceof_builtin_target(class_text);
         if !self.instanceof_supported_left_operand(value_ty) {
@@ -311,6 +258,42 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The answer of a test of `value` that its type settles. JavaScript still
+    /// evaluates `value`: `next() instanceof Array` calls `next`.
+    pub(in crate::lowering) fn settled_test(
+        &mut self,
+        value: smelt_hir::ExprId,
+        answer: bool,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        let at = self.span(span.start, span.end);
+        let literal = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Bool(answer)),
+            ty,
+            span: at,
+        });
+        if Self::only_reads(value, body) {
+            return literal;
+        }
+        self.evaluated_in_place(body, at, [Stmt::Expr(value)], literal)
+    }
+
+    /// Whether `value` is a plain read of a variable, narrowed or not, or of
+    /// fields from one.
+    fn only_reads(value: smelt_hir::ExprId, body: &Body) -> bool {
+        match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(ExprKind::Local(_) | ExprKind::Literal(_) | ExprKind::GlobalGet { .. }) => true,
+            Some(
+                ExprKind::Field { receiver: base, .. }
+                | ExprKind::TypeAssert { value: base }
+                | ExprKind::UnknownCast { value: base, .. },
+            ) => Self::only_reads(*base, body),
+            _ => false,
+        }
+    }
+
     /// Return true when an expression is a built-in constructor target.
     ///
     /// Any class with a host-object registry marker is a valid target: the marker
@@ -371,10 +354,8 @@ impl ModuleBuilder<'_> {
     /// marker object (`{ __smelt_map: [...] }` / `{ __smelt_set: [...] }`), so
     /// `value instanceof Map`/`instanceof Set` resolves through that marker in
     /// `instance_of_expr` rather than folding to a constant `false`. For `Date`
-    /// and `RegExp` the `false` fold applies only to a concrete operand, whose
-    /// storage carries no marker; an erased operand keeps its marker and is
-    /// probed at runtime (see `operand_keeps_marker_identity` in the
-    /// `instanceof` lowering).
+    /// and `RegExp` the `false` fold applies only to an operand that can hold no
+    /// class value (see `may_hold_class_value` in the `instanceof` lowering).
     pub(super) fn instanceof_fold_false_builtin_target(target: &str) -> bool {
         matches!(
             smelt_stdlib::typescript_stdlib_class(target),
