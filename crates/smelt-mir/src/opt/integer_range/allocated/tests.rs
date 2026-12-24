@@ -55,12 +55,12 @@ fn equalities_answer_the_shared_cases() {
         let paths = case["join"]
             .as_array()
             .map_or_else(|| std::slice::from_ref(case), Vec::as_slice);
-        let ends: Option<Vec<Equal>> = paths.iter().map(|each| walk(each, &mut names)).collect();
+        let walked: Option<Vec<Equal>> = paths.iter().map(|each| walk(each, &mut names)).collect();
         let query = &case["query"];
         let asked = [&query[0], &query[1]]
             .map(|name| name.as_str().and_then(|known| names.get(known)).copied());
         let (Some(ends), [Some(left), Some(right)], true) =
-            (ends, asked, query[2].as_i64() == Some(0))
+            (walked, asked, query[2].as_i64() == Some(0))
         else {
             continue;
         };
