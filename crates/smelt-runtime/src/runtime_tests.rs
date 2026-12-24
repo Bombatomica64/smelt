@@ -1178,9 +1178,9 @@ mod regexp_family {
     #[test]
     fn a_global_regexp_matches_every_occurrence() {
         let regexp = SmeltRegExp::new("a".to_owned(), "g".to_owned());
-        assert_eq!(regexp.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonono", "`g` replaces all");
+        assert_eq!(regexp.replace_string(JsString::from("banana"), JsString::from("o")), "bonono", "`g` replaces all");
         let once = SmeltRegExp::new("a".to_owned(), String::new());
-        assert_eq!(once.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonana", "without `g` only the first");
+        assert_eq!(once.replace_string(JsString::from("banana"), JsString::from("o")), "bonana", "without `g` only the first");
     }
 
     /// Case folding is the `i` flag's job.
@@ -1199,8 +1199,8 @@ mod regexp_family {
         let dot = SmeltRegExp::new("^.$", "");
         assert!(!dot.test(JsString::from("😀")), "without `u`, `.` is one code unit");
         assert!(SmeltRegExp::new("^.$", "u").test(JsString::from("😀")), "with `u`, `.` is a code point");
-        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(JsString::from("a😀b😀"), JsString::from("[$&]"), false), "a[😀]b[😀]", "an astral literal matches its halves");
-        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, JsString::from("#"), false);
+        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(JsString::from("a😀b😀"), JsString::from("[$&]")), "a[😀]b[😀]", "an astral literal matches its halves");
+        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, JsString::from("#"));
         assert_eq!(cut.units(), &[u16::from(b'#'), 0xDE00, u16::from(b'x')], "replacing one unit leaves the lone low half");
         assert_eq!(SmeltRegExp::new("x", "").search_index(&emoji), Some(2), "a search answers a code unit index");
         let lone = JsString::from_units(&[0xD83D, u16::from(b'a')]);
@@ -1976,6 +1976,32 @@ mod live_view_family {
         { let mut slot = numbers.entry_or_insert(JsString::from("x"), || 0.0); let current = *slot; *slot = current + 1.0; }
         assert_eq!(record.0.borrow().x, 9.0, "the fused read-modify-write reaches the record");
         assert!(object(&[("x", SmeltUnknown::Number(1.0))]).smelt_typed_view(|_| 0.0, |number: &f64| SmeltUnknown::Number(*number)).is_none(), "a plain object is its own store");
+    }
+
+    /// A typed dictionary view of an object that keeps another type's value:
+    /// the value is no entry of the view's type, and a reader that carries the
+    /// entries away gets it as it is.
+    #[test]
+    fn a_typed_dictionary_view_carries_another_types_value() {
+        let record = point(1.0, "a");
+        view(&record).insert("x", text("s"));
+        let numbers = |fits: bool| {
+            let seen: SmeltRecord<JsString, f64> = view(&record)
+                .smelt_typed_view(|value| match value { SmeltUnknown::Number(number) => number, _ => 0.0 }, |number| SmeltUnknown::Number(*number))
+                .expect("a view of a record gives a typed view of it");
+            if fits { seen.smelt_admitting(|value| matches!(value, SmeltUnknown::Number(_))) } else { seen }
+        };
+        for dictionary in [numbers(true), numbers(false)] {
+            let kept = dictionary.store.live_kept().expect("the object keeps a value");
+            assert_eq!(kept.iter().find(|(key, _)| key.eq_str("x")).map(|(_, seen)| seen.clone()), Some(Err(text("s"))));
+            let carried = dictionary.smelt_carried().collect::<Vec<_>>();
+            assert_eq!(carried.len(), 2, "every entry is carried");
+            assert!(carried.iter().any(|(_, seen)| *seen == Err(text("s"))));
+            assert_eq!(dictionary.keys().len(), 2, "keys read no value");
+        }
+        view(&record).insert("x", SmeltUnknown::Number(4.0));
+        assert_eq!(numbers(true).get(&JsString::from("x")), Some(4.0), "a number is the record's again");
+        assert!(numbers(true).store.live_kept().is_none());
     }
 
     /// Property names that share storage (one literal is a slice of another)

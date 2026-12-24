@@ -712,6 +712,60 @@ impl ModuleBuilder<'_> {
         self.static_member_with_absent_fallback(member, body, false, true, false)
     }
 
+    /// `member` as the length of the function its `receiver` holds
+    /// (ECMA-262 `FunctionLength`), or `None` when that is no function.
+    ///
+    /// A value of a callable interface (`{ (a: string): string; label: string }`)
+    /// is read as the function it calls, unless the interface declares a `length`
+    /// of its own. `f?.length` on an absent `f` is `undefined`.
+    fn function_length_read(
+        &mut self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        receiver: smelt_hir::ExprId,
+        access_receiver_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let function_ty = match self.ctx.krate.types.get(access_receiver_ty)? {
+            Type::Function(_) => access_receiver_ty,
+            Type::Class { name, .. } => {
+                let declares_length = self.find_interface(*name)?.fields.iter().any(|field| {
+                    self.ctx.krate.symbols.get(field.name) == Some(member.property.name.as_str())
+                });
+                if declares_length || !self.type_is_callable_interface(access_receiver_ty) {
+                    return None;
+                }
+                self.function_member_type(access_receiver_ty)?
+            }
+            _ => return None,
+        };
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let operand = if receiver_ty == function_ty {
+            receiver
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: receiver },
+                ty: function_ty,
+                span: self.span(member.object.span().start, member.object.span().end),
+            })
+        };
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        let length = body.push_expr(Expr {
+            kind: ExprKind::Len { operand },
+            ty,
+            span: self.span(member.span.start, member.span.end),
+        });
+        let may_be_absent = member.optional
+            && matches!(
+                self.ctx.krate.types.get(receiver_ty),
+                Some(Type::Optional(..))
+            );
+        Some(if may_be_absent {
+            self.wrap_optional_receiver_method(receiver, length, member.span, body)
+        } else {
+            length
+        })
+    }
+
     /// Shared static-member lowering; `absent_list_field_is_undefined` gates
     /// the JS absent-property-read-yields-`undefined` rule for list receivers,
     /// `reject_unmodeled_function_field` gates the function-receiver
@@ -740,6 +794,14 @@ impl ModuleBuilder<'_> {
             })?
         {
             return Ok(selected);
+        }
+        if let Some(expr) = self.super_member_read(
+            &member.object,
+            member.property.name.as_str(),
+            member.span,
+            body,
+        )? {
+            return Ok(expr);
         }
         if let Some(expr) = self.global_alias_member_read(member, body)? {
             return Ok(expr);
@@ -958,23 +1020,10 @@ impl ModuleBuilder<'_> {
             }));
         }
         if member.property.name == "length"
-            && matches!(
-                self.ctx.krate.types.get(access_receiver_ty),
-                Some(Type::Function(_))
-            )
+            && let Some(length) =
+                self.function_length_read(member, receiver, access_receiver_ty, body)
         {
-            if optional_access {
-                return Err(SmeltError::unsupported(
-                    self.span(member.span.start, member.span.end),
-                    "optional function length access is not lowered yet",
-                ));
-            }
-            let ty = self.ctx.krate.types.intern(Type::Float);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Len { operand: receiver },
-                ty,
-                span: self.span(member.span.start, member.span.end),
-            }));
+            return Ok(length);
         }
         // `Function.prototype.name`: the name fixed when the function value was
         // created (`ClosureExpr::name`), a string on every function.
@@ -1093,11 +1142,16 @@ impl ModuleBuilder<'_> {
         };
         if optional_access {
             let ty = self.optional_chain_result_type(field_ty);
-            return Ok(body.push_expr(Expr {
+            let read = body.push_expr(Expr {
                 kind: ExprKind::OptionalField { receiver, field },
                 ty,
                 span: self.span(member.span.start, member.span.end),
-            }));
+            });
+            return Ok(if is_assignment_target {
+                read
+            } else {
+                self.record_lookup(read, body)
+            });
         }
         let ty = field_ty;
         let read = body.push_expr(Expr {
@@ -1919,6 +1973,11 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::ComputedMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some((name, false)) = self.resolve_static_computed_key_name_expr(&member.expression)
+            && let Some(expr) = self.super_member_read(&member.object, &name, member.span, body)?
+        {
+            return Ok(expr);
+        }
         if let Some(expr) = self.dynamic_math_member_expression(member, body) {
             return Ok(expr);
         }

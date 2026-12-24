@@ -626,6 +626,10 @@ impl FunctionEmitter<'_> {
                 ),
                 self.type_id(Type::Unknown)?,
             ),
+            Rvalue::GlobalPattern { method, pattern } => (
+                RenderedCall::propagating(self.global_pattern_expr(*method, pattern)?),
+                self.operand_ty(pattern)?,
+            ),
             Rvalue::ObjectIntegrityGuard {
                 object,
                 op: change,

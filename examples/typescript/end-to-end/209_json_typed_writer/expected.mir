@@ -243,7 +243,7 @@ fn main (FuncId(5)) -> None
     %53 = copy %51 < move %52
     switch move %53 ? bb7 : bb9
   bb7:
-    %7 = copy %5[copy %51]
+    %7 = copy %5[copy %51]!inb
     %54 = len copy %6
     %55 = "n" + move %54
     %56 = {"name": move %55, "weight": move %7}

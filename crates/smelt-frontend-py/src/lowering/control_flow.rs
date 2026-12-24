@@ -352,7 +352,8 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let target = self.expression(&aug.target, body)?;
+        let place = self.expression(&aug.target, body)?;
+        let target = self.place_read(place, body)?;
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
@@ -398,14 +399,9 @@ impl ModuleBuilder<'_> {
             );
             return Ok(());
         }
-        let target = Self::subscript_store_target(target, body);
-        body.push_stmt_to_block(
-            block,
-            HirStmt::Assign {
-                target,
-                value: compound,
-            },
-        );
+        let stored = Self::subscript_store_target(place, body);
+        let value = self.stored_in(compound, stored, body);
+        body.push_stmt_to_block(block, HirStmt::Assign { target: stored, value });
         Ok(())
     }
 
@@ -534,8 +530,9 @@ impl ModuleBuilder<'_> {
         }
         let iter = self.for_iterable(raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
+        let span_of_iter = self.span(for_stmt.iter.range());
         let item_ty = self
-            .iter_item_type(iter_ty)
+            .iter_item_type(iter_ty, span_of_iter)?
             .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
         // A loop variable a nested function or lambda reads is one variable
         // of the enclosing scope, assigned each iteration: the closure sees

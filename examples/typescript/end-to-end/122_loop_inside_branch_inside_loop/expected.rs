@@ -166,24 +166,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -311,21 +310,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -846,7 +839,7 @@ fn main() {
     i_1 = 0;
     len_1 = row.len();
     while i_1 < len_1 {
-    _smelt_tmp_23 = JsString::new() + &JsString::from(smelt_number_to_string(row.get(i_1).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_23 = JsString::new() + &JsString::from(smelt_number_to_string(row[i_1]));
     _smelt_tmp_24 = { let smelt_push_item = _smelt_tmp_23; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
     i_1 = i_1 + 1;
     }
@@ -904,13 +897,13 @@ fn main() {
     _smelt_tmp_50 = { let smelt_push_item = JsString::from("last"); seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     } else {
     }
-    _smelt_tmp_51 = Into::<SmeltList<_>>::into(rows.get(j_1).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
+    _smelt_tmp_51 = Into::<SmeltList<_>>::into(rows[j_1].clone());
     _smelt_tmp_52 = 0;
     loop {
     _smelt_tmp_53 = _smelt_tmp_51.len();
     _smelt_tmp_54 = _smelt_tmp_52 < _smelt_tmp_53;
     if !(_smelt_tmp_54) { break; }
-    p = _smelt_tmp_51.borrow().get(_smelt_tmp_52).cloned().unwrap_or_else(|| JsString::new());
+    p = _smelt_tmp_51.borrow()[_smelt_tmp_52].clone();
     _smelt_tmp_55 = p == "*";
     if _smelt_tmp_55 {
     _smelt_tmp_56 = { let smelt_push_item = JsString::from("star"); seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };

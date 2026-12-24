@@ -6431,21 +6431,7 @@ version = "0.1.1"
 dependencies = [
  "serde",
  "smelt-hir",
- "smelt-optimization",
  "smelt-stdlib",
- "workspace-hack",
-]
-
-[[package]]
-name = "smelt-optimization"
-version = "0.1.1"
-dependencies = [
- "num-bigint 0.4.8",
- "num-integer",
- "num-rational",
- "num-traits",
- "serde",
- "serde_json",
  "workspace-hack",
 ]
 

@@ -29,7 +29,9 @@
 //! check ([`Rvalue::PropertyWriteCheck`]) comes last before the write. A `delete`
 //! of a member is an operation, and gets the edge as one.
 
-use smelt_hir::{OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner};
+use smelt_hir::{
+    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
+};
 
 use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
@@ -104,6 +106,40 @@ pub(in crate::lower) fn guard_erased_reads(
         })?;
     }
     Ok(())
+}
+
+/// The properties `operation` reads as an operation and not as a place, each
+/// with the value it reads it of: one (`o?.v`), or every one of a dictionary
+/// (`Object.values(d)`, `{ ...d }`).
+fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>)> {
+    match operation {
+        Some(Rvalue::OptionalField { receiver, field }) => {
+            vec![(receiver, PropertyKey::Field(*field))]
+        }
+        Some(
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            }
+            | Rvalue::DictGet {
+                dict: receiver,
+                key: index,
+                ..
+            },
+        ) => vec![(receiver, PropertyKey::of_index(index))],
+        Some(
+            Rvalue::DictProjection {
+                op: DictProjectionOp::Values | DictProjectionOp::Entries,
+                dict,
+            }
+            | Rvalue::DictCopy { dict }
+            | Rvalue::DictUpdate { other: dict, .. },
+        ) => vec![(dict, PropertyKey::Computed)],
+        Some(Rvalue::DictAssign { sources, .. }) => sources
+            .iter()
+            .map(|source| (source, PropertyKey::Computed))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// How a statement with a throwing read gets the unwind edge.
@@ -243,27 +279,15 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
     }
 
-    /// Whether `statement` reads such a property as an operation (`o?.v`).
+    /// Whether an operation of `statement` reads such a property.
     fn reads_stray(&self, statement: &Statement) -> bool {
-        let (object, key) = match statement.value() {
-            Some(Rvalue::OptionalField { receiver, field }) => {
-                (receiver, PropertyKey::Field(*field))
-            }
-            Some(
-                Rvalue::OptionalIndex {
-                    receiver, index, ..
-                }
-                | Rvalue::DictGet {
-                    dict: receiver,
-                    key: index,
-                    ..
-                },
-            ) => (receiver, PropertyKey::of_index(index)),
-            _ => return false,
-        };
-        object
-            .local()
-            .is_some_and(|local| self.may_be_stray(local, key))
+        operation_reads(statement.value())
+            .into_iter()
+            .any(|(object, key)| {
+                object
+                    .local()
+                    .is_some_and(|local| self.may_be_stray(local, key))
+            })
     }
 
     /// The member of an erased value `statement` writes, as the local that holds

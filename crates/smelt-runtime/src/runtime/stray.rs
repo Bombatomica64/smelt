@@ -142,6 +142,105 @@ fn smelt_stray_overlay(address: usize, entries: &mut Vec<(String, SmeltUnknown)>
 }
 // @smelt:item-end
 
+// A dictionary view (`SmeltLiveLink`) reads the same object: `Record<string,
+// number>` over a record whose `a` holds a string. A typed read of `a`, or of
+// every value, throws as the record's own does. What only passes the dictionary
+// on or prints it whole asks `live_kept`, and carries the string.
+// @smelt:item smelt_admitting when strays & live_views
+#[allow(dead_code)]
+impl<K, V> SmeltLiveLink<K, V> {
+    //~ Whether `value` is one of `V`'s: what `fits` says, else whether its
+    //~ conversion back is the same value.
+    fn admits(&self, value: &SmeltUnknown) -> bool {
+        if let Some(fits) = &self.fits { return fits(value); }
+        let back = (self.unwrap)(&(self.wrap)(value.clone()));
+        match value {
+            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_js_key(value),
+            _ => ::std::mem::discriminant(&back) == ::std::mem::discriminant(value),
+        }
+    }
+    //~ The object's entries, each with whether it keeps the value beside its
+    //~ fields; `None` when it keeps none.
+    fn kept_entries(&self) -> Option<Vec<(JsString, bool, SmeltUnknown)>> {
+        let extras = smelt_open_shape_read(self.object.smelt_live_address(), |shape| shape.extras.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>())?;
+        (!extras.is_empty()).then(|| smelt_live_entries(&self.object).into_iter().map(|(name, value)| { let kept = extras.contains(&name); (name, kept, value) }).collect())
+    }
+}
+#[allow(dead_code)]
+impl<K, V> SmeltStoreCell<K, V> {
+    //~ A copy of a view's link, which outlives the borrow of its slot: a
+    //~ conversion can run code that reads the store.
+    fn live_link(&self) -> Option<SmeltLiveLink<K, V>> {
+        self.live.borrow().as_ref().map(|link| SmeltLiveLink { object: ::std::rc::Rc::clone(&link.object), key: link.key, wrap: ::std::rc::Rc::clone(&link.wrap), unwrap: ::std::rc::Rc::clone(&link.unwrap), same: link.same, apply: link.apply, keeps: link.keeps, fits: link.fits.clone() })
+    }
+    //~ The entries of a view of an object that keeps values beside its fields,
+    //~ each value `V` does not have as it is. `None` for every other store,
+    //~ whose entries its own methods read.
+    fn live_kept(&self) -> Option<Vec<(K, Result<V, SmeltUnknown>)>> {
+        let link = self.live_link()?;
+        Some(link.kept_entries()?.into_iter().map(|(name, kept, value)| ((link.key)(name), if kept && !link.admits(&value) { Err(value) } else { Ok((link.wrap)(value)) })).collect())
+    }
+    //~ The same entries for a reader that carries them away: a value the object
+    //~ keeps beside its fields is not converted at all.
+    fn live_carried(&self) -> Option<Vec<(K, Result<V, SmeltUnknown>)>> {
+        let link = self.live_link()?;
+        Some(link.kept_entries()?.into_iter().map(|(name, kept, value)| ((link.key)(name), if kept { Err(value) } else { Ok((link.wrap)(value)) })).collect())
+    }
+    //~ Throw when a view's object keeps a value `V` does not have: every value
+    //~ is about to be read.
+    fn check_kept(&self) {
+        let Some(link) = self.live_link() else { return };
+        for (name, kept, value) in link.kept_entries().into_iter().flatten() {
+            if kept && !link.admits(&value) { smelt_stray_refuse(&name.to_string_lossy(), Some(&value)); }
+        }
+    }
+    //~ Throw when `value`, just read from the view's object as its property
+    //~ `name`, is kept there and `V` does not have it.
+    fn check_kept_at(&self, name: JsStr<'_>, value: &SmeltUnknown) {
+        let Some(link) = self.live_link() else { return };
+        let kept = smelt_open_shape_read(link.object.smelt_live_address(), |shape| shape.extras.iter().any(|(own, _)| own.as_js_str() == name)).unwrap_or(false);
+        if kept && !link.admits(value) { smelt_stray_refuse(&name.to_string_lossy(), Some(value)); }
+    }
+}
+#[allow(dead_code)]
+impl<K, V> SmeltRecord<K, V> {
+    //~ This dictionary, whose values are those `fits` admits.
+    fn smelt_admitting(self, fits: impl Fn(&SmeltUnknown) -> bool + 'static) -> Self {
+        if let Some(link) = self.store.live.borrow_mut().as_mut() { link.fits = Some(::std::rc::Rc::new(fits)); }
+        self
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: Clone> SmeltRecord<K, V> {
+    //~ The entries, for a reader that carries them to a place of another type:
+    //~ a value the object keeps beside its fields is handed over as it is.
+    fn smelt_carried(&self) -> ::std::vec::IntoIter<(K, Result<V, SmeltUnknown>)> {
+        self.store.live_carried().unwrap_or_else(|| self.iter().map(|(key, value)| (key, Ok(value))).collect()).into_iter()
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
+    //~ Throw when a view's object keeps a value `V` does not have for `key`,
+    //~ which is about to be read.
+    fn check_kept_key(&self, key: &K) {
+        if let Some((object, name)) = self.live_target(key) && let Some(value) = smelt_live_get(&object, name) { self.check_kept_at(name, &value); }
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> SmeltRecord<K, V> {
+    //~ Whether two dictionaries are equal when one of them keeps a value `V`
+    //~ does not have, which only another view that keeps it equals.
+    fn smelt_kept_eq(&self, other: &Self) -> Option<bool> {
+        let (left, right) = match (self.store.live_kept(), other.store.live_kept()) {
+            (Some(left), Some(right)) => (left, right),
+            (None, None) => return None,
+            _ => return Some(false),
+        };
+        Some(left.len() == right.len() && left.iter().all(|(key, value)| right.iter().any(|(found, held)| found == key && held == value)))
+    }
+}
+// @smelt:item-end
+
 // The copy `structuredClone` makes of an object holds what the object does.
 // @smelt:item smelt_stray_clone when strays & structured_clone_typed & structured_clone
 /// Give the object of `copy` what the one at `source` keeps beside its fields,
@@ -150,5 +249,29 @@ fn smelt_stray_clone(source: usize, copy: &::std::rc::Rc<dyn ::std::any::Any>) {
     let Some((order, extras, deleted)) = smelt_open_shape_read(source, |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return };
     let extras = extras.into_iter().map(|(key, value)| (key, smelt_structured_clone(value))).collect();
     smelt_stray_change(copy, Vec::new, |shape| { shape.order = order; shape.extras = extras; shape.deleted = deleted; });
+}
+// @smelt:item-end
+
+// @smelt:item smelt_stray_clone_view when strays & live_views & structured_clone_typed & structured_clone
+#[allow(dead_code)]
+impl<K, V> SmeltRecord<K, V> {
+    //~ The copy of a dictionary view whose object keeps values beside its
+    //~ fields: a view, of the same type, of a copy of that object. `None` for
+    //~ every other dictionary, which is copied entry by entry.
+    fn smelt_stray_clone_view(&self) -> Option<Self> {
+        let link = self.store.live_link()?;
+        let (mut entries, mut kept) = (Vec::new(), Vec::new());
+        for (name, beside, value) in link.kept_entries()? {
+            if beside { kept.push(name.clone()); }
+            entries.push((name, smelt_structured_clone(value)));
+        }
+        let order = entries.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        let (extras, fields) = entries.into_iter().partition::<Vec<_>, _>(|(name, _)| kept.contains(name));
+        let object = SmeltLiveDict { record: fields.into_iter().collect::<SmeltRecord<JsString, SmeltUnknown>>(), erase: ::std::rc::Rc::new(SmeltUnknown::clone) };
+        smelt_open_shape_write(&object, |shape| { shape.order = order; shape.extras = extras; });
+        let copy = Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
+        *copy.store.live.borrow_mut() = Some(SmeltLiveLink { object: ::std::rc::Rc::new(object), ..link });
+        Some(copy)
+    }
 }
 // @smelt:item-end
