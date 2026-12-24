@@ -141,8 +141,6 @@ struct Var {
     writers: Writers,
     /// Whether a closure assigns it, so a test of it proves nothing later.
     closure_written: bool,
-    /// Whether it is the parameter of a closure.
-    parameter: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
     /// For a closure, what calling it can do.
@@ -160,10 +158,6 @@ struct Frame {
     returns: bool,
     /// Whether this is a closure's body rather than a top-level function's.
     nested: bool,
-    /// How many blocks of the function enclose this place.
-    blocks: usize,
-    /// Whether the function has built a closure, which may read its parameters.
-    closed: bool,
     /// The number of variables that belong to enclosing functions.
     outer: usize,
     /// What the function does.
@@ -314,7 +308,6 @@ impl Renderer {
             ty,
             writers,
             closure_written: false,
-            parameter: false,
             narrowed: false,
             effects,
         });
@@ -420,7 +413,6 @@ impl Renderer {
         let result = render(self);
         let effects = self.frame.effects;
         self.frame = saved_frame;
-        self.frame.closed = true;
         for (var, saved) in self.vars.iter_mut().zip(saved_vars) {
             var.ty = saved.ty;
         }
@@ -740,9 +732,7 @@ impl Renderer {
     fn block(&mut self, statements: &[Stmt]) -> bool {
         let depth = self.vars.len();
         self.indent = self.indent.saturating_add(1);
-        self.frame.blocks = self.frame.blocks.saturating_add(1);
         let left = self.statements(statements);
-        self.frame.blocks = self.frame.blocks.saturating_sub(1);
         self.indent = self.indent.saturating_sub(1);
         self.vars.truncate(depth);
         left
@@ -803,12 +793,6 @@ impl Renderer {
                         Writers::Anyone => true,
                         Writers::Closures => *index < self.frame.outer,
                     }
-                    // See `crate::known::PARAMETER_IN_CELL` and
-                    // `PARAMETER_ASSIGNED_LATER`.
-                    && (!var.parameter
-                        || (*index >= self.frame.outer
-                            && self.frame.blocks == 0
-                            && !self.frame.closed))
             })
             .map(|(index, _)| index)
             .collect();
@@ -1170,9 +1154,6 @@ impl Renderer {
         let ((), effects) = self.nested(true, |renderer| {
             if let Some(argument) = &argument {
                 renderer.declare(argument, Ty::Num, Writers::Anyone, Effects::default());
-                if let Some(var) = renderer.vars.last_mut() {
-                    var.parameter = true;
-                }
             }
             renderer.function_body(body, result);
             renderer.vars.truncate(depth);

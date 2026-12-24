@@ -172,3 +172,44 @@ fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
         "`Plain` stores its one property",
     )
 }
+
+/// Behaviour, against Node: an erased object read at a type parameter is the one
+/// object the call's record is, with a property typed only `undefined` or `null`
+/// that holds a number, with a function nobody typed, and when it is a record of
+/// another type already.
+///
+/// Type preservation, on the same source: each record stores what it declares.
+#[test]
+fn a_record_from_any_at_a_type_parameter() -> TestResult {
+    let program = verified_program("record_from_any_at_a_type_parameter", &[])?;
+    for fields in [
+        "struct CutInner {\n    a: f64,\n    gone: Option<()>,\n}",
+        "struct EmptyInner {\n    a: f64,\n    gone: JsNull,\n}",
+        "struct PlainInner {\n    size: f64,\n}",
+    ] {
+        ensure(
+            program.contains(fields),
+            format!("the program lacks\n{fields}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `==` between an object that may be `null` and one
+/// that may be `undefined` holds when both are absent, `===` does not; two
+/// present ones are equal when they are one object. Classes, lists, functions,
+/// unions, maps and type parameters.
+///
+/// Type preservation, on the same source: no side is erased to be compared.
+#[test]
+fn loose_absent_objects() -> TestResult {
+    let program = verified_program("loose_absent_objects", &[])?;
+    for name in ["classes", "lists", "functions", "maps"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+            format!("`{name}` compares erased copies:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

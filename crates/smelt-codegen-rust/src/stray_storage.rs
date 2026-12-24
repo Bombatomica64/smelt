@@ -310,7 +310,7 @@ impl StrayPlan {
     /// declare, when an object of that source is seen at an untyped record.
     fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews, targets: &BTreeSet<u32>) {
         // Found when a view asks: most programs have none that does.
-        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::untyped_records(mir));
+        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
         for target in targets.iter().copied().map(Symbol) {
             for source in views.implementors(target) {
                 let Some(instance) = structural_views::view_instance(mir, *source, target) else {

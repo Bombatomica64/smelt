@@ -95,7 +95,9 @@ impl FunctionEmitter<'_> {
         from_ty: TypeId,
         from_env: &TypeSubstitution<'_>,
     ) -> Result<(&'static str, String), EmitError> {
-        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
+        let from_text = self
+            .without_erasure_records(|| self.rust_type(from_ty, false, from_env))?
+            .into_string();
         let Some(Type::Function(from)) = self.mir.types.get(from_ty) else {
             return Ok(("", String::new()));
         };
