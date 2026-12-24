@@ -386,45 +386,65 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::loose(format!("&mut {text}", text = text.tight())))
     }
 
-    /// The `&mut` argument at `index` of `args`, when another argument names the
-    /// same container (`merge(list, list)`). Two borrows of one local cannot
-    /// live together, and a container is a shared handle, so the callee gets
-    /// another handle on it and writes the caller's elements all the same.
-    /// `None` for every other argument, which
-    /// [`Self::mutable_reference_argument_expr`] renders.
-    pub(super) fn repeated_container_argument(
+    /// The `&mut` argument at `index` of `args`, when it must be a handle of its
+    /// own on the container it names.
+    ///
+    /// - Another argument names the same container (`merge(list, list)`,
+    ///   `merge(o.items, o.items)`): two borrows of one place cannot live
+    ///   together.
+    /// - The container is read through a cell, a closure's capture or a field of
+    ///   a shared object: the cell's guard gives no `&mut`, and one that lives
+    ///   as long as the call panics when the callee writes the same object.
+    ///
+    /// A container is a shared handle, so the callee writes the caller's
+    /// elements through another one all the same. `None` for every other
+    /// argument, which [`Self::mutable_reference_argument_expr`] renders.
+    pub(super) fn container_handle_argument(
         &self,
         args: &[Operand],
         index: usize,
         target: TypeId,
         callee_emission_scope: Option<&HashSet<Symbol>>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let named = |operand: &Operand| match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => Some(*local),
-            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
-        };
-        let Some(local) = args.get(index).and_then(named) else {
+        let Some(argument) = args.get(index) else {
             return Ok(None);
         };
-        let mentions = args.iter().filter(|arg| named(arg) == Some(local)).count();
-        let place = Place::Local(local);
-        let ty = self.place_ty(&place)?;
+        let Some(place) = Self::named_place(argument) else {
+            return Ok(None);
+        };
+        let in_cell = self.operand_reads_through_ref_cell(argument);
+        let mentions = args
+            .iter()
+            .filter(|arg| Self::named_place(arg) == Some(place))
+            .count();
+        let ty = self.place_ty(place)?;
         let shared = matches!(
             self.mir.types.get(ty),
             Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _))
-        ) && !self.local_is_vec_list(local);
-        if mentions < 2
+        ) && !matches!(place, Place::Local(local) if self.local_is_vec_list(*local));
+        if (mentions < 2 && !in_cell)
             || !shared
             || ty != target
             || !self.argument_renders_alike_across_call(ty, target, callee_emission_scope)?
         {
             return Ok(None);
         }
-        let handle = self.place_expr(&place)?.cloned_value();
-        Ok(Some(RustExpr::loose(format!(
-            "&mut {handle}",
-            handle = handle.tight()
-        ))))
+        let handle = self.place_expr(place)?.cloned_value();
+        Ok(Some(RustExpr::loose(if in_cell {
+            format!("&mut {{ {handle} }}", handle = handle.as_str())
+        } else {
+            format!("&mut {handle}", handle = handle.tight())
+        })))
+    }
+
+    /// The local or field `operand` names.
+    fn named_place(operand: &Operand) -> Option<&Place> {
+        match operand {
+            Operand::Copy(place) | Operand::Move(place) => {
+                matches!(place, Place::Local(_) | Place::Field { .. }).then_some(place)
+            }
+            Operand::Const(_) => None,
+        }
     }
 
     /// Whether a list of type `arg_ty` reaches a `&mut` parameter of type

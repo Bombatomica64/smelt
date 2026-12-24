@@ -290,7 +290,7 @@ impl FunctionEmitter<'_> {
                     match zero_defaulted {
                         Some(value) => Ok(RustExpr::loose(format!("&mut ({})", value.delimited()))),
                         None => self
-                            .repeated_container_argument(args, index, target_ty, None)?
+                            .container_handle_argument(args, index, target_ty, None)?
                             .map_or_else(
                                 || self.mutable_reference_argument_expr(arg, target_ty, None),
                                 Ok,

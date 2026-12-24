@@ -127,7 +127,7 @@ impl FunctionEmitter<'_> {
                         // its borrow guard across the call, so it goes through a
                         // temporary at the caller's own list type instead.
                         if let Some(handle) =
-                            self.repeated_container_argument(args, index, place_ty, None)?
+                            self.container_handle_argument(args, index, place_ty, None)?
                         {
                             rendered_args.push(handle.into_string());
                         } else if let Some(borrow) = access.mut_borrow {

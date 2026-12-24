@@ -70,7 +70,8 @@ function seen(a: { v: number }, b: { v: number }): string {
 const first = { v: 1 };
 const second = first;
 console.log(seen(first, second), first.v, second.v);
-const holder = { p: { v: 1 }, xs: [1], d: { x: 1 } as Record<string, number> };
+interface Holder { p: { v: number }; xs: number[]; d: Record<string, number> }
+const holder: Holder = { p: { v: 1 }, xs: [1], d: { x: 1 } };
 console.log(seen(holder.p, holder.p), holder.p.v);
 console.log(lists(holder.xs, holder.xs), holder.xs.join());
 console.log(dicts(holder.d, holder.d), holder.d["x"]);
@@ -94,3 +95,52 @@ function three(a: number[], b: number[], c: number[]): string {
   return b.join();
 }
 console.log(three(few, few, few), few.length);
+
+// The object itself beside one of its fields, both ways round.
+interface Owner { d: Record<string, number>; xs: number[]; inner: { ys: number[] } }
+function whole(o: Owner, d: Record<string, number>): string { d["x"] = 4; o.d["x"] += 1; o.xs = [9]; return `${d["x"]}`; }
+function part(d: Record<string, number>, o: Owner): string { o.d["x"] += 1; d["x"] += 1; return `${o.d["x"]}`; }
+const owner: Owner = { d: { x: 1 }, xs: [1], inner: { ys: [1] } };
+console.log(whole(owner, owner.d), owner.d["x"], owner.xs.join());
+console.log(part(owner.d, owner), owner.d["x"]);
+console.log(lists(owner.inner.ys, owner.inner.ys), owner.inner.ys.join());
+
+// A method that is handed two fields of its own object and writes a third.
+class Store {
+  xs: number[] = [1];
+  n = 0;
+  fill(to: number[], from: number[]): string {
+    to.push(5);
+    from[0] += 1;
+    this.n = to.length;
+    this.xs.push(6);
+    return to.join();
+  }
+  run(): string { return this.fill(this.xs, this.xs); }
+}
+const store = new Store();
+console.log(store.run(), store.xs.join(), store.n);
+console.log(lists(store.xs, store.xs), store.xs.join());
+
+// A closure hands on the container it captures, once and twice.
+function calledTwice(name: string, f: () => string): void { console.log(name, f(), f()); }
+function grow(a: number[]): string { a.push(a.length); return a.join(); }
+function mark(d: Record<string, number>): string { d["n"] = (d["n"] ?? 0) + 1; return JSON.stringify(d); }
+const kept: number[] = [];
+calledTwice("grow", () => grow(kept));
+calledTwice("both", () => lists(kept, kept));
+const marks: Record<string, number> = {};
+calledTwice("mark", () => mark(marks));
+let replaced: number[] = [7];
+calledTwice("replaced", () => grow(replaced));
+replaced = [8];
+calledTwice("replaced", () => grow(replaced));
+console.log(kept.join(), marks["n"], replaced.join());
+
+// The callee replaces the variable, and the field, the container came from.
+let slot: number[] = [1];
+const swapSlot = (a: number[]): string => { slot = [9]; a.push(2); return a.join(); };
+console.log(swapSlot(slot), slot.join());
+const box: Owner = { d: {}, xs: [1], inner: { ys: [] } };
+function swapField(a: number[]): string { box.xs = [9]; a.push(2); return a.join(); }
+console.log(swapField(box.xs), box.xs.join());
