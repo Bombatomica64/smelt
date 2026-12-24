@@ -16,6 +16,8 @@ class Holder<T extends GA | GB> {
   private held: T;
   constructor(held: T) { this.held = held; }
   size(): number { return this.held.size; }
+  kind(): string { return this.held.kind; }
+  grow(): number { this.held.size += 1; return this.held.size; }
 }
 const a: GA = { kind: "a", size: 4 };
 const b: GB = { kind: "b", size: 5, label: "l" };
@@ -23,6 +25,8 @@ const either: GA | GB = Math.random() < 2 ? b : a;
 console.log(size(a), size(b), size(either), length({ on: true, length: 6 }), length({ on: false, length: 7, why: "w" }));
 console.log(boxed(new Box(8)), boxed(new Crate(9, 1)), destructured(b), chained(a), text({ size: "XL" }), text({ size: "S", n: 1 }));
 console.log(grow(a) === a, a.size, all([a, b]), new Holder(b).size());
+const held = new Holder(b);
+console.log(held.kind(), held.grow(), b.size);
 // Constraints of collections keep counting.
 function count<T extends string | number[]>(s: T): number { return s.length; }
 function entries<T extends Map<string, number> | Set<string>>(s: T): number { return s.size; }

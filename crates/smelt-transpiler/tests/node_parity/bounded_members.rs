@@ -1,4 +1,5 @@
-//! `size` and `length` read off a value of a bounded type parameter.
+//! `size` and `length` that are properties, not counts: read off a value of a
+//! bounded type parameter, and by a class off itself.
 
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
@@ -27,4 +28,17 @@ fn a_union_of_objects_answers_its_property() -> TestResult {
 #[test]
 fn a_mixed_constraint_answers_by_value() -> TestResult {
     verified_program("bounded_member_read_mixed", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a class body reads and writes its own `length`, in a
+/// class at the top, one declared further down, a local one and a generic one.
+///
+/// Type preservation: the property is a field of the struct.
+#[test]
+fn a_class_reads_its_own_length() -> TestResult {
+    let generated = verified_program("own_length_member", &[])?;
+    ensure(
+        generated.contains("length: f64,") && !generated.contains("length: SmeltUnknown"),
+        format!("the property is not a typed field:\n{generated}"),
+    )
 }
