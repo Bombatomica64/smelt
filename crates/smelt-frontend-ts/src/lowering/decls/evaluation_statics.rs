@@ -194,6 +194,14 @@ impl ModuleBuilder<'_> {
     /// arms would each need a frame built only on the arm taken, so such a
     /// class keeps program-wide statics unless its members capture locals,
     /// as before.
+    ///
+    /// `enclosing` is the body `class` is declared in, if any. A captured
+    /// binding the checker's type cannot be spelled for (`any`, an object
+    /// literal type) is captured at the type it has there.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the frame is built from the class, its names, its base and the body it is declared in"
+    )]
     pub(in crate::lowering) fn begin_evaluation_statics(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
@@ -202,6 +210,7 @@ impl ModuleBuilder<'_> {
         class_name: smelt_hir::Symbol,
         type_params: &[smelt_hir::TypeParamDef],
         base: Option<EvaluationStatics>,
+        enclosing: Option<&Body>,
     ) -> Option<EvaluationStatics> {
         let reevaluated = self.class_reevaluated(class);
         let capture_uses = if reevaluated {
@@ -249,7 +258,10 @@ impl ModuleBuilder<'_> {
         let depth_for_captures = base.as_ref().map_or(0, |base| base.depth + 1);
         let mut captures = Vec::new();
         for (name, (start, end)) in capture_uses {
-            let Some(ty) = self.checker_binding_type(start, end) else {
+            let Some(ty) = self
+                .checker_binding_type(start, end)
+                .or_else(|| self.bound_type(&name, enclosing))
+            else {
                 continue;
             };
             let field = self.intern_synthesized_name(&level_name(
@@ -295,6 +307,14 @@ impl ModuleBuilder<'_> {
             .insert(class_name, evaluation.clone());
         self.ctx.evaluation_frames.insert(frame, class_name);
         Some(evaluation)
+    }
+
+    /// The type of the binding `name` of `enclosing`, wherever it lives.
+    fn bound_type(&self, name: &str, enclosing: Option<&Body>) -> Option<smelt_hir::TypeId> {
+        if let Some(alias) = self.scope.alias(name) {
+            return Some(alias.ty);
+        }
+        Self::local_ty_checked(enclosing?, self.scope.lookup(name)?)
     }
 
     /// Whether control may reach `class` more than once: it is declared in a

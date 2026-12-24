@@ -1,5 +1,6 @@
 //! List Mutation emission helpers.
 
+use super::dict_entry_update::EntryBase;
 use super::list_ordering::PySortTarget;
 use super::*;
 use crate::runtime_demand::Need;
@@ -60,8 +61,7 @@ impl FunctionEmitter<'_> {
         };
         let entry_key_ty = *key_ty;
         let entry_ty = *value_ty;
-        let base_text = self.local_mut_value(*base)?;
-        let key_text = if self.mir.types.get(entry_key_ty).is_some_and(Type::is_text) {
+        let entry_key = if self.mir.types.get(entry_key_ty).is_some_and(Type::is_text) {
             let source_key = self.operand_ty(index.as_ref())?;
             let index_text = self.operand_expr(index.as_ref())?;
             self.property_key_to_string_expr(&index_text, source_key)?
@@ -73,6 +73,11 @@ impl FunctionEmitter<'_> {
             None => self.default_value(entry_ty)?,
         };
         let item_text = self.value_at_type(item, *item_ty)?;
+        let EntryBase {
+            bindings,
+            dict: base_text,
+            key: key_text,
+        } = self.entry_base(*base, entry_key)?;
         let result = if returns_length {
             "smelt_slot.len() as f64"
         } else {
@@ -120,7 +125,7 @@ impl FunctionEmitter<'_> {
         // before `{result}` reads the length back through the slot.
         let push_text = list_write_expr(&RustExpr::path("smelt_slot"));
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_push_item = {item_text}; let smelt_slot = {accessor}; {push_text}.push(smelt_push_item); {result} }}",
+            "{{ let smelt_push_item = {item_text}; {bindings}let smelt_slot = {accessor}; {push_text}.push(smelt_push_item); {result} }}",
             item_text = item_text.delimited(),
             push_text = push_text.tight()
         )))

@@ -50,6 +50,7 @@ mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod random_program_faults;
 mod record_key_spelling;
 mod refused_writes;
 mod regexp_patterns;

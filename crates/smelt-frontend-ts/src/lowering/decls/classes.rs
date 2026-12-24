@@ -167,7 +167,17 @@ impl ModuleBuilder<'_> {
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
-        self.class_declaration_named(class, None)
+        self.class_declaration_named(class, None, None)
+    }
+
+    /// [`Self::class_declaration`] for a class declared in `body`, whose
+    /// bindings its members may capture.
+    pub(in crate::lowering) fn class_declaration_in(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &Body,
+    ) -> Result<smelt_hir::ItemId, SmeltError> {
+        self.class_declaration_named(class, None, Some(body))
     }
 
     /// [`Self::class_declaration`] for a class EXPRESSION that initializes a
@@ -178,11 +188,12 @@ impl ModuleBuilder<'_> {
     /// nominally. The name is passed to exactly this call, so a class
     /// expression nested deeper inside the same initializer still takes its
     /// synthetic anonymous name. A class DECLARATION always uses its own
-    /// identifier.
+    /// identifier. `enclosing` is the body the class is declared in, if any.
     pub(in crate::lowering) fn class_declaration_named(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         binding_name: Option<&str>,
+        enclosing: Option<&Body>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         // Named classes use their source identifier; anonymous class expressions
         // fall back to a synthetic name so the class still registers and can be
@@ -331,6 +342,7 @@ impl ModuleBuilder<'_> {
                         class_name,
                         &type_params,
                         base_evaluation,
+                        enclosing,
                     )
                 } else {
                     None
@@ -505,7 +517,9 @@ impl ModuleBuilder<'_> {
                             let name = this.property_key_symbol(&property.key)?;
                             let mut ty = if let Some(annotation) = &property.type_annotation {
                                 this.ts_type_to_hir(&annotation.type_annotation)?
-                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
+                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name)
+                                .or_else(|| this.field_type_ahead(class_name, name))
+                            {
                                 ty
                             } else if this.declaring_class()
                                 && let Some(value) = &property.value
@@ -1378,7 +1392,7 @@ impl ModuleBuilder<'_> {
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let item = self.class_declaration(class)?;
+        let item = self.class_declaration_in(class, body)?;
         // A per-evaluation class expression evaluates to this evaluation's
         // statics frame, which is the class value (`decls::evaluation_statics`).
         // A named class expression's name is bound only inside its own body.

@@ -97,7 +97,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Two functions may each declare `class Data`: they are different classes,
     /// and the name means this one until the enclosing lexical scope ends.
-    fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
+    pub(in crate::lowering) fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
         let Some(id) = &class.id else {
             return;
         };
@@ -197,8 +197,8 @@ impl ModuleBuilder<'_> {
             }
             Statement::ClassDeclaration(class) => {
                 self.shadow_outer_class(class);
-                if !self.conditional_class_declaration(class)? {
-                    let item = self.class_declaration(class)?;
+                if !self.conditional_class_declaration(class, body)? {
+                    let item = self.class_declaration_in(class, body)?;
                     self.touch_class_static_initializers(item, body, block);
                     self.evaluate_class_statics(item, class, body)?;
                 }

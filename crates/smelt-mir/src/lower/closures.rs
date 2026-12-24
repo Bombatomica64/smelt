@@ -37,7 +37,8 @@
 //! 3. **Throwing closures use a throwing function ABI uniformly.** When a
 //!    closure body `can_throw`, every MIR local that stores, aliases, or
 //!    captures that closure is typed `Type::Function { may_throw: true, .. }`
-//!    with the closure's return type. The emitter can pick the `Result`-based
+//!    with the closure's return type, and a closure built at such a type is
+//!    `can_throw`, whatever its body does. The emitter can pick the `Result`-based
 //!    closure signature from any local's type, not just the construction site.
 //! 4. **Capture metadata matches captured-local types.** After widening, each
 //!    `MirClosureCapture::ty` and the closure-body local it targets share the
@@ -208,6 +209,11 @@ impl LoweringCtx<'_> {
             .function_item
             .map(|item| usize_from_u32(item.0, "function item id does not fit usize"))
             .transpose()?;
+        // The callers read whether the closure throws off its type, so a body
+        // that turned out unable to throw answers a `Result` as well.
+        let declared_throwing = !function.is_generator
+            && matches!(shared.krate.types.get(expr_ty),
+                Some(Type::Function(declared)) if declared.may_throw);
         self.closures.push(MirClosure {
             id: closure_id,
             params: function.params,
@@ -221,7 +227,7 @@ impl LoweringCtx<'_> {
             blocks: function.blocks,
             entry: function.entry,
             escapes: false,
-            can_throw: function.can_throw,
+            can_throw: function.can_throw || declared_throwing,
             is_generator: function.is_generator,
             is_async: function.is_async,
             function_item_key,

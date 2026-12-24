@@ -333,18 +333,6 @@ impl Renderer {
             .collect()
     }
 
-    /// The names of type `ty` of the function being rendered: a closure enters
-    /// nothing in a captured record, see
-    /// [`crate::known::CAPTURED_RECORD_ENTRY`].
-    fn own(&self, ty: Ty) -> Vec<String> {
-        self.vars
-            .iter()
-            .skip(self.frame.outer)
-            .filter(|var| var.ty == ty)
-            .map(|var| var.name.clone())
-            .collect()
-    }
-
     /// A readable place of type `ty`: a variable, or that field of an item.
     fn place(&self, ty: Ty, pick: Pick) -> Option<String> {
         let mut places = self.names(ty);
@@ -882,7 +870,7 @@ impl Renderer {
             Stmt::Count(pick, key, by) => {
                 let by = self.num(by);
                 let key = constant(&KEYS, *key);
-                match choose(&self.own(Ty::Counts), *pick) {
+                match choose(&self.names(Ty::Counts), *pick) {
                     Some(counts) => {
                         self.line(&format!("{counts}[{key}] = ({counts}[{key}] ?? 0) + {by};"));
                     }
@@ -892,7 +880,7 @@ impl Renderer {
             Stmt::Group(pick, key, seeded, value) => {
                 let value = self.num(value);
                 let key = constant(&KEYS, *key);
-                match choose(&self.own(Ty::Groups), *pick) {
+                match choose(&self.names(Ty::Groups), *pick) {
                     Some(groups) if self.grow() => {
                         if *seeded {
                             self.line(&format!(
@@ -926,14 +914,7 @@ impl Renderer {
                 return true;
             }
             Stmt::Try(body, handler, last) => {
-                let before = self.clone();
                 self.line("try {");
-                // See `crate::known::CATCH_THROWS_FOR_NOTHING`.
-                if self.frame.nested {
-                    self.indent = self.indent.saturating_add(1);
-                    self.line("console.log(\"try\");");
-                    self.indent = self.indent.saturating_sub(1);
-                }
                 let mut left = self.block(body);
                 self.line("} catch (error) {");
                 self.indent = self.indent.saturating_add(1);
@@ -943,12 +924,6 @@ impl Renderer {
                 if let Some(last) = last {
                     self.line("} finally {");
                     let last_left = self.block(last);
-                    // See `crate::known::FINALLY_RETURNS`.
-                    if last_left && self.frame.nested {
-                        *self = before;
-                        let without = Stmt::Try(body.clone(), handler.clone(), None);
-                        return self.statement(&without);
-                    }
                     left |= last_left;
                 }
                 self.line("}");

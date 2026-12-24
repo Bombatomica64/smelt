@@ -133,6 +133,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn conditional_class_declaration(
         &mut self,
         class: &Class<'_>,
+        body: &smelt_hir::Body,
     ) -> Result<bool, SmeltError> {
         let (Some(id), Some(heritage)) = (&class.id, &class.heritage) else {
             return Ok(false);
@@ -154,7 +155,7 @@ impl ModuleBuilder<'_> {
             self.classes
                 .push_alias(name.clone(), specialised_name.clone());
             self.forced_class_name = Some(specialised_name.clone());
-            let lowered = self.class_declaration(class);
+            let lowered = self.class_declaration_in(class, body);
             self.forced_class_name = None;
             self.classes.pop_alias();
             self.classes.pop_alias();
