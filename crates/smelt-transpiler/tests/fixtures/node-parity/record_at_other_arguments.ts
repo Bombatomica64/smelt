@@ -17,13 +17,16 @@ function split(pattern: unknown[]): [number, string] {
 }
 const m: Matcher<number, "a" | "c"> = { variadic: true, kind: "a", hit: (x) => x === 1 };
 console.log(split([1, m, "x"]), split([]));
+const kept: AnyMatcher[] = [];
+const keepAny = (matcher: AnyMatcher): void => { kept.push(matcher); };
+keepAny(m);
 m.kind = "c";
-console.log(some[0].kind);
-some[0].kind = "a";
-some[0].hit = (x) => x === 2;
+console.log(kept[0].kind);
+kept[0].kind = "a";
+kept[0].hit = (x) => x === 2;
 console.log(m.kind, m.hit(1), m.hit(2));
 m.hit = (x) => x > 5;
-console.log(some[0].hit(6), some[0].hit(2));
+console.log(kept[0].hit(6), kept[0].hit(2));
 
 interface Slot<T> { value: T; test?(value: T): string; }
 const wide: Slot<number | string>[] = [];
