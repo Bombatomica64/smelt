@@ -14,8 +14,8 @@ reads, per source file:
 | Kind | Counted |
 | --- | --- |
 | values | every local of every function and closure: parameters, bindings, temporaries |
-| reads | every assignment of a property/element read: `Use` of a field/index place, `OptionalField`, `OptionalIndex`, `ListIndex`, `TupleIndex`, `DictGet`; classified by the type of the local it lands in |
-| calls | every `Call` terminator and every `ClosureCall`/`ClosureCallSpread` statement (lowering picks between the two by context: inside a guarded `try` a closure call is a terminator); classified by its result type and, for a call through a value, by the callee value's type (the worse wins). Statements counted since round 6 of TS7 parity phase 2 |
+| reads | every assignment of a property/element read: `Use` of a field/index place, `OptionalField`, `OptionalIndex`, `ListIndex`, `TupleIndex`, `DictGet`; classified by the type of the local it lands in. A declaration and a later assignment to the local count alike (since 2026-12-24) |
+| calls | every `Call` terminator and every `ClosureCall`/`ClosureCallSpread` statement (lowering picks between the two by context: inside a guarded `try` a closure call is a terminator); classified by its result type and, for a call through a value, by the callee value's type (the worse wins). Statements counted since round 6 of TS7 parity phase 2, and those that assign a local declared earlier since 2026-12-24 |
 
 Each entry is:
 

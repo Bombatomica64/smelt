@@ -588,6 +588,17 @@ impl Statement {
         }
     }
 
+    /// The local that holds [`Self::value`] once the statement ran, whichever
+    /// of the two assignments stores it. A dictionary update defines
+    /// `current` but stores its value in the entry, so it answers `None`.
+    #[must_use]
+    pub const fn assigned_local(&self) -> Option<LocalId> {
+        match self {
+            Self::Assign { .. } | Self::AssignPlace { .. } => self.defs(),
+            Self::DictEntryUpdate { .. } | Self::StorageLive(_) => None,
+        }
+    }
+
     /// Visit every local this statement reads, through any projection.
     pub fn read_locals(&self, mut visit: impl FnMut(LocalId)) {
         self.reads(|read| read.read_locals(&mut visit));
