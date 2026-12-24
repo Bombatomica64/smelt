@@ -3,7 +3,7 @@
 
 use super::super::ModuleBuilder;
 use oxc::ast::ast::{Declaration, Program, Statement};
-use smelt_hir::{Field, FunctionType, Type, Visibility};
+use smelt_hir::{Field, Type, Visibility};
 
 impl ModuleBuilder<'_> {
     /// Predeclare instance-method member types for classes in a manifest-wide type pass.
@@ -29,28 +29,22 @@ impl ModuleBuilder<'_> {
             let name = self
                 .module_qualified_type_name(id.name.as_str())
                 .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
-            if self
-                .push_type_parameter_scope(class.type_parameters.as_deref())
-                .is_err()
-            {
+            let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
+            else {
                 continue;
-            }
+            };
+            let enclosing_this = self.enter_this_type(name, &type_params);
             let signatures = self.class_method_signatures(&class.body.body);
             let members = self.predeclared_class_member_fields(&class.body.body);
+            self.record_receiver_predicates(&class.body.body);
+            self.predeclare_class_base(name, class);
+            self.this_type = enclosing_this;
             self.pop_type_parameter_scope();
             let Ok(signatures) = signatures else { continue };
             let mut fields = signatures
                 .into_iter()
                 .map(|method| {
-                    let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                        params: method.params.iter().map(|param| param.ty).collect(),
-                        rest: method.rest,
-                        required_params: method.required_params,
-                        mutable_params: Vec::new(),
-                        return_ty: method.return_ty,
-                        is_async: method.is_async,
-                        may_throw: false,
-                    }));
+                    let ty = self.signature_function_type(&method);
                     Field {
                         name: method.name,
                         ty,
@@ -213,7 +207,9 @@ impl ModuleBuilder<'_> {
             let Ok(name) = self.property_key_symbol(key) else {
                 continue;
             };
-            let Ok(ty) = self.ts_type_to_hir(&annotation.type_annotation) else {
+            let Ok(ty) = self.property_type_in_class(name, |class| {
+                class.ts_type_to_hir(&annotation.type_annotation)
+            }) else {
                 continue;
             };
             if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_))) {

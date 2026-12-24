@@ -270,7 +270,9 @@ impl<'a> Program<'a> {
                     observe(dict, None, false);
                 }
             }
-            Rvalue::DictAssign { target, sources } => {
+            Rvalue::DictAssign {
+                target, sources, ..
+            } => {
                 observe(target, None, false);
                 for source in sources {
                     observe(source, None, false);

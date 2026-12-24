@@ -42,13 +42,16 @@
 //!   structure, so it lowers to the struct the same literal written in source
 //!   lowers to).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::Statement;
+use oxc::ast::ast::{
+    ComputedMemberExpression, Expression, MemberExpression, Statement, StaticMemberExpression,
+};
 use oxc::parser::Parser;
-use oxc::span::SourceType;
+use oxc::span::{GetSpan, SourceType};
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
 use smelt_ts_model::model::{
     TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
@@ -56,7 +59,8 @@ use smelt_ts_model::model::{
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
-use super::ModuleBuilder;
+use super::js_text::js_str_text;
+use super::{ModuleBuilder, TypeOrigin};
 use crate::context::ModuleKey;
 
 pub(in crate::lowering) mod iterator_shape;
@@ -71,6 +75,60 @@ const APPARENT_TYPE_ROOTS: [&str; 4] =
 
 /// Virtual root the checker bridge places program files under (`smelt-ts-types`).
 const PROGRAM_ROOT: &str = "/smelt/";
+
+/// The member an access names: `receiver.name`, or `receiver[key]`.
+pub(in crate::lowering) struct MemberRead<'name> {
+    /// Where the receiver is spelled.
+    receiver: oxc::span::Span,
+    /// The member's name, unless it is computed at run time or private.
+    name: Option<Cow<'name, str>>,
+}
+
+impl<'name> MemberRead<'name> {
+    /// That of `receiver.name`.
+    pub(in crate::lowering) fn of_static(member: &'name StaticMemberExpression<'_>) -> Self {
+        Self {
+            receiver: member.object.span(),
+            name: Some(Cow::Borrowed(member.property.name.as_str())),
+        }
+    }
+
+    /// That of `receiver[key]`.
+    pub(in crate::lowering) fn of_computed(member: &'name ComputedMemberExpression<'_>) -> Self {
+        Self {
+            receiver: member.object.span(),
+            name: Self::written_key(member),
+        }
+    }
+
+    /// The key of `receiver[key]`, when it is written there: `"name"`, or the
+    /// position `0`.
+    fn written_key(member: &'name ComputedMemberExpression<'_>) -> Option<Cow<'name, str>> {
+        if let Expression::NumericLiteral(position) = &member.expression {
+            return Some(Cow::Owned(position.value.to_string()));
+        }
+        member
+            .static_property_info()
+            .map(|(_, name)| js_str_text(name))
+    }
+
+    /// That of `receiver.#name`.
+    pub(in crate::lowering) const fn of_private(receiver: oxc::span::Span) -> Self {
+        Self {
+            receiver,
+            name: None,
+        }
+    }
+
+    /// That of the assigned `member`.
+    pub(in crate::lowering) fn of_target(member: &'name MemberExpression<'_>) -> Self {
+        match member {
+            MemberExpression::StaticMemberExpression(own) => Self::of_static(own),
+            MemberExpression::ComputedMemberExpression(own) => Self::of_computed(own),
+            MemberExpression::PrivateFieldExpression(own) => Self::of_private(own.object.span()),
+        }
+    }
+}
 
 impl ModuleBuilder<'_> {
     /// The checker-evaluated type of the annotation at `start..end`, lowered
@@ -110,37 +168,42 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
-    /// `read`, a property read spelled at `span` whose declared type is a
-    /// union, asserted to the arms the checker's flow analysis leaves at that
-    /// position.
+    /// `read`, the value of the variable or member spelled at `span` whose
+    /// declared type is a union, asserted to the arms the checker's flow
+    /// analysis leaves at that position. `member` says which member it is, for one.
     ///
-    /// TypeScript narrows a property access path as it narrows a variable:
-    /// inside `if (typeof l.n === "number")`, `l.n` is a `number`. Smelt's own
-    /// flow narrowing follows locals only, so the read kept the union and
-    /// `l.n + 1` concatenated text. The checker's type at the read is the
-    /// narrowed one; when it lowers to an arm of the declared union (or a
-    /// union of some of its arms), the read is that type through the same
-    /// checked assertion `l.n as number` lowers to. Any other answer (no
-    /// narrowing, a type that does not lower, a type outside the union)
-    /// leaves the read as it was.
+    /// TypeScript narrows an access path as it narrows a variable: inside
+    /// `if (typeof l.n === "number")`, `l.n` is a `number`. Smelt's own flow
+    /// narrowing follows locals only, so the read kept the union and `l.n + 1`
+    /// concatenated text. The checker's type at the read is the narrowed one;
+    /// when it lowers to an arm of the declared union (or a union of some of its
+    /// arms), the read is that type through the same checked assertion `l.n as
+    /// number` lowers to. Any other answer (no narrowing, a type that does not
+    /// lower, a type outside the union) leaves the read as it was.
     ///
-    /// Only flow analysis narrows: a type at the read that is the property's
-    /// own declared type on the receiver (`receiver_span`) is no narrowing,
-    /// even where Smelt's field is wider than that declaration. A record a
-    /// callee merges other types into (`Object.assign(t, { label: 5 })`)
-    /// holds `string | number` where TypeScript still declares `label:
-    /// string`; asserting the read to `string` would reject the number the
-    /// field holds.
-    pub(in crate::lowering) fn checker_narrowed_member_read(
+    /// The absence of an optional declared type is the read's own: it is dropped
+    /// with the arms a test excluded, and kept when the checker leaves every arm.
+    /// A missing key TypeScript does not type is kept beside any arm, as it is for
+    /// a record of one type: `typeof d.k === "number"` says nothing about it on
+    /// the other branch.
+    ///
+    /// Only flow analysis narrows: a type at the read that is the member's own
+    /// declared type on its receiver is no narrowing, even where Smelt's field is
+    /// wider than that declaration. A record a callee merges other types into
+    /// (`Object.assign(t, { label: 5 })`) holds `string | number` where
+    /// TypeScript still declares `label: string`; asserting the read to `string`
+    /// would reject the number the field holds.
+    pub(in crate::lowering) fn checker_narrowed_read(
         &mut self,
         span: oxc::span::Span,
-        receiver_span: oxc::span::Span,
-        property: &str,
+        member: Option<MemberRead<'_>>,
         read: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) -> smelt_hir::ExprId {
         let declared = Self::expr_ty(body, read);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(declared).cloned() else {
+        let (present, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(present).cloned() else {
             return read;
         };
         let Some(facts) = self.ts_facts else {
@@ -149,41 +212,149 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return read;
         };
-        let declared_property = facts
-            .type_at(&self.path, receiver_span.start, receiver_span.end)
-            .and_then(|receiver| match &receiver.kind {
-                TsTypeKind::Object(object) => object
-                    .properties
-                    .iter()
-                    .find(|candidate| candidate.name == property),
-                _ => None,
-            });
-        if declared_property.is_some_and(|own| own.ty == id && !own.optional) {
+        let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
+        if own_type == Some(id) {
             return read;
         }
+        // No test of a record entry rules out a key that is missing, unless
+        // TypeScript types the absence too.
+        let may_miss = declared != present
+            && self.record_read_may_miss(body, read)
+            && own_type.is_some_and(|own| !checker_type_admits_undefined(facts, own));
         let records_before = self.ctx.krate.erasures.len();
-        let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
-        if self.ctx.krate.erasures.len() != records_before {
-            self.ctx.krate.erasures.truncate(records_before);
-            return read;
-        }
-        let Some(narrowed) = narrowed else {
+        let lowered = self.respell_and_lower(facts, id, span.start, span.end);
+        let is_clean = self.ctx.krate.erasures.len() == records_before;
+        self.ctx.krate.erasures.truncate(records_before);
+        let within = lowered.filter(|narrowed| {
+            is_clean
+                && *narrowed != declared
+                && *narrowed != present
+                && match self.ctx.krate.types.get(*narrowed) {
+                    Some(Type::Union(kept)) => {
+                        kept.len() < arms.len() && kept.iter().all(|arm| arms.contains(arm))
+                    }
+                    Some(_) => arms.contains(narrowed),
+                    None => false,
+                }
+        });
+        let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
-        let within = match self.ctx.krate.types.get(narrowed) {
-            _ if narrowed == declared => false,
-            Some(Type::Union(kept)) => kept.iter().all(|arm| arms.contains(arm)),
-            Some(_) => arms.contains(&narrowed),
-            None => false,
+        let ty = if may_miss {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
+        } else {
+            narrowed
         };
-        if !within {
-            return read;
-        }
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::TypeAssert { value: read },
-            ty: narrowed,
+            ty,
             span: self.span(span.start, span.end),
         })
+    }
+
+    /// The type `member` is declared with on the checker's type of its receiver:
+    /// a property's, when its presence is certain, an array's element's, or a
+    /// tuple's at a written index.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "objects, arrays and tuples declare members; every other kind declares none"
+    )]
+    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<TsTypeId> {
+        let object_type =
+            self.ts_facts?
+                .type_at(&self.path, member.receiver.start, member.receiver.end)?;
+        match &object_type.kind {
+            TsTypeKind::Object(object) => {
+                let own = member.name.as_deref().and_then(|name| {
+                    object
+                        .properties
+                        .iter()
+                        .find(|candidate| candidate.name == name)
+                });
+                match (own, object.index_signatures.as_slice()) {
+                    (Some(property), _) => (!property.optional).then_some(property.ty),
+                    (None, [signature]) => Some(signature.value),
+                    (None, _) => None,
+                }
+            }
+            TsTypeKind::Array { element, .. } => Some(*element),
+            TsTypeKind::Tuple { elements, .. } => {
+                let index = member.name.as_deref()?.parse::<usize>().ok()?;
+                elements
+                    .iter()
+                    .take(index.saturating_add(1))
+                    .all(|element| element.kind == TsTupleElementKind::Required)
+                    .then(|| elements.get(index).map(|element| element.ty))?
+            }
+            _ => None,
+        }
+    }
+
+    /// The arms of a union that checker type `id` leaves, when it is an object
+    /// type or a union of them, or `None` when it leaves every arm or one of its
+    /// object types is not told apart from the others.
+    ///
+    /// An arm written in place (`{ k: "g"; o: E<T> }`) has no name the checker
+    /// could give back, and inside a generic alias its fields are spelled in the
+    /// alias's parameters. `id` is known to be some of the arms, so the
+    /// properties an arm declares and the literals they admit say which one.
+    fn object_arms_left(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        arms: &[TypeId],
+    ) -> Option<TypeId> {
+        let left = match &facts.types.get(id)?.kind {
+            TsTypeKind::Union { members, .. } => members.clone(),
+            _ => vec![id],
+        };
+        let kept = left
+            .into_iter()
+            .map(|member| {
+                let TsTypeKind::Object(object) = &facts.types.get(member)?.kind else {
+                    return None;
+                };
+                let mut found = arms
+                    .iter()
+                    .filter(|arm| self.record_declares(**arm, facts, object));
+                found.next().filter(|_| found.next().is_none()).copied()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let retained: Vec<TypeId> = arms
+            .iter()
+            .filter(|arm| kept.contains(arm))
+            .copied()
+            .collect();
+        if retained.len() == arms.len() {
+            return None;
+        }
+        self.intern_filtered_union(retained)
+    }
+
+    /// Whether the record type `record` declares exactly the properties of
+    /// `object`, each admitting the literals it has there.
+    fn record_declares(&self, record: TypeId, facts: &TsTypeFacts, object: &TsObjectType) -> bool {
+        let (Some(fields), Some(ty)) = (
+            self.contextual_record_literal_fields(record),
+            self.ctx.krate.types.get(record),
+        ) else {
+            return false;
+        };
+        object.call_signatures.is_empty()
+            && object.construct_signatures.is_empty()
+            && object.index_signatures.is_empty()
+            && fields.len() == object.properties.len()
+            && object.properties.iter().all(|property| {
+                fields.iter().any(|field| {
+                    self.ctx.krate.symbols.source(field.name) == Some(property.name.as_str())
+                }) && self
+                    .arm_field_literals(ty, &property.name)
+                    .is_none_or(|admitted| {
+                        checker_literals(facts, property.ty).is_some_and(|literals| {
+                            literals.iter().all(|literal| admitted.contains(literal))
+                        })
+                    })
+            })
     }
 
     /// The checker's type of the value spelled at `span` when it has no
@@ -427,14 +598,16 @@ impl ModuleBuilder<'_> {
     /// at each call by the class instantiation, and a call on a generic
     /// class expression substituted it differently from the emitted method
     /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken.
+    /// keeps the previous lowering; only concrete returns are taken. The type
+    /// parameters of the class inside its own `this` type do not count: a call
+    /// puts the receiver's type in its place.
     pub(in crate::lowering) fn without_type_params(
         &mut self,
         ty: Option<TypeId>,
         records_before: usize,
     ) -> Option<TypeId> {
         match ty {
-            Some(ty) if self.type_mentions_type_param(ty) => {
+            Some(ty) if self.mentions_type_param_beside_this(ty) => {
                 self.ctx.krate.erasures.truncate(records_before);
                 None
             }
@@ -2302,8 +2475,10 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let saved_facts = self.ts_facts.take();
+        let nested = std::mem::replace(&mut self.type_origin, TypeOrigin::Respelled);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.ts_type_to_hir(&alias.type_annotation).ok();
+        self.type_origin = nested;
         self.ts_facts = saved_facts;
         let anchor = self.span(start, end);
         for record in self.ctx.krate.erasures.iter_mut().skip(records_before) {
@@ -2382,6 +2557,16 @@ impl Respeller<'_, '_> {
                 return Some(text);
             }
         }
+        // A recursive alias has no finite structure to spell: its name is the
+        // reference back to it.
+        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
+            self.is_recursive(&alias.symbol)
+                && self.builder.type_name_visible(&alias.symbol)
+                && !self.declares(&alias.symbol)
+        }) && let Some(text) = self.named(&alias.symbol.name, &alias.type_arguments, next)
+        {
+            return Some(text);
+        }
         keyword(&ty.kind)
             .map(str::to_owned)
             .or_else(|| self.declared_object(ty, next))
@@ -2393,6 +2578,18 @@ impl Respeller<'_, '_> {
                 }
                 self.named(&alias.symbol.name, &alias.type_arguments, next)
             })
+    }
+
+    /// Whether `symbol` is an alias that refers to itself
+    /// (`crate::recursive_aliases`).
+    fn is_recursive(&self, symbol: &TsSymbolRef) -> bool {
+        symbol.declaration.as_ref().is_some_and(|declaration| {
+            !is_lib_file(&declaration.file)
+                && self.builder.ctx.module_graph.recursive_aliases().declares(
+                    &ModuleKey::of_path(&declaration.file),
+                    declaration.start..declaration.end,
+                )
+        })
     }
 
     /// The name of the object type `ty` was declared under (`type Point = {
@@ -2632,13 +2829,13 @@ impl Respeller<'_, '_> {
 
     /// A type parameter in scope.
     ///
-    /// The polymorphic `this` is declined: Smelt's own rule lowers it to the
-    /// enclosing class (`TSThisType` in `ty/annotations.rs`), and where no
-    /// class encloses the annotation the checker's class name is not
-    /// guaranteed to resolve to the same declaration in this scope.
+    /// The polymorphic `this` is spelled as itself inside a class, where its
+    /// annotation lowers (`lowering/this_types.rs`), and declined elsewhere:
+    /// the checker's class name is not guaranteed to resolve to the same
+    /// declaration in this scope.
     fn type_parameter(&self, name: &str, is_this: bool) -> Option<String> {
         if is_this {
-            return None;
+            return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
     }
@@ -3357,6 +3554,23 @@ const fn keyword(kind: &TsTypeKind) -> Option<&'static str> {
         | TsTypeKind::Deferred(_)
         | TsTypeKind::Truncated => return None,
     })
+}
+
+/// The literals checker type `id` is, or `None` when it admits anything else.
+/// The absence an optional property adds is no value of it.
+fn checker_literals(facts: &TsTypeFacts, id: TsTypeId) -> Option<Vec<smelt_hir::Literal>> {
+    match &facts.types.get(id)?.kind {
+        TsTypeKind::StringLiteral(text) => Some(vec![smelt_hir::Literal::String(text.clone())]),
+        TsTypeKind::NumberLiteral(value) => Some(vec![smelt_hir::Literal::Float(*value)]),
+        TsTypeKind::BooleanLiteral(value) => Some(vec![smelt_hir::Literal::Bool(*value)]),
+        TsTypeKind::Undefined | TsTypeKind::Null => Some(Vec::new()),
+        TsTypeKind::Union { members, .. } => members
+            .iter()
+            .map(|member| checker_literals(facts, *member))
+            .collect::<Option<Vec<_>>>()
+            .map(|literals| literals.concat()),
+        _ => None,
+    }
 }
 
 /// Whether `name` is a plain identifier (checker-internal names like `__type` are not spelled).

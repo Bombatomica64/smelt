@@ -286,6 +286,57 @@ impl FunctionEmitter<'_> {
         self.erase_rendered(&value, ty)
     }
 
+    /// `union === primitive`, in either order, as a test of the one arm that can
+    /// hold the primitive: `matches!(&o.v, SmeltUnion1::M0(held) if *held == 5.0)`.
+    ///
+    /// `None` when no single arm holds that primitive kind, or some arm's kind is
+    /// only known at run time.
+    fn union_primitive_equality(
+        &self,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        for (union, primitive) in [(lhs, rhs), (rhs, lhs)] {
+            let union_ty = self.operand_ty(union)?;
+            let primitive_ty = self.operand_ty(primitive)?;
+            let Some(members) = self.concrete_union_members(union_ty) else {
+                continue;
+            };
+            let known = members.iter().all(|member| {
+                matches!(
+                    self.mir.types.get(*member),
+                    Some(
+                        Type::String
+                            | Type::Float
+                            | Type::Bool
+                            | Type::BigInt
+                            | Type::Symbol
+                            | Type::List(_)
+                            | Type::Class { .. }
+                    )
+                )
+            });
+            if !known
+                || !matches!(
+                    self.mir.types.get(primitive_ty),
+                    Some(Type::String | Type::Float | Type::Bool | Type::Symbol)
+                )
+            {
+                continue;
+            }
+            let Some(arm) = members.iter().position(|member| *member == primitive_ty) else {
+                continue;
+            };
+            return Ok(Some(RustExpr::atom(format!(
+                "matches!(&{}, {}::M{arm}(smelt_held) if *smelt_held == {})",
+                self.operand_borrow_expr(union)?.tight(),
+                self.union_name(union_ty),
+                self.operand_borrow_expr(primitive)?.as_binary_operand(),
+            ))));
+        }
+        Ok(None)
+    }
+
     /// Emits equality checks for erased `SmeltUnknown` operands.
     pub(super) fn unknown_binary_expr(
         &self,
@@ -328,7 +379,12 @@ impl FunctionEmitter<'_> {
         let text = if lhs_is_none && rhs_is_none {
             // Two bare absent values are loosely equal, and strictly equal
             // when they are the same absent value.
-            RustExpr::path((!strict_nullish || lhs_absence == rhs_absence).to_string())
+            let equal = !strict_nullish || lhs_absence == rhs_absence;
+            self.after_stray_reads(&[lhs, rhs], RustExpr::path(equal.to_string()))?
+        } else if lhs_is_none && self.is_never_absent(rhs_ty)
+            || rhs_is_none && self.is_never_absent(lhs_ty)
+        {
+            self.after_stray_reads(&[lhs, rhs], RustExpr::path("false"))?
         } else if lhs_is_erased && rhs_is_none {
             RustExpr::atom(format!(
                 "matches!({}, {})",
@@ -347,39 +403,66 @@ impl FunctionEmitter<'_> {
             hole_test
         } else if lhs_is_none || rhs_is_none {
             RustExpr::path("false")
+        } else if js_strict && let Some(arm_test) = self.union_primitive_equality(lhs, rhs)? {
+            arm_test
         } else if lhs_is_erased || rhs_is_erased {
-            // Both sides are compared through `SmeltUnknown`'s JS-equality impls,
-            // so both operands must be genuine `SmeltUnknown` values. `erase()` is
-            // idempotent for operands whose Rust representation is already
-            // `SmeltUnknown` (`Type::Unknown`, generic type params, erased class
-            // types, non-concrete unions), but a CONCRETE union renders as a
-            // tagged enum (`SmeltUnionN`) and must be projected via
-            // `into_smelt_unknown()` before `same_js_key`/`js_strict_eq`/`==`
-            // resolve. Routing both sides through `erase()` handles that case
-            // without special-casing the union arm.
-            let lhs_text = self.erase(lhs)?;
-            // `js_strict_eq`/`same_js_key` take `&SmeltUnknown` and only read it,
-            // so an already-erased right-hand side is BORROWED rather than cloned
-            // and then borrowed. `erase` on such an operand is the ordinary value
-            // read, which appends a `.clone()`; for a string-valued unknown that
-            // clone was a refcount bump the comparison never kept.
-            let rhs_reference_text = if matches!(
-                self.mir.types.get(self.operand_ty(rhs)?),
-                Some(Type::Unknown)
+            self.erased_equality_text(op, lhs, rhs)?
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(if is_negated_equality(op) {
+            RustExpr::loose(format!("!({text})", text = text.delimited()))
+        } else {
+            text
+        }))
+    }
+
+    /// The equality of `op` between two erased operands, before its negation.
+    fn erased_equality_text(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        // Both sides are compared through `SmeltUnknown`'s JS-equality impls,
+        // so both operands must be genuine `SmeltUnknown` values. `erase()` is
+        // idempotent for operands whose Rust representation is already
+        // `SmeltUnknown` (`Type::Unknown`, generic type params, erased class
+        // types, non-concrete unions), but a CONCRETE union renders as a
+        // tagged enum (`SmeltUnionN`) and must be projected via
+        // `into_smelt_unknown()` before `same_js_key`/`js_strict_eq`/`==`
+        // resolve. Routing both sides through `erase()` handles that case
+        // without special-casing the union arm.
+        let lhs_text = self.erase(lhs)?;
+        // `js_strict_eq`/`same_js_key` take `&SmeltUnknown` and only read it,
+        // so an already-erased right-hand side is BORROWED rather than cloned
+        // and then borrowed. `erase` on such an operand is the ordinary value
+        // read, which appends a `.clone()`; for a string-valued unknown that
+        // clone was a refcount bump the comparison never kept.
+        let rhs_reference_text = if matches!(
+            self.mir.types.get(self.operand_ty(rhs)?),
+            Some(Type::Unknown)
+        ) {
+            format!("&{}", self.operand_borrow_expr(rhs)?.tight())
+        } else {
+            format!("&{}", self.erase(rhs)?.tight())
+        };
+        let rhs_text = self.erase(rhs)?;
+        Ok(
+            if matches!(
+                op,
+                smelt_hir::BinOp::JsStrictEq | smelt_hir::BinOp::JsStrictNotEq
             ) {
-                format!("&{}", self.operand_borrow_expr(rhs)?.tight())
-            } else {
-                format!("&{}", self.erase(rhs)?.tight())
-            };
-            let rhs_text = self.erase(rhs)?;
-            if js_strict {
                 // JavaScript `===`/`!==` on erased values: reference identity for
                 // objects/arrays/functions, value for primitives, NaN-unequal.
                 lhs_text.postfix(self.carrier_format(
                     self.carrier()?,
                     format_args!(".js_strict_eq({rhs_reference_text})"),
                 ))
-            } else if strict {
+            } else if matches!(
+                op,
+                smelt_hir::BinOp::StrictEq | smelt_hir::BinOp::StrictNotEq
+            ) {
                 // `Object.is` (SameValue): `NaN` equals `NaN` and `0` differs
                 // from `-0`, references compare by identity. SameValueZero
                 // (`same_js_key`) would answer `true` for `Object.is(0, -0)`.
@@ -399,15 +482,8 @@ impl FunctionEmitter<'_> {
                     lhs_text = lhs_text.as_binary_operand(),
                     rhs_text = rhs_text.as_binary_operand()
                 ))
-            }
-        } else {
-            return Ok(None);
-        };
-        Ok(Some(if is_negated_equality(op) {
-            RustExpr::loose(format!("!({text})", text = text.delimited()))
-        } else {
-            text
-        }))
+            },
+        )
     }
 
     /// Emits equality and inequality for optional operands.
@@ -485,7 +561,19 @@ impl FunctionEmitter<'_> {
                 }));
             }
         }
-        let text = if let Some(inner) = lhs_inner
+        // No Rust equality is known of a type parameter: an optional one compares
+        // by its value, as the bare one does.
+        let sides = [self.operand_ty(lhs)?, self.operand_ty(rhs)?];
+        let on_type_param = !sides.iter().any(|ty| self.is_bare_absent(*ty))
+            && sides.iter().any(|ty| {
+                matches!(
+                    self.mir.types.get(self.flatten_optional_inner(*ty)),
+                    Some(Type::TypeParam { .. })
+                )
+            });
+        let text = if on_type_param {
+            self.erased_equality_text(op, lhs, rhs)?
+        } else if let Some(inner) = lhs_inner
             && self.is_bare_absent(self.operand_ty(rhs)?)
         {
             // Every presence test below only inspects the optional.
@@ -520,6 +608,14 @@ impl FunctionEmitter<'_> {
             } else {
                 rhs_text.postfix(".is_none()")
             }
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(lhs, rhs, lhs_inner)?
+        {
+            text
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(rhs, lhs, rhs_inner)?
+        {
+            text
         } else if let Some(inner) = lhs_inner
             && rhs_inner.is_none()
         {
@@ -544,6 +640,38 @@ impl FunctionEmitter<'_> {
         } else {
             text
         }))
+    }
+
+    /// Structural equality of `optional`, an `Option` of `inner`, and `present`,
+    /// a value of `inner`: the present case compares leaf by leaf, by the rule
+    /// two values of `inner` follow (`expect(maybe).toEqual([NaN])`).
+    ///
+    /// `===` is not structural: it compares two objects by identity, and `NaN`
+    /// is not itself, so the caller asks only for the deep operators.
+    ///
+    /// `None` for operands of other types, and for a type Rust's own `==`
+    /// compares as JavaScript does.
+    fn present_leaf_equality_expr(
+        &self,
+        optional: &Operand,
+        present: &Operand,
+        inner: Option<TypeId>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(leaf) = inner.filter(|held| self.has_js_equality_leaf(*held)) else {
+            return Ok(None);
+        };
+        if self.operand_ty(present)? != leaf {
+            return Ok(None);
+        }
+        let equal = self.structural_leaf_equality_expr(
+            &RustExpr::path("smelt_present"),
+            &self.operand_expr(present)?,
+            leaf,
+        )?;
+        Ok(Some(self.operand_expr(optional)?.postfix(format!(
+            ".as_ref().is_some_and(|smelt_present| {})",
+            equal.delimited()
+        ))))
     }
 
     /// Equality between a `null | undefined` value (`Option<()>`: present is
@@ -575,6 +703,19 @@ impl FunctionEmitter<'_> {
             (false, _) => RustExpr::path("true"),
             (true, true) => option_text.postfix(".is_some()"),
             (true, false) => option_text.postfix(".is_none()"),
+        })
+    }
+
+    /// Whether `ty` is a union stored in an enum none of whose arms has a value
+    /// for `null` or `undefined`. A number has one (the hole), and so may a type
+    /// parameter: those are asked at run time.
+    fn is_never_absent(&self, ty: TypeId) -> bool {
+        self.concrete_union_members(ty).is_some_and(|arms| {
+            arms.iter().all(|arm| {
+                !matches!(self.mir.types.get(*arm), Some(Type::Float))
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Undefined) == Some(false)
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Null) == Some(false)
+            })
         })
     }
 
@@ -1203,6 +1344,12 @@ impl FunctionEmitter<'_> {
         })))
     }
 
+    /// Whether a value of type `ty` may be `null` and may be `undefined`.
+    fn holds_both_absences(&self, ty: TypeId) -> bool {
+        let (_, undefined, null) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        undefined && null
+    }
+
     /// The function type `operand` holds and whether it may be absent, or
     /// `None` when it is neither a function nor an optional one.
     pub(super) fn function_slot(
@@ -1210,15 +1357,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<Option<(TypeId, bool)>, EmitError> {
         let ty = self.operand_ty(operand)?;
-        Ok(match self.mir.types.get(ty) {
-            Some(Type::Function(_)) => Some((ty, false)),
-            Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
-            {
-                Some((*inner, true))
-            }
-            _ => None,
-        })
+        let (present, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        Ok(
+            matches!(self.mir.types.get(present), Some(Type::Function(_)))
+                .then_some((present, undefined || null)),
+        )
     }
 
     /// The identity key behind `reference`, a reference to a stored function
@@ -1251,8 +1395,14 @@ impl FunctionEmitter<'_> {
     pub(super) fn optional_function_key(&self, operand: &Operand) -> Result<String, EmitError> {
         let key = match self.function_slot(operand)? {
             Some((function_ty, true)) => format!(
-                "{text}.as_ref().map(|smelt_fn| {pointer})",
-                text = self.operand_expr(operand)?.tight(),
+                "{text}{present}.map(|smelt_fn| {pointer})",
+                text = self.operand_value_place_expr(operand)?.tight(),
+                // `null` beside `undefined` is a second `Option`.
+                present = if self.holds_both_absences(self.operand_ty(operand)?) {
+                    ".as_ref().and_then(Option::as_ref)"
+                } else {
+                    ".as_ref()"
+                },
                 pointer = self.function_reference_key(&RustExpr::path("smelt_fn"), function_ty)?
             ),
             _ => format!(
@@ -1347,14 +1497,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let lhs_ty = self.operand_ty(lhs)?;
-        if lhs_ty != self.operand_ty(rhs)?
-            || !(self.type_nests_float(lhs_ty)
-                || self.type_holds_live_record(lhs_ty, 0)
-                || self
-                    .context
-                    .deep_equality()
-                    .holds_trait_record(self.mir, lhs_ty, 0))
-        {
+        if lhs_ty != self.operand_ty(rhs)? || !self.has_js_equality_leaf(lhs_ty) {
             return Ok(None);
         }
         let equal_text = self.structural_leaf_equality_expr(
@@ -1370,6 +1513,18 @@ impl FunctionEmitter<'_> {
         } else {
             equal_text
         }))
+    }
+
+    /// Whether a value of `ty` holds a leaf that Rust's `PartialEq` compares
+    /// otherwise than JavaScript's deep equality: a number (`NaN`), or a record
+    /// compared by its own properties.
+    fn has_js_equality_leaf(&self, ty: TypeId) -> bool {
+        self.type_nests_float(ty)
+            || self.type_holds_live_record(ty, 0)
+            || self
+                .context
+                .deep_equality()
+                .holds_trait_record(self.mir, ty, 0)
     }
 
     /// Returns whether `ty` holds a `Float` INSIDE a structure Smelt compares
@@ -1935,16 +2090,16 @@ impl FunctionEmitter<'_> {
         }
         Ok(self
             .concrete_union_members(ty)
-            .map(|_| (kinds, Some(union::union_name(ty)))))
+            .map(|_| (kinds, Some(self.union_name(ty)))))
     }
 
     /// JavaScript `==` between two operands whose every value is a `number`,
-    /// `bigint`, `string` or `boolean`: a `match` over both operands' arms,
+    /// `bigint`, `string`, `boolean` or `symbol`: a `match` over both operands' arms,
     /// each pair compared by its own `IsLooselyEqual` rule
     /// ([`crate::loose_equality`]), with nothing erased.
     ///
     /// Requirements. Behaviour: the answer is `IsLooselyEqual`'s for every
-    /// pair of values (Node-parity fixture `loose_equality_typed_arms`). Type
+    /// pair of values (Node-parity fixture `loose_equality_symbols`). Type
     /// preservation: neither operand reaches `SmeltUnknown`, and the runtime
     /// demand scan asks the same classifier, so the carrier is not demanded.
     fn typed_loose_equality_expr(
@@ -1959,7 +2114,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         // Two scalars: one rule, no `match`. A number or boolean is compared
-        // by value, a bigint or string through a reference to it.
+        // by value, the others through a reference to it.
         if let ([left_kind], None, [right_kind], None) = (
             left_kinds.as_slice(),
             &left_union,
@@ -1979,7 +2134,8 @@ impl FunctionEmitter<'_> {
                 crate::loose_equality::LooseKind::Number
                 | crate::loose_equality::LooseKind::Bool => text.as_binary_operand(),
                 crate::loose_equality::LooseKind::BigInt
-                | crate::loose_equality::LooseKind::String => format!("&{}", text.tight()),
+                | crate::loose_equality::LooseKind::String
+                | crate::loose_equality::LooseKind::Symbol => format!("&{}", text.tight()),
             };
             return Ok(Some(RustExpr::loose(crate::loose_equality::pair_equality(
                 *left_kind,
@@ -2626,7 +2782,7 @@ impl FunctionEmitter<'_> {
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
             return Ok(text);
         }
-        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs)? {
+        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs, dest_ty)? {
             return Ok(text);
         }
         if let Some(text) = self.js_loose_equality_expr(op, lhs, rhs)? {

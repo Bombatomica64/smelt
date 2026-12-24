@@ -28,6 +28,25 @@ fn absent_primitive_conversions() -> TestResult {
     verified_program("absent_primitive_conversions", &[]).map(|_| ())
 }
 
+/// Behaviour, against Node: an object an `any` brings in may hold a value in a
+/// property typed only `undefined` or `null`. The conversion does not throw, and
+/// the value is there for `Object.keys` and `JSON.stringify`.
+///
+/// Type preservation, on the same source: the property keeps its unit type, and
+/// the value stays beside the object.
+#[test]
+fn absent_property_keeps_a_value() -> TestResult {
+    let program = verified_program("absent_property_keeps_a_value", &[])?;
+    ensure(
+        program
+            .contains("smelt_stray_keep(&smelt_cell, &smelt_object, &[(\"error\", false, true)])")
+            && program.contains(
+                "smelt_stray_keep(&smelt_cell, &smelt_object, &[(\"rest\", true, false)])",
+            ),
+        format!("the value is not kept beside the object:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: `a ?? b` where `b` may be absent too. The result is
 /// `null` or `undefined` as `b` is, a chain goes on to its next fallback, and a
 /// fallback is evaluated only when it is needed. A `T | null | undefined`
@@ -138,4 +157,23 @@ fn optional_collection_keys() -> TestResult {
         program.contains("SmeltJsMap<Option<Box_>, JsString>"),
         format!("the key of the map is not typed:\n{program}"),
     )
+}
+
+/// Behaviour, against Node: `==` between an object that may be `null` and one
+/// that may be `undefined` holds when both are absent, `===` does not; two
+/// present ones are equal when they are one object. Classes, lists, functions,
+/// unions, maps and type parameters.
+///
+/// Type preservation, on the same source: no side is erased to be compared.
+#[test]
+fn loose_absent_objects() -> TestResult {
+    let program = verified_program("loose_absent_objects", &[])?;
+    for name in ["classes", "lists", "functions", "maps"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+            format!("`{name}` compares erased copies:\n{text}"),
+        )?;
+    }
+    Ok(())
 }

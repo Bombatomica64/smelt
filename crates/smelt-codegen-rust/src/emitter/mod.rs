@@ -14,6 +14,7 @@ use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
 use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
 use literals::operand_mutation_root;
@@ -110,6 +111,7 @@ mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
 pub(crate) mod bound_dispatch;
+mod bound_functions;
 mod call;
 pub(crate) mod call_attribution;
 mod call_decision;
@@ -176,6 +178,7 @@ mod host_module;
 mod http_server;
 mod in_bounds;
 pub(crate) mod inherited_render;
+mod instance_absence;
 mod instance_of;
 mod json_decode;
 mod list;
@@ -327,6 +330,11 @@ pub(crate) struct EmitContext {
     /// The object types asked which arm of a union they enter
     /// ([`crate::union_arm_fit`]).
     pub(crate) record_facts: crate::union_arm_fit::RecordFacts,
+    /// The unions the fields of generic declarations are declared with, found
+    /// on first ask; see [`Self::union_instance`].
+    field_unions: std::cell::OnceCell<crate::union_instances::FieldUnions>,
+    /// Which union's enum stores each union asked about so far.
+    union_instances: elsa::FrozenMap<TypeId, Box<Option<UnionInstance>>>,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -524,6 +532,87 @@ impl Drop for ContextCheckpoint<'_> {
 }
 
 impl EmitContext {
+    /// Whether the union `ty` of `mir` is stored as a generated enum.
+    pub(crate) fn is_stored_union(&self, mir: &Mir, ty: TypeId) -> bool {
+        let cached = self.concrete_unions.borrow().get(&ty).copied();
+        cached.unwrap_or_else(|| {
+            let answer = self.has_own_enum(mir, ty) || self.field_union(mir, ty).is_some();
+            self.concrete_unions.borrow_mut().insert(ty, answer);
+            answer
+        })
+    }
+
+    /// Whether the arms of the union `ty` of `mir` give it an enum, with no
+    /// generic record's field to store it for.
+    pub(crate) fn has_own_enum(&self, mir: &Mir, ty: TypeId) -> bool {
+        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_union_arm_param(mir, name))
+    }
+
+    /// Whether a union may hold the type parameter `name` as a generic arm:
+    /// it is one `crate::generic_lifting::liftable_type_params` lifts.
+    fn is_union_arm_param(&self, mir: &Mir, name: Symbol) -> bool {
+        if self.union_arm_params.borrow().is_none() {
+            let lifted = mir
+                .functions
+                .iter()
+                .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
+                .flat_map(|function| self.liftable_type_params(mir, function))
+                .collect();
+            *self.union_arm_params.borrow_mut() = Some(lifted);
+        }
+        self.union_arm_params
+            .borrow()
+            .as_ref()
+            .is_some_and(|params| params.contains(&name))
+    }
+
+    /// The generic union whose enum stores the union `ty` of `mir`, at the
+    /// arguments it does (`crate::union_instances`); `None` for a union with an
+    /// enum of its own.
+    pub(crate) fn union_instance(&self, mir: &Mir, ty: TypeId) -> Option<&UnionInstance> {
+        self.field_union(mir, ty)
+            .filter(|instance| instance.generic != ty)
+    }
+
+    /// The declared field union whose enum stores the union `ty` of `mir`, `ty`
+    /// itself included.
+    pub(crate) fn field_union(&self, mir: &Mir, ty: TypeId) -> Option<&UnionInstance> {
+        if let Some(known) = self.union_instances.get(&ty) {
+            return known.as_ref();
+        }
+        let instance = self
+            .field_unions
+            .get_or_init(|| {
+                crate::union_instances::FieldUnions::of(
+                    mir,
+                    &|name| self.is_union_arm_param(mir, name),
+                    self.lifting_facts.missing(mir),
+                )
+            })
+            .instance(mir, ty);
+        self.union_instances.insert(ty, Box::new(instance)).as_ref()
+    }
+
+    /// `arms`, the arms of the union `ty` of `mir`, in the order the enum that
+    /// stores it declares them.
+    pub(crate) fn arms_as_stored<'a>(
+        &'a self,
+        mir: &Mir,
+        ty: TypeId,
+        arms: &'a [TypeId],
+    ) -> &'a [TypeId] {
+        self.union_instance(mir, ty)
+            .map_or(arms, |instance| &instance.arms)
+    }
+
+    /// The name of the generated enum that stores the union `ty` of `mir`.
+    pub(crate) fn union_name(&self, mir: &Mir, ty: TypeId) -> String {
+        let stored = self
+            .union_instance(mir, ty)
+            .map_or(ty, |instance| instance.generic);
+        format!("SmeltUnion{}", stored.0)
+    }
+
     /// The flattened field layout of `class` in `mir` (the MIR this context
     /// emits), derived once per class.
     pub(crate) fn class_layout(
@@ -657,8 +746,8 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let owned_callback_params = compute_owned_callback_params(mir, &demand)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
         crate::stray_storage::trace(mir, &structural_views, &strays);
@@ -701,6 +790,8 @@ impl EmitContext {
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
             record_facts: crate::union_arm_fit::RecordFacts::default(),
+            field_unions: std::cell::OnceCell::new(),
+            union_instances: elsa::FrozenMap::new(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
@@ -1364,9 +1455,26 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 /// if it is forwarded to another function parameter that itself needs
 /// ownership. The latter is a fixpoint because helper functions often pass
 /// callbacks through multiple layers before one layer returns or stores them.
-fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
+fn compute_owned_callback_params(
+    mir: &Mir,
+    demand: &RuntimeDemand,
+) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
+    let bound_targets_are_read =
+        demand.has(Need::FunctionLengths) || demand.has(Need::FunctionNames);
     for function in &mir.functions {
+        // A bound function reads its length and name off its target, which only
+        // an owned handle carries.
+        let bound_targets = if bound_targets_are_read {
+            bound_functions::bound_target_locals(mir, function)
+        } else {
+            HashSet::new()
+        };
+        let identified = if demand.has(Need::FunctionIdentity) {
+            captures_of_identified_closures(mir, function)
+        } else {
+            HashSet::new()
+        };
         for param in &function.params {
             let local = function
                 .locals
@@ -1381,7 +1489,9 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
             if function.is_generator
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_function_length(function, *param)
+                || callback_param_reads_own_property(function, *param)
+                || bound_targets.contains(param)
+                || identified.contains(param)
             {
                 owned.insert((function.id, *param));
             }
@@ -1491,7 +1601,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
         .any(|operand| operand.reads_local(local))
 }
 
-/// Whether the callback parameter `local` has its `length` read.
+/// Whether the callback parameter `local` has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1508,7 +1618,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) -> bool {
+fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
     function
         .blocks
         .iter()
@@ -1516,10 +1626,60 @@ fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) 
         .any(|statement| {
             matches!(
                 statement,
-                Statement::Assign { value: Rvalue::Len { operand }, .. }
-                    if operand.reads_local(local)
+                Statement::Assign {
+                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    ..
+                } if operand.reads_local(local)
             )
         })
+}
+
+/// The locals captured by the closures of a `function` that needs its closures'
+/// identity: it reads the length or name of a function value it holds
+/// (`f = wide ? broad : narrow; f.name`), or stores one under another signature,
+/// whose adapter links the two.
+///
+/// An identity is kept for a `'static` allocation only, so such a closure owns
+/// the callbacks it captures.
+fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet<LocalId> {
+    let function_type = |operand: &Operand| {
+        crate::place_types::operand_ty(mir, &function.locals, operand)
+            .filter(|ty| matches!(mir.types.get(*ty), Some(Type::Function(_))))
+    };
+    let needs_identity = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            let Statement::Assign { dest, value } = statement else {
+                return false;
+            };
+            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+                function_type(operand).is_some()
+            } else if let Rvalue::Use(operand) = value {
+                function_type(operand).is_some_and(|held| {
+                    crate::place_types::operand_ty(
+                        mir,
+                        &function.locals,
+                        &Operand::Copy(Place::Local(*dest)),
+                    )
+                    .is_some_and(|stored| {
+                        stored != held && matches!(mir.types.get(stored), Some(Type::Function(_)))
+                    })
+                })
+            } else {
+                false
+            }
+        });
+    if !needs_identity {
+        return HashSet::new();
+    }
+    closure_definitions(function)
+        .values()
+        .filter_map(|id| mir.closures.get(usize::try_from(id.0).ok()?))
+        .flat_map(|closure| &closure.captures)
+        .map(|capture| capture.source_local)
+        .collect()
 }
 
 /// Returns whether a callback parameter escapes inside its own function body.

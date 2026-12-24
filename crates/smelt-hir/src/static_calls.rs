@@ -91,9 +91,9 @@ use std::collections::HashMap;
 
 use crate::{
     BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
-    ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
-    MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument, TypeArgumentValue,
-    TypeArguments, TypeId, UnresolvedTypeArgument,
+    ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
+    LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
+    TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -925,21 +925,21 @@ impl Evaluator<'_> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
         };
-        let length = wrapper.map_or_else(
-            || {
-                function
+        let length = match wrapper {
+            None => function
+                .required_params
+                .or(function.rest)
+                .unwrap_or(function.params.len()),
+            Some(closure) => match closure.length {
+                Some(FunctionLength::Declared(length)) => length,
+                // Not a wrapper of the item: its length is its target's to say.
+                Some(FunctionLength::Bound { .. }) => return None,
+                None => closure
                     .required_params
-                    .or(function.rest)
-                    .unwrap_or(function.params.len())
-            },
-            |closure| {
-                closure
-                    .length
-                    .or(closure.required_params)
                     .or(closure.rest)
-                    .unwrap_or(closure.params.len())
+                    .unwrap_or(closure.params.len()),
             },
-        );
+        };
         Some(Value::Function { item, length, ty })
     }
 

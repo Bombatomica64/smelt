@@ -105,7 +105,6 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 fn main() {
     let source_value: f64 = 7.0;
-    let copied_value: f64 = source_value;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(source_value))); };
     return;
 }

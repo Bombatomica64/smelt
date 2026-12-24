@@ -136,6 +136,46 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// Whether `operand` reads a property that may hold what its field cannot, so
+    /// that the read throws and no use of it may leave the read out.
+    pub(super) fn reads_stray_property(&self, operand: &Operand) -> Result<bool, EmitError> {
+        let (Operand::Copy(place) | Operand::Move(place)) = operand else {
+            return Ok(false);
+        };
+        let Place::Field { base, field } = place else {
+            return Ok(false);
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0;
+        Ok(match self.mir.types.get(payload) {
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .any(|arm| self.stray_field(*arm, *field).is_some()),
+            _ => self.stray_field(payload, *field).is_some(),
+        })
+    }
+
+    /// `value`, which the types of `operands` answer, after a read of each of them
+    /// that may hold what its type does not say: that read throws.
+    pub(super) fn after_stray_reads(
+        &self,
+        operands: &[&Operand],
+        value: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let mut reads = String::new();
+        for operand in operands {
+            if self.reads_stray_property(operand)? {
+                let read = self.operand_expr(operand)?;
+                reads.push_str(&format!("let _ = {}; ", read.delimited()));
+            }
+        }
+        Ok(if reads.is_empty() {
+            value
+        } else {
+            RustExpr::atom(format!("{{ {reads}{} }}", value.delimited()))
+        })
+    }
+
     /// The property `field` of a record of type `ty`, when a view may leave it
     /// holding what its field cannot.
     fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<MirField> {

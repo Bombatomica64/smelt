@@ -54,8 +54,8 @@ fn main (FuncId(2)) -> None
     %24 temp: InitLike
     %25 temp: String
     %26 temp: None
-    %27 temp: List<String>
-    %28 temp: Optional<List<(String, String)> | Dict<String, String> | Headers>
+    %27 temp: (String, String)
+    %28 temp: List<(String, String)>
     %29 temp: InitLike
     %30 temp: String
     %31 temp: None
@@ -111,7 +111,7 @@ fn main (FuncId(2)) -> None
   bb11:
     %26 = call @console_log(move %25) -> bb12
   bb12:
-    %27 = ["a", "3"]
+    %27 = ("a", "3")
     %28 = [move %27]
     %29 = {"headers": move %28}
     %30 = call fn1(move %29) -> bb13

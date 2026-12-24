@@ -106,8 +106,11 @@ function isEmpty(value: string | number): boolean {
 "#,
     );
 
+    // The one arm that can hold text is tested; nothing is erased to compare.
     assert!(
-        source.contains("SmeltUnknown::String(\"\".into())"),
+        source.contains(
+            "let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
+        ),
         "{source}"
     );
 }
