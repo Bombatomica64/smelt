@@ -119,7 +119,7 @@ impl ModuleBuilder<'_> {
     /// `value` converted to `slot` part by part, where the slot declares a
     /// wider number than a part of the value has: a tuple or a new list of
     /// `int`s in a slot for one of `float`s, an `int | float` in a slot for a
-    /// `float`.
+    /// `float`, an `int | str` in one for a `float | str`.
     fn number_parts_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let types = &self.ctx.krate.types;
         let source = Self::expr_ty(body, value);
@@ -128,7 +128,7 @@ impl ModuleBuilder<'_> {
             (Some(Type::Union(_) | Type::Tuple(_) | Type::List(_)), Some(Type::Optional(place, _))) => {
                 self.number_parts_at_slot(value, place, body)
             }
-            (Some(Type::Union(_)), Some(Type::Float))
+            (Some(Type::Union(_)), Some(Type::Float | Type::Union(_)))
                 if self.has_int_at_float(source, slot) =>
             {
                 self.union_member_dispatch(value, span, body, |this, member, inner| Ok(this.number_at_slot(member, slot, inner)))
@@ -194,6 +194,11 @@ impl ModuleBuilder<'_> {
             }
             (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) => self.has_int_at_float(*inner, *place),
             (Some(Type::Union(_) | Type::Tuple(_)), Some(Type::Optional(place, _))) => self.has_int_at_float(source, *place),
+            // `int | str` where `float | str` is declared, `bool | str` where
+            // `int | str` is.
+            (Some(Type::Union(arms)), Some(Type::Union(_))) => {
+                arms.iter().any(|arm| self.number_part(slot, *arm).is_some()) && arms.iter().all(|arm| self.is_value_of(*arm, slot))
+            }
             (Some(Type::Union(arms)), Some(Type::Float)) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
             _ => self.number_part(slot, source).is_some_and(|number| types.get(number) == Some(&Type::Float)),
         }
@@ -670,13 +675,13 @@ impl ModuleBuilder<'_> {
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
         let value = if displays { self.callable_operand(item, body, slot)? } else { self.expression(item, body)? };
-        Ok(match slot {
+        match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
                 let read = self.tested_read_for(value, slot, body);
-                self.number_at_slot(read, slot, body)
+                self.number_parts_at_slot(read, slot, body)
             }
-            _ => value,
-        })
+            _ => Ok(value),
+        }
     }
 
     /// The type of no static type a slot of type `slot` holds: its own, or the

@@ -34,8 +34,7 @@ interned types
   t12 = Future<None>
   t13 = async fn() -> Future<None>
   t14 = Bool
-  t15 = Unknown
-  t16 = async fn(String | Future<String>) -> Future<String>
-  t17 = fn(String | List<String>) -> String
-  t18 = fn(Float | Map<String, Float>) -> String
-  t19 = async fn() -> Future<None>
+  t15 = async fn(String | Future<String>) -> Future<String>
+  t16 = fn(String | List<String>) -> String
+  t17 = fn(Float | Map<String, Float>) -> String
+  t18 = async fn() -> Future<None>
