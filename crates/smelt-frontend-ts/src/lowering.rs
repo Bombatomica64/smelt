@@ -720,8 +720,68 @@ pub fn predeclare_type_declarations_with_facts(
     ctx: &mut HirCtx,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
 ) -> Result<(), Vec<SmeltError>> {
+    predeclare_module_types(source, file_id, path, ctx, ts_facts).map(|_declared| ())
+}
+
+/// [`predeclare_type_declarations_with_facts`] for each of `modules` (its path,
+/// its source and its file), in the order they lower.
+///
+/// A module may name types of one that lowers after it, by a type-only import
+/// or in an import cycle. It is predeclared again once those are, until its own
+/// types no longer change.
+///
+/// # Errors
+///
+/// Returns the path of the first module that is not valid TypeScript, with its
+/// parse diagnostics.
+pub fn predeclare_program_types(
+    modules: &[(&str, &str, FileId)],
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+) -> Result<(), (String, Vec<SmeltError>)> {
+    let mut declared = Vec::with_capacity(modules.len());
+    for &(path, source, file_id) in modules {
+        declared.push(
+            predeclare_module_types(source, file_id, path, ctx, ts_facts)
+                .map_err(|errors| (path.to_owned(), errors))?,
+        );
+    }
+    let order: Vec<ModuleKey> = modules
+        .iter()
+        .map(|(path, ..)| ctx.module_key(path))
+        .collect();
+    let mut ahead: Vec<_> = modules
+        .iter()
+        .zip(declared)
+        .zip(ctx.module_graph.names_types_ahead(&order))
+        .filter_map(|((module, declared), names_ahead)| names_ahead.then_some((module, declared)))
+        .collect();
+    for _ in 0..PREDECLARATION_ROUNDS {
+        let mut changed = false;
+        for (module, declared) in &mut ahead {
+            let &mut &(path, source, file_id) = module;
+            let again = predeclare_module_types(source, file_id, path, ctx, ts_facts)
+                .map_err(|errors| (path.to_owned(), errors))?;
+            changed |= again != *declared;
+            *declared = again;
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Predeclare the types of one module, and return the types they are made of.
+fn predeclare_module_types(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+) -> Result<Vec<smelt_hir::TypeId>, Vec<SmeltError>> {
     if is_generated_declaration_file(path, source) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
@@ -749,7 +809,7 @@ pub fn predeclare_type_declarations_with_facts(
     // exporting module's rendering (see `predeclare_import_provenance`).
     builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
-    builder.predeclare_type_alias_items(&program);
+    let declared = builder.predeclare_type_items(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
@@ -765,7 +825,7 @@ pub fn predeclare_type_declarations_with_facts(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
-    Ok(())
+    Ok(declared)
 }
 
 /// Parse the TypeScript module `source` at `path`, its declarations in one shape
@@ -1358,11 +1418,14 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
-    /// The object types of this module on the cycle of a recursive alias, by
-    /// where they start (`crate::recursive_aliases`).
-    recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
+    /// The object types and intersections of this module on the cycle of a
+    /// recursive alias, by where they start and end (`crate::recursive_aliases`).
+    recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
     /// Where the type being lowered is written.
     type_origin: TypeOrigin,
+    /// The intersections of records being combined, outermost first
+    /// (`lowering::ty::annotations::record_intersections`).
+    open_intersections: Vec<ty::OpenIntersection>,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1682,6 +1745,7 @@ mod expr;
 mod guards;
 mod host_override;
 mod module_init;
+use module_init::PREDECLARATION_ROUNDS;
 mod new_expr;
 mod stmt;
 mod testing;
