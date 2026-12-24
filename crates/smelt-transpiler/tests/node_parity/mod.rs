@@ -9,6 +9,7 @@ mod absent_members;
 mod absent_object_parameters;
 mod absent_values;
 mod async_functions;
+mod bounded_members;
 mod bracket_keys;
 mod builtin_receivers;
 mod call_arguments;
