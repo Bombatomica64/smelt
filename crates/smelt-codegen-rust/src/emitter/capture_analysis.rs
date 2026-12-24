@@ -386,6 +386,47 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::loose(format!("&mut {text}", text = text.tight())))
     }
 
+    /// The `&mut` argument at `index` of `args`, when another argument names the
+    /// same container (`merge(list, list)`). Two borrows of one local cannot
+    /// live together, and a container is a shared handle, so the callee gets
+    /// another handle on it and writes the caller's elements all the same.
+    /// `None` for every other argument, which
+    /// [`Self::mutable_reference_argument_expr`] renders.
+    pub(super) fn repeated_container_argument(
+        &self,
+        args: &[Operand],
+        index: usize,
+        target: TypeId,
+        callee_emission_scope: Option<&HashSet<Symbol>>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let named = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => Some(*local),
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        let Some(local) = args.get(index).and_then(named) else {
+            return Ok(None);
+        };
+        let mentions = args.iter().filter(|arg| named(arg) == Some(local)).count();
+        let place = Place::Local(local);
+        let ty = self.place_ty(&place)?;
+        let shared = matches!(
+            self.mir.types.get(ty),
+            Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _))
+        ) && !self.local_is_vec_list(local);
+        if mentions < 2
+            || !shared
+            || ty != target
+            || !self.argument_renders_alike_across_call(ty, target, callee_emission_scope)?
+        {
+            return Ok(None);
+        }
+        let handle = self.place_expr(&place)?.cloned_value();
+        Ok(Some(RustExpr::loose(format!(
+            "&mut {handle}",
+            handle = handle.tight()
+        ))))
+    }
+
     /// Whether a list of type `arg_ty` reaches a `&mut` parameter of type
     /// `target` as its linked erased view (`crate::list_links`). The view is a
     /// list of its own that shares the caller's elements, so a reference this
