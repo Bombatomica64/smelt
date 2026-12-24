@@ -45,8 +45,8 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::{
-    BasicBlock, BlockId, Constant, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, Operand,
-    Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Constant, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, MirBody,
+    Operand, Place, Rvalue, Statement, Terminator, int_bools::operand_ty,
 };
 
 /// Largest magnitude at which every integer is exactly an `f64`.
@@ -79,6 +79,16 @@ pub struct IntegerRange;
 impl IntegerRange {
     /// Retypes proven locals in every JavaScript function and closure body.
     pub fn run(&self, mir: &mut Mir) -> bool {
+        let function_lengths: Vec<_> = mir
+            .functions
+            .iter()
+            .map(|function| held_function_lengths(mir, function.as_mir_body()))
+            .collect();
+        let closure_lengths: Vec<_> = mir
+            .closures
+            .iter()
+            .map(|closure| held_function_lengths(mir, closure.as_mir_body()))
+            .collect();
         let Mir {
             functions,
             closures,
@@ -86,11 +96,12 @@ impl IntegerRange {
             ..
         } = mir;
         let mut changed = false;
-        for function in functions.iter_mut() {
+        for (function, lengths) in functions.iter_mut().zip(function_lengths) {
             if function.is_generator || function.language != Language::TypeScript {
                 continue;
             }
-            let excluded = function.params.iter().copied().collect();
+            let mut excluded: HashSet<LocalId> = function.params.iter().copied().collect();
+            excluded.extend(lengths);
             changed |= retype_body(
                 &mut function.locals,
                 &mut function.blocks,
@@ -99,11 +110,12 @@ impl IntegerRange {
                 types,
             );
         }
-        for closure in closures.iter_mut() {
+        for (closure, lengths) in closures.iter_mut().zip(closure_lengths) {
             if closure.is_generator || closure.language != Language::TypeScript {
                 continue;
             }
             let mut excluded: HashSet<LocalId> = closure.params.iter().copied().collect();
+            excluded.extend(lengths);
             excluded.extend(
                 closure
                     .captures
@@ -421,10 +433,9 @@ const fn is_comparison(op: BinOp) -> bool {
     op.is_comparison()
 }
 
-/// Whether `value` is one of the integer-producing definition forms. A function
-/// keeps its parameter count as an `f64`, so the length of one of `functions`
-/// is not.
-fn is_integer_definition(value: &Rvalue, candidates: &Candidates, functions: &LocalSet) -> bool {
+/// Whether `value` is one of the integer-producing definition forms. A local
+/// that holds a function's length is no candidate ([`held_function_lengths`]).
+fn is_integer_definition(value: &Rvalue, candidates: &Candidates) -> bool {
     match value {
         Rvalue::Use(operand) => is_integer_operand(operand, candidates),
         Rvalue::Binary {
@@ -432,9 +443,7 @@ fn is_integer_definition(value: &Rvalue, candidates: &Candidates, functions: &Lo
             lhs,
             rhs,
         } => is_integer_operand(lhs, candidates) && is_integer_operand(rhs, candidates),
-        Rvalue::Len { operand } => operand
-            .local()
-            .is_none_or(|local| !functions.contains(&local)),
+        Rvalue::Len { .. } => true,
         _ => false,
     }
 }
@@ -471,8 +480,7 @@ fn retype_body(
     if initial.is_empty() {
         return false;
     }
-    let functions = function_locals(locals, types);
-    let (candidates, definitions) = definition_closed_candidates(blocks, initial, &functions);
+    let (candidates, definitions) = definition_closed_candidates(blocks, initial);
     if candidates.locals.is_empty() {
         return false;
     }
@@ -636,8 +644,9 @@ fn useful_locals(
 
 /// Accepted locals that only hold the `.length` of a local, and are only read by
 /// comparisons between integers: `xs.length === 0` is `xs.len() == 0`, and no
-/// use needs a conversion. A field may hold a function, whose length is an `f64`
-/// (see [`is_integer_definition`]); its type is not known here.
+/// use needs a conversion. A value read out of a field or a list is left out: when
+/// its type is not known it may be a function, whose length is an `f64`
+/// ([`held_function_lengths`]).
 fn compared_lengths(
     blocks: &[BasicBlock],
     candidates: &Candidates,
@@ -784,19 +793,35 @@ fn collect_escaping_locals(blocks: &[BasicBlock], excluded: &mut HashSet<LocalId
     }
 }
 
-/// Locals that hold a function, or perhaps one.
-fn function_locals(locals: &[LocalDecl], types: &TypeInterner) -> LocalSet {
-    locals
+/// The locals of `body` given the length of a function, or of what is perhaps
+/// one, wherever it is held: a local, a field or an element. A function keeps its
+/// parameter count as an `f64`.
+fn held_function_lengths(mir: &Mir, body: MirBody<'_>) -> LocalSet {
+    body.blocks
         .iter()
-        .enumerate()
-        .filter(|(_, decl)| {
-            let mut ty = types.get(decl.ty);
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement {
+            Statement::Assign {
+                dest,
+                value: Rvalue::Len { operand },
+            }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value: Rvalue::Len { operand },
+            } => Some((*dest, operand)),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        })
+        .filter(|(_, operand)| {
+            let mut ty = operand_ty(mir, body, operand).and_then(|found| mir.types.get(found));
             while let Some(Type::Optional(inner, _)) = ty {
-                ty = types.get(*inner);
+                ty = mir.types.get(*inner);
             }
             matches!(ty, Some(Type::Function(_)))
         })
-        .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
+        .map(|(dest, _)| dest)
         .collect()
 }
 
@@ -806,7 +831,6 @@ fn function_locals(locals: &[LocalDecl], types: &TypeInterner) -> LocalSet {
 fn definition_closed_candidates(
     blocks: &[BasicBlock],
     initial: Vec<LocalId>,
-    functions: &LocalSet,
 ) -> (Candidates, Definitions) {
     let mut current = initial;
     loop {
@@ -828,7 +852,7 @@ fn definition_closed_candidates(
                 if !candidates.contains(dest) {
                     continue;
                 }
-                if is_integer_definition(value, &candidates, functions) {
+                if is_integer_definition(value, &candidates) {
                     definitions.entry(dest).or_default().push(Definition {
                         block: block_index,
                         statement: statement_index,
@@ -2180,9 +2204,24 @@ mod tests {
              function looped(use: Fn): number { let s = 0; \
              for (let i = 0; i < use.length; i++) { s += 2; } return s; }\n\
              function held(box: { use: Fn }): boolean { return box.use.length === 0; }\n\
-             console.log(curried(() => 1), looped(() => 1), held({ use: () => 1 }));\n",
+             function heldLoop(box: { use: Fn }): number { let s = 0; \
+             for (let i = 0; i < box.use.length; i++) { s += 2; } return s; }\n\
+             class Held { constructor(public use: Fn) {} }\n\
+             function heldDown(box: Held): number { let s = 0; let n = box.use.length; \
+             while (n > 0) { n = n - 1; s += 2; } return s; }\n\
+             function listed(uses: Fn[]): number { let s = 0; \
+             for (let i = 0; i < uses[0].length; i++) { s += 2; } return s; }\n\
+             console.log(curried(() => 1), looped(() => 1), held({ use: () => 1 }));\n\
+             console.log(heldLoop({ use: () => 1 }), heldDown(new Held(() => 1)), listed([() => 1]));\n",
         );
-        for name in ["curried", "looped", "held"] {
+        for name in [
+            "curried",
+            "looped",
+            "held",
+            "held_loop",
+            "held_down",
+            "listed",
+        ] {
             let header = format!("fn {name} ");
             let body = output
                 .split("\n\n")
@@ -2192,7 +2231,10 @@ mod tests {
             for line in body.lines().filter(|line| line.contains("= len ")) {
                 let length = line.split('=').next().unwrap_or_default().trim();
                 assert!(
-                    body.contains(&format!("{length} temp: Float")),
+                    body.lines().any(|decl| {
+                        let mut words = decl.split_whitespace();
+                        words.any(|word| word == length) && decl.ends_with(": Float")
+                    }),
                     "{name}: {length} in:\n{output}"
                 );
             }
