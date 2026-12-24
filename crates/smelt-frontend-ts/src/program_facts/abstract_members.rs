@@ -25,7 +25,8 @@
 //! TypeScript refuses the same mix where the base member is not abstract
 //! (TS2610, TS2611), so nothing else needs it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 
 use oxc::allocator::{Allocator, CloneIn, TakeIn};
 use oxc::ast::ast::{
@@ -97,7 +98,7 @@ fn decide(classes: &[ClassFacts]) -> AbstractMembers {
         }
         found
     };
-    let mut computed: HashSet<(&String, u32)> = HashSet::new();
+    let mut computed: BTreeSet<(&String, u32)> = BTreeSet::new();
     // An abstract property is an accessor when an accessor answers it, or when
     // it redeclares one that is: until nothing changes, as each can be
     // redeclared further down.
@@ -223,10 +224,12 @@ impl<'a> Rewriter<'_, 'a> {
             body(format!("return {field};"))
         );
         if !property.readonly {
-            text.push_str(&format!(
+            // Writing to a `String` cannot fail.
+            let _ = write!(
+                text,
                 " {modifier}set {key}(value: undefined | undefined){}",
                 body(format!("{field} = value;"))
-            ));
+            );
         }
         text.push('}');
         let source_type = SourceType::default().with_typescript(true);
@@ -282,7 +285,7 @@ impl<'a> Rewriter<'_, 'a> {
         parameter
             .pattern
             .get_identifier_name()
-            .map(|name| {
+            .map_or_default(|name| {
                 self.accessors(&Accessed {
                     name: name.to_string(),
                     span: parameter.pattern.span(),
@@ -292,7 +295,6 @@ impl<'a> Rewriter<'_, 'a> {
                     is_abstract: false,
                 })
             })
-            .unwrap_or_default()
     }
 }
 

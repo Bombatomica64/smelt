@@ -61,7 +61,7 @@ impl<T: Clone + 'static> SmeltAccessor<T> {
 }
 impl<T> SmeltAccessor<T> { fn new(getter: ::std::rc::Rc<dyn Fn() -> T>) -> Self { Self::Getter(getter) } fn constant(value: T) -> Self { Self::Value(value) } }
 #[allow(dead_code)]
-impl<T> SmeltAccessor<Option<T>> { fn from_option(value: Option<T>) -> Self { if value.is_some() { Self::Value(value) } else { Self::Absent(value) } } fn is_present(&self) -> bool { !matches!(self, Self::Absent(_)) } }
+impl<T> SmeltAccessor<Option<T>> { const fn from_option(value: Option<T>) -> Self { if value.is_some() { Self::Value(value) } else { Self::Absent(value) } } const fn is_present(&self) -> bool { !matches!(self, Self::Absent(_)) } }
 impl<T: Clone> SmeltAccessor<T> { fn get(&self) -> T { match self { Self::Value(value) | Self::Absent(value) => value.clone(), Self::Getter(getter) | Self::Property(getter, _) => getter() } } }
 impl<T: Clone> Clone for SmeltAccessor<T> { fn clone(&self) -> Self { match self { Self::Value(value) => Self::Value(value.clone()), Self::Absent(value) => Self::Absent(value.clone()), Self::Getter(getter) => Self::Getter(getter.clone()), Self::Property(getter, setter) => Self::Property(getter.clone(), setter.clone()) } } }
 impl<T: Default> Default for SmeltAccessor<T> { fn default() -> Self { Self::Value(T::default()) } }

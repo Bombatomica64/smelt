@@ -560,7 +560,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let stored = self.accessor_storage(*name, &target_field, value);
+            let stored = self.accessor_storage(*name, target_field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()

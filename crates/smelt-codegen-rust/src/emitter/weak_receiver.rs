@@ -844,20 +844,48 @@ fn smelt_keep_receiver_alive<H: SmeltReferenceHandle>(erased: SmeltUnknown, rece
     }
 }"#;
 
+/// A runtime type that can hold a closure over the instance, and so needs to say
+/// whether another handle shares that closure.
+#[derive(Clone, Copy)]
+pub(crate) enum ShareCheck {
+    /// `SmeltErasedFunction`.
+    ErasedFunction,
+    /// An emitter field: its listener list is shared when any other handle on the
+    /// emitter exists, and only through such a handle can a listener run without
+    /// the instance.
+    Emitter,
+    /// A literal's getter and setter.
+    Accessor,
+    /// A method at an optional field stored with its presence.
+    Presence,
+}
+
+impl ShareCheck {
+    /// Its `SmeltClosureShare` impl.
+    const fn source(self) -> &'static str {
+        match self {
+            Self::ErasedFunction => {
+                "impl SmeltClosureShare for SmeltErasedFunction { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.callback) > 1 } }"
+            }
+            Self::Emitter => {
+                "impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }"
+            }
+            Self::Accessor => {
+                "impl<T> SmeltClosureShare for SmeltAccessor<T> { fn smelt_closure_shared(&self) -> bool { match self { Self::Value(_) | Self::Absent(_) => false, Self::Getter(getter) => getter.smelt_closure_shared(), Self::Property(getter, setter) => getter.smelt_closure_shared() || setter.smelt_closure_shared() } } }"
+            }
+            Self::Presence => {
+                "impl<T: SmeltClosureShare> SmeltClosureShare for SmeltPresence<T> { fn smelt_closure_shared(&self) -> bool { matches!(self, Self::Present(Some(closure)) if closure.smelt_closure_shared()) } }"
+            }
+        }
+    }
+}
+
 /// Emit the weak-receiver runtime; `needs_unknown` adds the erasure helpers,
-/// `needs_erased_function` the share check of `SmeltErasedFunction`,
-/// `needs_emitter` the share check of an emitter field (its listener list is
-/// shared when any other handle on the emitter exists, and only through such a
-/// handle can a listener run without the instance), `needs_accessor` the share
-/// check of a literal's getter and setter, `needs_presence` that of a method
-/// at an optional field stored with its presence.
+/// `checks` names the runtime types the program uses that can hold a closure.
 pub(crate) fn emit_prelude(
     writer: &mut crate::rust::CodeWriter,
     needs_unknown: bool,
-    needs_erased_function: bool,
-    needs_emitter: bool,
-    needs_accessor: bool,
-    needs_presence: bool,
+    checks: impl IntoIterator<Item = ShareCheck>,
 ) {
     for line in PRELUDE.lines() {
         writer.line(line);
@@ -869,20 +897,8 @@ pub(crate) fn emit_prelude(
         }
         writer.blank_line();
     }
-    if needs_erased_function {
-        writer.line("impl SmeltClosureShare for SmeltErasedFunction { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.callback) > 1 } }");
-        writer.blank_line();
-    }
-    if needs_emitter {
-        writer.line("impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }");
-        writer.blank_line();
-    }
-    if needs_accessor {
-        writer.line("impl<T> SmeltClosureShare for SmeltAccessor<T> { fn smelt_closure_shared(&self) -> bool { match self { Self::Value(_) | Self::Absent(_) => false, Self::Getter(getter) => getter.smelt_closure_shared(), Self::Property(getter, setter) => getter.smelt_closure_shared() || setter.smelt_closure_shared() } } }");
-        writer.blank_line();
-    }
-    if needs_presence {
-        writer.line("impl<T: SmeltClosureShare> SmeltClosureShare for SmeltPresence<T> { fn smelt_closure_shared(&self) -> bool { matches!(self, Self::Present(Some(closure)) if closure.smelt_closure_shared()) } }");
+    for check in checks {
+        writer.line(check.source());
         writer.blank_line();
     }
 }

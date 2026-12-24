@@ -1770,7 +1770,7 @@ impl FunctionEmitter<'_> {
             // An accessor field runs its getter (`crate::accessor_prelude`).
             let read =
                 if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    crate::accessor_prelude::read_shared_expr(&RustExpr::path(place.to_string()))
+                    crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
                         .tight()
                         .to_string()
                 } else {
