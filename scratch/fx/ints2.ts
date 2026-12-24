@@ -6,7 +6,7 @@ interface Loose { row: int32; other?: unknown }
 const p = new P();
 console.log(p); p.y = 4; p.z = -1; console.log(p);
 const r: R = { row: 5, tag: "q" };
-console.log(r, [r], [[r]], { r });
+console.log(r, [r], { r });
 const nums: int32[] = [1, 22, 333, 4, 5, 6, 7, 8, 9, 10000];
 console.log(nums, nums.map((n) => n), nums.slice(0, 3), nums.slice(0, 7));
 const some: (int32 | undefined)[] = [1, undefined, 333, 4, 5, 6, 7, 8]; console.log(some, some.slice(2));
@@ -31,7 +31,7 @@ console.log(rec, Object.values(rec), Object.entries(rec)); rec["c"] = 3; console
 const byId: Record<number, string> = {}; byId[r.row] = "five"; console.log(byId, byId[r.row]);
 const mixed: (int32 | string)[] = [3, "a", 10]; console.log(mixed, mixed.indexOf(10), mixed.includes(3), mixed.join());
 console.log(nums.slice().sort(), nums.slice().sort((a, b) => b - a), nums.indexOf(333), nums.includes(4), nums.reduce((a, b) => a + b, 0));
-console.log(structuredClone(d), structuredClone(p), { ...r, row: 12 }, [...nums].reverse());
+console.log(structuredClone(d)); console.log(structuredClone(p)); console.log({ ...r, row: 12 }, [...nums].reverse());
 const erased: unknown = r.row; console.log(erased, erased === r.row, typeof erased, [erased]);
 function gen<T>(v: T): T { console.log(v, [v]); return v; }
 console.log(gen<int32>(r.row), gen(r));
