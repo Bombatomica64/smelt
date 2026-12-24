@@ -7,6 +7,7 @@
 mod bool_in_an_int;
 mod changed_lists;
 mod class_attribute_defaults;
+mod class_construction;
 mod container_text;
 mod control_flow;
 mod dynamic_values;

@@ -644,15 +644,15 @@ impl ModuleBuilder<'_> {
             ));
         };
         let class_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
+        if self.super_init_reaches_base_exception(&class_name) {
+            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
+            return Ok(true);
+        }
         // Where `__init__` is a method, `super().__init__(..)` is an ordinary
         // `super()` call on `self`.
         if self.has_method_init(&class_name) {
             let call_expr = self.super_method_call_expression(call, "__init__", body)?;
             body.push_stmt_to_block(block, HirStmt::Expr(call_expr));
-            return Ok(true);
-        }
-        if self.super_init_reaches_base_exception(&class_name) {
-            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
             return Ok(true);
         }
         let Some(base_sym) = self.class_base_symbol(class_sym) else {

@@ -35,24 +35,38 @@ struct ClassSketch {
     declared: HashSet<String>,
     /// Those its `__init__` stores somewhere.
     initialized: HashSet<String>,
+    /// The attributes a dataclass declares that its constructor leaves out:
+    /// `area: int = field(init=False)`.
+    left_out: HashSet<String>,
     /// Its functions, a property's among them.
     functions: Vec<StmtFunctionDef>,
     /// Whether `@dataclass` writes its constructor.
     is_dataclass: bool,
-    /// Whether a decorator or a metaclass may change what it is.
-    is_altered: bool,
+    /// Whether a decorator other than `@dataclass`, or a metaclass, may change
+    /// what it is.
+    is_rebuilt: bool,
 }
 
 impl ClassSketch {
     /// Read `class`.
     fn of(class: &StmtClassDef) -> Self {
+        let has_metaclass = class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta"));
         let mut sketch = Self {
             is_dataclass: is_decorated_with(&class.decorator_list, "dataclass"),
-            is_altered: !class.decorator_list.is_empty() || class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta")),
+            is_rebuilt: has_metaclass || class.decorator_list.iter().any(|decorator| !is_decorated_with(std::slice::from_ref(decorator), "dataclass")),
             ..Self::default()
         };
         for stmt in &class.body {
             match stmt {
+                // A value for the constructor alone is no attribute.
+                Stmt::AnnAssign(StmtAnnAssign { annotation, .. }) if sketch.is_dataclass && is_init_only(annotation) => {}
+                Stmt::AnnAssign(StmtAnnAssign { target, value: Some(value), .. }) if sketch.is_dataclass && field_call_without_value(value).is_some() => {
+                    let name = expr_simple_name(target).map(ToOwned::to_owned);
+                    if field_call_without_value(value).is_some_and(|call| is_keyword_false(call, "init")) {
+                        sketch.left_out.extend(name.clone());
+                    }
+                    sketch.declared.extend(name);
+                }
                 Stmt::AnnAssign(StmtAnnAssign { target, value, .. }) => {
                     let names = if value.is_some() { &mut sketch.valued } else { &mut sketch.declared };
                     names.extend(expr_simple_name(target).map(ToOwned::to_owned));
@@ -62,7 +76,8 @@ impl ClassSketch {
                 _ => {}
             }
         }
-        sketch.initialized = sketch.initializer().map_or_default(Self::initialized_by);
+        let finisher = sketch.functions.iter().filter(|function| sketch.is_dataclass && function.name.as_str() == "__post_init__");
+        sketch.initialized = sketch.initializer().into_iter().chain(finisher).flat_map(Self::initialized_by).collect();
         sketch
     }
 

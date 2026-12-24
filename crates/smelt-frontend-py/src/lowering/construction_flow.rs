@@ -176,8 +176,16 @@ impl<'a> Construction<'a> {
             }
             // A dataclass's own stores every field.
             if sketch.is_dataclass {
-                let is_field = self.mro.iter().skip(owner).filter_map(|above| self.program.sketches.get(*above)).any(|above| above.is_dataclass && declared(above));
-                return Some(if is_field { Presence::Set } else { now });
+                let is_field = self.mro.iter().skip(owner).filter_map(|above| self.program.sketches.get(*above)).find(|above| above.is_dataclass && declared(above)).is_some_and(|above| !above.left_out.contains(self.name));
+                let built = if is_field { Presence::Set } else { now };
+                let Some((definer, finish)) = self.function(0, |function| function.name.as_str() == "__post_init__") else {
+                    return Some(built);
+                };
+                self.needs_instance |= definer < owner;
+                let outer = std::mem::replace(&mut self.initializing, owner);
+                let left = self.follow(definer, finish, built);
+                self.initializing = outer;
+                return left;
             }
         }
         Some(now)

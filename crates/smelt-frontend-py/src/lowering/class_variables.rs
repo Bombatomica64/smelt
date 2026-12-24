@@ -49,6 +49,8 @@ pub struct ProgramClasses {
     method_init: std::cell::OnceCell<HashSet<String>>,
     /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
+    /// What each dataclass lowered so far declares itself, by its class.
+    dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
 }
 
 impl ProgramClasses {
@@ -251,7 +253,7 @@ impl ModuleBuilder<'_> {
                     let Expr::Name(name) = target.as_ref() else {
                         continue;
                     };
-                    if is_dataclass && !is_class_only(annotation) {
+                    if is_dataclass && !writes_init(class) && !is_class_only(annotation) {
                         continue;
                     }
                     (name.id.as_str(), Some(annotation.as_ref()), value.as_ref(), self.span(*range))

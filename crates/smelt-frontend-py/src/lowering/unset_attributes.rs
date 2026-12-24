@@ -12,8 +12,8 @@
 // A type with a None of its own is kept in a one-item tuple, so that None is a
 // value like any other; so is a one-item tuple, which keeps the two apart.
 //
-// Classes whose constructor is not in the source (a dataclass, a NamedTuple, a
-// class with `__new__` or a metaclass) keep plain fields.
+// Classes whose constructor is not in the source (a NamedTuple, a class with
+// `__new__` or a metaclass) keep plain fields; a dataclass's is known.
 
 /// The classes above and below one class of the program.
 #[derive(Debug, Default)]
@@ -141,6 +141,11 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_function(name))
     }
 
+    /// Whether `name` is a property of the instances of `class`.
+    fn has_property(&self, class: &str, name: &str) -> bool {
+        self.sketches_above(class).flat_map(|sketch| &sketch.functions).any(|function| function.name.as_str() == name && is_decorated_with(&function.decorator_list, "property"))
+    }
+
     /// Whether building an instance of exactly `class` can leave it without the
     /// attribute `name`, or look for it too early.
     fn leaves_unset(&self, class: &str, name: &str) -> bool {
@@ -190,8 +195,8 @@ impl ProgramClasses {
             return known;
         }
         let sharing = self.sharing_attribute(class, name);
-        let is_altered = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_altered);
-        let answer = !self.has_function(class, name) && !is_altered && sharing.iter().any(|owner| self.leaves_unset(owner, name));
+        let is_rebuilt = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_rebuilt);
+        let answer = !self.has_function(class, name) && !is_rebuilt && sharing.iter().any(|owner| self.leaves_unset(owner, name));
         self.unset.borrow_mut().insert(asked, answer);
         answer
     }

@@ -177,10 +177,22 @@ impl ModuleBuilder<'_> {
         if self.class_requires_specialization(class) || (inherits && module.body.iter().any(has_hooks)) {
             return false;
         }
-        let is_default = |value: &Expr| Self::default_is_literal(value) || self.shared_defaults.iter().any(|(range, _)| *range == value.range());
+        let is_shared = |value: &Expr| Self::default_is_literal(value) || self.shared_defaults.iter().any(|(range, _)| *range == value.range());
+        // `field(default_factory=f)` reads `f` and leaves its call to the
+        // constructor.
+        let is_default = |value: &Expr| match self.field_options(value).map(|options| options.default) {
+            Ok(MemberDefault::Value(given, _)) => is_shared(&given),
+            Ok(MemberDefault::Factory(call, _)) => {
+                matches!(call.as_ref(), Expr::Call(made) if matches!(made.func.as_ref(), Expr::Name(_) | Expr::Attribute(_) | Expr::Lambda(_)))
+            }
+            Ok(MemberDefault::Required) => true,
+            Err(_) => is_shared(value),
+        };
         class.body.iter().all(|member| match member {
-            Stmt::FunctionDef(method) => method.decorator_list.iter().all(|decorator| {
-                matches!(expr_simple_name(&decorator.expression), Some("staticmethod" | "classmethod" | "property"))
+            Stmt::FunctionDef(method) => method.decorator_list.iter().all(|decorator| match &decorator.expression {
+                Expr::Name(name) => matches!(name.id.as_str(), "staticmethod" | "classmethod" | "property"),
+                Expr::Attribute(accessor) => matches!(accessor.attr.as_str(), "getter" | "setter" | "deleter"),
+                _ => false,
             }),
             Stmt::AnnAssign(field) => field.value.as_deref().is_none_or(is_default),
             Stmt::Assign(field) => is_default(&field.value),
@@ -233,16 +245,23 @@ impl ModuleBuilder<'_> {
             Some(item) => body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: defaulted.declared_ty, span }),
             None => self.expression_with_hint(default, body, Some(defaulted.declared_ty))?,
         };
-        let value = body.push_expr(HirExpr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
-            ty: defaulted.declared_ty,
-            span,
-        });
-        let name_sym = self.intern_name(name);
-        let local = body.push_local(LocalDecl { name: Some(name_sym), ty: defaulted.declared_ty, mutable: true, span });
-        let pat = body.push_pattern(HirPattern::Binding(local));
-        body.push_stmt(HirStmt::Let { pat, ty: defaulted.declared_ty, value: Some(value) });
+        let local = self.argument_or(name, (optional, fallback), span, body);
         self.scope.locals.insert(name.to_owned(), local);
         Ok(())
+    }
+
+    /// Bind `name` to the argument `optional`, or `fallback` when the caller
+    /// left it out.
+    fn argument_or(&mut self, name: &str, (optional, fallback): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> smelt_hir::LocalId {
+        let ty = match self.ctx.krate.types.get(Self::expr_ty(body, optional)) {
+            Some(&Type::Optional(declared, _)) => declared,
+            _ => Self::expr_ty(body, fallback),
+        };
+        let value = body.push_expr(HirExpr { kind: ExprKind::OptionalCoalesce { optional, fallback }, ty, span });
+        let name_sym = self.intern_name(name);
+        let local = body.push_local(LocalDecl { name: Some(name_sym), ty, mutable: true, span });
+        let pat = body.push_pattern(HirPattern::Binding(local));
+        body.push_stmt(HirStmt::Let { pat, ty, value: Some(value) });
+        local
     }
 }

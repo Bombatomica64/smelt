@@ -172,3 +172,20 @@ fn a_property_is_never_an_attribute_left_out() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_dataclass_field_left_out_of_the_constructor_may_be_unset() -> TestResult {
+    let source = |finish: &str| {
+        format!(
+            "from dataclasses import dataclass, field\n\n\n@dataclass\nclass A:\n    x: int\n    y: int = field(init=False)\n    z: int = field(default=2, init=False)\n{finish}"
+        )
+    };
+    let stores = "\n    def __post_init__(self) -> None:\n        self.y = self.x\n";
+    for (finish, expected) in [("", "y"), (stores, "")] {
+        let found = may_be_unset(&source(finish), "A")?.join(" ");
+        if found != expected {
+            return Err(format!("with `{finish}`: `{found}`, not `{expected}`"));
+        }
+    }
+    Ok(())
+}

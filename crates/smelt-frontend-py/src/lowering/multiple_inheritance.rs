@@ -13,9 +13,9 @@ impl ProgramClasses {
     /// the instance itself. Related classes agree, because a base's constructor
     /// is lowered before the subclass that decides.
     ///
-    /// A dataclass, a generic class and an exception class have constructors of
-    /// their own kind, so the classes related to one keep theirs, several bases
-    /// aside: those are checked where they are lowered.
+    /// A class with a `__new__`, a metaclass or a decorator that rebuilds it has
+    /// a constructor of its own kind, so the classes related to one keep theirs,
+    /// several bases aside: those are checked where they are lowered.
     fn method_init_classes(&self) -> &HashSet<String> {
         self.method_init.get_or_init(|| {
             let mut classes = HashSet::new();
@@ -47,9 +47,7 @@ impl ProgramClasses {
 
     /// Whether the constructor of `class` is not the usual one.
     fn has_own_constructor_kind(&self, class: &str) -> bool {
-        self.sketches.get(class).is_some_and(|sketch| {
-            sketch.is_altered || sketch.has_function("__new__") || sketch.bases.iter().any(|base| base == "Generic" || builtin_exception_chain(base).is_some())
-        })
+        self.sketches.get(class).is_some_and(|sketch| sketch.is_rebuilt || sketch.has_function("__new__"))
     }
 
     /// `class` and every class connected to it by base edges.

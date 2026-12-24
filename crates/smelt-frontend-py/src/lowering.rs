@@ -792,6 +792,8 @@ include!("lowering/class.rs");
 include!("lowering/class_variables.rs");
 // The values a class body gives its instances.
 include!("lowering/class_defaults.rs");
+// What `@dataclass` generates: the constructor and `__repr__`.
+include!("lowering/dataclasses.rs");
 // What a constructor does with an attribute.
 include!("lowering/construction_flow.rs");
 // Attributes an instance may be left without.

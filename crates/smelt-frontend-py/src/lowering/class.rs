@@ -580,14 +580,6 @@ impl ModuleBuilder<'_> {
         }));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         let method_init = self.has_method_init(class_name_str);
-        if method_init && matches!(kind, ClassKind::DataclassLike { .. }) {
-            return Err(SmeltError::unsupported(
-                span,
-                format!(
-                    "class '{class_name_str}': a dataclass in a multiple-inheritance hierarchy is not supported"
-                ),
-            ));
-        }
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).
         let method_slots =
@@ -607,7 +599,7 @@ impl ModuleBuilder<'_> {
         // Instance fields Python declares by assignment in `__init__` rather
         // than by a class-level annotation. Seeded before the body walk so that
         // every method lowered below sees them.
-        for declared in self.implicit_constructor_fields(class)? {
+        for declared in self.implicit_constructor_fields(class, class_name_str)? {
             let field = self.kept_field(class_name_str, &declared);
             self.class_fields
                 .entry(class_name_str.to_owned())
@@ -654,6 +646,12 @@ impl ModuleBuilder<'_> {
                             "class field target must be a simple name",
                         ));
                     };
+                    // A value for the constructor alone, or a mark: no attribute.
+                    if matches!(kind, ClassKind::DataclassLike { .. })
+                        && (self.init_only_type(&ann.annotation).is_some() || self.names_dataclasses(&ann.annotation, "KW_ONLY"))
+                    {
+                        continue;
+                    }
                     let field_name_str = target_name.id.as_str();
                     let field_sym = self.intern_name(field_name_str);
                     let class_variable = static_fields_out.iter().find(|variable| variable.name == field_sym);
@@ -774,14 +772,6 @@ impl ModuleBuilder<'_> {
                     // calls it, so `super()` chains reach it along the
                     // instance's MRO.
                     if method_name == "__init__" && !method_init {
-                        if matches!(kind, ClassKind::DataclassLike { .. }) {
-                            return Err(SmeltError::unsupported(
-                                self.span(func.range),
-                                format!(
-                                    "class '{class_name_str}': @dataclass must not define __init__ manually"
-                                ),
-                            ));
-                        }
                         let mid = self.class_method(class_name_str, class_sym, class_ty, func)?;
                         if self
                             .exception_constructors
@@ -968,34 +958,25 @@ impl ModuleBuilder<'_> {
             method_ids.extend(generated);
         }
 
-        // @dataclass: synthesize __init__ from fields
-        if matches!(kind, ClassKind::DataclassLike { .. }) {
-            if fields.is_empty() {
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "class '{class_name_str}': @dataclass requires at least one annotated field"
-                    ),
-                ));
-            }
-            let class_only = lowered.static_fields_out.iter().map(|variable| variable.name).collect::<HashSet<_>>();
-            let own_fields = fields.iter().filter(|field| !class_only.contains(&field.name)).cloned().collect::<Vec<_>>();
-            let init_id = self.synthesize_dataclass_init(class, class_sym, class_ty, &own_fields, span)?;
+        // `@dataclass` generates `__init__` and `__repr__` unless the class has
+        // its own.
+        let members = match kind {
+            ClassKind::DataclassLike { .. } => Some(self.dataclass_members(class, class_sym, fields)?),
+            _ => None,
+        };
+        if let Some(members) = members.as_ref().filter(|_| !writes_init(class)) {
+            let generated = self.synthesize_dataclass_init((class_sym, class_ty), members, span)?;
+            hir_module.items.push(generated);
+            let init_id = if self.has_method_init(class_name_str) {
+                method_ids.push(generated);
+                self.class_methods.entry(class_name_str.to_owned()).or_default().insert("__init__".to_owned(), generated);
+                let constructor = self.synthesize_method_init_constructor(class_sym, class_ty, generated, span)?;
+                hir_module.items.push(constructor);
+                constructor
+            } else {
+                generated
+            };
             constructor_id = Some(init_id);
-            hir_module.items.push(init_id);
-            // The decorator also generates `__repr__` unless the class has one.
-            let has_repr = self
-                .class_methods
-                .get(class_name_str)
-                .is_some_and(|methods| methods.contains_key("__repr__"));
-            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr(class_sym, class_ty, &own_fields, span)? {
-                method_ids.push(repr_id);
-                hir_module.items.push(repr_id);
-                self.class_methods
-                    .entry(class_name_str.to_owned())
-                    .or_default()
-                    .insert("__repr__".to_owned(), repr_id);
-            }
         } else if self.has_method_init(class_name_str) {
             // `__init__` is a method here: the constructor runs the one the
             // class's MRO resolves (`object.__init__` when none does).
@@ -1013,7 +994,14 @@ impl ModuleBuilder<'_> {
                         .find_map(|ancestor| self.own_method_named(ancestor, "__init__"))
                 });
             let init_id = match init {
-                Some(resolved_init) => self.synthesize_method_init_constructor(class_sym, class_ty, resolved_init, span)?,
+                Some(resolved_init) => {
+                    let constructor = self.synthesize_method_init_constructor(class_sym, class_ty, resolved_init, span)?;
+                    if self.exception_constructors.get(class_name_str).is_some_and(|found| found.keeps_args) {
+                        self.add_exception_args_param(constructor, class_ty, span)?;
+                    }
+                    constructor
+                }
+                None if self.exception_classes.contains_key(class_name_str) => self.synthesize_exception_root_init(class_sym, class_ty, span)?,
                 None => self.synthesize_default_init(class_sym, class_ty, span)?,
             };
             constructor_id = Some(init_id);
@@ -1036,6 +1024,20 @@ impl ModuleBuilder<'_> {
             };
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
+        }
+        if let Some(members) = members {
+            let has_repr = self
+                .class_methods
+                .get(class_name_str)
+                .is_some_and(|methods| methods.contains_key("__repr__"));
+            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr((class_sym, class_ty), &members, span)? {
+                method_ids.push(repr_id);
+                hir_module.items.push(repr_id);
+                self.class_methods
+                    .entry(class_name_str.to_owned())
+                    .or_default()
+                    .insert("__repr__".to_owned(), repr_id);
+            }
         }
         if lowered.is_int_enum {
             self.ctx
@@ -1129,6 +1131,7 @@ impl ModuleBuilder<'_> {
     fn implicit_constructor_fields(
         &mut self,
         class: &StmtClassDef,
+        class_name: &str,
     ) -> Result<Vec<Field>, SmeltError> {
         let initializers = class.body.iter().filter_map(|statement| match statement {
             Stmt::FunctionDef(function)
@@ -1232,7 +1235,8 @@ impl ModuleBuilder<'_> {
                 else {
                     continue;
                 };
-                if annotated.contains(field_name.as_str()) {
+                // One a property stores is no field.
+                if annotated.contains(field_name.as_str()) || self.program_classes.has_property(class_name, &field_name) {
                     continue;
                 }
                 let field_sym = self.intern_name(&field_name);
