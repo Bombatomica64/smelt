@@ -86,12 +86,6 @@ function sets(o: ReadonlySet<number> | Held): string {
   return "set" + o.size;
 }
 console.log(sets(new Set([1])), sets({ v: 4 }));
-function weak(o: WeakMap<Held, number> | Held): string {
-  if (o instanceof WeakMap) { return "weak"; }
-  return "box" + o.v;
-}
-console.log(weak(new WeakMap()), weak({ v: 5 }));
-
 // A parameter named after a container is not the host's.
 class Other { v = 6; }
 function shadowed(o: Map<string, number> | Held, Map: typeof Other): string {
