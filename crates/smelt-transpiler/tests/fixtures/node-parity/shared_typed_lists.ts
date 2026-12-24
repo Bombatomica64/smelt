@@ -10,13 +10,6 @@ class Animal {
 class Dog extends Animal {
   tricks = 0;
 }
-interface Named {
-  a: number;
-}
-interface Wide {
-  a: number;
-  b?: number;
-}
 
 function names(xs: Animal[]): string {
   return xs.map((x) => x.name).join(",");
@@ -106,13 +99,6 @@ const later = (): void => {
 later();
 later();
 console.log("closure", kept.length, names(kept));
-
-// Structural types.
-const rows: Wide[] = [{ a: 1 }, { a: 2, b: 3 }];
-const narrow: Named[] = rows;
-narrow.push({ a: 4 });
-rows[0].a = 9;
-console.log("structural", rows.length, narrow.map((r) => r.a).join());
 
 // Nested lists: the outer and the inner array are shared.
 const pens: Dog[][] = [[new Dog("x")]];

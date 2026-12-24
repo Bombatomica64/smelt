@@ -262,6 +262,13 @@ impl FunctionEmitter<'_> {
         ])
     }
 
+    /// Whether every element of a list of `from`s is one a list of `to`s holds.
+    pub(super) fn widens_whole(&self, from: TypeId, to: TypeId) -> Result<bool, EmitError> {
+        Ok(self
+            .way_across(&RustExpr::path("smelt_value"), from, to)?
+            .is_some_and(|way| way.total))
+    }
+
     /// Whether some list is linked at the Rust type of `item`, one of `elements`.
     pub(crate) fn is_grouped(
         &self,
@@ -351,7 +358,7 @@ impl FunctionEmitter<'_> {
         };
         match (types.get(from), types.get(to)) {
             (Some(Type::Class { .. }), Some(Type::Class { .. })) => {
-                if let Some(downcast) = self.class_downcast_expr(from, to)? {
+                if let Some(downcast) = self.polymorphic_downcast_expr(from, to)? {
                     return Ok(Some(Way {
                         total: false,
                         text: RustExpr::atom(format!(
@@ -361,7 +368,13 @@ impl FunctionEmitter<'_> {
                         )),
                     }));
                 }
-                if self.class_downcast_expr(to, from)?.is_some() {
+                // A record is seen at another record type through a view, and
+                // some pairs have one in one direction only (`{ v: int32 }` as
+                // `{ v: number }`): an object made at the wide type then has no
+                // way to be the narrow one, and the lists stay two.
+                if self.polymorphic_downcast_expr(to, from)?.is_some()
+                    || self.sees_in_place(from, to)
+                {
                     return converted(true);
                 }
                 Ok(None)
@@ -477,16 +490,6 @@ impl FunctionEmitter<'_> {
             )),
             total: false,
         }))
-    }
-
-    /// The checked downcast of `smelt_struct_value` from the class `from` to
-    /// `to`: the same object at a class below, or at the class a record view was
-    /// made of.
-    fn class_downcast_expr(&self, from: TypeId, to: TypeId) -> Result<Option<String>, EmitError> {
-        if let Some(downcast) = self.polymorphic_downcast_expr(from, to)? {
-            return Ok(Some(downcast));
-        }
-        self.structural_view_downcast_expr(from, to)
     }
 
     /// [`Self::way_across`] where a side may be absent: each absent value lands

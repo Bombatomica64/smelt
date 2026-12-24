@@ -63,10 +63,29 @@ impl FunctionEmitter<'_> {
         // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
         // hand-rolled version lacked (see its doc comment); the list's own shared
         // buffer is then read through `list_read_expr`.
-        let borrowed_list_text = list_read_expr(&self.operand_borrow_expr(list)?);
+        let list_text = self.operand_borrow_expr(list)?;
+        let grouped = self.writes_through_group(&list_text, element_ty)?;
+        let borrowed_list_text = self.walked_elements(&list_text, element_ty)?;
         let method_name = match op {
             smelt_hir::ListSearchOp::Find => "position",
             smelt_hir::ListSearchOp::RFind => "rposition",
+        };
+        // A list the program links is searched among the elements it can hold,
+        // which come with their index (`SmeltListElements::held`).
+        let scan = |matches: &str| {
+            if grouped {
+                let direction = match op {
+                    smelt_hir::ListSearchOp::Find => "",
+                    smelt_hir::ListSearchOp::RFind => ".rev()",
+                };
+                borrowed_list_text.postfix(format!(
+                    ".held(){direction}.find(|(_, smelt_item)| {{ let smelt_item = *smelt_item; {matches} }}).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64)"
+                ))
+            } else {
+                borrowed_list_text.postfix(format!(
+                    ".iter().{method_name}(|smelt_item| {matches}).map_or(-1.0, |smelt_idx| smelt_idx as f64)"
+                ))
+            }
         };
         // Without a `fromIndex` this reduces to a direct `position`/`rposition`
         // scan over the borrowed list. JavaScript `indexOf` compares with strict
@@ -78,24 +97,30 @@ impl FunctionEmitter<'_> {
                 self.function_member_search(&RustExpr::path("smelt_item"), element_ty, item)?
             {
                 return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_needle = {needle}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {matches}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
-                    borrowed_list_text = borrowed_list_text.tight()
+                    "{{ let smelt_needle = {needle}; {found} }}",
+                    found = scan(&matches.to_string()).delimited()
                 )));
             }
             if self.list_item_uses_same_value_zero(element_ty) {
                 if self.mir.types.get(element_ty) == Some(&Type::Float) {
                     return Ok(RustExpr::atom(format!(
-                        "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
+                        "{{ let smelt_needle = {item_text}; {found} }}",
                         item_text = item_text.delimited(),
-                        borrowed_list_text = borrowed_list_text.tight()
+                        found = scan("*smelt_item == smelt_needle").delimited()
                     )));
                 }
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}", item_text = item_text.delimited(), borrowed_list_text = borrowed_list_text.tight()
-                ))));
+                return Ok(RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "{{ let smelt_needle = {item_text}; {found} }}",
+                        item_text = item_text.delimited(),
+                        found = scan("smelt_item.same_js_key(&smelt_needle)").delimited()
+                    ),
+                )));
             }
-            return Ok(borrowed_list_text.postfix(format!(
-                ".iter().{method_name}(|smelt_item| smelt_item == &{item_text}).map_or(-1.0, |smelt_idx| smelt_idx as f64)", item_text = item_text.tight()
+            return Ok(scan(&format!(
+                "smelt_item == &{item_text}",
+                item_text = item_text.tight()
             )));
         };
         // The `fromIndex` form keeps absolute element indexes while restricting
@@ -130,15 +155,32 @@ impl FunctionEmitter<'_> {
         // where a fully-out-of-range negative end means "search nothing". The
         // enumerate iterator yields `(usize, &T)`, so `find` binds `item: &&T`
         // and the predicate is applied to `*item` (`&T`).
+        // The search borrows `smelt_list`, a local of the block, to its end.
+        let (found, end) = if grouped {
+            ("let smelt_found = ", "; smelt_found")
+        } else {
+            ("", "")
+        };
+        let (windowed_from, windowed_to) = if grouped {
+            (
+                "held().filter(|(smelt_idx, _)| *smelt_idx >= smelt_start)",
+                "held().filter(|(smelt_idx, _)| *smelt_idx < smelt_take)",
+            )
+        } else {
+            (
+                "iter().enumerate().skip(smelt_start)",
+                "iter().enumerate().take(smelt_take)",
+            )
+        };
         match op {
             smelt_hir::ListSearchOp::Find => Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {item_text}; let smelt_predicate = {predicate}; let smelt_list = &{borrowed_list_text}; let smelt_len = smelt_list.len() as i64; let smelt_raw = {index_text} as i64; let smelt_start = if smelt_raw < 0 {{ (smelt_len + smelt_raw).max(0) }} else {{ smelt_raw }} as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) }}",
+                "{{ let smelt_needle = {item_text}; let smelt_predicate = {predicate}; let smelt_list = &{borrowed_list_text}; let smelt_len = smelt_list.len() as i64; let smelt_raw = {index_text} as i64; let smelt_start = if smelt_raw < 0 {{ (smelt_len + smelt_raw).max(0) }} else {{ smelt_raw }} as usize; {found}smelt_list.{windowed_from}.find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64){end} }}",
                 item_text = item_text.delimited(),
                 borrowed_list_text = borrowed_list_text.tight(),
                 index_text = index_text.as_cast_operand()
             ))),
             smelt_hir::ListSearchOp::RFind => Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {item_text}; let smelt_predicate = {predicate}; let smelt_list = &{borrowed_list_text}; let smelt_len = smelt_list.len() as i64; let smelt_raw = {index_text} as i64; let smelt_end = if smelt_raw < 0 {{ smelt_len + smelt_raw }} else {{ smelt_raw.min(smelt_len - 1) }}; if smelt_end < 0 {{ -1.0 }} else {{ let smelt_take = (smelt_end as usize).saturating_add(1).min(smelt_list.len()); smelt_list.iter().enumerate().take(smelt_take).rev().find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) }} }}",
+                "{{ let smelt_needle = {item_text}; let smelt_predicate = {predicate}; let smelt_list = &{borrowed_list_text}; let smelt_len = smelt_list.len() as i64; let smelt_raw = {index_text} as i64; let smelt_end = if smelt_raw < 0 {{ smelt_len + smelt_raw }} else {{ smelt_raw.min(smelt_len - 1) }}; if smelt_end < 0 {{ -1.0 }} else {{ let smelt_take = (smelt_end as usize).saturating_add(1).min(smelt_list.len()); {found}smelt_list.{windowed_to}.rev().find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64){end} }} }}",
                 item_text = item_text.delimited(),
                 borrowed_list_text = borrowed_list_text.tight(),
                 index_text = index_text.as_cast_operand()
@@ -599,7 +641,9 @@ impl FunctionEmitter<'_> {
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
                 prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.delimited()),
-                iter_text: list_read_expr(&RustExpr::path("smelt_array")).into_string(),
+                iter_text: self
+                    .walked_elements(&RustExpr::path("smelt_array"), element_ty)?
+                    .into_string(),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
                 ))],
@@ -706,10 +750,13 @@ impl FunctionEmitter<'_> {
                     "let smelt_array = {owned_list_text}; ",
                     owned_list_text = owned_list_text.delimited()
                 ),
-                list_read_expr(&RustExpr::path("smelt_array")),
+                self.walked_elements(&RustExpr::path("smelt_array"), element_ty)?,
             )
         } else {
-            (String::new(), list_read_expr(&borrowed_list_text))
+            (
+                String::new(),
+                self.walked_elements(&borrowed_list_text, element_ty)?,
+            )
         };
         Ok(ListCallbackIterationParts {
             prefix,
@@ -1059,7 +1106,7 @@ impl FunctionEmitter<'_> {
         // Same read borrow, and the same known limitation, as the shared
         // callback iteration path above: a reducer that writes the array it is
         // reducing panics rather than failing to compile.
-        let list_read = list_read_expr(&borrowed_list_text);
+        let list_read = self.walked_elements(&borrowed_list_text, element_ty)?;
         let direction = if from_right { ".rev()" } else { "" };
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;

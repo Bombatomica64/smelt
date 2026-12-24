@@ -569,9 +569,9 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let list_ty = self.operand_ty(list)?;
-        if !matches!(self.mir.types.get(list_ty), Some(Type::List(_))) {
+        let Some(&Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list reverse receiver must be a list"));
-        }
+        };
         let returns_list = if dest_ty == list_ty {
             true
         } else if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
@@ -587,17 +587,21 @@ impl FunctionEmitter<'_> {
             ));
         };
         let list_text = self.local_value(*local)?;
-        let list_mut = list_write_expr(&list_text);
+        let reversed = if self.writes_through_group(&list_text, item_ty)? {
+            list_text.postfix(".reverse_items()")
+        } else {
+            list_write_expr(&list_text).postfix(".reverse()")
+        };
         if returns_list {
             Ok(RustExpr::atom(format!(
-                "{{ {list_mut}.reverse(); {list_text} }}",
-                list_mut = list_mut.tight(),
+                "{{ {reversed}; {list_text} }}",
+                reversed = reversed.tight(),
                 list_text = list_text.cloned_value().tight()
             )))
         } else {
             Ok(RustExpr::atom(format!(
-                "{{ {list_mut}.reverse(); () }}",
-                list_mut = list_mut.tight()
+                "{{ {reversed}; () }}",
+                reversed = reversed.tight()
             )))
         }
     }

@@ -2759,6 +2759,57 @@ mod list_link_family {
         smelt_list_link(list.clone(), f64::from, |value| if value.fract() == 0.0 { Ok(value as i32) } else { Err(refusal()) })
     }
 
+    /// A list left behind by a value it cannot hold, `[1, 2, 2.5, 4]` as `i32`s.
+    fn behind() -> (SmeltList<i32>, SmeltList<f64>) {
+        let narrow = SmeltList::new(vec![1, 2, 3, 4]);
+        let wide = widened(&narrow);
+        wide.set_index(2, 2.5, || 0.0);
+        (narrow, wide)
+    }
+
+    /// What reads no element does not meet the foreign one, which moves and
+    /// leaves with the others.
+    #[test]
+    fn a_change_that_reads_no_element_reaches_the_foreign_one() {
+        let (narrow, wide) = behind();
+        narrow.reverse_items();
+        assert_eq!(wide.to_vec(), vec![4.0, 2.5, 2.0, 1.0]);
+        assert_eq!((narrow.item(0), narrow.item(3)), (Some(4), Some(1)));
+        narrow.copy_items(2, 0, 2);
+        assert_eq!(wide.to_vec(), vec![4.0, 2.5, 4.0, 2.5]);
+        narrow.replace_items(1, 1, vec![7, 8]);
+        assert_eq!(wide.to_vec(), vec![4.0, 7.0, 8.0, 4.0, 2.5]);
+        assert_eq!(narrow.slice_items(1, 3), vec![7, 8, 4]);
+        assert_eq!(narrow.splice_items(0, 2, vec![9]), vec![4, 7]);
+        narrow.drop_item(true);
+        assert_eq!(narrow.to_vec(), vec![9, 8, 4], "whole again without it");
+        assert_eq!(wide.to_vec(), vec![9.0, 8.0, 4.0]);
+    }
+
+    /// A splice that takes the foreign value out does so before it throws.
+    #[test]
+    fn a_splice_takes_the_foreign_value_out_and_throws() {
+        let (narrow, wide) = behind();
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.splice_items(1, 2, Vec::new())))
+            .expect_err("the answer holds the foreign value");
+        assert_eq!((narrow.to_vec(), wide.to_vec()), (vec![1, 4], vec![1.0, 4.0]));
+    }
+
+    /// A walk throws where it reaches the foreign value and not before, from
+    /// either end, and a search passes it by.
+    #[test]
+    fn a_walk_meets_the_foreign_value_where_it_stands() {
+        let (narrow, _wide) = behind();
+        assert_eq!(narrow.elements().len(), 4);
+        assert_eq!(narrow.elements().iter().enumerate().find(|(_, item)| **item == 2), Some((1, &2)));
+        assert_eq!(narrow.elements().iter().enumerate().rev().find(|(_, item)| **item == 4), Some((3, &4)));
+        let seen = ::std::cell::Cell::new(0);
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.elements().iter().for_each(|_| seen.set(seen.get() + 1))))
+            .expect_err("the third element is foreign");
+        assert_eq!(seen.get(), 2);
+        assert_eq!(narrow.elements().held().map(|(index, item)| (index, *item)).collect::<Vec<_>>(), vec![(0, 1), (1, 2), (3, 4)]);
+    }
+
     /// Any number of element types, whichever view writes, and in any order.
     #[test]
     fn three_views_are_one_array() {

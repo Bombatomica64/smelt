@@ -132,3 +132,44 @@ export function main(): number {
         "{source}"
     );
 }
+
+/// A link needs a way back for a value made at the wide type. A record has none
+/// where only the narrow type is seen at the wide one through a view, at any
+/// depth of the element, so such lists stay copies; two records the program sees
+/// at each other are one array.
+#[test]
+fn records_without_a_view_back_are_not_linked() {
+    let program = |wide: &str, element: &str, value: &str| {
+        source_for(&format!(
+            r"
+interface Narrow {{ a: number; b?: string; }}
+interface Wide {{ {wide} }}
+export function other(row: Wide): Narrow {{ return row; }}
+export function main(rows: {n}[]): number {{
+  const seen: {w}[] = rows;
+  seen.push({value});
+  return rows.length;
+}}
+",
+            n = element.replace('_', "Narrow"),
+            w = element.replace('_', "Wide"),
+        ))
+    };
+    for (element, value) in [
+        ("_", "{ a: 1 }"),
+        ("(_ | null)", "null"),
+        ("_[]", "[{ a: 1 }]"),
+        ("[_, number]", "[{ a: 1 }, 2]"),
+    ] {
+        let one_way = program("a: number;", element, value);
+        assert!(
+            !one_way.contains("smelt_list_link::<"),
+            "{element}:\n{one_way}"
+        );
+    }
+    let both_ways = program("a: number; b?: string;", "_", "{ a: 1 }");
+    assert!(
+        both_ways.contains("smelt_list_link::<Narrow, Wide>"),
+        "{both_ways}"
+    );
+}

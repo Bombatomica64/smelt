@@ -118,7 +118,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     //~ `into_owned_vec` of the `count` elements from `start` (`a.slice(i, j)`):
     //~ the reused buffer keeps just that range, and a shared one copies just it.
-    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> /*@if list_groups*/where T: 'static /*@end*/{ if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } /*@if list_groups*/if smelt_list_refusing(&self.values).is_some() { return self.slice_items(start, count); } /*@end*/self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     //~ Snapshot the elements without consuming the handle.
     fn to_vec(&self) -> Vec<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
@@ -139,7 +139,24 @@ impl<T: Clone> SmeltList<T> {
     //~ `take_item` whose answer nobody reads, so no element is looked at.
     fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
     //~ Put `items` at `index` (JS `arr.unshift(v)`), which reads no element.
-    fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 0, items); return; } self.borrow_mut().splice(index..index, items).for_each(drop); }
+    fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { self.replace_items(index, 0, items); }
+    //~ Put `items` in place of the `delete` elements from `start`, which nobody reads (`arr.fill(v)`, an `arr.splice(..)` whose answer is dropped).
+    fn replace_items(&self, start: usize, delete: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, start, delete, items); return; } self.borrow_mut().splice(start..start + delete, items).for_each(drop); }
+    //~ `replace_items` answering the elements taken out (JS `arr.splice(..)`).
+    //~ One the list cannot hold is taken out too, and then throws.
+    fn splice_items(&self, start: usize, delete: usize, items: Vec<T>) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_none() { return self.borrow_mut().splice(start..start + delete, items).collect(); } let taken = (start..start + delete).map(|index| smelt_list_try_item(&self.values, index)).collect::<Vec<_>>(); self.replace_items(start, delete, items); taken.into_iter().filter_map(|item| item.unwrap_or_else(|error| smelt_list_throw(error))).collect() }
+    //~ Copies of the `count` elements from `start` (JS `arr.slice(i, j)`), asking for no other.
+    fn slice_items(&self, start: usize, count: usize) -> Vec<T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { return (start..start + count).filter_map(|index| self.item(index)).collect(); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
+    //~ Reverse the elements in place, reading none.
+    fn reverse_items(&self) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |count| (0..count).rev().collect()); return; } self.borrow_mut().reverse(); }
+    //~ Copy the `count` elements from `start` over those from `target`, as far as the list goes (JS `arr.copyWithin(..)`), reading none.
+    fn copy_items(&self, target: usize, start: usize, count: usize) where T: Clone + 'static {
+        if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_rearrange_behind(&behind, |len| (0..len).map(|index| if index >= target && index - target < count { start + (index - target) } else { index }).collect()); return; }
+        let copied = self.slice_items(start, count);
+        for (slot, item) in self.borrow_mut().iter_mut().skip(target).zip(copied) { *slot = item; }
+    }
+    //~ The elements read one at a time (`arr.find(..)`), so one the list cannot hold matters only where it is reached.
+    fn elements(&self) -> SmeltListElements<'_, T> where T: Clone + 'static { if smelt_list_refusing(&self.values).is_some() { SmeltListElements::Each(self, (0..self.len()).map(|_| ::std::cell::OnceCell::new()).collect()) } else { SmeltListElements::Whole(self.values.borrow()) } }
     //~ Set the length (JS `arr.length = n`): cut, or grown with holes built by `fill`.
     fn set_len(&self, len: usize, mut fill: impl FnMut() -> T) where T: 'static { let count = self.len(); if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, len.min(count), count.saturating_sub(len), (count..len).map(|_| fill()).collect()); return; } self.values.borrow_mut().resize_with(len, fill); smelt_list_mirror(&self.values, usize::MAX); }
     // @smelt:end

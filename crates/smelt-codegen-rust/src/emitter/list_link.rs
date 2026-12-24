@@ -253,8 +253,37 @@ impl FunctionEmitter<'_> {
         Ok(!list.is_plain_vec() && self.uses_list_group(item_ty)?)
     }
 
-    /// The statement of an `xs.pop()` or `xs.shift()` whose answer nobody reads,
-    /// where the program links lists like `xs`: no element is looked at, so one
+    /// `list` as the elements an operation hands to code one at a time (its
+    /// `.iter()`): its buffer, or, where the program links a list of `item_ty`s,
+    /// `elements`, which meets a value this list cannot hold only where the
+    /// operation reaches it.
+    pub(super) fn walked_elements(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.writes_through_group(list, item_ty)? {
+            return Ok(list.postfix(".elements()"));
+        }
+        Ok(list_read_expr(list))
+    }
+
+    /// The elements of `list` a search for one of its `item_ty`s compares, and
+    /// the pattern binding each as `smelt_item`: nothing is handed to code, and
+    /// a value the list cannot hold equals none of them.
+    pub(super) fn searched_elements(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<(RustExpr, &'static str), EmitError> {
+        if self.writes_through_group(list, item_ty)? {
+            return Ok((list.postfix(".elements().held()"), "(_, smelt_item)"));
+        }
+        Ok((list_read_expr(list).postfix(".iter()"), "smelt_item"))
+    }
+
+    /// The statement of an `xs.pop()`, `xs.shift()` or `xs.splice(..)` whose
+    /// answer nobody reads, where the program links lists like `xs`: no element is looked at, so one
     /// this view cannot hold leaves without a throw. `None` for anything else.
     pub(super) fn discarded_list_item(&self, local: LocalId) -> Result<Option<String>, EmitError> {
         if !matches!(self.local_decl(local)?.kind, LocalKind::Temp)
@@ -262,6 +291,38 @@ impl FunctionEmitter<'_> {
             || self.local_has_uses(local)
         {
             return Ok(None);
+        }
+        let statements = || {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+        };
+        let spliced = statements().find_map(|statement| match statement {
+            Statement::Assign {
+                dest,
+                value:
+                    Rvalue::ListSplice {
+                        list,
+                        start,
+                        delete_count,
+                        items,
+                        mutate: true,
+                    },
+            } if *dest == local => Some((list, start, delete_count.as_ref(), items)),
+            _ => None,
+        });
+        if let Some((list, start, delete_count, items)) = spliced {
+            let list_ty = self.operand_ty(list)?;
+            let Some(&Type::List(item)) = self.mir.types.get(list_ty) else {
+                return Ok(None);
+            };
+            if !self.writes_through_group(&self.operand_expr(list)?, item)? {
+                return Ok(None);
+            }
+            let answer = list::SpliceAnswer::Dropped;
+            let text = self.list_splice_expr(list, start, delete_count, items, answer, list_ty)?;
+            return Ok(Some(format!("{};", text.delimited())));
         }
         let taken = self
             .function

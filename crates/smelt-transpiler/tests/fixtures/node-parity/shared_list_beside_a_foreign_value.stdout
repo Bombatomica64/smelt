@@ -1,0 +1,30 @@
+length 4
+indexOf 3
+indexOf from -1,3,3
+lastIndexOf 0
+lastIndexOf from -1,1
+includes true,false
+find 2
+findIndex 1
+findLast 3
+findLastIndex 3
+some true
+every false
+for-of 12
+slice 1,2
+slice end 3
+at 3
+clear 8
+pop 1,2
+shift 293
+splice 1,2,3
+splice beside 1,2 793
+reverse 39213
+fill 5,5,5,5
+fill some 5293
+copyWithin 9393
+store 1,2,6,3
+unshift 01293
+concat 12931293
+spread 1293
+tried 3true2true13,2,1

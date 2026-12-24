@@ -838,7 +838,14 @@ impl FunctionEmitter<'_> {
                 delete_count,
                 items,
                 mutate,
-            } => self.list_splice_expr(list, start, delete_count.as_ref(), items, *mutate, dest_ty),
+            } => {
+                let answer = if *mutate {
+                    list::SpliceAnswer::Removed
+                } else {
+                    list::SpliceAnswer::Edited
+                };
+                self.list_splice_expr(list, start, delete_count.as_ref(), items, answer, dest_ty)
+            }
             Rvalue::ListResize {
                 list,
                 length,

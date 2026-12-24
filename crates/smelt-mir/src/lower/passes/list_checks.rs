@@ -33,6 +33,10 @@
 //! once per iteration.
 //!
 //! A use inside a call needs nothing: the attempt around the call catches it.
+//! An operation that hands the elements to code one at a time (`xs.find(..)`,
+//! `xs.slice(0, 1)`) throws only where it reaches the foreign value, so it is
+//! made such a call as well, and one that hands none over (`xs.reverse()`, a
+//! search for a value of the list's own element type) needs nothing.
 //! An operation that looks inside a value (`rows.join()`, `JSON.stringify(box)`)
 //! can meet a foreign value in a list no place names, so inside a `try` it is
 //! made such a call itself.
@@ -545,27 +549,36 @@ impl ListUses<'_> {
         }
     }
 
-    /// Whether `statement` takes an element out of a list that may hold a
-    /// foreign value and hands it on (`xs.pop()`, `xs.shift()`), which `read`
-    /// says of a local. The element leaves the list before the throw, so the
-    /// statement itself gets the unwind edge.
-    fn takes_foreign(
+    /// Whether `statement` hands code single elements of a list that may hold
+    /// a foreign value, which throws only where it is reached: one taken out
+    /// and handed on (`xs.pop()`, `xs.shift()`, `xs.splice(..)`), which `read`
+    /// says of a local, the ones a callback is called with, or a range. The
+    /// statement itself then gets the unwind edge.
+    fn meets_foreign(
         &self,
         statement: &Statement,
         settled: &Settled,
         read: &impl Fn(LocalId) -> bool,
     ) -> bool {
-        let Statement::Assign {
-            dest,
-            value: Rvalue::ListPop { list, .. } | Rvalue::ListShift { list },
-        } = statement
-        else {
+        let Statement::Assign { dest, value } = statement else {
+            return false;
+        };
+        let (list, taken) = if let Rvalue::ListPop { list, .. }
+        | Rvalue::ListShift { list }
+        | Rvalue::ListSplice {
+            list, mutate: true, ..
+        } = value
+        {
+            (list, true)
+        } else if let Some(list) = walked_list(value) {
+            (list, false)
+        } else {
             return false;
         };
         list.place()
             .and_then(ListPlace::of)
             .is_some_and(|place| self.is_checked(place) && !settled.contains(&place))
-            && read(*dest)
+            && (!taken || read(*dest))
     }
 
     /// What `statement` reads of lists, in reading order. The length alone is
@@ -582,6 +595,7 @@ impl ListUses<'_> {
             used.extend(
                 element_operands(value)
                     .into_iter()
+                    .filter(|operand| !self.searches_own_kind(value, operand))
                     .filter_map(Operand::place)
                     .filter_map(ListPlace::of)
                     .map(ListUse::whole),
@@ -589,6 +603,39 @@ impl ListUses<'_> {
         }
         used.retain(|found| self.is_checked(found.list));
         used
+    }
+
+    /// Whether `value` searches the list `list` for a value of its own element
+    /// type, which no foreign value is.
+    fn searches_own_kind(&self, value: &Rvalue, list: &Operand) -> bool {
+        let (Rvalue::ListContains {
+            list: searched,
+            item,
+        }
+        | Rvalue::ListSearch {
+            list: searched,
+            item,
+            ..
+        }) = value
+        else {
+            return false;
+        };
+        let element_of = |place: ListPlace| match self.types.get(self.place_ty(place)?) {
+            Some(Type::List(element)) => Some(self.present(*element)),
+            _ => None,
+        };
+        let needle = match item.place() {
+            None => return true,
+            Some(Place::Index { base, .. }) => element_of(ListPlace::Local(*base)),
+            Some(place) => ListPlace::of(place).and_then(|place| self.place_ty(place)),
+        };
+        std::ptr::eq(searched, list)
+            && needle.is_some()
+            && needle
+                == searched
+                    .place()
+                    .and_then(ListPlace::of)
+                    .and_then(element_of)
     }
 
     /// The lists `block` uses whole whenever it runs, before it does anything a
@@ -611,6 +658,7 @@ impl ListUses<'_> {
                     .get(dest.index())
                     .is_some_and(|local| matches!(local.kind, LocalKind::Temp))
             }) && !self.looks_inside(statement)
+                && statement.value().and_then(walked_list).is_none()
                 && !self.may_unsettle(statement)
                 && statement.value().is_some_and(|value| {
                     rvalue_value_uses(value)
@@ -758,7 +806,7 @@ fn optional_element(value: &Rvalue) -> Option<ListUse> {
 /// The operands whose elements `value` looks at. One it only compares by
 /// identity, tests the kind of, stores or hands on keeps its elements unread,
 /// and so does one it adds to or shortens. An element taken out is
-/// [`ListUses::takes_foreign`]'s.
+/// [`ListUses::meets_foreign`]'s.
 fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     if matches!(
         value,
@@ -780,6 +828,13 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
             | Rvalue::ListClear { .. }
             | Rvalue::ListPop { .. }
             | Rvalue::ListShift { .. }
+            | Rvalue::ListSplice { mutate: true, .. }
+            | Rvalue::ListReverse { .. }
+            | Rvalue::ListFill { .. }
+            | Rvalue::ListCopyWithin { .. }
+            | Rvalue::ListCallback { .. }
+            | Rvalue::ListReduce { .. }
+            | Rvalue::ListSlice { .. }
     ) {
         return Vec::new();
     }
@@ -805,6 +860,19 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
         })
         .map(|(operand, _)| operand)
         .collect()
+}
+
+/// The list whose elements `value` hands to code one at a time, each when it
+/// is reached: a callback's, a range's.
+const fn walked_list(value: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::ListCallback { list, .. }
+    | Rvalue::ListReduce { list, .. }
+    | Rvalue::ListSlice { list, .. } = value
+    {
+        Some(list)
+    } else {
+        None
+    }
 }
 
 /// One use to check: before which statement of which block, and which lists.
@@ -860,7 +928,7 @@ fn check_sites(
         let mut uses: Vec<BlockUse> = Vec::new();
         for (position, statement) in block.statements.iter().enumerate() {
             let need = if body.looks_inside(statement)
-                || body.takes_foreign(statement, &settled, &is_read)
+                || body.meets_foreign(statement, &settled, &is_read)
             {
                 Some(CheckNeed::Guard)
             } else {

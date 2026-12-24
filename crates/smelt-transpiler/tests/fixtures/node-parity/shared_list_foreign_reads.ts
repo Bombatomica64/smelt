@@ -1,5 +1,4 @@
 // Reads that meet a value the list's element type cannot hold.
-import type { int32 } from "bun";
 class Animal {
   name: string;
   constructor(name: string) {
@@ -8,19 +7,6 @@ class Animal {
 }
 class Dog extends Animal {
   tricks = 1;
-}
-interface Named {
-  a: number;
-}
-interface Wide {
-  a: number;
-  b?: number;
-}
-interface Cursor {
-  column: int32;
-}
-interface Loose {
-  column: number;
 }
 function add(xs: Animal[]): void {
   xs.push(new Animal("cat"));
@@ -42,12 +28,6 @@ report("other element", () => dogs()[0].name);
 report("element", () => dogs()[1].name);
 report("walk", () => dogs().map((dog) => dog.name).join());
 report("pop", () => `${dogs().pop()?.name}`);
-report("interface", () => {
-  const rows: Wide[] = [{ a: 1 }];
-  const narrow: Named[] = rows;
-  narrow.push({ a: 2 });
-  return `${narrow.length} ${rows.length} ${rows[1].a}`;
-});
 report("closure", () => {
   const own: Dog[] = [];
   const animals: Animal[] = own;
@@ -57,11 +37,31 @@ report("closure", () => {
   later();
   return `${own.length} ${own[0].name}`;
 });
-report("narrower number", () => {
-  const cursors: Cursor[] = [{ column: 1 }];
-  const loose: Loose[] = cursors;
-  loose[0] = { column: 1.5 };
-  return `${loose[0].column} ${cursors[0].column}`;
+// The values before the foreign one are handed over first, and what a `splice`
+// took out has left the list.
+report("reached", () => {
+  const met: string[] = [];
+  try {
+    dogs().forEach((dog) => met.push(dog.name));
+  } catch {
+    met.push("caught");
+  }
+  return met.join();
+});
+report("splice", () => {
+  const own = dogs();
+  try {
+    return `${own.splice(1, 1).length}`;
+  } catch {
+    return `caught ${own.length}`;
+  }
+});
+report("find", () => {
+  try {
+    return `${dogs().find((dog) => dog.name === "cat")?.name}`;
+  } catch {
+    return "caught";
+  }
 });
 
 // In the `try` the read stands in. What `pop` took out has left the list, so

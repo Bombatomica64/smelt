@@ -68,12 +68,14 @@ struct SmeltListView {
     refused_at: ::std::cell::Cell<u64>,
     //~ The buffer's length.
     count: ::std::rc::Rc<dyn Fn() -> Option<usize>>,
+    //~ Puts the buffer's elements at these indices, in this order, in place of all of them.
+    rearrange: ::std::rc::Rc<dyn Fn(&[usize])>,
 }
 impl SmeltListView {
-    fn new<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) -> Self {
+    fn new<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) -> Self {
         let weak = ::std::rc::Rc::downgrade(values);
-        let buffer: ::std::rc::Weak<dyn ::std::any::Any> = weak.clone();
-        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), refused_at: ::std::cell::Cell::new(u64::MAX), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))) }
+        let (buffer, reordered): (::std::rc::Weak<dyn ::std::any::Any>, _) = (weak.clone(), weak.clone());
+        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), refused_at: ::std::cell::Cell::new(u64::MAX), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))), rearrange: ::std::rc::Rc::new(move |order: &[usize]| if let Some(values) = reordered.upgrade() { let mut values = values.borrow_mut(); *values = order.iter().filter_map(|index| values.get(*index).cloned()).collect(); }) }
     }
     //~ Whether no list has this buffer any more.
     fn is_unused(&self) -> bool { self.buffer.strong_count() == usize::from(self.held.borrow().is_some()) }
@@ -324,6 +326,52 @@ fn smelt_list_splice_behind<T: 'static>((group, view): &SmeltListEntry, start: u
     if delete == 0 { view.refused_at.set(group.now.get()); }
 }
 
+/// Put the elements of the array `behind` is a view of in the order `order`
+/// answers for their number. It stays behind, left there by a value it cannot
+/// hold, which moves with the others: no element is converted.
+fn smelt_list_rearrange_behind((group, view): &SmeltListEntry, order: impl FnOnce(usize) -> Vec<usize>) {
+    let current = group.views.borrow().iter().find(|other| other.at.get() == group.now.get()).cloned();
+    let Some(current) = current else {
+        if let Err(error) = smelt_list_settle(view.address, false) { smelt_list_throw(error); }
+        return;
+    };
+    (current.rearrange)(&order((current.count)().unwrap_or(0)));
+    group.wrote(&current);
+    group.settle_holds();
+}
+
+/// The elements of a list, read one at a time.
+#[allow(dead_code)]
+enum SmeltListElements<'a, T> {
+    //~ The list's own buffer.
+    Whole(::std::cell::Ref<'a, Vec<T>>),
+    //~ The buffer lacks a value another view holds: each element is asked for
+    //~ when it is reached, and kept.
+    Each(&'a SmeltList<T>, Vec<::std::cell::OnceCell<T>>),
+}
+#[allow(dead_code)]
+impl<T: Clone + 'static> SmeltListElements<'_, T> {
+    fn len(&self) -> usize { match self { Self::Whole(values) => values.len(), Self::Each(_, cells) => cells.len() } }
+    //~ The element at `index`; `None` for one the list cannot hold.
+    fn held_at(&self, index: usize) -> Option<&T> {
+        match self {
+            Self::Whole(values) => values.get(index),
+            Self::Each(list, cells) => { let cell = cells.get(index)?; if cell.get().is_none() && let Ok(Some(value)) = smelt_list_try_item(&list.values, index) { let _ = cell.set(value); } cell.get() }
+        }
+    }
+    //~ Every element, for code that is handed it: one the list cannot hold throws when it is reached.
+    fn iter(&self) -> impl ::std::iter::DoubleEndedIterator<Item = &T> + ::std::iter::ExactSizeIterator {
+        (0..self.len()).map(|index| self.held_at(index).unwrap_or_else(|| {
+            let error = match self { Self::Each(list, _) => smelt_list_try_item(&list.values, index).err(), Self::Whole(_) => None };
+            // The code that was handed an element before this one shortened the list.
+            smelt_list_throw(error.unwrap_or_else(|| smelt_list_foreign("an element", "undefined")))
+        }))
+    }
+    //~ The elements the list can hold, each with its index, for a search among
+    //~ them: any other is none of the values the list's type has.
+    fn held(&self) -> impl ::std::iter::DoubleEndedIterator<Item = (usize, &T)> { (0..self.len()).filter_map(|index| Some((index, self.held_at(index)?))) }
+}
+
 /// Bring the views in use up to date with every held one no list uses, and let
 /// its buffer go. Checks the held views once per as many calls as there are.
 #[cold]
@@ -466,7 +514,7 @@ fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltL
 
 /// The group of the buffer `values`, a new one when it has none, and the write
 /// its contents are of.
-fn smelt_list_group_of<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> (::std::rc::Rc<SmeltListGroup>, u64) {
+fn smelt_list_group_of<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> (::std::rc::Rc<SmeltListGroup>, u64) {
     let address = smelt_list_address(values);
     if let Some((group, view)) = smelt_list_entry(address) { return (group, view.at.get()); }
     let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });

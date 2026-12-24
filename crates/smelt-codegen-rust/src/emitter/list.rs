@@ -5,6 +5,17 @@ use super::*;
 use crate::emitter::binary_ops::FunctionKeyForm;
 use crate::rust::RustExpr;
 
+/// What an `xs.splice(..)` answers.
+#[derive(Clone, Copy)]
+pub(super) enum SpliceAnswer {
+    /// The elements it took out of `xs`.
+    Removed,
+    /// The same, which nobody reads.
+    Dropped,
+    /// An edited copy (`xs.toSpliced(..)`), with `xs` as it was.
+    Edited,
+}
+
 impl FunctionEmitter<'_> {
     /// Drains a statically typed synchronous generator into a fresh `SmeltList`.
     ///
@@ -60,16 +71,27 @@ impl FunctionEmitter<'_> {
         let Some((receiver_text, item_ty)) = self.list_receiver_surface(list)? else {
             return Ok(RustExpr::path("false"));
         };
-        // Every use below is a `Vec` receiver (`.iter().any(..)`, `.contains(..)`),
-        // so the elements are read out of the list's shared buffer.
-        let list_text = list_read_expr(&receiver_text);
+        // The elements a needle of their own type is compared with, and those an
+        // erased one is, which can be any value another view of the list holds.
+        let (searched, item_pattern) = self.searched_elements(&receiver_text, item_ty)?;
+        let list_text = self.walked_elements(&receiver_text, item_ty)?;
+        let contains = |needle: &RustExpr| {
+            if item_pattern == "smelt_item" {
+                list_text.postfix(format!(".contains(&{})", needle.tight()))
+            } else {
+                searched.postfix(format!(
+                    ".any(|{item_pattern}| smelt_item == &{})",
+                    needle.tight()
+                ))
+            }
+        };
         let needle_ty = self.operand_ty(item)?;
         if let Some((needle, matches)) =
             self.function_member_search(&RustExpr::path("smelt_item"), item_ty, item)?
         {
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {matches}) }}",
-                list_text = list_text.tight()
+                "{{ let smelt_needle = {needle}; {searched}.any(|{item_pattern}| {matches}) }}",
+                searched = searched.tight()
             )));
         }
         if needle_ty != item_ty {
@@ -101,10 +123,15 @@ impl FunctionEmitter<'_> {
                     return Ok(RustExpr::path("false"));
                 };
                 let item_text = self.operand_expr(item)?;
+                let (compared, pattern) = if inner == item_ty {
+                    (searched, item_pattern)
+                } else {
+                    (list_text.postfix(".iter()"), "smelt_item")
+                };
                 return Ok(RustExpr::atom(format!(
-                    "{{ match {item_text} {{ Some(smelt_needle) => {list_text}.iter().any(|smelt_item| {compare}), None => false }} }}",
+                    "{{ match {item_text} {{ Some(smelt_needle) => {compared}.any(|{pattern}| {compare}), None => false }} }}",
                     item_text = item_text.delimited(),
-                    list_text = list_text.tight()
+                    compared = compared.tight()
                 )));
             }
             // A needle that is one member of a union element type
@@ -119,7 +146,7 @@ impl FunctionEmitter<'_> {
                     &self.render_scope(),
                 )?;
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
+                    "{{ let smelt_needle = {item_text}; {searched}.any(|{item_pattern}| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), searched = searched.tight()
                 ))));
             }
             // A record handed in as another record type its object is seen at
@@ -131,7 +158,7 @@ impl FunctionEmitter<'_> {
                     item_ty,
                     &self.render_scope(),
                 )?;
-                return Ok(list_text.postfix(format!(".contains(&{})", needle.tight())));
+                return Ok(contains(&needle));
             }
             // An erased side can hold a value of the other side's type (an
             // `unknown[]` holding functions searched for `sameFn`), so both
@@ -151,19 +178,16 @@ impl FunctionEmitter<'_> {
         if self.list_item_uses_same_value_zero(item_ty) {
             if self.mir.types.get(item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| *smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())) }}",
+                    "{{ let smelt_needle = {item_text}; {searched}.any(|{item_pattern}| *smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())) }}",
                     item_text = item_text.delimited(),
-                    list_text = list_text.tight()
+                    searched = searched.tight()
                 )));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
+                "{{ let smelt_needle = {item_text}; {searched}.any(|{item_pattern}| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), searched = searched.tight()
             ))));
         }
-        Ok(list_text.postfix(format!(
-            ".contains(&{item_text})",
-            item_text = item_text.tight()
-        )))
+        Ok(contains(&item_text))
     }
 
     /// The search for the function `needle` among members of type
@@ -509,6 +533,26 @@ impl FunctionEmitter<'_> {
                         ),
                     ));
                 }
+            }
+            // One side's elements are all elements of the other's type
+            // (`Dog[]` spread into an `Animal[]`): that side is read at it.
+            for (wide_ty, from, to) in [
+                (right_ty, *left_item, *right_item),
+                (left_ty, *right_item, *left_item),
+            ] {
+                if !self.widens_whole(from, to)? {
+                    continue;
+                }
+                let left_read = list_read_expr(&self.value_at_type(left, wide_ty)?);
+                let right_read = list_read_expr(&self.value_at_type(right, wide_ty)?);
+                return Ok(RustExpr::atom_on(
+                    &left_read,
+                    format!(
+                        "{left_read}.iter().cloned().chain({right_read}.iter().cloned()).collect::<Vec<_>>()",
+                        left_read = left_read.tight(),
+                        right_read = right_read.tight()
+                    ),
+                ));
             }
             // Neither element type absorbs the other directly, but the crate
             // may already name a type both convert into — typically the union
@@ -879,6 +923,15 @@ impl FunctionEmitter<'_> {
                     owned = owned.tight()
                 )));
             }
+            // One the program links asks for the elements of the range only.
+            if self.writes_through_group(&list_text, *source_item_ty)? {
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_slice_start = {start_text}; let smelt_slice_len = {len_expr}; {list_text}.slice_items(smelt_slice_start, smelt_slice_len) }}",
+                    list_text = list_text.tight(),
+                    start_text = start_text.delimited(),
+                    len_expr = len_expr.delimited()
+                )));
+            }
             // Both bounds are clamped to `0..=len` and the length is
             // `end - start` saturated at zero, so the range is always in
             // bounds: a range copy clones the elements straight into a vector
@@ -963,9 +1016,10 @@ impl FunctionEmitter<'_> {
         start: &Operand,
         delete_count: Option<&Operand>,
         items: &[MirListSpliceItem],
-        mutate: bool,
+        answer: SpliceAnswer,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let mutate = !matches!(answer, SpliceAnswer::Edited);
         let list_ty = self.operand_ty(list)?;
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("array splice receiver must be a list"));
@@ -994,10 +1048,10 @@ impl FunctionEmitter<'_> {
         let mut bound_receiver = None;
         let receiver_text = if mutate {
             if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list {
-                list_write_expr(&self.local_value(*local)?)
+                self.local_value(*local)?
             } else {
                 bound_receiver = Some(list_text);
-                list_write_expr(&RustExpr::path("smelt_splice_list"))
+                RustExpr::path("smelt_splice_list")
             }
         } else {
             list_text.postfix(".to_vec()")
@@ -1037,10 +1091,34 @@ impl FunctionEmitter<'_> {
             } else {
                 (String::new(), replacement_text)
             };
+            // A list the program links takes out the elements of the range only,
+            // and looks at them only for an answer somebody reads.
+            let grouped = self.writes_through_group(&receiver_text, element_ty)?;
+            let write_text = if grouped {
+                receiver_text
+            } else {
+                list_write_expr(&receiver_text)
+            };
+            let edit = match (grouped, answer) {
+                (false, _) => format!(
+                    "{write_text}.splice(smelt_splice_start..smelt_splice_start + smelt_splice_delete, {inserted}).collect::<Vec<_>>()",
+                    write_text = write_text.tight(),
+                    inserted = inserted.delimited()
+                ),
+                (true, SpliceAnswer::Dropped) => format!(
+                    "{write_text}.replace_items(smelt_splice_start, smelt_splice_delete, {inserted})",
+                    write_text = write_text.tight(),
+                    inserted = inserted.delimited()
+                ),
+                (true, _) => format!(
+                    "{write_text}.splice_items(smelt_splice_start, smelt_splice_delete, {inserted})",
+                    write_text = write_text.tight(),
+                    inserted = inserted.delimited()
+                ),
+            };
             Ok(RustExpr::atom(format!(
-                "{{ {bind_text}let smelt_splice_len = {receiver_text}.len(); let smelt_splice_start = if {start_text} < 0.0 {{ smelt_splice_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_splice_len) }}; let smelt_splice_delete = (({delete_count_float_text}).max(0.0) as usize).min(smelt_splice_len.saturating_sub(smelt_splice_start)); {items_text}{receiver_text}.splice(smelt_splice_start..smelt_splice_start + smelt_splice_delete, {inserted}).collect::<Vec<_>>() }}",
-                receiver_text = receiver_text.tight(),
-                inserted = inserted.delimited()
+                "{{ {bind_text}let smelt_splice_len = {write_text}.len(); let smelt_splice_start = if {start_text} < 0.0 {{ smelt_splice_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_splice_len) }}; let smelt_splice_delete = (({delete_count_float_text}).max(0.0) as usize).min(smelt_splice_len.saturating_sub(smelt_splice_start)); {items_text}{edit} }}",
+                write_text = write_text.tight()
             )))
         } else {
             Ok(RustExpr::atom(format!(
@@ -1174,15 +1252,24 @@ impl FunctionEmitter<'_> {
             })
             .transpose()?
             .unwrap_or_else(|| "(smelt_fill_len as f64)".to_owned());
+        let filled = if self.writes_through_group(&list_text, *item_ty)? {
+            format!(
+                "if smelt_fill_start < smelt_fill_end {{ {list}.replace_items(smelt_fill_start, smelt_fill_end - smelt_fill_start, vec![smelt_fill_value; smelt_fill_end - smelt_fill_start]); }}",
+                list = list_text.tight()
+            )
+        } else {
+            format!(
+                "for smelt_fill_index in smelt_fill_start..smelt_fill_end {{ {list_mut}[smelt_fill_index] = smelt_fill_value.clone(); }}",
+                list_mut = list_write_expr(&list_text).tight()
+            )
+        };
         // The fill value is bound once, before the loop, so the write borrow of
         // the shared buffer never coexists with a read borrow of the same cell.
-        let list_mut = list_write_expr(&list_text);
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_fill_len = {list_text}.len(); let smelt_fill_value = {value_text}; let smelt_fill_start = if {start_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_fill_len) }}; let smelt_fill_end = if {end_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_fill_len) }}; for smelt_fill_index in smelt_fill_start..smelt_fill_end {{ {list_mut}[smelt_fill_index] = smelt_fill_value.clone(); }} {list_text_owned} }}",
+            "{{ let smelt_fill_len = {list_text}.len(); let smelt_fill_value = {value_text}; let smelt_fill_start = if {start_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_fill_len) }}; let smelt_fill_end = if {end_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_fill_len) }}; {filled} {list_text_owned} }}",
             list_text_owned = list_text.cloned_value().tight(),
             list_text = list_text.tight(),
-            value_text = value_text.delimited(),
-            list_mut = list_mut.tight()
+            value_text = value_text.delimited()
         )))
     }
 
@@ -1196,11 +1283,14 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let list_ty = self.operand_ty(list)?;
-        if !matches!(self.mir.types.get(list_ty), Some(Type::List(_))) || dest_ty != list_ty {
-            return Err(EmitError::new(
-                "array copyWithin destination must match the list type",
-            ));
-        }
+        let item_ty = match self.mir.types.get(list_ty) {
+            Some(&Type::List(item_ty)) if dest_ty == list_ty => item_ty,
+            _ => {
+                return Err(EmitError::new(
+                    "array copyWithin destination must match the list type",
+                ));
+            }
+        };
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
                 "array copyWithin receiver must be a mutable local for now",
@@ -1218,14 +1308,22 @@ impl FunctionEmitter<'_> {
             .unwrap_or_else(|| "(smelt_copy_len as f64)".to_owned());
         // `copy_items` is snapshotted into its own `let`, so the read borrow of
         // the shared buffer is released before the write loop takes its own.
-        let list_read = list_read_expr(&list_text);
-        let list_mut = list_write_expr(&list_text);
+        let copied = if self.writes_through_group(&list_text, item_ty)? {
+            format!(
+                "{list}.copy_items(smelt_copy_target, smelt_copy_start, smelt_copy_end.saturating_sub(smelt_copy_start));",
+                list = list_text.tight()
+            )
+        } else {
+            format!(
+                "let smelt_copy_items = {list_read}.iter().skip(smelt_copy_start).take(smelt_copy_end.saturating_sub(smelt_copy_start)).cloned().collect::<Vec<_>>(); for (smelt_offset, smelt_item) in smelt_copy_items.into_iter().enumerate() {{ if smelt_copy_target + smelt_offset < smelt_copy_len {{ {list_mut}[smelt_copy_target + smelt_offset] = smelt_item; }} }}",
+                list_read = list_read_expr(&list_text).tight(),
+                list_mut = list_write_expr(&list_text).tight()
+            )
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_copy_len = {list_text}.len(); let smelt_copy_target = if {target_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{target_text}) as usize) }} else {{ ({target_text} as usize).min(smelt_copy_len) }}; let smelt_copy_start = if {start_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_copy_len) }}; let smelt_copy_end = if {end_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_copy_len) }}; let smelt_copy_items = {list_read}.iter().skip(smelt_copy_start).take(smelt_copy_end.saturating_sub(smelt_copy_start)).cloned().collect::<Vec<_>>(); for (smelt_offset, smelt_item) in smelt_copy_items.into_iter().enumerate() {{ if smelt_copy_target + smelt_offset < smelt_copy_len {{ {list_mut}[smelt_copy_target + smelt_offset] = smelt_item; }} }} {list_text_owned} }}",
+            "{{ let smelt_copy_len = {list_text}.len(); let smelt_copy_target = if {target_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{target_text}) as usize) }} else {{ ({target_text} as usize).min(smelt_copy_len) }}; let smelt_copy_start = if {start_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_copy_len) }}; let smelt_copy_end = if {end_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_copy_len) }}; {copied} {list_text_owned} }}",
             list_text_owned = list_text.cloned_value().tight(),
-            list_text = list_text.tight(),
-            list_read = list_read.tight(),
-            list_mut = list_mut.tight()
+            list_text = list_text.tight()
         )))
     }
 

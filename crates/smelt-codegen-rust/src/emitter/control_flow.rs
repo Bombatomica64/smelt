@@ -477,8 +477,10 @@ impl FunctionEmitter<'_> {
                     }
                     return Ok(());
                 }
-                if matches!(value, Rvalue::ListPop { .. } | Rvalue::ListShift { .. })
-                    && let Some(statement) = self.discarded_list_item(*dest)?
+                if matches!(
+                    value,
+                    Rvalue::ListPop { .. } | Rvalue::ListShift { .. } | Rvalue::ListSplice { .. }
+                ) && let Some(statement) = self.discarded_list_item(*dest)?
                 {
                     out.push_str(&format!("    {statement}\n"));
                     return Ok(());
