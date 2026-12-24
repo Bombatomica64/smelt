@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9368,
+      "concrete": 9367,
       "generic": 196,
       "erased": 57
     },
@@ -803,7 +803,7 @@
     },
     "examples/typescript/end-to-end/142_module_global_reads_see_module_values/input.ts": {
       "values": {
-        "concrete": 52,
+        "concrete": 51,
         "generic": 0,
         "erased": 0
       },

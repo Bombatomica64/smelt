@@ -77,7 +77,8 @@ declare_needs! {
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
-    /// The `TypeError` of a member read on an absent value (`PresentValue`).
+    /// The `TypeError` of a member read on an absent value (`PresentValue`), or
+    /// of a record conversion the emitter writes ([`EMITTED_NEEDS`]).
     AbsentRead,
     /// The `TypeError` of a method an erased receiver lacks (`smelt_check_method`).
     MethodCheck,
@@ -858,6 +859,7 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
+    Need::AbsentRead,
     Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,

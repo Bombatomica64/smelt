@@ -611,12 +611,14 @@ impl ModuleBuilder<'_> {
                 &as_expr.expression,
                 &as_expr.type_annotation,
                 as_expr.span,
+                type_hint,
                 body,
             ),
             Expression::TSTypeAssertion(assertion) => self.type_assertion_expression(
                 &assertion.expression,
                 &assertion.type_annotation,
                 assertion.span,
+                type_hint,
                 body,
             ),
             Expression::TSSatisfiesExpression(satisfies) => {

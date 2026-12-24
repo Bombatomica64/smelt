@@ -311,6 +311,8 @@ pub enum ObjectUse {
     Iterate,
     /// `const { name } = x`.
     Destructure,
+    /// `key in x`, with the key when the source spells it.
+    Contains(Option<String>),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -331,6 +333,10 @@ impl ObjectUse {
             Self::Write(None) => format!("Cannot set properties of {value}"),
             Self::Iterate => format!("{value} is not iterable"),
             Self::Destructure => format!("Cannot destructure '{value}' as it is {value}."),
+            Self::Contains(Some(key)) => {
+                format!("Cannot use 'in' operator to search for '{key}' in {value}")
+            }
+            Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
             Self::Other(message) => message.clone(),
         }
     }

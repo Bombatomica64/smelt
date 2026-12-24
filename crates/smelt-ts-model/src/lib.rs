@@ -89,6 +89,46 @@ pub struct TsTypeFacts {
     /// By input path, the property each bracket access names (see
     /// [`Self::declared_key`]).
     declared_keys: HashMap<String, FileKeys>,
+    /// The parameters an unchecked absent value reaches (see
+    /// [`Self::unchecked_absences`]).
+    unchecked_parameters: ParameterAbsences,
+}
+
+/// By file path and the start of the parameter's name (or pattern), the absent
+/// values it can be given.
+pub type ParameterAbsences = HashMap<(String, u32), Absences>;
+
+/// Which of JavaScript's two absent values a place can be given.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Absences {
+    /// `null` can arrive.
+    pub null: bool,
+    /// `undefined` can arrive.
+    pub undefined: bool,
+}
+
+impl Absences {
+    /// `null` when `null`, and `undefined` when `undefined`.
+    #[must_use]
+    pub const fn new(null: bool, undefined: bool) -> Self {
+        Self { null, undefined }
+    }
+
+    /// Whether neither can arrive.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        !self.null && !self.undefined
+    }
+
+    /// Those of either.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            null: self.null || other.null,
+            undefined: self.undefined || other.undefined,
+        }
+    }
 }
 
 /// The declared property each bracket access of a file names, by the access's
@@ -156,6 +196,7 @@ impl TsTypeFacts {
             instantiations: HashMap::new(),
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
+            unchecked_parameters: HashMap::new(),
         }
     }
 
@@ -190,6 +231,26 @@ impl TsTypeFacts {
             .get(path)?
             .get(&(start, end))
             .copied()
+    }
+
+    /// Adds the parameters unchecked absent values reach (see
+    /// [`Self::unchecked_absences`]).
+    #[must_use]
+    pub fn with_unchecked_parameters(mut self, parameters: ParameterAbsences) -> Self {
+        self.unchecked_parameters = parameters;
+        self
+    }
+
+    /// The absent values the parameter whose name starts at `start` in `path`
+    /// can be given through `any`, past what its type says: both for
+    /// `part(JSON.parse(text))`, only `null` for `part(null as any)`, and for a
+    /// call that passes on a parameter, those of that parameter.
+    #[must_use]
+    pub fn unchecked_absences(&self, path: &str, start: u32) -> Absences {
+        self.unchecked_parameters
+            .get(&(path.to_owned(), start))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).
