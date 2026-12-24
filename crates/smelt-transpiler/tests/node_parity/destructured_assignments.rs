@@ -77,3 +77,11 @@ fn loop_targets() -> TestResult {
 fn nested_element_updates() -> TestResult {
     ensure_typed(&verified_program("nested_element_updates", &[])?)
 }
+
+/// Behaviour, against Node: a pattern assigned to by the first part of a
+/// `for (;;)`, and by a `while` that compares it with `null`.
+#[test]
+fn patterns_that_start_and_test_loops() -> TestResult {
+    verified_program("pattern_loop_conditions", &[])?;
+    Ok(())
+}

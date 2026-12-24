@@ -1,6 +1,7 @@
 //! The statement dispatcher: one source statement into the current block, and the
 //! statement forms too small for a module of their own.
 
+use super::destructured_pattern::DestructuringPattern;
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::peel::{Wrappers, peel};
@@ -980,6 +981,9 @@ impl ModuleBuilder<'_> {
         let Expression::AssignmentExpression(assign) = left else {
             return Ok(None);
         };
+        if DestructuringPattern::assigned(&assign.left).is_some() {
+            return Ok(None);
+        }
         let (target, value) = self.assignment_parts(assign, body)?;
         let store = self.store_statement(target, value, body);
         body.push_stmt_to_block(block, store);

@@ -65,7 +65,7 @@ impl ModuleBuilder<'_> {
                 ForStatementInit::AssignmentExpression(assign) => {
                     if let Some(set) = self.try_global_assignment_expression(assign, body)? {
                         body.push_stmt_to_block(block, Stmt::Expr(set));
-                    } else {
+                    } else if !self.destructuring_assignment_statement(assign, body, block)? {
                         let (target, value) = self.assignment_parts(assign, body)?;
                         let store = self.store_statement(target, value, body);
                         body.push_stmt_to_block(block, store);
