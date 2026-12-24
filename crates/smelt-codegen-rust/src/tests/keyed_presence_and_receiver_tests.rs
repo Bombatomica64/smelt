@@ -265,7 +265,7 @@ console.log(/\((?!\?:)/.test('(a|b)'));
     // The literal has no `g`/`y`, so it is built once, in its module slot.
     let main = source.split("fn main()").nth(1).unwrap_or_default();
     assert!(
-        source.contains("SmeltRegExp::new(") && main.contains(".is_match(&"),
+        source.contains("smelt_regex!(\"") && main.contains(".is_match(&"),
         "{source}"
     );
     assert!(source.contains("regress::Regex::"), "{source}");

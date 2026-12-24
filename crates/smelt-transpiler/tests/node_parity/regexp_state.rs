@@ -1,7 +1,7 @@
 //! The state of a `RegExp`, and what `replace` and `replaceAll` do with it.
 
-use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::{verified_program, verify_node_parity};
 
 /// `$&`, `$$` and the other patterns were left as written when the pattern of
 /// the call was a text.
@@ -40,4 +40,28 @@ fn a_replacer_function_takes_every_pattern() -> TestResult {
 #[test]
 fn a_pattern_is_the_innermost_binding_of_its_name() -> TestResult {
     verify_node_parity("shadowed_patterns")
+}
+
+/// Behaviour, against Node: each evaluation of a regex literal is a new object
+/// with its own identity and `lastIndex`, in loops and in functions called more
+/// than once, also when an earlier one was left in the middle of a text.
+///
+/// On the same source: the pattern is compiled once and its text is not built
+/// again.
+#[test]
+fn a_regex_literal_is_compiled_once() -> TestResult {
+    let program = verified_program("regex_literals", &[])?;
+    let first = generated_fn(&program, "first")?;
+    ensure(
+        first.contains(r#"smelt_regex!("\\d+", "g")"#),
+        format!("the literal must share its compiled pattern:\n{first}"),
+    )
+}
+
+/// Behaviour, against Node: a pattern or flags the language refuses throw a
+/// `SyntaxError` at the construction. Written out as `new RegExp("[")` they did
+/// not, and an unused one was never reported.
+#[test]
+fn an_invalid_pattern_throws_at_its_construction() -> TestResult {
+    verify_node_parity("regex_construct")
 }

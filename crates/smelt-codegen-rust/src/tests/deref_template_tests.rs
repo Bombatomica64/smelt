@@ -43,6 +43,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("throw.rs", "&*{error_text})"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
     ("async_op.rs", "&*{payload})"),
+    ("calls.rs", "&*__smelt_panic)"),
     ("thrown.rs", "&*{})"),
     ("thrown.rs", "&*{panic_text})"),
     // A `SmeltRegExp`'s `source` and `flags`, which are `String`s.

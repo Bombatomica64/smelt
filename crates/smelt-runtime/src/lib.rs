@@ -55,6 +55,7 @@ pub mod source;
 #[cfg(feature = "compiled")]
 #[allow(
     unused_imports,
+    unused_macros,
     unused_variables,
     unused_mut,
     unused_doc_comments,
