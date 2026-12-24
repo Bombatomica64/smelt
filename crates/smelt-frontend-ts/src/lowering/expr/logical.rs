@@ -1055,6 +1055,8 @@ impl ModuleBuilder<'_> {
             && fallback_inner == ty
         {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
+        } else if let Some(joined) = self.unrelated_fallback_join(ty, fallback_ty) {
+            joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)
             && self.erased_or_union_surface(fallback_ty)
         {
@@ -1191,6 +1193,38 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(logical.span.start, logical.span.end),
         }))
+    }
+
+    /// The type of `value ?? fallback` where `value`, once present, is a `ty` and
+    /// the fallback holds another kind of value: the union of the two with the
+    /// absences of the fallback, as TypeScript types it (`p?.name ?? part` over
+    /// `string` and `Part | null` is `string | Part | null`).
+    ///
+    /// `None` where the two are one kind of value, which the fallback then takes
+    /// the type of, or where one of them has no type of its own to keep in a union.
+    fn unrelated_fallback_join(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        fallback_ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let base = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty).0;
+        let covered = |union: smelt_hir::TypeId, arm: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(union), Some(Type::Union(arms)) if arms.contains(&arm));
+        if base == ty
+            || !self.union_arm_has_concrete_storage(ty)
+            || !self.union_arm_has_concrete_storage(base)
+        {
+            return None;
+        }
+        if covered(base, ty) {
+            return Some(fallback_ty);
+        }
+        if self.nullish_fallback_types_are_structurally_compatible(ty, base)
+            || self.type_assignable_to(base, ty)
+            || self.numeric_type_compatible(ty, base)
+        {
+            return None;
+        }
+        Some(self.union_of_member_types(&[ty, fallback_ty]))
     }
 
     /// Return whether a `??` fallback is covered by one member of the non-null union.

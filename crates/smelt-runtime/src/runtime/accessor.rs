@@ -34,17 +34,17 @@
 // point, and recovering one from an erased value answers that value on every
 // read (the erased object carries no live getter for a record field).
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltAccessor_T when accessors & unknown
-impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.get().into_smelt_unknown() } }
+impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { match self { Self::Value(value) => value.into_smelt_unknown(), Self::Getter(getter) => getter().into_smelt_unknown() } } }
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::constant(T::smelt_from_unknown(value)) } }
 // @smelt:item-end
 
 // @smelt:item SmeltAccessor when accessors
-/// A record field stored as a getter: every read runs it.
-struct SmeltAccessor<T>(::std::rc::Rc<dyn Fn() -> T>);
-impl<T: 'static> SmeltAccessor<T> { fn new(getter: ::std::rc::Rc<dyn Fn() -> T>) -> Self { Self(getter) } fn get(&self) -> T { (self.0)() } }
-impl<T: Clone + 'static> SmeltAccessor<T> { fn constant(value: T) -> Self { Self(::std::rc::Rc::new(move || value.clone())) } }
-impl<T> Clone for SmeltAccessor<T> { fn clone(&self) -> Self { Self(self.0.clone()) } }
-impl<T: Default + Clone + 'static> Default for SmeltAccessor<T> { fn default() -> Self { Self::constant(T::default()) } }
-impl<T: ::std::fmt::Debug + 'static> ::std::fmt::Debug for SmeltAccessor<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.get().fmt(formatter) } }
-impl<T: PartialEq + 'static> PartialEq for SmeltAccessor<T> { fn eq(&self, other: &Self) -> bool { self.get() == other.get() } }
+/// A record field some object literal computes: a plain value, or a getter every read runs.
+enum SmeltAccessor<T> { Value(T), Getter(::std::rc::Rc<dyn Fn() -> T>) }
+impl<T> SmeltAccessor<T> { fn new(getter: ::std::rc::Rc<dyn Fn() -> T>) -> Self { Self::Getter(getter) } fn constant(value: T) -> Self { Self::Value(value) } }
+impl<T: Clone> SmeltAccessor<T> { fn get(&self) -> T { match self { Self::Value(value) => value.clone(), Self::Getter(getter) => getter() } } }
+impl<T: Clone> Clone for SmeltAccessor<T> { fn clone(&self) -> Self { match self { Self::Value(value) => Self::Value(value.clone()), Self::Getter(getter) => Self::Getter(getter.clone()) } } }
+impl<T: Default> Default for SmeltAccessor<T> { fn default() -> Self { Self::Value(T::default()) } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltAccessor<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Value(value) => value.fmt(formatter), Self::Getter(getter) => getter().fmt(formatter) } } }
+impl<T: PartialEq + Clone> PartialEq for SmeltAccessor<T> { fn eq(&self, other: &Self) -> bool { self.get() == other.get() } }
 // @smelt:item-end
