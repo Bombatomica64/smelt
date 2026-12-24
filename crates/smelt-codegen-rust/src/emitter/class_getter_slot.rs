@@ -49,7 +49,8 @@ impl FunctionEmitter<'_> {
     /// The accessor of the field `target_field` of interface record `target`
     /// built from the class instance `smelt_struct_value` of type `source`: a
     /// getter closure over the instance that runs its `get` accessor on every
-    /// read, the answer converted to the field's declared type. `None` when
+    /// read, the answer converted to the field's declared type, and a setter
+    /// closure that runs its `set` accessor, when it has one. `None` when
     /// the class does not answer the field through a getter.
     pub(super) fn class_getter_slot_expr(
         &self,
@@ -82,11 +83,34 @@ impl FunctionEmitter<'_> {
         let read_ty = self.source_method_substituted_ty(source, getter, getter.return_ty);
         let value = self.rendered_at_type(&read, read_ty, target_field.ty, scope)?;
         let value_ty = self.rendered_type(target_field.ty)?;
-        Ok(Some(crate::accessor_prelude::getter_expr(&RustExpr::atom(
-            format!(
-                "{{ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> {value_ty}> = ::std::rc::Rc::new(move || -> {value_ty} {{ {value} }}); smelt_getter }}",
-                value = value.delimited()
-            ),
-        ))))
+        let getter_closure = RustExpr::atom(format!(
+            "{{ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> {value_ty}> = ::std::rc::Rc::new(move || -> {value_ty} {{ {value} }}); smelt_getter }}",
+            value = value.delimited()
+        ));
+        let Some(write_ty) = descriptor.setter.and(descriptor.write_ty) else {
+            return Ok(Some(crate::accessor_prelude::getter_expr(&getter_closure)));
+        };
+        let owner = self
+            .descriptor_for_field(source, target_field.name)
+            .ok_or_else(|| EmitError::new("a getter slot names no property of its class"))?;
+        let written = self.rendered_at_type(
+            &RustExpr::path("smelt_next_value"),
+            target_field.ty,
+            write_ty,
+            scope,
+        )?;
+        let store = self.descriptor_setter_on(
+            &RustExpr::path("smelt_setter_receiver"),
+            owner,
+            &written,
+            false,
+        )?;
+        let setter_closure = RustExpr::atom(format!(
+            "{{ let smelt_setter_receiver = smelt_struct_value.clone(); let smelt_setter: ::std::rc::Rc<dyn Fn({value_ty})> = ::std::rc::Rc::new(move |smelt_next_value: {value_ty}| {{ {store} }}); smelt_setter }}"
+        ));
+        Ok(Some(crate::accessor_prelude::property_expr(
+            &getter_closure,
+            &setter_closure,
+        )))
     }
 }

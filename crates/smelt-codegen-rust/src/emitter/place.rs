@@ -233,7 +233,7 @@ impl<'mir> FunctionEmitter<'mir> {
         let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
-        let Some(setter_id) = descriptor.setter else {
+        if descriptor.setter.is_none() {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
@@ -246,7 +246,34 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
-        };
+        }
+        let write_ty = descriptor
+            .write_ty
+            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
+        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
+        self.descriptor_setter_on(
+            base_text,
+            (owner, descriptor),
+            &rendered,
+            self.function.can_throw,
+        )
+        .map(Some)
+    }
+
+    /// The statement that calls the setter of `descriptor`, a property of the
+    /// class `owner`, on the instance `base_text` with the value `rendered` of
+    /// the property's written type. A throwing setter's error propagates with
+    /// `?` when `propagate`, and takes the panic route otherwise.
+    pub(super) fn descriptor_setter_on(
+        &self,
+        base_text: &RustExpr,
+        (owner, descriptor): (&MirClass, &MirDescriptor),
+        rendered: &RustExpr,
+        propagate: bool,
+    ) -> Result<String, EmitError> {
+        let setter_id = descriptor
+            .setter
+            .ok_or_else(|| EmitError::new("descriptor write has no source setter"))?;
         let setter = self
             .mir
             .functions
@@ -262,27 +289,23 @@ impl<'mir> FunctionEmitter<'mir> {
                 "descriptor setter did not lower as a class method",
             ));
         };
-        let write_ty = descriptor
-            .write_ty
-            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
         let propagated = if !setter.can_throw {
             ""
-        } else if self.function.can_throw {
+        } else if propagate {
             "?"
         } else {
             ".unwrap_or_else(|error| smelt_panic_throw(error))"
         };
         if setter_class == owner.name {
-            return Ok(Some(format!(
+            return Ok(format!(
                 "{base_text}.{method_name}({rendered}){propagated};",
                 base_text = base_text.tight(),
                 rendered = rendered.delimited()
-            )));
+            ));
         }
         let descriptor_value = self.descriptor_value(setter_class, descriptor)?;
         let mut arguments = setter
@@ -303,13 +326,13 @@ impl<'mir> FunctionEmitter<'mir> {
             })
             .collect::<Vec<_>>();
         if let Some(last) = arguments.last_mut() {
-            *last = rendered.into();
+            rendered.as_str().clone_into(last);
         }
-        Ok(Some(format!(
+        Ok(format!(
             "{descriptor_value}.{method_name}({}){propagated};",
             arguments.join(", "),
             descriptor_value = descriptor_value.tight()
-        )))
+        ))
     }
 
     /// The class type a descriptor of `field` is looked up on for a place

@@ -23,7 +23,9 @@
 //! * every read of the field is `.get()`, which runs the getter now —
 //!   a direct read, a destructuring, a spread (which copies the current value,
 //!   as JavaScript's spread does) and the erasure into `SmeltUnknown` (the
-//!   getter is evaluated at erase time).
+//!   getter is evaluated at erase time);
+//! * a write of the field runs the setter of a class instance that has one
+//!   ([`write_statement`]).
 //!
 //! Records no literal supplies through a getter keep plain fields.
 
@@ -72,6 +74,25 @@ pub(crate) fn getter_expr(getter_expr: &RustExpr) -> RustExpr {
         "{ACCESSOR_TYPE}::new({getter_expr})",
         getter_expr = getter_expr.delimited()
     ))
+}
+
+/// Wraps a getter and a setter closure (`Rc<dyn Fn(T)>`) as an accessor.
+pub(crate) fn property_expr(getter: &RustExpr, setter: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "{ACCESSOR_TYPE}::property({getter}, {setter})",
+        getter = getter.delimited(),
+        setter = setter.delimited()
+    ))
+}
+
+/// The statement storing `value` into the accessor field at `place`. A setter
+/// runs once the borrow `place` takes has ended, so it may use the record;
+/// `refused` is what a write of a getter without a setter does.
+pub(crate) fn write_statement(place: &str, value: &RustExpr, refused: &str) -> String {
+    format!(
+        "{{ let smelt_next_value = {value}; let smelt_put = {place}.put(smelt_next_value); if let Some((smelt_setter, smelt_next_value)) = smelt_put {{ match smelt_setter {{ Some(smelt_set) => smelt_set(smelt_next_value), None => {refused} }} }} }}",
+        value = value.delimited()
+    )
 }
 
 /// Reads an accessor field: runs the getter.

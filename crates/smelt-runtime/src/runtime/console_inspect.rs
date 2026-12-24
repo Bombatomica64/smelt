@@ -457,6 +457,7 @@ impl<T: SmeltInspect> SmeltAccessor<T> {
         match self {
             Self::Value(value) => inspect(value, ctx, depth),
             Self::Getter(_) => "[Getter]".to_owned(),
+            Self::Property(..) => "[Getter/Setter]".to_owned(),
         }
     }
 }

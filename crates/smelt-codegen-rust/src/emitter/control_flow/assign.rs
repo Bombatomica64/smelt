@@ -286,6 +286,35 @@ impl FunctionEmitter<'_> {
             out.push('\n');
             return Ok(true);
         }
+        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            let place = Place::Field { base, field };
+            let field_ty = self.place_ty(&place)?;
+            let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;
+            // MIR stores a changed copy of a plain Rust value back
+            // (`shared_storage`), which JavaScript does not: such a store of a
+            // property with no setter is no write of the program's.
+            let refused = if smelt_mir::shared_storage::is_shared_handle(&self.mir.types, field_ty)
+                || smelt_mir::shared_storage::is_scalar(&self.mir.types, field_ty)
+            {
+                format!(
+                    "panic!({:?})",
+                    format!(
+                        "TypeError: Cannot set property {} of an object which has only a getter",
+                        self.symbol_source_name(field)?
+                    )
+                )
+            } else {
+                "()".to_owned()
+            };
+            out.push_str("    ");
+            out.push_str(&crate::accessor_prelude::write_statement(
+                self.assignment_place_target(&place)?.text().delimited(),
+                &rendered_value,
+                &refused,
+            ));
+            out.push('\n');
+            return Ok(true);
+        }
         if let Some(Type::Dict(key, item)) = self.mir.types.get(base_ty) {
             let rendered_value = self.rvalue_expr_for_dest(value, *item)?;
             let key_text = self.dict_field_key_expr(*key, field)?;
