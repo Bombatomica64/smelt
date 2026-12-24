@@ -463,13 +463,21 @@ fn smelt_erased_link<T: Clone + 'static>(convert: impl Fn(SmeltUnknown) -> T + C
 /// `before` that typed code did not write: the object an element still is,
 /// wherever it moved to, and a value that only reads as the element
 /// (`through` is a value read at the typed element and erased again).
+//~
+//~ A record stored by value has no identity of its own, and each erasure of it
+//~ is a new object. Such an element is the object of the same content at its
+//~ place, counted from either end: a write at one end moves no other element.
+//~ One that moved past others (`sort`, `reverse`) is a new object.
 fn smelt_list_keep_slots(taken: &mut [SmeltUnknown], before: &[SmeltUnknown], through: &dyn Fn(SmeltUnknown) -> SmeltUnknown) {
     let identity = |value: &SmeltUnknown| match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None };
     let objects = before.iter().filter_map(|value| Some((identity(value)?, value))).collect::<::std::collections::HashMap<_, _>>();
+    let reads_as = |value: &SmeltUnknown, slot: &SmeltUnknown| smelt_live_same_content(&through(value.clone()), slot, 0);
+    let length = taken.len();
     for (index, slot) in taken.iter_mut().enumerate() {
-        let kept = match identity(slot) {
-            Some(id) => objects.get(&id).copied().filter(|value| smelt_live_same_content(value, slot, 0)),
-            None => before.get(index).filter(|value| identity(value).is_none() && smelt_live_same_content(&through((*value).clone()), slot, 0)),
+        let at_end = index.checked_add(before.len()).and_then(|end| end.checked_sub(length));
+        let kept = match identity(slot).and_then(|id| objects.get(&id).copied()) {
+            Some(value) => Some(value).filter(|value| smelt_live_same_content(value, slot, 0)),
+            None => before.get(index).filter(|value| reads_as(value, slot)).or_else(|| before.get(at_end?).filter(|value| identity(value).is_some() && reads_as(value, slot))),
         };
         if let Some(value) = kept { *slot = value.clone(); }
     }

@@ -30,6 +30,7 @@ mod declarations;
 mod destination_instances;
 mod dictionary_copies;
 mod early_references;
+mod erased_arrays;
 mod erased_reads;
 mod function_keys;
 mod function_lengths;
