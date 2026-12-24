@@ -38,7 +38,7 @@ impl ModuleBuilder<'_> {
         {
             let left = self.guard_narrowing(&logical.left, body);
             let right = self.guard_narrowing(&logical.right, body);
-            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default());
+            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default(), body);
         } else if let Some((name, target)) = self.typeof_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.array_is_array_guard(expression, body) {
@@ -83,7 +83,7 @@ impl ModuleBuilder<'_> {
         {
             let left = self.inverse_guard_narrowing(&logical.left, body);
             let right = self.inverse_guard_narrowing(&logical.right, body);
-            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default());
+            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default(), body);
         } else if let Some((name, target)) = self.optional_none_inverse_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.falsy_optional_object_guard(expression, body) {
@@ -112,44 +112,50 @@ impl ModuleBuilder<'_> {
     }
 
     /// What two tests prove together: for a local both name, the type the later
-    /// one leaves, without the absent values the earlier one ruled out.
-    /// `c !== null && typeof c === "object"` leaves no `null` in the union `c`.
+    /// one leaves, without what the earlier one ruled out. `c !== null &&
+    /// typeof c === "object"` leaves no `null` in the union `c`, and after
+    /// `Array.isArray(c) || typeof c === "string"` fails, `c` is neither.
     ///
-    /// The later test does not start from everything the earlier one proved.
-    /// Two readers are not ready for the types that gives:
-    /// - `value != null && typeof value !== "function"` on an `any` unwraps
-    ///   `value` into a local of its own, so the parameter no longer counts as
-    ///   only inspected, and each generic caller loses its `T` (es-toolkit's
-    ///   `isArrayLike`);
-    /// - `typeof by === "number" || by === undefined ? .. : s.split(by)` left
-    ///   `by` optional, and an optional separator is read as text, a `RegExp`
-    ///   included (remeda's `split`).
-    ///
-    /// So only the absences of a union are carried over; an erased value carries
-    /// its absence itself.
+    /// Each test is read against the type the local had before both, so what
+    /// they leave together is what both leave. An erased value is no union: it
+    /// carries what is known about it itself, and the later test's type stands.
     fn both_proven(
         &mut self,
         mut earlier: HashMap<String, smelt_hir::TypeId>,
         later: HashMap<String, smelt_hir::TypeId>,
+        body: &Body,
     ) -> HashMap<String, smelt_hir::TypeId> {
         // In the order of the names: a new type takes the next number.
         let mut facts: Vec<_> = later.into_iter().collect();
         facts.sort_unstable_by(|left, right| left.0.cmp(&right.0));
         for (name, ty) in facts {
-            let proven = earlier
-                .get(&name)
-                .map_or(ty, |known| self.without_absences_beyond(ty, *known));
+            let proven = match earlier.get(&name).copied() {
+                Some(known) => {
+                    let tested = self.narrowed_type(&name).or_else(|| {
+                        let local = self.scope.lookup(&name)?;
+                        Some(Self::local_ty(body, local))
+                    });
+                    self.left_by_both(ty, known, tested)
+                }
+                None => ty,
+            };
             earlier.insert(name, proven);
         }
         earlier
     }
 
-    /// The union `ty`, or an optional one, without the absent values `known`
-    /// does not admit; any other type as it is.
-    fn without_absences_beyond(
+    /// The union `ty`, or an optional one, without the absent values and the
+    /// arms `known` does not admit; any other type as it is.
+    ///
+    /// `known` rules out an arm only when it is some of the arms of `tested`,
+    /// the type both tests were made on. A test can also answer a type of its
+    /// own (`x is Circle` on a `Shape` arm), which says nothing about the arm
+    /// it stands for.
+    fn left_by_both(
         &mut self,
         ty: smelt_hir::TypeId,
         known: smelt_hir::TypeId,
+        tested: Option<smelt_hir::TypeId>,
     ) -> smelt_hir::TypeId {
         let (base, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
@@ -157,15 +163,24 @@ impl ModuleBuilder<'_> {
             return ty;
         };
         let (admits_undefined, admits_null) = self.admitted_absences(known);
-        let present = arms
+        let kept = self.present_arms(known);
+        let before = tested.map(|tested| self.present_arms(tested));
+        let ruled_out = |arm: &smelt_hir::TypeId| {
+            before.as_ref().is_some_and(|before| {
+                before.contains(arm)
+                    && !kept.contains(arm)
+                    && kept.iter().all(|kept| before.contains(kept))
+            })
+        };
+        let left = arms
             .into_iter()
             .filter(|arm| match self.ctx.krate.types.get(*arm) {
                 Some(Type::None(smelt_hir::Absence::Undefined)) => admits_undefined,
                 Some(Type::None(smelt_hir::Absence::Null)) => admits_null,
-                _ => true,
+                _ => !ruled_out(arm),
             })
             .collect();
-        let Some(narrowed) = self.intern_filtered_union(present) else {
+        let Some(narrowed) = self.intern_filtered_union(left) else {
             return ty;
         };
         smelt_hir::type_normalize::rebuild_optional(
@@ -174,6 +189,19 @@ impl ModuleBuilder<'_> {
             undefined && admits_undefined,
             null && admits_null,
         )
+    }
+
+    /// The types of the present values `ty` admits: the arms of a union, or the
+    /// one type an optional holds.
+    fn present_arms(&self, ty: smelt_hir::TypeId) -> Vec<smelt_hir::TypeId> {
+        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let arms = match self.ctx.krate.types.get(base) {
+            Some(Type::Union(arms)) => arms.clone(),
+            _ => vec![base],
+        };
+        arms.into_iter()
+            .filter(|arm| !matches!(self.ctx.krate.types.get(*arm), Some(Type::None(_))))
+            .collect()
     }
 
     /// `ty` without the absent values a failed nullish test rules out.

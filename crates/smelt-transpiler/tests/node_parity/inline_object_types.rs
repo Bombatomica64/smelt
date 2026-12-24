@@ -306,3 +306,21 @@ fn named_records_at_written_types() -> TestResult {
         format!("the parameter is not a struct:\n{read}"),
     )
 }
+
+/// Behaviour, against Node: after two or three tests of one local, a property
+/// of the arm they leave together is read, for a named and a written type. A
+/// predicate's own type rules out no arm.
+///
+/// Type preservation, on the same source: the read is not erased.
+#[test]
+fn arms_left_by_two_tests() -> TestResult {
+    let program = verified_program("arms_left_by_two_tests", &[])?;
+    for name in ["either", "named", "and"] {
+        let read = generated_fn(&program, name)?;
+        ensure(
+            !read.contains("SmeltUnknown"),
+            format!("`{name}` reads an erased property:\n{read}"),
+        )?;
+    }
+    Ok(())
+}
