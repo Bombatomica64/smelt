@@ -1,2 +1,2 @@
 // A record inside a record is seen in place too.
-import "./shared";
+import "./shared.ts";

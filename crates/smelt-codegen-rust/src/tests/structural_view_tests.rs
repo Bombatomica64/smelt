@@ -856,7 +856,7 @@ fn an_instance_with_a_getter_is_seen_in_place() {
 fn a_method_called_through_a_view_makes_no_closure() {
     let source = source_for(
         "interface Slot { side: number; grow(by: number): number }\n\
-         class Square { constructor(public side: number) {} grow(by: number) { this.side += by; return this.side; } }\n\
+         class Square { constructor(public side: number) {} grow(by: number): number { this.side += by; return this.side; } }\n\
          export function see(s: Square): Slot { return s; }\n\
          export function call(s: Slot): number { return s.grow(2); }\n\
          export function pass(s: Slot): (by: number) => number { return s.grow; }\n",

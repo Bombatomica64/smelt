@@ -1,5 +1,5 @@
 // A getter behind an interface runs when the program reads the property, and only then.
-import "./computed";
-import "./order";
-import "./direct";
-import "./literals";
+import "./computed.ts";
+import "./order.ts";
+import "./direct.ts";
+import "./literals.ts";

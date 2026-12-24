@@ -371,17 +371,19 @@ impl FunctionEmitter<'_> {
         name: &str,
         get: &str,
     ) -> Result<String, EmitError> {
-        let params = self
-            .callback_arg_decls(slot, &TypeSubstitution::erased(), MutablePrefix::Apply)?
-            .iter()
-            .map(|param| format!(", {param}"))
-            .collect::<String>();
+        let mut params = vec!["self: ::std::rc::Rc<Self>".to_owned()];
+        params.extend(self.callback_arg_decls(
+            slot,
+            &TypeSubstitution::erased(),
+            MutablePrefix::Apply,
+        )?);
         let args = (0..slot.params.len())
             .map(|index| format!("smelt_arg{index}"))
             .collect::<Vec<_>>()
             .join(", ");
         Ok(format!(
-            "fn {name}(self: ::std::rc::Rc<Self>{params}) -> {} {{ let smelt_callable = (*self.{get}()).clone(); smelt_callable({args}) }}",
+            "fn {name}({}) -> {} {{ let smelt_callable = (*self.{get}()).clone(); smelt_callable({args}) }}",
+            params.join(", "),
             self.slot_return_text(slot)?
         ))
     }
