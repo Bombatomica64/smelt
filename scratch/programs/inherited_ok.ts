@@ -1,0 +1,7 @@
+import type { int32 } from "bun";
+interface Cursor { column: int32; }
+interface Loose { column: number; }
+class B { take(n: int32, s: number): number { return n + s; } }
+class C extends B { x = 1; }
+const c = new C();
+console.log(c.take(1, 1.5));
