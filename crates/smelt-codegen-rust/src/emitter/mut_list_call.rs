@@ -186,7 +186,8 @@ impl FunctionEmitter<'_> {
                                 &RustExpr::atom(access.read.clone()),
                                 arg_item,
                                 &erase,
-                            );
+                                self.list_element_ty(target_ty)?,
+                            )?;
                             prelude.push_str(&format!(
                                 "let mut {temp} = {linked}; ",
                                 linked = linked.delimited()
@@ -214,6 +215,30 @@ impl FunctionEmitter<'_> {
                     MutListArgKind::UnionInjected => {
                         let arg_item = self.list_element_ty(place_ty)?;
                         let target_item = self.list_element_ty(target_ty)?;
+                        // A shared list is linked (`crate::list_links`): the
+                        // callee writes the caller's array, during the call and
+                        // after it. A plain `Vec` is this frame's own, and an
+                        // element with no way back cannot be linked: the copy
+                        // of those is written back.
+                        let is_vec = matches!(&place, Place::Local(local)
+                            if self.local_is_vec_list(*local));
+                        let own = self.render_scope();
+                        if !is_vec && self.shares_list(arg_item, target_ty, &own)? {
+                            let element = self.list_element_at(arg_item, target_item, &own)?;
+                            let list = self.crossed_list(
+                                &RustExpr::atom(access.read.clone()),
+                                (None, arg_item),
+                                target_ty,
+                                &element,
+                                &own,
+                            )?;
+                            prelude.push_str(&format!(
+                                "let mut {temp} = {list}; ",
+                                list = list.delimited()
+                            ));
+                            rendered_args.push(format!("&mut {temp}"));
+                            continue;
+                        }
                         let scope = TypeSubstitution::lexical(&caller_scope);
                         let temp_ty = self.rust_type(target_ty, false, &scope)?;
                         let render_scope = self.render_scope();

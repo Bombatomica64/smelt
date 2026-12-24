@@ -106,6 +106,7 @@ mod implicit_generics;
 pub(crate) mod json_extras;
 pub(crate) mod json_typed;
 pub(crate) mod lazy_view;
+pub(crate) mod list_holders;
 pub(crate) mod list_links;
 pub(crate) mod loose_equality;
 pub(crate) mod missing_elements;

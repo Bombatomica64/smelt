@@ -31,10 +31,11 @@ impl FunctionEmitter<'_> {
         if bounds != IndexBounds::ProvenInBounds {
             return Ok(None);
         }
-        if !matches!(
-            self.mir.types.get(self.local_decl(base)?.ty),
-            Some(Type::List(_))
-        ) {
+        let Some(&Type::List(item)) = self.mir.types.get(self.local_decl(base)?.ty) else {
+            return Ok(None);
+        };
+        // The group finds the element (`list_item_read`).
+        if self.uses_list_group(item)? && !self.local_is_vec_list(base) {
             return Ok(None);
         }
         // A signed index goes through the read conversion: a negative value

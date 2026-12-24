@@ -1101,7 +1101,8 @@ pub(crate) fn for_each_value_flow(
     mir: &Mir,
     flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, false, flow);
+    let mut flow = flow;
+    for_each_typed_flow(mir, false, |_, _, source, slot| flow(source, slot));
 }
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
@@ -1116,7 +1117,8 @@ pub(crate) fn for_each_value_flow_into_parts(
     mir: &Mir,
     flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, true, flow);
+    let mut flow = flow;
+    for_each_typed_flow(mir, true, |_, _, source, slot| flow(source, slot));
 }
 
 /// The fields of the record type named `record` (a class, heritage included,
@@ -1340,15 +1342,17 @@ pub(crate) fn for_each_operand_flow(
 }
 
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
-/// [`for_each_value_flow_into_parts`] (`parts` on).
-fn scan_value_flows(
+/// [`for_each_value_flow_into_parts`] (`parts` on), with the body and the
+/// operand of each flow: `flow(body, operand, source, slot)`.
+pub(crate) fn for_each_typed_flow(
     mir: &Mir,
     parts: bool,
-    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_mir::BodyKey, &Operand, smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
     let strip = |ty| strip_optionals(mir, ty);
     let local_ty = declared_local_type;
-    let mut scan = |locals: &[smelt_mir::LocalDecl],
+    let mut scan = |body: smelt_mir::BodyKey,
+                    locals: &[smelt_mir::LocalDecl],
                     blocks: &[smelt_mir::BasicBlock],
                     return_ty: smelt_hir::TypeId| {
         for_each_operand_flow(
@@ -1379,16 +1383,26 @@ fn scan_value_flows(
                     Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
                 };
                 if let Some(source) = handed {
-                    flow(source, slot);
+                    flow(body, operand, source, slot);
                 }
             },
         );
     };
     for function in &mir.functions {
-        scan(&function.locals, &function.blocks, function.return_ty);
+        scan(
+            smelt_mir::BodyKey::Function(function.id),
+            &function.locals,
+            &function.blocks,
+            function.return_ty,
+        );
     }
     for closure in &mir.closures {
-        scan(&closure.locals, &closure.blocks, closure.return_ty);
+        scan(
+            smelt_mir::BodyKey::Closure(closure.id),
+            &closure.locals,
+            &closure.blocks,
+            closure.return_ty,
+        );
     }
 }
 

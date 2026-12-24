@@ -43,8 +43,9 @@ pub(crate) struct RepresentationPlan {
     demotions: GenericDemotions,
     /// The lists linked at an erased-element slot ([`crate::list_links::settle`]):
     /// whether the runtime carries [`Need::ListLinks`], and which function
-    /// types convert both ways for it.
-    list_links: SettledLinks,
+    /// types convert both ways for it; which element types some list is linked
+    /// at; and who else holds each list.
+    list_links: Rc<SettledLinks>,
     /// The runtime the trials rendered against; see [`Self::carrier`].
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
@@ -102,10 +103,10 @@ impl RepresentationPlan {
         // signatures and the generic functions decided above
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
-        let list_links = list_links::settle(mir, &context, &decided_calls)?;
+        let list_links = Rc::new(list_links::settle(mir, &context, &decided_calls)?);
+        context.list_links = Some(Rc::clone(&list_links));
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
-            context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
             debug_assert!(
                 call_decision::erase_the_same_calls(&decided_calls, &linked),
@@ -216,9 +217,7 @@ impl PlannedContext {
         if plan.list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
         }
-        context
-            .linked_functions
-            .clone_from(&plan.list_links.functions);
+        context.list_links = Some(Rc::clone(&plan.list_links));
         context.call_decisions = Some(Rc::clone(&plan.calls));
         context.absences = Rc::clone(&plan.absences);
         if !plan.absences.is_empty() {

@@ -522,16 +522,12 @@ impl FunctionEmitter<'_> {
             };
             let op = self.operand_expr(operand)?.cloned_value();
             if self.links_list_to_unknown(*source_item, target, scope) {
-                return Ok(self.linked_list(&op, *source_item, &value_text));
+                return self.linked_list(&op, *source_item, &value_text, *target_item);
             }
             if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
                 return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {value_text}).collect::<Vec<_>>()) }}",
-                op = op.tight(),
-                value_text = value_text.delimited()
-            )));
+            return self.crossed_list(&op, (Some(operand), *source_item), target, &value_text, scope);
         }
         if let Some(Type::List(target_item)) = self.mir.types.get(target)
             && matches!(
@@ -866,7 +862,12 @@ impl FunctionEmitter<'_> {
             // `.into()` (reflexive for `SmeltList`, `From<Vec>` otherwise) so the
             // `.id()` identity read is always available.
             if self.links_list_to_unknown(source_item, target, scope) {
-                return Ok(self.linked_list(&smelt_owned_value, source_item, &element_text));
+                return self.linked_list(
+                    &smelt_owned_value,
+                    source_item,
+                    &element_text,
+                    target_item,
+                );
             }
             if self.narrows_list_through_link(source, target_item) {
                 return Ok(crate::list_links::linked_typed_list_expr(
@@ -874,11 +875,13 @@ impl FunctionEmitter<'_> {
                     &element_text,
                 ));
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {smelt_owned_value}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element_text}).collect::<Vec<_>>()) }}",
-                smelt_owned_value = smelt_owned_value.tight(),
-                element_text = element_text.delimited()
-            )));
+            return self.crossed_list(
+                &smelt_owned_value,
+                (None, source_item),
+                target,
+                &element_text,
+                scope,
+            );
         }
         // A set at another member type, member by member in insertion order.
         if let (Some(&Type::Set(source_item)), Some(&Type::Set(target_item))) =

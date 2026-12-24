@@ -303,7 +303,9 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
 /// from an erased object would fork the cell it was read from), which is why
 /// this is a separate question.
 pub(crate) fn type_round_trips_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    type_round_trips_with(mir, context, ty, context.linked_functions())
+    let none = HashSet::new();
+    let functions = context.linked_functions().unwrap_or(&none);
+    type_round_trips_with(mir, context, ty, functions)
 }
 
 /// [`type_round_trips_unknown`] when the program converts the function types

@@ -6,7 +6,7 @@
 // element type the array is seen at has a buffer of its own, a VIEW, and the
 // views of one array form a GROUP that keeps them in step.
 
-// @smelt:item smelt_list_sync when list_links
+// @smelt:item smelt_list_sync when list_groups
 //~ How a group stays in step.
 //~
 //~ The group counts the writes (`now`), and each view records the count its
@@ -157,8 +157,22 @@ impl SmeltListGroup {
     //~ Record a write through `view`.
     fn wrote(&self, view: &SmeltListView) { self.now.set(self.now.get() + 1); view.at.set(self.now.get()); self.writer.set(view.address); self.refused.set(false); }
 
-    //~ How many other views `address` converts to.
-    fn neighbours(&self, address: usize) -> usize { self.edges.borrow().iter().filter(|edge| edge.from == address).count() }
+    //~ Whether the view at `address` stands between two others, which convert
+    //~ to each other by no other path.
+    fn separates(&self, address: usize) -> bool {
+        let edges = self.edges.borrow();
+        let near = |from: usize| edges.iter().filter(move |edge| edge.from == from && edge.to != address).map(|edge| edge.to);
+        let neighbours = near(address).collect::<Vec<_>>();
+        let Some(first) = neighbours.first() else { return false };
+        if neighbours.len() == 1 { return false; }
+        let mut reached = vec![*first];
+        let mut next = 0;
+        while let Some(from) = reached.get(next).copied() {
+            next += 1;
+            for to in near(from) { if !reached.contains(&to) { reached.push(to); } }
+        }
+        neighbours.iter().any(|neighbour| !reached.contains(neighbour))
+    }
 
     //~ Hold the buffers the group needs and let go of the others.
     fn settle_holds(&self) {
@@ -166,7 +180,7 @@ impl SmeltListGroup {
         let views = self.views.borrow().clone();
         let behind = views.iter().any(|view| view.at.get() != now);
         for view in &views {
-            let hold = (behind && self.writer.get() == view.address) || self.neighbours(view.address) > 1;
+            let hold = (behind && self.writer.get() == view.address) || self.separates(view.address);
             if hold == view.held.borrow().is_some() { continue; }
             let buffer = if hold { view.buffer.upgrade() } else { None };
             smelt_list_held_changed(view.address, buffer.is_some());
@@ -180,7 +194,7 @@ impl SmeltListGroup {
             let now = self.now.get();
             let views = self.views.borrow().clone();
             let all_unused = views.iter().all(|view| view.is_unused());
-            let gone = views.iter().filter(|view| view.is_unused() && (all_unused || (self.neighbours(view.address) < 2 && (view.at.get() != now || views.iter().any(|other| other.address != view.address && other.at.get() == now))))).map(|view| view.address).take(if all_unused { usize::MAX } else { 1 }).collect::<Vec<_>>();
+            let gone = views.iter().filter(|view| view.is_unused() && (all_unused || (!self.separates(view.address) && (view.at.get() != now || views.iter().any(|other| other.address != view.address && other.at.get() == now))))).map(|view| view.address).take(if all_unused { usize::MAX } else { 1 }).collect::<Vec<_>>();
             if gone.is_empty() { break; }
             for address in gone { self.leave(address); }
         }
@@ -383,9 +397,20 @@ fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, t
         (group, 0)
     }, |(group, view)| (group, view.at.get()));
     smelt_list_join(&group, SmeltListView::new(&values, at));
-    group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, false, move |value| Ok(to(value))), smelt_list_edge(&values, &own, true, back)]);
+    group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, true, move |value| Ok(to(value))), smelt_list_edge(&values, &own, true, back)]);
     group.settle_holds();
     SmeltList::with_storage(id, values)
+}
+
+/// Let the views of the array `list` at the element types `A` and `C`, when it
+/// has both, convert to each other without the view between them, which may
+/// not hold what both can.
+fn smelt_list_bridge<A: Clone + 'static, C: Clone + 'static, L>(list: &SmeltList<L>, there: impl Fn(A) -> Result<C, SmeltPanic> + 'static, back: impl Fn(C) -> Result<A, SmeltPanic> + 'static) {
+    let address = smelt_list_address(&list.values);
+    let (Some((group, _)), Some(one), Some(other)) = (smelt_list_entry(address), smelt_list_view_of::<A>(address), smelt_list_view_of::<C>(address)) else { return };
+    if group.edges.borrow().iter().any(|edge| edge.from == smelt_list_address(&one) && edge.to == smelt_list_address(&other)) { return; }
+    group.edges.borrow_mut().extend([smelt_list_edge(&one, &other, true, there), smelt_list_edge(&other, &one, true, back)]);
+    group.settle_holds();
 }
 
 /// Add `view` to `group`.
@@ -412,16 +437,29 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ the hole of a `number[]` (`smelt_list_hole`), and elsewhere a value like
     //~ any other: an element type that excludes it throws.
     fn into_linked_unknown_list(self, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<SmeltUnknown> {
-        let erase = ::std::rc::Rc::new(erase);
-        let back = ::std::rc::Rc::clone(&erase);
-        //~ Only a `number` has a value for a hole.
-        let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
-        smelt_list_link(self, move |value| smelt_list_slot_unknown(value, &*erase), move |value: SmeltUnknown| {
-            if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); }
-            let held = T::smelt_from_unknown(value.clone());
-            if smelt_live_same_content(&back(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) }
-        })
+        let (erase, back) = smelt_list_unknown_ways(expected, erase);
+        smelt_list_link(self, erase, back)
     }
+}
+
+/// The conversions between an element `T` and the erased one (see
+/// `into_linked_unknown_list`).
+fn smelt_list_unknown_ways<T: SmeltFromUnknown + Clone + 'static>(expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> (impl Fn(T) -> SmeltUnknown + 'static, impl Fn(SmeltUnknown) -> Result<T, SmeltPanic> + 'static) {
+    let erase = ::std::rc::Rc::new(erase);
+    let back = ::std::rc::Rc::clone(&erase);
+    //~ Only a `number` has a value for a hole.
+    let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
+    (move |value| smelt_list_slot_unknown(value, &*erase), move |value: SmeltUnknown| {
+        if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); }
+        let held = T::smelt_from_unknown(value.clone());
+        if smelt_live_same_content(&back(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) }
+    })
+}
+
+/// [`smelt_list_bridge`] between the views at `T` and at the erased element.
+fn smelt_list_bridge_unknown<T: SmeltFromUnknown + Clone + 'static, L>(list: &SmeltList<L>, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) {
+    let (erase, back) = smelt_list_unknown_ways(expected, erase);
+    smelt_list_bridge::<T, SmeltUnknown, L>(list, move |value| Ok(erase(value)), back);
 }
 
 impl SmeltList<SmeltUnknown> {
@@ -439,7 +477,7 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
 }
 // @smelt:item-end
 
-// @smelt:item smelt_list_check when unknown & list_links & list_check
+// @smelt:item smelt_list_check when unknown & list_groups & list_check
 /// The `TypeError` the next use of `list` would throw, answered instead, so the
 /// `try` that use stands in catches it.
 fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|error| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&error)) }) }

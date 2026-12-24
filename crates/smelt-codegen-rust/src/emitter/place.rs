@@ -1071,13 +1071,7 @@ impl<'mir> FunctionEmitter<'mir> {
                 )?;
                 // Read borrow, as in the total list index read above: the
                 // `.len()` in the index argument borrows the same shared cell.
-                let read = {
-                    let receiver = list_read_expr(&base_text);
-                    receiver.postfix(format!(
-                        ".get({index_text}).cloned()",
-                        index_text = index_text.delimited()
-                    ))
-                };
+                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
                 if item_ty == inner {
                     // A TypeScript `number[]` slot holding the hole
                     // (`smelt_number_hole`) is `undefined` too: `xs[i] ===
@@ -1216,9 +1210,9 @@ impl<'mir> FunctionEmitter<'mir> {
                     *negative,
                 )?;
                 let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
-                let read_expr = list_read_expr(&base_text);
-                Ok(Some(read_expr.postfix(self.carrier_format(self.carrier()?, format_args!(
-                    ".get({index_text}).cloned().map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", index_text = index_text.delimited(), erased_value = erased_value.delimited()
+                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
+                Ok(Some(read.postfix(self.carrier_format(self.carrier()?, format_args!(
+                    ".map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", erased_value = erased_value.delimited()
                 )))))
             }
             Some(Type::String | Type::PyStr) => {
@@ -2009,7 +2003,7 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
                 let missing = self.element_missing_value(*item_ty)?;
-                let read_expr = list_read_expr(&base_text);
+                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), *item_ty)?;
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then
                 // dropped unused on the overwhelmingly common in-range one.
@@ -2020,9 +2014,8 @@ impl FunctionEmitter<'_> {
                 // costs nothing when the element is present.
                 // `element_missing_value` is a pure value expression,
                 // so moving it into a closure cannot change what it means.
-                Ok(read_expr.postfix(format!(
-                    ".get({index_text}).cloned().unwrap_or_else(|| {missing})",
-                    index_text = index_text.delimited(),
+                Ok(read.postfix(format!(
+                    ".unwrap_or_else(|| {missing})",
                     missing = missing.delimited()
                 )))
             }

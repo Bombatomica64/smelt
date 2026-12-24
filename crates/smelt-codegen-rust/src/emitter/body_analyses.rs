@@ -10,16 +10,16 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_mir::list_borrow::ListBorrowFacts;
 use smelt_mir::narrowing::AssertedOptionals;
-use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
+use smelt_mir::{BodyKey, LocalId, Mir, ReadOnlyArguments};
 
 /// The analyses of one program; see the module docs.
 #[derive(Default)]
 pub(super) struct BodyAnalyses {
     /// Which call arguments each callee only reads.
     read_only_arguments: OnceCell<ReadOnlyArguments>,
-    /// Per function, the list locals `smelt_mir::list_escape` proves the frame
+    /// Per body, the list locals `smelt_mir::list_escape` proves the frame
     /// owns (local, or handed off by a move).
-    frame_owned_lists: OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
+    frame_owned_lists: OnceCell<HashMap<BodyKey, HashSet<LocalId>>>,
     /// Which list element reads may hold their list's borrow.
     list_borrow_facts: OnceCell<ListBorrowFacts>,
     /// Which optional locals are asserted present without a test.
@@ -34,26 +34,23 @@ impl BodyAnalyses {
     }
 
     /// See [`super::EmitContext::frame_owned_lists`].
-    pub(super) fn frame_owned_lists(&self, mir: &Mir, id: FuncId) -> Option<&HashSet<LocalId>> {
+    pub(super) fn frame_owned_lists(&self, mir: &Mir, body: BodyKey) -> Option<&HashSet<LocalId>> {
         self.frame_owned_lists
             .get_or_init(|| {
                 smelt_mir::analyze_list_escapes(mir)
                     .into_iter()
                     .filter_map(|body| {
-                        let BodyKey::Function(function) = body.key else {
-                            return None;
-                        };
                         let owned = body
                             .locals
                             .iter()
                             .filter(|fact| fact.class.is_frame_owned())
                             .map(|fact| fact.local)
                             .collect::<HashSet<_>>();
-                        (!owned.is_empty()).then_some((function, owned))
+                        (!owned.is_empty()).then_some((body.key, owned))
                     })
                     .collect()
             })
-            .get(&id)
+            .get(&body)
     }
 
     /// See [`super::EmitContext::list_borrow_facts`].

@@ -1,0 +1,21 @@
+add 2 d,z
+store A true
+push 4 d
+pop 3
+reverse c,b,A
+length 1 c
+splice 2 t
+sort t,s
+same object true 1
+absences 1,2,3,4,5 1,2,3,4,5 1,2,3,4,5
+null null null 5
+undefined undefined 5 5
+unions 1,2,3,4 1,2,3,4 1,2,3,4
+pair true 3
+field 3 k,l,m
+closure 5 k,l,m,n,n
+structural 3 9,2,4
+nested 2 2 x,y w
+for-of 36 1,2,3,10,20
+forEach 5 1,7,3,10,20
+half 1

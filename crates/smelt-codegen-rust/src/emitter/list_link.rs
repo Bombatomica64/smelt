@@ -20,7 +20,7 @@ pub(crate) fn emit_linked_function_impls(
     let scope = RenderScope::lexical(HashSet::new());
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
-    let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
+    let mut functions = context.linked_functions().into_iter().flatten().collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
         let target = host_emitter
@@ -102,24 +102,29 @@ impl FunctionEmitter<'_> {
         list: &RustExpr,
         item: TypeId,
         element: &RustExpr,
-    ) -> RustExpr {
-        crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
+        target_item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let linked = crate::list_links::linked_list_expr(list, &self.js_type_name(item), element);
+        self.bridged_list(&linked, item, target_item)
     }
 
     /// The check of `list` before a use of it inside a `try`
-    /// ([`Rvalue::ListCheck`]). A list no erased view can be linked to holds
-    /// only its own elements, so its check answers `Ok(())`: every list of a
-    /// program without links, and one kept in a plain `Vec`.
+    /// ([`Rvalue::ListCheck`]). A list of an element type no list is linked at
+    /// holds only its own elements, so its check answers `Ok(())`; so does one
+    /// kept in a plain `Vec`.
     pub(super) fn list_check_call(
         &self,
         list: &Operand,
     ) -> Result<(call::RenderedCall, TypeId), EmitError> {
-        let linked = self.context.demand().has(Need::ListLinks)
-            && !list
-                .local()
-                .is_some_and(|local| self.local_is_vec_list(local));
         let place = self.operand_borrow_expr(list)?;
         let ty = self.operand_ty(list)?;
+        let linked = !list
+            .local()
+            .is_some_and(|local| self.local_is_vec_list(local))
+            && match self.mir.types.get(crate::classify::strip_optionals(self.mir, ty)) {
+                Some(&Type::List(item)) => self.uses_list_group(item)?,
+                _ => false,
+            };
         let is_list = |id| matches!(self.mir.types.get(id), Some(Type::List(_)));
         let is_optional_list = matches!(
             self.mir.types.get(ty),
@@ -137,18 +142,19 @@ impl FunctionEmitter<'_> {
 
     /// The statement appending `item` (bound first, see the push emitters) to
     /// the list `list`, whose mutable borrow is `list_mut`: the buffer's own
-    /// `push`, or, in a program that links typed lists to erased views
-    /// (`crate::list_links`), `push_item`, which keeps a linked view in step
-    /// by that one element.
+    /// `push`, or, where the program links a list of this element type
+    /// `item_ty` (`crate::list_links`), `push_item`, which keeps the other views
+    /// in step by that one element.
     pub(super) fn push_statement(
         &self,
         list: &RustExpr,
         list_mut: &RustExpr,
         item: &RustExpr,
-    ) -> String {
-        // A plain `Vec` list is never linked to an erased view: it is not
-        // shared with anything (`vec_list_locals`).
-        if self.context.demand().has(Need::ListLinks) && !list.is_plain_vec() {
+        item_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        // A plain `Vec` list is never linked: it is not shared with anything
+        // (`vec_list_locals`).
+        Ok(if self.uses_list_group(item_ty)? && !list.is_plain_vec() {
             format!(
                 "let smelt_push_item = {item}; {list}.push_item(smelt_push_item);",
                 item = item.delimited(),
@@ -160,6 +166,21 @@ impl FunctionEmitter<'_> {
                 item = item.delimited(),
                 list_mut = list_mut.tight()
             )
+        })
+    }
+
+    /// The element of `list` at `index`, as an `Option`: read from its buffer,
+    /// or, where the program links a list of `item_ty`s, through the group
+    /// (`item`), which asks the other views for this one element.
+    pub(super) fn list_item_read(
+        &self,
+        list: &RustExpr,
+        index: &str,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.uses_list_group(item_ty)? && !list.is_plain_vec() {
+            return Ok(list.postfix(format!(".item({index})")));
         }
+        Ok(list_read_expr(list).postfix(format!(".get({index}).cloned()")))
     }
 }

@@ -49,6 +49,23 @@
 //! erased code wrote depends on the signature), so the program implements it for
 //! each function type inside a linked element.
 //!
+//! # Two typed element types
+//!
+//! `Dog[]` at an `Animal[]` slot, `number[]` at `(number | null)[]`: two typed
+//! buffers of one array, linked by the same runtime, with nothing erased. What
+//! happens at a slot is a [`Crossing`], decided by
+//! `FunctionEmitter::crossed_list` from the element types and from who else
+//! holds the list (`crate::list_holders`). A link needs the way back: a
+//! conversion of each element the wide side may hold to the narrow side's, or
+//! the `TypeError` a use of it throws there.
+//!
+//! # Which lists pay
+//!
+//! A store, a push and an indexed read of a linked list go through the group
+//! (`set_index`, `push_item`, `item`). They do where the list's ELEMENT TYPE is
+//! one some list is linked at ([`SettledLinks::elements`]): a `number[]` loop
+//! beside a linked `Dog[]` is emitted as if nothing were linked.
+//!
 //! # Requirements
 //!
 //! Behavior, for a typed list `t` and its `unknown[]` view `u`:
@@ -79,6 +96,7 @@ use smelt_mir::{LocalDecl, Mir};
 use crate::EmitError;
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
 
+use crate::list_holders::{Holders, ListHolders};
 use crate::rust::RustExpr;
 
 /// Whether `source` (a list's element type) is an element a link can carry
@@ -188,6 +206,26 @@ fn present(mir: &Mir, mut ty: TypeId) -> TypeId {
     ty
 }
 
+/// How a list reaches a slot whose element type has another TypeScript type,
+/// with the reason. Only [`Self::Linked`] costs anything while the program runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Crossing {
+    /// Both element types are one Rust type: the same list.
+    SameType,
+    /// The callee only reads it: a converted copy for the call.
+    OnlyRead,
+    /// Nobody else holds it: converted, and the first list is gone.
+    Moved,
+    /// Someone else may hold it: a second view of the array.
+    Linked,
+    /// One side's elements are erased, and `FunctionEmitter::links_list_to_unknown`
+    /// does not link the pair (a generic's `T[]` at `unknown[]`): a copy.
+    Erased,
+    /// Someone else may hold it, and an element of the slot's type has no way
+    /// back to the list's: a copy, whose writes the list does not see.
+    NoWayBack,
+}
+
 /// What the program's links need once the generics are decided. Part of the
 /// representation plan (`emitter::plan`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,6 +237,33 @@ pub(crate) struct SettledLinks {
     /// `Rc`; the program gives them the inbound conversion the link's runtime
     /// asks of an element (`emitter::emit_linked_function_impls`).
     pub(crate) functions: HashSet<TypeId>,
+    /// The Rust types of the elements some list is linked at.
+    pub(crate) elements: HashSet<String>,
+    /// The typed elements some list is linked at with an erased view.
+    pub(crate) erased: HashSet<TypeId>,
+    /// The typed elements two lists are linked at, each pair once.
+    pub(crate) typed: HashSet<(TypeId, TypeId)>,
+    /// Who else holds each list the program hands on.
+    pub(crate) holders: ListHolders,
+}
+
+impl SettledLinks {
+    /// The elements a list of `item`s is linked at, but for the erased one.
+    pub(crate) fn linked_with(&self, item: TypeId) -> Vec<TypeId> {
+        let mut found: Vec<TypeId> = self
+            .typed
+            .iter()
+            .filter_map(|&(from, to)| {
+                if from == item {
+                    Some(to)
+                } else {
+                    (to == item).then_some(from)
+                }
+            })
+            .collect();
+        found.sort_unstable_by_key(|ty| ty.0);
+        found
+    }
 }
 
 /// Decide the program's links (see [`SettledLinks`]): an element is linked when
@@ -211,17 +276,85 @@ pub(crate) fn settle(
     let mut settled = SettledLinks {
         links: false,
         functions: HashSet::new(),
+        elements: HashSet::new(),
+        erased: HashSet::new(),
+        typed: HashSet::new(),
+        holders: ListHolders::of(mir, context),
     };
+    let Some(host) = mir.functions.first() else {
+        return Ok(settled);
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    for (from, to) in typed_pairs(mir, &settled.holders) {
+        if let Some(types) = emitter.linked_element_types(from, to)? {
+            settled.elements.extend(types);
+            settled.typed.insert(if from.0 < to.0 { (from, to) } else { (to, from) });
+        }
+    }
     for element in elements_at_erased_slots(mir, context, calls)? {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
         if crate::emitter::record_coercion::type_round_trips_with(mir, context, element, &functions)
         {
             settled.links = true;
+            settled.elements.extend(emitter.erased_link_types(element)?);
+            settled.erased.insert(element);
             settled.functions.extend(functions);
         }
     }
     Ok(settled)
+}
+
+/// The element types of every list some value flow of the program hands to a
+/// list slot of another element type, at any depth of the two types, where
+/// someone else may hold the list.
+fn typed_pairs(mir: &Mir, holders: &ListHolders) -> HashSet<(TypeId, TypeId)> {
+    let mut found = HashSet::new();
+    let mut seen = HashSet::new();
+    crate::classify::for_each_typed_flow(mir, true, |body, operand, source, slot| {
+        let (source, slot) = (present(mir, source), present(mir, slot));
+        let mut work = vec![(source, slot)];
+        // A converted list needs no link, and the lists inside it still do.
+        if holders.at(Some(body), operand, slot) != Holders::Shared
+            && let (Some(Type::List(from)), Some(Type::List(to))) =
+                (mir.types.get(source), mir.types.get(slot))
+        {
+            work = vec![(*from, *to)];
+        }
+        while let Some((from, to)) = work.pop() {
+            let (from, to) = (present(mir, from), present(mir, to));
+            if from == to || !seen.insert((from, to)) {
+                continue;
+            }
+            match (mir.types.get(from), mir.types.get(to)) {
+                (Some(Type::List(source_item)), Some(Type::List(target_item))) => {
+                    found.insert((*source_item, *target_item));
+                    work.push((*source_item, *target_item));
+                }
+                (Some(Type::Dict(_, source_item)), Some(Type::Dict(_, target_item))) => {
+                    work.push((*source_item, *target_item));
+                }
+                (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) => {
+                    work.extend(source_items.iter().copied().zip(target_items.iter().copied()));
+                }
+                (Some(Type::Class { name: source, .. }), Some(Type::Class { name: target, .. })) => {
+                    for field in crate::classify::record_fields(mir, *target) {
+                        if let Some(held) =
+                            crate::classify::record_field_type(mir, *source, field.name)
+                        {
+                            work.push((held, field.ty));
+                        }
+                    }
+                }
+                (_, Some(Type::Union(arms))) => {
+                    work.extend(arms.iter().map(|arm| (from, *arm)));
+                }
+                _ => {}
+            }
+        }
+    });
+    found.retain(|(from, to)| from != to);
+    found
 }
 
 /// The function types a value of type `ty` holds in its own representation: a
