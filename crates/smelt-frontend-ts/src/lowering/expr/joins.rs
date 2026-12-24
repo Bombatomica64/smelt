@@ -260,14 +260,14 @@ impl ModuleBuilder<'_> {
     /// type, or of one and a record literal's.
     fn are_records(&self, left: TypeId, right: TypeId) -> bool {
         let is_map = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)));
-        self.is_record(left) && self.is_record(right) && !(is_map(left) && is_map(right))
+        self.joins_as_record(left) && self.joins_as_record(right) && !(is_map(left) && is_map(right))
     }
 
     /// Whether every value of `ty` is an object of a declared type, or a
     /// record literal typed by its own properties.
-    fn is_record(&self, ty: TypeId) -> bool {
+    fn joins_as_record(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_record(*arm)),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.joins_as_record(*arm)),
             // Without the checker nothing says which properties a map has.
             Some(Type::Dict(..)) => self.ts_facts.is_some() && !self.type_contains_unknown(ty),
             _ => self.declared_class_type(ty),

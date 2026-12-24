@@ -1629,12 +1629,12 @@ function setDefaultOptions(newOptions: DefaultOptions): void {
     ensure_signature(
         &ctx,
         "get_default_options",
-        "get_default_options() -> DefaultOptions",
+        "get_default_options() -> SmeltRecord8dd1077f24f09d4e",
     )?;
     ensure_signature(
         &ctx,
         "set_default_options",
-        "set_default_options(new_options: DefaultOptions) -> None",
+        "set_default_options(new_options: SmeltRecord8dd1077f24f09d4e) -> None",
     )?;
     ensure_exprs!(&ctx, GlobalGet, GlobalSet);
     Ok(())
