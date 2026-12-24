@@ -91,6 +91,13 @@ declare_needs! {
     UnionArmCopied,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
+    /// The walks over a typed list that hold no borrow while a callback runs
+    /// (`SmeltList::visit_slots`), recorded by the emitter when it writes one
+    /// ([`EMITTED_NEEDS`]): only it knows which walks may keep the borrow.
+    ListWalks,
+    /// `list.sort(key=..)` whose key may reach the list, which raises when the
+    /// key changed it; recorded like the one above.
+    PyListSort,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -567,6 +574,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::UnionArmCopied, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
+    (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -858,6 +866,11 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,
+    Need::ListWalks,
+    Need::PyListSort,
+    Need::PyException,
+    Need::PyRepr,
+    Need::PythonNumberFormat,
 ];
 
 /// The closed set of everything one program demands of the runtime.

@@ -634,6 +634,7 @@ impl MirFunction {
                 id: BlockId(0),
                 statements: Vec::new(),
                 terminator: None,
+                method_walk: false,
                 span,
             }],
             entry: BlockId(0),
@@ -662,6 +663,7 @@ impl MirFunction {
             id,
             statements: Vec::new(),
             terminator: None,
+            method_walk: false,
             span,
         });
         id
@@ -775,6 +777,13 @@ pub struct BasicBlock {
     pub statements: Vec<Statement>,
     /// The block terminator, if present.
     pub terminator: Option<Terminator>,
+    /// Whether the block is the header of a loop a JavaScript array method
+    /// walks its list with (`xs.forEach(..)`), as lowering builds it. The
+    /// method reads the length once, at its start; the loop reads it on every
+    /// turn. [`crate::opt::MethodWalkBound`] keeps the two alike and clears the
+    /// mark.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub method_walk: bool,
     /// Source span associated with the block.
     pub span: Span,
 }

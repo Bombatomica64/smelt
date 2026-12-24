@@ -1,0 +1,218 @@
+-- What a call may do to the lists its caller holds. A body is a list of steps: a write to the list at
+-- one of its positions, or a call that hands some of those lists on. A summary says, for each function
+-- and position, whether a call may write the list there; positions are the callee's own names, so a
+-- caller reads the callee's summary through the arguments it passed.
+--
+-- `Effect` in list_borrow.rs is one row of the summary, `static_call` is the renaming, `merge` is the
+-- union. A fact that is not about a list, such as "runs a closure", is a position that every call
+-- passes on as itself. How the summary was found does not matter: `covers` checks it.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Op : Type 0 where
+  write : ℕ → Op
+  call : ℕ → List ℕ → Op
+
+abbrev pub Program : Type 0
+Program = List (List Op)
+
+abbrev pub Summary : Type 0
+Summary = ℕ → ℕ → Bool
+
+-- the element at position `i` of a list whose first position is `n`
+pub data At {A : Type 0} : ℕ → ℕ → List A → A → Type 0 where
+  here : {n : ℕ} {x : A} {xs : List A} → At n n (x ∷ xs) x
+  there : {n i : ℕ} {x y : A} {xs : List A} → At (suc n) i xs x → At n i (y ∷ xs) x
+
+-- some run of function f writes the list at position k, at any depth of calls
+pub data Writes (p : Program) : ℕ → ℕ → Type 0 where
+  direct : {f k i : ℕ} {body : List Op} → At 0 f p body → At 0 i body (write k) → Writes p f k
+  through : {f k i g j : ℕ} {body : List Op} {args : List ℕ}
+      → At 0 f p body → At 0 i body (call g args) → At 0 j args k → Writes p g j → Writes p f k
+
+-- the summary, by rounds: at first nothing is written, and each round reads the one before
+unfoldable pub passes : Summary → ℕ → ℕ → ℕ → List ℕ → Bool
+passes s g k j [] = false
+passes s g k j (a ∷ rest) = (eqb a k && s g j) || passes s g k (suc j) rest
+
+unfoldable pub touches : Summary → ℕ → Op → Bool
+touches s k (write j) = eqb j k
+touches s k (call g args) = passes s g k 0 args
+
+unfoldable pub any_touches : Summary → ℕ → List Op → Bool
+any_touches s k [] = false
+any_touches s k (o ∷ os) = touches s k o || any_touches s k os
+
+unfoldable pub effect : Summary → ℕ → Program → Summary
+effect s n [] f k = false
+effect s n (b ∷ bs) f k = (eqb n f && any_touches s k b) || effect s (suc n) bs f k
+
+unfoldable pub rounds : ℕ → Program → Summary
+rounds zero p f k = false
+rounds (suc n) p f k = effect (rounds n p) 0 p f k
+
+-- does the summary count everything the program does?
+unfoldable pub covers_args : Summary → ℕ → ℕ → ℕ → List ℕ → Bool
+covers_args s f g j [] = true
+covers_args s f g j (a ∷ rest) = (not (s g j) || s f a) && covers_args s f g (suc j) rest
+
+unfoldable pub covers_op : Summary → ℕ → Op → Bool
+covers_op s f (write k) = s f k
+covers_op s f (call g args) = covers_args s f g 0 args
+
+unfoldable pub covers_body : Summary → ℕ → List Op → Bool
+covers_body s f [] = true
+covers_body s f (o ∷ os) = covers_op s f o && covers_body s f os
+
+unfoldable pub covers : Summary → ℕ → Program → Bool
+covers s f [] = true
+covers s f (b ∷ bs) = covers_body s f b && covers s (suc f) bs
+
+pub data Answer : Type 0 where
+  writes : Answer  -- some run of the function writes the list
+  keeps : Answer  -- no run does, so a borrow of the list may be held across the call
+  unsettled : Answer  -- more rounds are needed
+
+unfoldable pub may_write : ℕ → Program → ℕ → ℕ → Answer
+may_write n p f k = cond (covers (rounds n p) 0 p) (cond (rounds n p f k) writes keeps) unsettled
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b e = inl refl
+either false b e = inr e
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+args_covered : (s : Summary) (f g n j k : ℕ) (rest : List ℕ)
+    → covers_args s f g n rest ≡ true → At n j rest k → s g j ≡ true → s f k ≡ true
+unfolding covers_args
+args_covered s f g n j k [] e t h = elim t [ ]
+args_covered s f g n j k (a ∷ rest) e here h =
+    implied (s g n) (s f a) (both (not (s g n) || s f a) (covers_args s f g (suc n) rest) e).0 h
+args_covered s f g n j k (a ∷ rest) e (there t) h =
+    args_covered s f g (suc n) j k rest
+      (both (not (s g n) || s f a) (covers_args s f g (suc n) rest) e).1 t h
+
+op_covered : (s : Summary) (f n i : ℕ) (o : Op) (os : List Op)
+    → covers_body s f os ≡ true → At n i os o → covers_op s f o ≡ true
+unfolding covers_body
+op_covered s f n i o [] e t = elim t [ ]
+op_covered s f n i o (x ∷ os) e here = (both (covers_op s f x) (covers_body s f os) e).0
+op_covered s f n i o (x ∷ os) e (there t) =
+    op_covered s f (suc n) i o os (both (covers_op s f x) (covers_body s f os) e).1 t
+
+body_covered : (s : Summary) (n f : ℕ) (b : List Op) (bs : Program)
+    → covers s n bs ≡ true → At n f bs b → covers_body s f b ≡ true
+unfolding covers
+body_covered s n f b [] e t = elim t [ ]
+body_covered s n f b (x ∷ bs) e here = (both (covers_body s n x) (covers s (suc n) bs) e).0
+body_covered s n f b (x ∷ bs) e (there t) =
+    body_covered s (suc n) f b bs (both (covers_body s n x) (covers s (suc n) bs) e).1 t
+
+-- a summary that covers the program counts every write of every run, however deep the calls go and
+-- however they recurse
+pub covers_sound : (s : Summary) (p : Program) → covers s 0 p ≡ true
+    → (f k : ℕ) → Writes p f k → s f k ≡ true
+unfolding covers_op
+covers_sound s p e f k (direct {i = i} {body = body} a b) =
+    op_covered s f 0 i (write k) body (body_covered s 0 f body p e a) b
+covers_sound s p e f k (through {i = i} {g = g} {j = j} {body = body} {args = args} a b c w) =
+    args_covered s f g 0 j k args
+      (op_covered s f 0 i (call g args) body (body_covered s 0 f body p e a) b) c
+      (covers_sound s p e g j w)
+
+-- the rounds count nothing that no run does
+passes_real : (s : Summary) (g k n : ℕ) (rest : List ℕ) → passes s g k n rest ≡ true
+    → (j : ℕ) × At n j rest k × (s g j ≡ true)
+unfolding passes
+passes_real s g k n [] e = absurd (grind_qf e)
+passes_real s g k n (a ∷ rest) e =
+    go (λ h. passes_real s g k (suc n) rest h) (either (eqb a k && s g n) (passes s g k (suc n) rest) e)
+  where
+    go : (passes s g k (suc n) rest ≡ true → (j : ℕ) × At (suc n) j rest k × (s g j ≡ true))
+        → ((eqb a k && s g n) ≡ true) ⊎ (passes s g k (suc n) rest ≡ true)
+        → (j : ℕ) × At n j (a ∷ rest) k × (s g j ≡ true)
+    go more (inl h) =
+        let b = both (eqb a k) (s g n) h in
+        (n, subst (λ x. At n n (a ∷ rest) x) ((eqb-eq-true_iff a k).0 b.0) here, b.1)
+    go more (inr h) = let r = more h in (r.0, there r.1, r.2)
+
+any_real : (s : Summary) (k n : ℕ) (os : List Op) → any_touches s k os ≡ true
+    → (i : ℕ) × (o : Op) × At n i os o × (touches s k o ≡ true)
+unfolding any_touches
+any_real s k n [] e = absurd (grind_qf e)
+any_real s k n (o ∷ os) e =
+    go (λ h. any_real s k (suc n) os h) (either (touches s k o) (any_touches s k os) e)
+  where
+    go : (any_touches s k os ≡ true → (i : ℕ) × (q : Op) × At (suc n) i os q × (touches s k q ≡ true))
+        → (touches s k o ≡ true) ⊎ (any_touches s k os ≡ true)
+        → (i : ℕ) × (q : Op) × At n i (o ∷ os) q × (touches s k q ≡ true)
+    go more (inl h) = (n, o, here, h)
+    go more (inr h) = let r = more h in (r.0, r.1, there r.2, r.3)
+
+effect_real : (s : Summary) (n f k : ℕ) (bs : Program) → effect s n bs f k ≡ true
+    → (b : List Op) × At n f bs b × (any_touches s k b ≡ true)
+unfolding effect
+effect_real s n f k [] e = absurd (grind_qf e)
+effect_real s n f k (b ∷ bs) e =
+    go (λ h. effect_real s (suc n) f k bs h)
+      (either (eqb n f && any_touches s k b) (effect s (suc n) bs f k) e)
+  where
+    go : (effect s (suc n) bs f k ≡ true → (c : List Op) × At (suc n) f bs c × (any_touches s k c ≡ true))
+        → ((eqb n f && any_touches s k b) ≡ true) ⊎ (effect s (suc n) bs f k ≡ true)
+        → (c : List Op) × At n f (b ∷ bs) c × (any_touches s k c ≡ true)
+    go more (inl h) =
+        let q = both (eqb n f) (any_touches s k b) h in
+        (b, subst (λ x. At n x (b ∷ bs) b) ((eqb-eq-true_iff n f).0 q.0) here, q.1)
+    go more (inr h) = let r = more h in (r.0, there r.1, r.2)
+
+pub rounds_exact : (n : ℕ) (p : Program) (f k : ℕ) → rounds n p f k ≡ true → Writes p f k
+unfolding rounds touches
+rounds_exact zero p f k e = absurd (grind_qf e)
+rounds_exact (suc n) p f k e =
+    let b = effect_real (rounds n p) 0 f k p e in
+    let o = any_real (rounds n p) k 0 b.0 b.2 in
+    go (λ g j h. rounds_exact n p g j h) b.0 b.1 o.0 o.1 o.2 o.3
+  where
+    go : ((g j : ℕ) → rounds n p g j ≡ true → Writes p g j)
+        → (b : List Op) → At 0 f p b → (i : ℕ) (o : Op) → At 0 i b o
+        → touches (rounds n p) k o ≡ true → Writes p f k
+    go below b a i (write j) t h = direct a (subst (λ x. At 0 i b (write x)) ((eqb-eq-true_iff j k).0 h) t)
+    go below b a i (call g args) t h =
+        let r = passes_real (rounds n p) g k 0 args h in
+        through a t r.1 (below g r.0 r.2)
+
+-- what the two answers mean; no program has both
+pub keeps_sound : (n : ℕ) (p : Program) (f k : ℕ) → may_write n p f k ≡ keeps → Writes p f k → ⊥
+unfolding may_write
+keeps_sound n p f k e w = go (covers (rounds n p) 0 p) refl (rounds n p f k) refl e
+  where
+    go : (c : Bool) → covers (rounds n p) 0 p ≡ c → (r : Bool) → rounds n p f k ≡ r
+        → cond c (cond r writes keeps) unsettled ≡ keeps → ⊥
+    go false c r q h = absurd (grind_qf h)
+    go true c true q h = absurd (grind_qf h)
+    go true c false q h = absurd (grind_qf (sym q ∙ covers_sound (rounds n p) p c f k w))
+
+pub writes_sound : (n : ℕ) (p : Program) (f k : ℕ) → may_write n p f k ≡ writes → Writes p f k
+unfolding may_write
+writes_sound n p f k e = go (covers (rounds n p) 0 p) (rounds n p f k) refl e
+  where
+    go : (c r : Bool) → rounds n p f k ≡ r
+        → cond c (cond r writes keeps) unsettled ≡ writes → Writes p f k
+    go false r q h = absurd (grind_qf h)
+    go true false q h = absurd (grind_qf h)
+    go true true q h = rounds_exact n p f k q
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding passes touches any_touches effect rounds covers_args covers_op covers_body covers may_write
+runs = tt
