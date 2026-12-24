@@ -617,9 +617,7 @@ impl ModuleBuilder<'_> {
             return false;
         };
         object.properties.iter().any(|property| {
-            property.name == name
-                && !property.optional
-                && always_present(facts, property.ty)
+            property.name == name && !property.optional && always_present(facts, property.ty)
         })
     }
 

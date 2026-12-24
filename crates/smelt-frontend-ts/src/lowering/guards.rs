@@ -522,6 +522,7 @@ impl ModuleBuilder<'_> {
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
             self.keyed_read_as_lookup(value, body);
+            let value = self.inspected_value(body, value);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
             if matches!(
@@ -607,6 +608,7 @@ impl ModuleBuilder<'_> {
         };
         let value = self.expression(&unary.argument, body)?;
         self.keyed_read_as_lookup(value, body);
+        let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // A `null` (or a `T | null` holding it) is an `"object"`: the absent
@@ -1043,7 +1045,7 @@ impl ModuleBuilder<'_> {
             {
                 *erased
             }
-            _ => value,
+            _ => self.inspected_value(body, value),
         };
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // An optional whose type admits only `null` is never `undefined`, so a

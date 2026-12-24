@@ -448,7 +448,7 @@ impl FunctionEmitter<'_> {
                 Some(Type::Optional(inner, _)) => *inner,
                 _ => dest_ty,
             };
-            let callee_text = self.operand_expr(callee)?;
+            let callee_text = self.optional_callee_expr(callee)?;
             let rendered_args = self.indirect_call_args_expr(&function, args)?;
             let (raw_call, answer_ty) = if function.may_throw {
                 let raw_call = RustExpr::atom(format!(

@@ -947,21 +947,28 @@ impl ModuleBuilder<'_> {
         } else {
             return Ok(None);
         };
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let empty = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String(String::new())),
-            ty: string_ty,
-            span: self.span(logical.span.start, logical.span.end),
-        });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: BinOp::NotEq,
-                lhs: value,
-                rhs: empty,
-            },
-            ty: self.ctx.krate.types.intern(Type::Bool),
-            span: self.span(logical.span.start, logical.span.end),
-        });
+        let span = self.span(logical.span.start, logical.span.end);
+        // An erased value is tested as any erased value is: an absent one, `0`
+        // and `false` are not `""` and still select the fallback.
+        let cond = if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
+            self.lowered_condition_expression(value, span, body)?
+        } else {
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            let empty = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(String::new())),
+                ty: string_ty,
+                span: self.span(logical.span.start, logical.span.end),
+            });
+            body.push_expr(Expr {
+                kind: ExprKind::BinOp {
+                    op: BinOp::NotEq,
+                    lhs: value,
+                    rhs: empty,
+                },
+                ty: self.ctx.krate.types.intern(Type::Bool),
+                span: self.span(logical.span.start, logical.span.end),
+            })
+        };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,

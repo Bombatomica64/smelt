@@ -316,13 +316,13 @@ impl FunctionEmitter<'_> {
     /// the slot holds something else, or both types pass arguments alike.
     fn bridged_slot(&self, declared: TypeId, substituted: TypeId) -> Option<BridgedSlot> {
         let types = &self.mir.types;
-        let (declared, substituted, optional) = match (types.get(declared)?, types.get(substituted)?)
-        {
-            (Type::Optional(declared, _), Type::Optional(substituted, _)) => {
-                (*declared, *substituted, true)
-            }
-            _ => (declared, substituted, false),
-        };
+        let (declared, substituted, optional) =
+            match (types.get(declared)?, types.get(substituted)?) {
+                (Type::Optional(declared, _), Type::Optional(substituted, _)) => {
+                    (*declared, *substituted, true)
+                }
+                _ => (declared, substituted, false),
+            };
         let (Type::Function(left), Type::Function(right)) =
             (types.get(declared)?, types.get(substituted)?)
         else {
@@ -806,6 +806,16 @@ impl FunctionEmitter<'_> {
         Ok(self
             .record_slot_read_at_substituted_abi(&value, record_ty, &slot)?
             .unwrap_or(value))
+    }
+
+    /// The callee of an optional call (`slot.test?.(value)`), at the substituted
+    /// ABI its arguments are rendered for.
+    pub(super) fn optional_callee_expr(&self, callee: &Operand) -> Result<RustExpr, EmitError> {
+        let value = self.operand_expr(callee)?;
+        let Some((base, field)) = self.callee_slot_field(callee) else {
+            return Ok(value);
+        };
+        self.slot_read_at_substituted_abi(value, self.local_decl(base)?.ty, field)
     }
 
     /// Whether `operand` is a callable as a record slot stores it, whose Rust

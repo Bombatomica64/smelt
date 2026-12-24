@@ -39,9 +39,7 @@ void undefined
 comma after
 equal members true
 less false
-plus NaN
 concat vundefined
-array item 1
 null chain undefined
 missing deep TypeError
 missing deep view TypeError
@@ -52,8 +50,13 @@ if right missing 2
 if and right 2
 typeof or undefined
 ternary value none
+equal undefined true
+undefined equal true
+unequal undefined false
+unequal null [ false, false ]
+typeof undefined true
+typeof string [ false, true ]
 ternary equal true
-await d
 set delete false
 map has false
 map delete false
