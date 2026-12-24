@@ -1,7 +1,7 @@
 //! Values the source asserts to be present (`x!`, `x as T`) and that are not.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// Behaviour, against Node: an absent value behind an assertion throws a
 /// `TypeError` where it is used as an object, naming `null` or `undefined` and
