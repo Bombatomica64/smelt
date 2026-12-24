@@ -108,6 +108,12 @@ impl SeededLowering {
         Self { ts }
     }
 
+    /// Spell declaration-derived names from `directory`, the manifest's.
+    pub(super) fn in_project(mut self, directory: &std::path::Path) -> Self {
+        self.ts.project_dir = directory.to_path_buf();
+        self
+    }
+
     /// Predeclare type aliases and class method surfaces across the TypeScript manifest.
     ///
     /// This gives strongly connected import components the same declaration

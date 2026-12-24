@@ -14,7 +14,7 @@ fn conversion(declarations: &str) -> String {
     let source = source_for(&format!(
         "{declarations}\nexport function convert(value: From): To {{ return value; }}\n"
     ));
-    let (_, body) = source.split_once("fn convert").unwrap_or_default();
+    let (_, body) = source.split_once("fn convert(").unwrap_or_default();
     assert!(!body.is_empty(), "`convert` is emitted: {source}");
     body.get(..body.find("\n}").unwrap_or(body.len()))
         .unwrap_or(body)
@@ -71,17 +71,27 @@ export const keep = (value: From): string => value.k;"#,
 }
 
 /// A required field the value lacks, and a field at another type, exclude the
-/// arm. An optional one it lacks does not: the value fits, but has no place for
-/// the property, and the error names it.
+/// arm. An optional one it lacks does not: the value enters as the object it is.
+/// When an object of its type may have the property at another type, a value that
+/// says the wrong thing about it would be a copy, and the error names it.
 #[test]
 fn required_fields_decide() {
-    let text = conversion(
-        "
+    let declarations = "
 interface Bare { id: number }
 interface Text { id: string; name: string }
 interface To { id: number; name?: string }
-type From = Bare | Text | To;",
+type From = Bare | Text | To;";
+    let text = conversion(declarations);
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert_eq!(copied(&text), 0, "`Bare` is no copy: {text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "`Bare` is the same object: {text}"
     );
+
+    let text = conversion(&format!(
+        "{declarations}\nexport function parsed(text: string): Bare {{ return JSON.parse(text); }}"
+    ));
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
     assert_eq!(copied(&text), 1, "`Bare` would be a copy: {text}");
     assert!(text.contains("Bare has no property name"), "{text}");

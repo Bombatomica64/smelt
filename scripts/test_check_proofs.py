@@ -12,6 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_proofs
 
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
+VIEW = {"name": "a", "records": {"A": None, "B": ["string"]}, "views": [["A", "B"]], "asked": ["A", "B"],
+        "answer": "view"}
+VIEWS = [VIEW, {**VIEW, "name": "b", "untyped": ["A"], "answer": "copy"}]
 
 
 def zone(**changes):
@@ -28,7 +31,8 @@ class Render(unittest.TestCase):
     """The shared cases as AnTT text."""
 
     def test_the_committed_cases_render(self):
-        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"))
+        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"),
+                            check_proofs.load_cases("views"))
 
     def test_a_case_keeps_its_facts_steps_and_answer(self):
         case = zone(then=[{"assign": ["i", "i", 1]}, {"forget": "j"}, {"guard": [["i", 2], ">=", 5, False]}])
@@ -43,20 +47,33 @@ class Render(unittest.TestCase):
     def test_an_open_end_is_no_bound(self):
         self.assertTrue(check_proofs.render_interval(INTERVAL).startswith("add (interval (some (of_nat 0)) none)"))
 
+    def test_a_view_case_numbers_its_records(self):
+        self.assertEqual(
+            check_proofs.render_view(VIEWS[1]),
+            "judge [ (0, 1) ] [ none, some (members true false false) ] [ 0 ] 0 1 ≡ copy")
+
+    def test_a_view_case_outside_the_format_is_refused(self):
+        for change in ({"record": {}}, {"answer": "maybe"}, {"asked": ["B", "A"]}, {"untyped": ["C"]},
+                       {"records": {"A": [], "B": ["string"]}}, {"records": {"A": None, "B": ["date"]}}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [*VIEWS, {**VIEW, "name": "c", **change}])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [VIEW])
+
     def test_a_case_outside_the_format_is_refused(self):
         for change in ({"fact": []}, {"answer": "maybe"}, {"query": ["i", "len", 0.5]}, {"query": ["i", "len", True]},
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL])
+                check_proofs.render(zones(zone(**change)), [INTERVAL], VIEWS)
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL])
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], VIEWS)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL])
+            check_proofs.render([zone()], [INTERVAL], VIEWS)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [])
+            check_proofs.render(zones(), [], VIEWS)
 
 
 class Verdict(unittest.TestCase):

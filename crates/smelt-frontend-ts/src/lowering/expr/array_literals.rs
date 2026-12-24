@@ -192,34 +192,63 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Project a UNION hint to the arm an array literal can be lowered at.
+    /// The type an array literal is lowered at in a slot of type `type_hint`.
     ///
-    /// Answers the hint unchanged when it is not a union, and `None` -> `None`.
-    /// A union contributes an arm only when exactly ONE of its members is a
-    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
-    /// literal's own elements are the better evidence, which is what the
-    /// no-hint path already uses.
-    fn array_literal_union_arm_hint(
-        &self,
+    /// A literal is never absent, so an optional slot types it as its present
+    /// type does. One whose present type is erased, or is a list of erased
+    /// items, says nothing of the items, which keep their own types: the hint
+    /// stays the optional one.
+    fn array_literal_hint(
+        &mut self,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
         let hint = type_hint?;
-        let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
-            return type_hint;
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0;
+        let arm = self.array_literal_union_arm_hint(present);
+        if present == hint {
+            return arm;
+        }
+        let arm = arm?;
+        let said = match self.ctx.krate.types.get(arm) {
+            Some(Type::List(item)) => *item,
+            _ => arm,
         };
+        Some(if self.is_erased_hint(said) { hint } else { arm })
+    }
+
+    /// Whether `ty` is the erased carrier, or a type parameter it stands for.
+    fn is_erased_hint(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+        )
+    }
+
+    /// Project a UNION hint to the arm an array literal can be lowered at.
+    ///
+    /// Answers any other hint unchanged.
+    /// A union contributes an arm only when exactly ONE of its members is a
+    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
+    /// literal's own elements are the better evidence, which is what the
+    /// no-hint path already uses. Arms are counted through a union that is
+    /// itself an arm, which a computed type may have (`[res] = pair` over a union
+    /// of tuples): a candidate it hides is a candidate.
+    fn array_literal_union_arm_hint(
+        &mut self,
+        hint: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
+            return Some(hint);
+        }
+        let items = self.flatten_union_member_types(hint);
         // A union with an ERASED arm (`unknown[] | unknown`) renders as the
         // erased carrier, so its arms are not distinguishable in Rust and
         // contextual typing at one of them buys nothing: the literal is erased
         // either way, and the erased spelling is the one that round-trips.
-        if items.iter().any(|item| {
-            matches!(
-                self.ctx.krate.types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-            )
-        }) {
-            return type_hint;
+        if items.iter().any(|item| self.is_erased_hint(*item)) {
+            return Some(hint);
         }
-        let mut arms = items.iter().copied().filter(|item| {
+        let mut arms = items.into_iter().filter(|item| {
             matches!(
                 self.ctx.krate.types.get(*item),
                 Some(Type::List(_) | Type::Tuple(_))
@@ -227,7 +256,7 @@ impl ModuleBuilder<'_> {
         });
         let arm = arms.next()?;
         if arms.next().is_some() {
-            return type_hint;
+            return Some(hint);
         }
         Some(arm)
     }
@@ -254,7 +283,7 @@ impl ModuleBuilder<'_> {
         // bound to a typed local first was injected as the union's arm. The arm
         // is the honest hint, and the existing union injection at the call
         // boundary then wraps the concretely typed value.
-        let type_hint = self.array_literal_union_arm_hint(type_hint);
+        let type_hint = self.array_literal_hint(type_hint);
         // An EMPTY literal in a record slot (`map.get(c) || []` where the map
         // holds `Record<number, string>`): TypeScript accepts it because an
         // array is an object of index properties, and the empty one has none,

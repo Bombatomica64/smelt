@@ -64,3 +64,18 @@ fn an_object_that_would_be_copied_says_so() -> TestResult {
         "{\"k\":\"n\",\"v\":1}\nTypeError Smelt union cast: S1 would have to be copied to become N | S2: S1 has no property extra\n",
     )
 }
+
+/// Behaviour, against Node: an array literal in a slot whose type has several
+/// list arms holds what it was written with, also where the slot's type was
+/// computed (an element of a union of tuples). `{ id: 2 }` became `{ id: "2" }`
+/// when only the first of the arms was counted.
+///
+/// Type preservation: the literal's number is written as one.
+#[test]
+fn an_array_literal_among_list_arms_keeps_its_values() -> TestResult {
+    let program = verified_program("array_literal_among_list_arms", &[])?;
+    ensure(
+        program.contains("(JsString::from(\"id\"), 2.0)"),
+        format!("the number of the literal is not one:\n{program}"),
+    )
+}

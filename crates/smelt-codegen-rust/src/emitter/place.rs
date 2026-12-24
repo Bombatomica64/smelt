@@ -808,7 +808,8 @@ impl<'mir> FunctionEmitter<'mir> {
     /// runtime's `smelt_missing::<T>()`, which is the number hole when `T` is
     /// instantiated at `number` (as the typed read below), never `0`. A concrete generated union element is likewise a tagged
     /// `SmeltUnion…`, so its missing value must be a union value
-    /// (`default_value` produces one) rather than an erased tag.
+    /// rather than an erased tag: [`Self::stored_union_missing_value`]'s, or
+    /// else `default_value`'s.
     pub(super) fn element_missing_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
         let item_is_in_scope_type_param = matches!(
             self.mir.types.get(item_ty),
@@ -839,7 +840,36 @@ impl<'mir> FunctionEmitter<'mir> {
         if self.indexes_utf16() && matches!(self.mir.types.get(item_ty), Some(Type::Float)) {
             return Ok(RustExpr::chain("smelt_number_hole()"));
         }
+        if let Some(missing) = self.stored_union_missing_value(item_ty)? {
+            return Ok(missing);
+        }
         self.default_value(item_ty)
+    }
+
+    /// The missing value of a union that has an enum only because a generic
+    /// record's field is stored in it (`crate::union_instances`): `undefined` in
+    /// the arm of a type parameter that is the erased carrier here. Such a union
+    /// is erased anywhere else and reads `undefined` there; one that a missing
+    /// value may reach where no arm holds it has no enum
+    /// (`FieldUnions::settle`).
+    fn stored_union_missing_value(&self, ty: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        if self.context.has_own_enum(self.mir, ty) {
+            return Ok(None);
+        }
+        let Some(index) = self.concrete_union_members(ty).and_then(|arms| {
+            arms.iter().position(|arm| {
+                matches!(self.mir.types.get(*arm), Some(Type::TypeParam { name })
+                    if !self.current_function_has_type_param(*name))
+            })
+        }) else {
+            return Ok(None);
+        };
+        let missing = self.carrier_expr(self.carrier()?, &RustExpr::undefined());
+        Ok(Some(RustExpr::atom(format!(
+            "{}::M{index}({})",
+            self.union_name(ty),
+            missing.delimited()
+        ))))
     }
 
     /// Converts an element index into a Rust `usize` expression for a READ.

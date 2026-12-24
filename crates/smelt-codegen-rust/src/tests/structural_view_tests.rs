@@ -233,6 +233,47 @@ fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
             "const h: Loose = { it: 1 }; const o: Bare = { a: 1 }; use(o); console.log(h.it);",
             true,
         ),
+        // Its keys are read, or its properties copied: nobody else has the object.
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(Object.keys(o).join(), 'b' in o);",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log({ ...o });",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const u: unknown = 'u'; use(o); console.log(u, { ...o }, o);",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(o as unknown);",
+            true,
+        ),
+        // The copy holds the objects in its properties.
+        (
+            "const h: Holder = { it: { a: 1 } }; const c = { ...h }; (c.it as { b?: unknown }).b = 5; use(h.it);",
+            false,
+        ),
+        // A literal is made of what it says, written or not.
+        (
+            "const h: Mixed = { it: { a: 1 }, name: 'n' }; use(h.it);",
+            true,
+        ),
+        ("use({ a: 1, b: 5 } as Bare);", false),
+        // Another view of the object is handed to such code, or widened and written.
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; fill(t); use(o);",
+            false,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; const w: Broad = t; w.b = 5; use(o);",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Never = o; const w: Count = t; w.b = 5; use(o);",
+            false,
+        ),
         // Another view may give it at another type.
         (
             "const o: Bare = { a: 1 }; const c: Count = o; c.b = 5; use(o);",
@@ -251,7 +292,9 @@ fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
              interface Own {{ a: number; b: number }}\ninterface Text {{ a: number; b: string }}\n\
              interface Both {{ a: number; b: string; c?: number }}\ninterface Middle {{ a: number }}\n\
              interface Count {{ a: number; b?: number }}\ninterface Holder {{ it: Bare }}\n\
-             interface Loose {{ it: unknown }}\n\
+             interface Loose {{ it: unknown }}\ninterface Mixed {{ it: Bare; name: string }}\n\
+             interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
+             interface Never {{ a: number; b?: undefined }}\n\
              class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
              function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
              {helper}\nfunction run(): void {{ {arrival} }}\n"
@@ -262,6 +305,67 @@ fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The cases that the model of this rule answers too (`proofs/src/View.antt`), each
+/// as a program: its records, a function for each view between two of them, and
+/// one that takes the type from each untyped record.
+#[test]
+fn a_view_is_decided_as_its_proof_says() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/views.json"))
+            .unwrap_or_default();
+    let texts = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| Some(item.as_str()?.to_owned()))
+            .collect()
+    };
+    let mut answers = [0_usize; 2];
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().into_iter().flatten() {
+        let views: Vec<Vec<String>> = case["views"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(texts)
+            .collect();
+        let mut program = String::new();
+        for (name, kinds) in case["records"].as_object().into_iter().flatten() {
+            // Only an object that nothing else is seen as has to have the property.
+            let viewed = views.iter().any(|view| view.last() == Some(name));
+            let property = match texts(kinds).join(" | ") {
+                none if none.is_empty() => String::new(),
+                ty if viewed => format!("; b?: {ty}"),
+                ty => format!("; b: {ty}"),
+            };
+            program.push_str(&format!("interface {name} {{ a: number{property} }}\n"));
+        }
+        for (index, view) in views.iter().enumerate() {
+            let [from, to] = view.as_slice() else {
+                continue;
+            };
+            program.push_str(&format!(
+                "export function view{index}(value: {from}): {to} {{ return value; }}\n"
+            ));
+        }
+        for name in texts(&case["untyped"]) {
+            program.push_str(&format!(
+                "export function loose{name}(value: {name}): unknown {{ return value; }}\n"
+            ));
+        }
+        let (pairs, _) = planned_views(&program);
+        let shared = pairs.contains(&texts(&case["asked"]).join(" -> "));
+        let expected = case["answer"] == "view";
+        answers[usize::from(expected)] += 1;
+        if shared != expected {
+            wrong.push(format!("{}: {pairs:?}\n{program}", case["name"]));
+        }
+    }
+    assert!(answers.iter().all(|count| *count > 0), "{answers:?}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Not a view, so the field-wise conversion is kept: the slot declares a
@@ -356,6 +460,94 @@ fn a_generic_record_is_seen_at_the_sources_own_arguments() {
     );
 }
 
+/// The field `held` of a generic record declared `field`, as the program stores
+/// it, and the function that reads it at `instance`. `rest` is more program.
+fn union_field(field: &str, instance: &str, rest: &str) -> (String, String) {
+    let source = source_for(&format!(
+        "interface Box<T> {{ v: T }}\ninterface Dog {{ age: number }}\n\
+         interface Cell<T> {{ held: {field} }}\n{rest}\n\
+         function write(b: Box<number>, d: Dog): void {{ b.v = 2; d.age = 3; }}\n\
+         function read(c: Cell<{instance}>): unknown {{ const held = c.held; return held; }}\n"
+    ));
+    let read = rust_fn(&source, "read");
+    (source, read)
+}
+
+/// A union field of a generic record is the generic enum, and a read of it at
+/// the instance converts nothing.
+#[test]
+fn a_union_field_is_stored_in_the_generic_enum() {
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+        ("T[] | string", "number"),
+        ("(T | string)[]", "number"),
+        ("Box<T> | Map<string, T>", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+    ] {
+        let (source, read) = union_field(field, instance, "");
+        assert!(
+            source.contains("held: SmeltUnion") || source.contains("held: SmeltList<SmeltUnion"),
+            "`{field}` at `{instance}`:\n{source}"
+        );
+        assert!(
+            !read.contains("from_smelt_unknown(") && !read.contains("smelt_narrow_linked_list("),
+            "`{field}` at `{instance}`:\n{read}"
+        );
+    }
+}
+
+/// A union field that stays erased, because the program also has the record at
+/// `unknown`, where the union dissolves, is read at the instance's type only
+/// where every arm stays the object that was stored: a primitive, a record
+/// without type parameters, a list. A generic record, a `Map`, a `Set`, a
+/// dictionary and a function would be built anew for a reader that is generic
+/// itself, whether the declaration names them or the instance brings them. A list
+/// of such a union would be a copy once the typed list it came from is gone.
+#[test]
+fn an_erased_union_field_is_converted_only_where_it_stays_one_object() {
+    let converts = |field: &str, instance: &str| {
+        let (source, read) = union_field(
+            field,
+            instance,
+            "function any(c: Cell<unknown>): unknown { return c.held; }",
+        );
+        assert!(
+            source.contains("held: SmeltUnknown,")
+                || source.contains("held: SmeltList<SmeltUnknown>,"),
+            "{field}:\n{source}"
+        );
+        read.contains("from_smelt_unknown(") || read.contains("smelt_narrow_linked_list(")
+    };
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+    ] {
+        assert!(converts(field, instance), "`{field}` at `{instance}`");
+    }
+    for (field, instance) in [
+        ("(T | string)[]", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Box<number>[]"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+    ] {
+        assert!(!converts(field, instance), "`{field}` at `{instance}`");
+    }
+}
+
 /// Rule: a property may hold a value of another type when a view declares it
 /// wider AND the program writes or deletes it through that view. A view that
 /// only reads, or a write at the property's own type, leaves the record with
@@ -392,6 +584,76 @@ fn a_property_strays_when_a_wider_view_writes_it() {
     ] {
         assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
     }
+}
+
+/// Rule: a property whose type is only an absence may hold a value when an
+/// operation handles its record beside an erased value, at any depth and in
+/// either direction, or through a generic function that converts one. A record the
+/// erased value does not reach has no trace of it, though the program has one.
+#[test]
+fn an_absent_property_strays_when_an_erased_value_reaches_its_record() {
+    let program = |rest: &str| {
+        format!(
+            "interface Done {{ n: number; v?: undefined }}\ninterface Cut {{ n: number; w: null }}\n\
+             interface Holder {{ list: Done[] }}\n{rest}\n"
+        )
+    };
+    for (rest, expected) in [
+        (
+            "function run(u: unknown): number { const d = u as Done; return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Cut = u; return c.n; }",
+            vec!["Cut.w"],
+        ),
+        (
+            "function run(u: any): number { const h: Holder = u; return h.list.length; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Done | Cut = u; return c.n; }",
+            vec!["Cut.w", "Done.v"],
+        ),
+        (
+            "function set(o: any): void { o.v = 1; }\nfunction run(d: Done): number { set(d); return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function like<T>(u: unknown, _shape: T): T { return u as T; }\nfunction run(u: unknown, d: Done): number { return like(u, d).n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(d: Done, u: unknown): number { return typeof u === 'string' ? d.n : 0; }",
+            vec![],
+        ),
+        (
+            "interface Next { n: number; v: unknown }\nfunction run(d: Done | Next): unknown { return d.v; }",
+            vec![],
+        ),
+    ] {
+        assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
+    }
+}
+
+/// Rule: a use of a property that may hold what its type cannot reads it, so that
+/// it throws, also where the type alone answers the question; and a value written
+/// to it through an erased view is refused by the field and kept on the object.
+#[test]
+fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
+    let source = source_for(
+        "interface Done { n: number; v?: undefined }\n\
+         function test(u: any): number { const d: Done = u; return d.v ? 1 : 2; }\n",
+    );
+    let test = rust_fn(&source, "test");
+    assert!(
+        test.contains("smelt_typed_read(&d.0, \"v\", false)"),
+        "{test}"
+    );
+    assert!(
+        source.contains("if !matches!(value, SmeltUnknown::Undefined) { return Err(value); }"),
+        "{source}"
+    );
 }
 
 /// A class's objects may be read at any type of its hierarchy, so a property

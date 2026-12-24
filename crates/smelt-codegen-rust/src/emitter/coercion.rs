@@ -322,15 +322,16 @@ impl FunctionEmitter<'_> {
         // concrete inner or a tagged union with no nullish arm) keep the
         // collapsed `None` encoding. A slot whose type has a `null` layer of
         // its own stores `null` there instead (`absent_value_at` below).
-        if matches!(operand, Operand::Const(Constant::None))
+        // `undefined` in a `T | null` slot is a value of `T` the same way.
+        if let Some((tag, layered)) = self.absent_constant_tag(operand, target)
+            && !layered
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
-            && !smelt_hir::type_normalize::peel_optional(&self.mir.types, target).2
             && self.optional_inner_preserves_erased_singletons(*inner)
         {
             return Ok(RustExpr::chain(format!(
                 "Some({})",
                 self.rendered_at_type(
-                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom(tag)),
                     self.type_id(Type::Unknown)?,
                     *inner,
                     scope
@@ -368,6 +369,25 @@ impl FunctionEmitter<'_> {
             return Ok(slot);
         }
         self.value_at_optional(operand, target, scope, source_ty, &operand_expr)
+    }
+
+    /// The erased tag of the absent value `operand` is written as, `null` or
+    /// `undefined`, and whether `target` has an optional layer of its own for it.
+    fn absent_constant_tag(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Option<(&'static str, bool)> {
+        let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand else {
+            return None;
+        };
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, target);
+        Some(if matches!(constant, Constant::None) {
+            ("SmeltUnknown::Null", null)
+        } else {
+            ("SmeltUnknown::Undefined", undefined)
+        })
     }
 
     /// Marks a `source` → `target` structural coercion as being expanded.
@@ -809,9 +829,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(self.operand_ty(operand)?)
                     .is_some() =>
             {
-                Ok(smelt_owned_text.postfix(
-                    self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-                ))
+                self.erased_union(ty, &smelt_owned_text)
             }
             // A `SmeltFuture` is a shared handle, so erasing it takes another
             // handle on the same promise rather than moving the local: the
@@ -935,6 +953,13 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         let text = self.operand_expr(value)?;
+        // A union whose enum misreads an absent value it holds likewise erases
+        // by its source type before the extraction reads it.
+        if self.concrete_union_members(source_ty).is_some()
+            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
+        {
+            return self.extract_rendered(&erased, target, scope);
+        }
         self.extract_rendered(&text, target, scope)
     }
 
@@ -1230,7 +1255,7 @@ impl FunctionEmitter<'_> {
             // here the source is a wider (non-concrete) union still stored erased.
             Some(Type::Union(_)) if self.concrete_union_members(target).is_some() => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{}::from_smelt_unknown(({text}).into_smelt_unknown())",
-                union::union_name(target), text = text.delimited()
+                self.union_name(target), text = text.delimited()
             )))),
             Some(Type::Never | Type::Union(_)) => Ok(text.to_owned()),
             Some(Type::Optional(inner, absence)) => {

@@ -155,9 +155,7 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         let Some(position) = bare else {
-            let bindings = bind_class_type_params(self.mir, &ordered, instance, &|name| {
-                self.is_union_arm_param(name)
-            });
+            let bindings = bind_class_type_params(self.mir, &ordered, instance, self);
             return Ok(bindings
                 .all_concrete()
                 .then(|| substituted_type_id(self.mir, target_ty, &bindings))
@@ -239,7 +237,7 @@ impl FunctionEmitter<'_> {
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
-    ///    is E0282/E0283, so the site demotes instead. No `T | null` of the
+    ///    is E0282/E0283, so the site demotes instead. No `T | null` inside the
     ///    signature is bound to a type that has `undefined` outside
     ///    ([`crate::generic_bindings::moves_absence`]);
     /// 5. every parameter position mentioning a type parameter is its argument's
@@ -358,7 +356,7 @@ impl FunctionEmitter<'_> {
                 &declared,
                 positions,
                 &caller_generics,
-                &|name| self.is_union_arm_param(name),
+                self,
             )
         };
         let mut from_arguments = evidence(&seen);
@@ -530,9 +528,7 @@ impl FunctionEmitter<'_> {
         }
         if let Type::Union(_) = kind {
             return (!TypeInterner::is_mentioned(ty)
-                && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, &|name| {
-                    self.is_union_arm_param(name)
-                }))
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, self))
             .then_some(ty);
         }
         let erased_class = matches!(kind, Type::Class { name, .. }
@@ -655,13 +651,19 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         // (4b) — the instantiated signature keeps each absent value in the
-        // layer its type says.
+        // layer its type says. A `T | null` the call answers moves its layers
+        // where it is stored (`settled_type_argument_layers`).
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
+        let answers_own_null = matches!(
+            self.mir.types.get(declared_return),
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
+        );
         if declared
             .iter()
-            .chain([&declared_return])
+            .chain((!answers_own_null).then_some(&declared_return))
             .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
         {
             return Ok(None);
@@ -694,6 +696,9 @@ impl FunctionEmitter<'_> {
                 && !self.enters_generic_union(*target_ty, actual_ty, &bindings)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
+                && self
+                    .passed_as_stored(*target_ty, actual_ty, &bindings)
+                    .is_none()
                 && !crate::generic_bindings::callback_matches_where_bound(
                     self.mir, *target_ty, actual_ty, &bindings,
                 )
@@ -864,7 +869,7 @@ impl FunctionEmitter<'_> {
                 declared_evidence,
                 actual_evidence,
                 &self.current_function_type_params(),
-                &|name| self.is_union_arm_param(name),
+                self,
             );
             for (name, built) in instance {
                 if let Some(ty) = built
@@ -922,9 +927,8 @@ impl FunctionEmitter<'_> {
         // generic method) has no shape of its own: it is extracted at
         // the parameter's type under this site's bindings.
         let arg_ty = self.operand_ty(arg)?;
-        if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty, &|name| {
-            self.is_union_arm_param(name)
-        }) && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
+        if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty, self)
+            && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
         {
             let owned_function = declared_function.clone();
             // Rendered as the erased value it is. A method read
@@ -1027,11 +1031,9 @@ impl FunctionEmitter<'_> {
                     .map(|(param, arg)| {
                         let erased = match self.mir.types.get(*arg) {
                             Some(Type::TypeParam { name: held }) => !spelled.contains(held),
-                            _ => crate::generic_bindings::actual_type_is_erased(
-                                self.mir,
-                                *arg,
-                                &|held| self.is_union_arm_param(held),
-                            ),
+                            _ => {
+                                crate::generic_bindings::actual_type_is_erased(self.mir, *arg, self)
+                            }
                         };
                         (param, (!erased).then_some(*arg))
                     })
@@ -1067,6 +1069,17 @@ impl FunctionEmitter<'_> {
                 bindings.state(*name, *ty);
             }
         }
+        // The arm of the enum the instance has for the class's union.
+        if instance.values().all(Option::is_some)
+            && self.is_generic_union(target_ty)
+            && self.type_mentions_any(target_ty, &instance.keys().copied().collect())
+            && self.enters_generic_union(target_ty, source_ty, &bindings)
+        {
+            return Ok(Some(StaticArgumentKind::GenericUnion {
+                declared_ty: target_ty,
+                bindings: Some(bindings),
+            }));
+        }
         let bound_ty =
             crate::generic_bindings::substituted_type_id_interning(self.mir, target_ty, &bindings);
         Ok(bound_ty
@@ -1100,7 +1113,10 @@ impl FunctionEmitter<'_> {
         if let Some(pin) = pinned
             && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &pin.bindings)
         {
-            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty,
+                bindings: None,
+            });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         Ok(
@@ -1146,7 +1162,10 @@ impl FunctionEmitter<'_> {
         if let Some(call) = pinned
             && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &call.bindings)
         {
-            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty,
+                bindings: None,
+            });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         if target_ty != declared_ty
@@ -1257,13 +1276,27 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, &|name| {
-            self.is_union_arm_param(name)
-        });
+        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
         if !bindings.all_concrete() {
             return Ok(None);
         }
-        Ok(substituted_type_id(self.mir, function.return_ty, &bindings))
+        let own_params = function
+            .type_params
+            .iter()
+            .map(|type_param| type_param.name)
+            .filter(|name| !class_params.contains(name))
+            .collect::<HashSet<_>>();
+        // The receiver says nothing about a parameter of the method's own.
+        if self.type_mentions_any(function.return_ty, &own_params) {
+            return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
+        }
+        // `T | null` at `T = string | undefined` is a type the program may not
+        // spell anywhere.
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir,
+            function.return_ty,
+            &bindings,
+        ))
     }
 
     /// The receiver of a class method call, seen as an instance of the

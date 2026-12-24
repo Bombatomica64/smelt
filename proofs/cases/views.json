@@ -1,0 +1,21 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "nothing_hidden", "records": {"Bare": null, "Slot": ["string"]}, "views": [["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "built_with_the_same_type", "records": {"Own": ["string"], "Bare": null, "Slot": ["string"]}, "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "built_with_a_narrower_type", "records": {"Own": ["string"], "Bare": null, "Slot": ["string", "number"]}, "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "built_with_a_wider_type", "records": {"Own": ["string", "number"], "Bare": null, "Slot": ["string"]}, "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "built_with_another_type", "records": {"Own": ["number"], "Bare": null, "Slot": ["string"]}, "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "built_two_records_away", "records": {"Own": ["number"], "Middle": null, "Bare": null, "Slot": ["string"]}, "views": [["Own", "Middle"], ["Middle", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "another_type_that_does_not_arrive", "records": {"Own": ["number"], "Bare": null, "Other": null, "Slot": ["string"]}, "views": [["Own", "Other"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "a_second_view_at_another_type", "records": {"Bare": null, "Slot": ["string"], "Count": ["number"]}, "views": [["Bare", "Count"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "a_second_view_at_a_wider_type", "records": {"Bare": null, "Slot": ["string"], "Wide": ["string", "number"]}, "views": [["Bare", "Wide"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "a_second_view_widened_past_it", "records": {"Bare": null, "Slot": ["string", "boolean"], "Text": ["string"], "Wide": ["string", "number"]}, "views": [["Bare", "Text"], ["Text", "Wide"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "another_objects_view", "records": {"Bare": null, "Slot": ["string"], "Middle": null, "Count": ["number"]}, "views": [["Middle", "Count"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view"},
+    {"name": "a_view_of_the_same_object_before_the_source", "records": {"Own": null, "Bare": null, "Slot": ["string"], "Count": ["number"]}, "views": [["Own", "Bare"], ["Own", "Count"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"},
+    {"name": "untyped_source", "records": {"Bare": null, "Slot": ["string"]}, "views": [["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy", "untyped": ["Bare"]},
+    {"name": "untyped_target", "records": {"Bare": null, "Slot": ["string"]}, "views": [["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy", "untyped": ["Slot"]},
+    {"name": "untyped_second_view", "records": {"Bare": null, "Slot": ["string"], "Text": ["string"]}, "views": [["Bare", "Text"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy", "untyped": ["Text"]},
+    {"name": "untyped_record_of_other_objects", "records": {"Bare": null, "Slot": ["string"], "Other": null}, "views": [["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "view", "untyped": ["Other"]}
+  ]
+}

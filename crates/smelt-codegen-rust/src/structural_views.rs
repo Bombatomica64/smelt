@@ -304,7 +304,7 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
         &declared,
         &stored,
         &record_type_params(mir, source).into_iter().collect(),
-        &|_| false,
+        &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     );
     let args = params
         .iter()
@@ -718,14 +718,7 @@ fn settle_generic_edges(
 
 /// The conversions of `edges` that give a target an optional property its source
 /// does not declare ([`FieldAccess::Absent`]), and that stay copies because an
-/// object reaching them may hold the property at a type the target cannot answer:
-///
-/// - one built as a record that declares it at such a type, and seen as the
-///   source, which hides it;
-/// - one of an `untyped` record (`crate::untyped_records`): it may have the
-///   property at any type;
-/// - one that another view gives the property at a type that neither widens to
-///   this one nor is widened by it.
+/// object reaching them may hold the property at a type the target cannot answer.
 ///
 /// ```text
 /// interface Own { a: number; b: number }  interface Bare { a: number }
@@ -733,85 +726,101 @@ fn settle_generic_edges(
 /// ```
 ///
 /// An `Own` seen as a `Bare` has a number under `b`, and a read of `b` as an
-/// `Opt` would throw. Every edge is judged against all of `edges`; removing
-/// one only takes objects away from the others, so the answer for those that stay
-/// holds, and does not depend on an order.
+/// `Opt` would throw. The objects of `Bare -> Opt` are those built as a record
+/// that leads to `Bare`, and they are seen as every record those lead to. The
+/// conversion is a view when
+///
+/// - each record they are built as fits the target: it declares no `b`, or one
+///   that the target's widens;
+/// - each record they are seen as, where `b` may be written, declares no `b`, or
+///   one that widens to the target's or is widened by it;
+/// - none of these is an `untyped` record (`crate::untyped_records`), whose
+///   objects may have a `b` of any type.
+///
+/// Every edge is judged against all of `edges`. Removing one only takes objects
+/// and types away from the others, so the answer for those that stay holds and
+/// does not depend on an order (`proofs/src/View.antt`).
 fn absent_edges_refused(
     mir: &Mir,
     edges: &BTreeSet<(usize, usize)>,
     untyped: &HashSet<Symbol>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
 ) -> BTreeSet<(usize, usize)> {
-    /// One property an edge gives its target.
-    struct Given {
-        /// The edge.
-        edge: (usize, usize),
-        /// The property and the target's type for it.
-        field: (Symbol, TypeId),
-        /// The records whose objects take the edge.
-        objects: BTreeSet<usize>,
-    }
     let mut sources: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
     for (from, to) in edges {
         sources.entry(*to).or_default().push(*from);
+        targets.entry(*from).or_default().push(*to);
     }
-    let mut given = Vec::new();
+    let records = |found: BTreeSet<usize>| found.into_iter().filter_map(name_at).collect();
+    // By the source of an edge: what its objects are built as, and seen as.
+    let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
+    let mut refused = BTreeSet::new();
     for edge in edges {
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
             continue;
         };
-        let absent: Vec<_> = view_instance(mir, from, to)
+        let absent: Vec<ViewedField> = view_instance(mir, from, to)
             .into_iter()
             .flat_map(|instance| instance.fields)
             .filter(|field| field.held.is_none())
-            .map(|field| (field.name, field.wanted))
             .collect();
         if absent.is_empty() {
             continue;
         }
-        let mut objects = BTreeSet::new();
-        let mut pending = vec![edge.0];
-        while let Some(current) = pending.pop() {
-            if objects.insert(current) {
-                pending.extend(sources.get(&current).into_iter().flatten());
-            }
-        }
-        given.extend(absent.into_iter().map(|field| Given {
-            edge: *edge,
-            field,
-            objects: objects.clone(),
-        }));
-    }
-    let mut refused = BTreeSet::new();
-    let mut by_name: HashMap<Symbol, Vec<&Given>> = HashMap::new();
-    for one in &given {
-        let Some(to) = name_at(one.edge.1) else {
-            continue;
+        let (built, seen) = known.entry(edge.0).or_insert_with(|| {
+            let built = reachable([edge.0], &sources);
+            let seen = reachable(built.iter().copied(), &targets);
+            (records(built), records(seen))
+        });
+        let fits = |other: Symbol| {
+            absent.iter().all(|field| {
+                crate::classify::record_field_type(mir, other, field.name).is_none_or(|ty| {
+                    field_access(mir, ty, field.wanted).is_some()
+                        || field_access(mir, field.wanted, ty).is_some()
+                })
+            })
         };
-        let hidden = one
-            .objects
-            .iter()
-            .copied()
-            .filter_map(name_at)
-            .any(|own| untyped.contains(&own) || own != to && !shares(mir, own, to));
-        if hidden {
-            refused.insert(one.edge);
-        }
-        by_name.entry(one.field.0).or_default().push(one);
-    }
-    let fit = |left: TypeId, right: TypeId| {
-        field_access(mir, left, right).is_some() || field_access(mir, right, left).is_some()
-    };
-    for same in by_name.values() {
-        for (index, one) in same.iter().enumerate() {
-            for other in same.iter().skip(index.saturating_add(1)) {
-                if !fit(one.field.1, other.field.1) && !one.objects.is_disjoint(&other.objects) {
-                    refused.extend([one.edge, other.edge]);
-                }
-            }
+        if built.iter().any(|own| *own != to && !shares(mir, *own, to))
+            || seen
+                .iter()
+                .any(|other| untyped.contains(other) || !fits(*other))
+        {
+            refused.insert(*edge);
         }
     }
     refused
+}
+
+/// With `SMELT_STRUCT_VIEW_TRACE` set, print the conversion `from -> to` that
+/// [`absent_edges_refused`] keeps as a copy.
+fn trace_refused(mir: &Mir, from: Option<Symbol>, to: Option<Symbol>) {
+    if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
+        return;
+    }
+    let name = |symbol: Option<Symbol>| symbol.and_then(|one| mir.symbols.get(one)).unwrap_or("?");
+    #[expect(
+        clippy::print_stderr,
+        reason = "SMELT_STRUCT_VIEW_TRACE is an opt-in developer trace"
+    )]
+    {
+        eprintln!("struct-view-refused {} -> {}", name(from), name(to));
+    }
+}
+
+/// The places `from` leads to by `next`, `from` included.
+fn reachable(
+    from: impl IntoIterator<Item = usize>,
+    next: &HashMap<usize, Vec<usize>>,
+) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut pending: Vec<usize> = from.into_iter().collect();
+    while let Some(current) = pending.pop() {
+        if found.insert(current) {
+            pending.extend(next.get(&current).into_iter().flatten());
+        }
+    }
+    found
 }
 
 impl StructuralViews {
@@ -879,6 +888,7 @@ impl StructuralViews {
             &crate::untyped_records::untyped_records(mir),
             &name_at,
         ) {
+            trace_refused(mir, name_at(refused.0), name_at(refused.1));
             edges.remove(&refused);
             generic_edges.remove(&refused);
         }
@@ -1655,13 +1665,14 @@ fn widened_value_text(
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             format!(
                 "{}::M{arm}({})",
-                crate::emitter::union::union_name(wanted),
-                match items.get(arm) {
+                context.union_name(mir, wanted),
+                match arms.get(arm) {
                     Some(own) if counts_as_number(&mir.types, held, *own) =>
                         format!("{value} as f64"),
                     _ => value.to_owned(),
@@ -1708,14 +1719,15 @@ fn narrowed_value_text(
             narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
-            let own = items.get(arm).copied().unwrap_or(held);
+            let own = arms.get(arm).copied().unwrap_or(held);
             let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) => {
@@ -1753,14 +1765,15 @@ fn fitting_value_text(
             fitting_value_text(mir, context, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
-            let own = items.get(arm).copied().unwrap_or(held);
+            let own = arms.get(arm).copied().unwrap_or(held);
             let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) if let Some(Type::FixedInt(width)) = mir.types.get(held) => format!(

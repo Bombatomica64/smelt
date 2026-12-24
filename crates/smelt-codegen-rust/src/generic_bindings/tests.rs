@@ -453,7 +453,9 @@ fn erased_type_classification_matches_the_safety_scan_truth_table() {
     let past_end = TypeId(u32::try_from(types.all().len()).expect("test type count"));
     let mir = mir_with_types(types);
 
-    let no_generics = |_: Symbol| false;
+    let no_generics = |ty| crate::union_storage::union_is_concrete(&mir, ty, &|_| false);
+    let own_generic =
+        |ty| crate::union_storage::union_is_concrete(&mir, ty, &|name| name == Symbol(0));
 
     assert!(actual_type_is_erased(&mir, unknown, &no_generics));
     assert!(actual_type_is_erased(&mir, never, &no_generics));
@@ -463,7 +465,7 @@ fn erased_type_classification_matches_the_safety_scan_truth_table() {
     assert!(actual_type_is_erased(&mir, erased_arm, &no_generics));
     assert!(actual_type_is_erased(&mir, nested_erased, &no_generics));
     assert!(actual_type_is_erased(&mir, generic_arm, &no_generics));
-    assert!(!actual_type_is_erased(&mir, generic_arm, &|name| name == Symbol(0)));
+    assert!(!actual_type_is_erased(&mir, generic_arm, &own_generic));
     assert!(actual_type_is_erased(&mir, type_param, &no_generics));
     assert!(!actual_type_is_erased(&mir, float, &no_generics));
     assert!(!actual_type_is_erased(&mir, string, &no_generics));

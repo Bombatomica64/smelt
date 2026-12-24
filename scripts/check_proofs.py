@@ -42,6 +42,8 @@ BUILD_PROFILE = {
 
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+MEMBERS = ("string", "number", "boolean")
+VERDICTS = ("view", "copy")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
@@ -163,6 +165,34 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def members(kinds):
+    """A property's type, the list of its members; null for a record without the property."""
+    if kinds is None:
+        return "none"
+    if not kinds or set(kinds) - set(MEMBERS):
+        raise CaseError(f"{kinds!r} is not a list of {MEMBERS}")
+    return "some (members " + " ".join(str(kind in kinds).lower() for kind in MEMBERS) + ")"
+
+
+def render_view(case):
+    """The AnTT type of one case of views.json."""
+    only_keys(case, ("name", "records", "untyped", "views", "asked", "answer"))
+    numbers = {record: number for number, record in enumerate(case["records"])}
+    if case["answer"] not in VERDICTS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    if case["asked"] not in case["views"]:
+        raise CaseError("the view asked for is not one of the program's")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    views = many([f"({numbers[left]}, {numbers[right]})" for left, right in case["views"]])
+    records = many([members(kinds) for kinds in case["records"].values()])
+    untyped = many([str(numbers[record]) for record in case.get("untyped", [])])
+    left, right = case["asked"]
+    return f"judge {views} {records} {untyped} {numbers[left]} {numbers[right]} ≡ {case['answer']}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -172,6 +202,8 @@ from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
+from smelt.View use copy, judge, members, view
+use smelt.View
 from native.Int use computes, neg_of_nat, of_nat
 from std.Bool use false, true
 from std.List use [], ◌++◌, ◌∷◌
@@ -179,15 +211,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Interval.runs
+  unfolding computes Answer.runs Interval.runs View.runs
 """
 
 
-def render(zones, intervals):
+def render(zones, intervals, views):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval),
+                               ("view", views, render_view)):
         if not cases:
             raise CaseError(f"no {prefix} cases")
         for case in cases:
@@ -200,9 +233,10 @@ def render(zones, intervals):
             except (CaseError, KeyError, TypeError, ValueError) as error:
                 raise CaseError(f"{prefix} case `{name}`: {error!r}") from error
             text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = refl\n")
-    missing = set(ANSWERS) - {case["answer"] for case in zones}
-    if missing:
-        raise CaseError(f"no zone case expects {sorted(missing)}")
+    for prefix, cases, answers in (("zone", zones, ANSWERS), ("view", views, VERDICTS)):
+        missing = set(answers) - {case["answer"] for case in cases}
+        if missing:
+            raise CaseError(f"no {prefix} case expects {sorted(missing)}")
     return "\n".join(text)
 
 
@@ -253,7 +287,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(load_cases("zones"), load_cases("intervals"))
+    cases = render(load_cases("zones"), load_cases("intervals"), load_cases("views"))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)

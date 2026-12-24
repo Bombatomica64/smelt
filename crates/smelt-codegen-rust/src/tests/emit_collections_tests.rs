@@ -1283,14 +1283,14 @@ export function build(label: string, flag: boolean): Triple | null {
         rust_items(&source, &["fn build"]),
         r"fn build(label: JsString, flag: bool) -> Option<(JsString, SmeltList<f64>, bool)> {
 let _smelt_tmp_3: SmeltList<f64>;
-let _smelt_tmp_4: Option<(JsString, SmeltList<f64>, bool)>;
+let _smelt_tmp_4: (JsString, SmeltList<f64>, bool);
 let _smelt_tmp_2: bool = !(flag);
 if _smelt_tmp_2 {
 return None::<(JsString, SmeltList<f64>, bool)>;
 } else {
 _smelt_tmp_3 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-_smelt_tmp_4 = Some((label.clone(), _smelt_tmp_3.clone(), flag));
-return _smelt_tmp_4;
+_smelt_tmp_4 = (label, _smelt_tmp_3, flag);
+return Some(_smelt_tmp_4);
 }
 }"
     );

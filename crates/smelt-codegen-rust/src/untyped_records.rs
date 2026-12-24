@@ -19,16 +19,23 @@
 //! operation cannot be left out. Two ways need no second type beside the record:
 //! an operation that makes one out of operands that hold none (`JSON.parse`), and
 //! a thrown value, which is caught as `unknown`.
+//!
+//! Not every value that stands in a statement is handed on by it ([`Taken`]):
+//! `Object.keys(o)` casts `o` to a dictionary only to read its keys, `{ ...o }`
+//! takes its properties, and a literal written for a record is a dictionary only
+//! until it is stored ([`Temporaries`]).
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{DictProjectionOp, Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, Callee, GlobalProjection, LocalDecl, LocalId, Mir, Operand, Place, Rvalue,
-    Statement, Terminator,
+    BasicBlock, Body, BuiltinFn, Callee, Constant, GlobalProjection, LocalDecl, LocalId, Mir,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 
-use crate::classify::{declared_local_type, record_field_type, record_fields, strip_optionals};
+use crate::classify::{
+    declared_local_type, record_field_type, record_fields, record_property, strip_optionals,
+};
 
 /// The record types of `mir` whose objects may have properties besides those they
 /// declare; see the module docs.
@@ -60,6 +67,111 @@ struct Held {
     dictionaries: Vec<HashSet<Symbol>>,
 }
 
+/// What an operation takes of an object it is given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// Its keys or its text: whoever has the result has nothing of the object.
+    Reading,
+    /// The values of its properties, but not the object.
+    Properties,
+}
+
+/// What `value` takes of each object it does not hand on.
+fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
+    match value {
+        Rvalue::DictContainsKey { dict, .. }
+        | Rvalue::DictProjection {
+            op:
+                DictProjectionOp::Keys
+                | DictProjectionOp::OwnKeys
+                | DictProjectionOp::ForInKeys
+                | DictProjectionOp::Symbols,
+            dict,
+        }
+        | Rvalue::JsonStringify {
+            value: dict,
+            replacer: None,
+        } => vec![(dict, Taken::Reading)],
+        Rvalue::DictAssign { sources, .. } => sources
+            .iter()
+            .map(|source| (source, Taken::Properties))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `callee` only prints or throws text: it hands its arguments to nobody.
+const fn only_prints(callee: &Callee) -> bool {
+    match callee {
+        Callee::Builtin(builtin) => match builtin {
+            BuiltinFn::ConsoleLog { .. }
+            | BuiltinFn::ConsoleWrite
+            | BuiltinFn::ConsoleErrorWrite
+            | BuiltinFn::PanicThrow => true,
+            BuiltinFn::ErasedListWriteBack => false,
+        },
+        Callee::Static(..) | Callee::BaseInit(_) | Callee::Indirect(_) | Callee::Op(..) => false,
+    }
+}
+
+/// The temporaries of one body that are written once and read once, and stand
+/// for less than their type says.
+#[derive(Default)]
+struct Temporaries<'mir> {
+    /// Those whose one reader takes only this of them.
+    taken: HashMap<LocalId, Taken>,
+    /// Those that are a literal with these properties.
+    literals: HashMap<LocalId, &'mir [(Operand, Operand)]>,
+}
+
+impl<'mir> Temporaries<'mir> {
+    /// Those of the body with `locals` and `blocks`.
+    fn of(locals: &'mir [LocalDecl], blocks: &'mir [BasicBlock]) -> Self {
+        let single = Body { locals, blocks }.single_use_temps();
+        let mut found = Self::default();
+        for block in blocks {
+            if let Some(Terminator::Call { callee, args, .. }) = &block.terminator
+                && only_prints(callee)
+            {
+                for operand in args {
+                    if let Some(Place::Local(local)) = operand.place()
+                        && single.contains(local)
+                    {
+                        found.taken.insert(*local, Taken::Reading);
+                    }
+                }
+            }
+            let called = match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    dest,
+                    ..
+                }) => Some((&**value, Some(*dest))),
+                _ => None,
+            };
+            let statements = block
+                .statements
+                .iter()
+                .filter_map(|statement| Some((statement.value()?, statement.defs())));
+            for (value, dest) in statements.chain(called) {
+                for (operand, taken) in taken(value) {
+                    if let Some(Place::Local(local)) = operand.place()
+                        && single.contains(local)
+                    {
+                        found.taken.insert(*local, taken);
+                    }
+                }
+                if let (Rvalue::Dict(entries), Some(local)) = (value, dest)
+                    && single.contains(&local)
+                {
+                    found.literals.insert(local, entries);
+                }
+            }
+        }
+        found
+    }
+}
+
 /// The scan of one program.
 struct Scan<'mir> {
     /// The program.
@@ -73,6 +185,7 @@ struct Scan<'mir> {
 impl Scan<'_> {
     /// Judge every statement and terminator of one body.
     fn body(&mut self, locals: &[LocalDecl], blocks: &[BasicBlock], return_ty: TypeId) {
+        let temporaries = Temporaries::of(locals, blocks);
         for block in blocks {
             for statement in &block.statements {
                 // A closure takes its captures as they are; what it does with
@@ -80,7 +193,15 @@ impl Scan<'_> {
                 if matches!(statement.value(), Some(Rvalue::Closure { .. })) {
                     continue;
                 }
-                let mut types = self.statement_types(locals, statement);
+                let cast_for = statement
+                    .value()
+                    .filter(|value| matches!(value, Rvalue::Use(_) | Rvalue::UnknownCast { .. }))
+                    .and(statement.defs())
+                    .and_then(|dest| temporaries.taken.get(&dest));
+                if cast_for == Some(&Taken::Reading) {
+                    continue;
+                }
+                let mut types = self.statement_types(locals, statement, &temporaries);
                 if matches!(statement.value(), Some(Rvalue::GeneratorYield { .. })) {
                     types.push(return_ty);
                 }
@@ -96,7 +217,12 @@ impl Scan<'_> {
     }
 
     /// The types of everything `statement` reads, writes and names.
-    fn statement_types(&self, locals: &[LocalDecl], statement: &Statement) -> Vec<TypeId> {
+    fn statement_types(
+        &mut self,
+        locals: &[LocalDecl],
+        statement: &Statement,
+        temporaries: &Temporaries<'_>,
+    ) -> Vec<TypeId> {
         let mut types: Vec<TypeId> = statement
             .defs()
             .and_then(|dest| declared_local_type(locals, dest))
@@ -104,7 +230,41 @@ impl Scan<'_> {
             .collect();
         statement.visit_types(&mut |ty| types.push(ty));
         if let Some(value) = statement.value() {
-            value.reads(|operand| types.extend(self.operand_type(locals, operand)));
+            let only_properties: Vec<&Operand> = taken(value)
+                .into_iter()
+                .filter(|(_, taken)| *taken == Taken::Properties)
+                .map(|(operand, _)| operand)
+                .collect();
+            let slot = statement
+                .defs()
+                .and_then(|dest| declared_local_type(locals, dest));
+            let mut stored = Vec::new();
+            value.reads(|operand| {
+                let read = self.operand_type(locals, operand);
+                if only_properties
+                    .iter()
+                    .any(|one| std::ptr::eq(*one, operand))
+                {
+                    types.extend(read.into_iter().flat_map(|ty| self.contents(ty)));
+                    return;
+                }
+                let literal = match (value, operand.place()) {
+                    (Rvalue::Use(_), Some(Place::Local(local))) => {
+                        temporaries.literals.get(local).copied()
+                    }
+                    _ => None,
+                };
+                match (literal, slot) {
+                    (Some(entries), Some(slot)) if self.declares_all(slot, entries) => {
+                        stored.extend(entries.iter().map(|(_, value)| value));
+                        types.extend(self.literal_slots(slot));
+                    }
+                    _ => types.extend(read),
+                }
+            });
+            for operand in stored {
+                types.extend(self.operand_type(locals, operand));
+            }
         }
         match statement {
             Statement::AssignPlace { place, .. } => types.extend(self.place_type(locals, place)),
@@ -117,13 +277,17 @@ impl Scan<'_> {
         // The values of a literal go to the properties it names.
         match statement.value() {
             Some(Rvalue::Struct { class, .. }) => types.extend(self.property_types(*class)),
-            Some(Rvalue::Dict(_)) => {
-                let built = statement
+            Some(Rvalue::Dict(entries)) => {
+                if let Some(slot) = statement
                     .defs()
                     .and_then(|dest| declared_local_type(locals, dest))
-                    .and_then(|ty| self.mir.types.get(strip_optionals(self.mir, ty)));
-                if let Some(Type::Class { name, .. }) = built {
-                    types.extend(self.property_types(*name));
+                {
+                    types.extend(self.literal_slots(slot));
+                    // `{ a: 1, b: 5 } as Bare` has a `b`.
+                    if !self.declares_all(slot, entries) {
+                        let records = self.literal_records(slot);
+                        self.found.extend(records);
+                    }
                 }
             }
             Some(Rvalue::GlobalSet { global, .. } | Rvalue::GlobalGet { global, .. }) => {
@@ -132,6 +296,55 @@ impl Scan<'_> {
             _ => {}
         }
         types
+    }
+
+    /// The records a literal stored at `slot` may be an object of.
+    fn literal_records(&self, slot: TypeId) -> Vec<Symbol> {
+        let mut found = Vec::new();
+        let mut pending = vec![slot];
+        while let Some(ty) = pending.pop() {
+            match self.mir.types.get(ty) {
+                Some(Type::Class { name, .. }) => found.push(*name),
+                Some(kind @ (Type::Optional(..) | Type::Union(_))) => {
+                    pending.extend(kind.children());
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// Whether each record a literal stored at `slot` may be an object of declares
+    /// all of `entries`; `false` when there is none, and the literal is a
+    /// dictionary.
+    fn declares_all(&self, slot: TypeId, entries: &[(Operand, Operand)]) -> bool {
+        let records = self.literal_records(slot);
+        !records.is_empty()
+            && records.iter().all(|record| {
+                entries.iter().all(|(key, _)| {
+                    matches!(key, Operand::Const(Constant::String(name))
+                        if record_property(self.mir, *record, name).is_some())
+                })
+            })
+    }
+
+    /// The types the values of a literal stored at `slot` go to.
+    fn literal_slots(&self, slot: TypeId) -> Vec<TypeId> {
+        self.literal_records(slot)
+            .into_iter()
+            .flat_map(|record| self.property_types(record))
+            .collect()
+    }
+
+    /// The types of what an object of `ty` holds. A value without a type holds
+    /// others.
+    fn contents(&self, ty: TypeId) -> Vec<TypeId> {
+        let ty = strip_optionals(self.mir, ty);
+        match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => self.property_types(*name).collect(),
+            Some(Type::Dict(_, value)) => vec![*value],
+            _ => vec![ty],
+        }
     }
 
     /// Name the records that `value` puts into `made` although none of its operands
@@ -173,6 +386,9 @@ impl Scan<'_> {
 
     /// Judge the values one terminator hands over.
     fn terminator(&mut self, locals: &[LocalDecl], terminator: &Terminator, return_ty: TypeId) {
+        if matches!(terminator, Terminator::Call { callee, .. } if only_prints(callee)) {
+            return;
+        }
         let mut types: Vec<TypeId> = terminator
             .defs()
             .and_then(|dest| declared_local_type(locals, dest))

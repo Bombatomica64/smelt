@@ -24,6 +24,10 @@
 //! as `{ a: number; b?: string }` may be given a `b`, and another view of the
 //! object may read it at another type.
 //!
+//! A property whose type is only an absence (`error?: undefined`) is one too, on
+//! every record of a program with a value of no static type: an object converted
+//! from such a value may hold anything there.
+//!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
@@ -32,10 +36,21 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
+use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
 use crate::type_arguments::substitute_and_intern;
 use crate::{Callee, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
+
+/// The one value of a type that is only an absence: `undefined`, `null`, or an
+/// optional one of them. `None` for every type that has another value.
+#[must_use]
+pub fn only_absence(types: &TypeInterner, ty: TypeId) -> Option<Absence> {
+    match types.get(ty) {
+        Some(Type::Optional(inner, _)) => only_absence(types, *inner),
+        Some(Type::None(absence)) => Some(*absence),
+        _ => None,
+    }
+}
 
 /// Whether a property stored at type `held` can be seen at the wider type
 /// `wanted` through a view that converts each access.
@@ -381,8 +396,31 @@ impl StrayProperties {
                 found.see_write(&view, key, &records, &mut written);
             }
         }
+        found.keep_absences(&mut written);
         found.store(&written, &records);
         found
+    }
+
+    /// Adds to `written` the properties whose type is only an absence, when the
+    /// program has a value of no static type: an object it is converted from may
+    /// hold anything there.
+    fn keep_absences(&self, written: &mut WiderTypes<TypeId>) {
+        let Some(erased) = self.types.lookup(&Type::Unknown) else {
+            return;
+        };
+        for (source, seen) in &self.seen {
+            let Seen::Record(_, stored) = seen else {
+                continue;
+            };
+            for held in stored {
+                if only_absence(&self.types, held.ty).is_some() {
+                    written
+                        .entry((*source, held.symbol))
+                        .or_default()
+                        .insert(erased);
+                }
+            }
+        }
     }
 
     /// The types a write through `through` may be a write through: every
