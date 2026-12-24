@@ -22,6 +22,7 @@ use crate::rust::RustType;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, Operand};
 
+use super::call::RenderedCall;
 use super::callback_signature::ParameterPassing;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::bound_traits::{BoundMemberKind, BoundTrait, MemberImpl};
@@ -312,36 +313,14 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver_ty = self.operand_ty(receiver)?;
-        let receiver_text = self.bound_receiver_expr(receiver)?;
-        if let Some(member) = self.bound_trait_member(receiver_ty, bound, method)
-            && let BoundMemberKind::Method {
-                params,
-                ret,
-                throws,
-            } = &member.kind
-        {
-            let args_text = args
-                .iter()
-                .zip(params)
-                .map(|(arg, param)| self.value_at_type(arg, *param))
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ");
-            let suffix = if *throws { "?" } else { "" };
-            let call = RustExpr::opaque(format!(
-                "{receiver_text}.{}({args_text}){suffix}",
-                member.rust_name,
-                receiver_text = receiver_text.tight()
-            ));
-            return self.rendered_at_type(&call, *ret, dest_ty, &self.render_scope());
+        if let Some((call, ret)) = self.bound_trait_call(receiver, bound, method, args)? {
+            let value = call.into_expression();
+            return self.rendered_at_type(&value, ret, dest_ty, &self.render_scope());
         }
         // The parameter erased here: look the method up on the erased value,
         // as JavaScript does, and call it through the erased call ABI.
-        let erased_args = args
-            .iter()
-            .map(|arg| self.erase_rendered(&self.operand_expr(arg)?, self.operand_ty(arg)?))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let erased_args = self.erased_bound_arguments(args)?;
         let method_name = self.symbol_name(method)?;
         let propagate = if self.function.can_throw && self.bound_method_may_throw(bound, method) {
             "?"
@@ -355,6 +334,76 @@ impl FunctionEmitter<'_> {
         //.
         let unknown_ty = self.type_id(Type::Unknown)?;
         self.rendered_at_type(&call, unknown_ty, dest_ty, &self.render_scope())
+    }
+
+    /// `receiver.method(args)` through the bound's trait, with the type it
+    /// answers; `None` where the receiver's parameter is erased.
+    fn bound_trait_call(
+        &self,
+        receiver: &Operand,
+        bound: Symbol,
+        method: Symbol,
+        args: &[Operand],
+    ) -> Result<Option<(RenderedCall, TypeId)>, EmitError> {
+        let Some(member) = self.bound_trait_member(self.operand_ty(receiver)?, bound, method)
+        else {
+            return Ok(None);
+        };
+        let BoundMemberKind::Method {
+            params,
+            ret,
+            throws,
+        } = &member.kind
+        else {
+            return Ok(None);
+        };
+        let args_text = args
+            .iter()
+            .zip(params)
+            .map(|(arg, param)| self.value_at_type(arg, *param))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
+        let call = RustExpr::opaque(format!(
+            "{receiver_text}.{}({args_text})",
+            member.rust_name,
+            receiver_text = self.bound_receiver_expr(receiver)?.tight()
+        ));
+        Ok(Some((RenderedCall::propagating_if(call, *throws), *ret)))
+    }
+
+    /// The arguments of a bound call through the erased call ABI.
+    fn erased_bound_arguments(&self, args: &[Operand]) -> Result<String, EmitError> {
+        Ok(args
+            .iter()
+            .map(|arg| self.erase_rendered(&self.operand_expr(arg)?, self.operand_ty(arg)?))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "))
+    }
+
+    /// A bound method call a `try` surrounds, and the type of its value.
+    ///
+    /// The callee's `Result` is kept apart from the call, because the `try`
+    /// matches on it: a `?` cannot stand in the closure that catches a panic.
+    pub(super) fn bound_method_attempt(
+        &self,
+        receiver: &Operand,
+        bound: Symbol,
+        method: Symbol,
+        args: &[Operand],
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        if let Some(call) = self.bound_trait_call(receiver, bound, method, args)? {
+            return Ok(call);
+        }
+        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let erased_args = self.erased_bound_arguments(args)?;
+        let method_name = self.symbol_name(method)?;
+        let call = RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+            "match smelt_get_unknown_field(&{receiver_text}, {method_name:?}) {{ SmeltUnknown::Function(smelt_method) => (smelt_method)(vec![{erased_args}]), _ => Ok(SmeltUnknown::Undefined) }}", receiver_text = receiver_text.tight()
+        )));
+        Ok((
+            RenderedCall::propagating(call),
+            self.type_id(Type::Unknown)?,
+        ))
     }
 
     /// Render `receiver.field` where the receiver's type is a bounded type

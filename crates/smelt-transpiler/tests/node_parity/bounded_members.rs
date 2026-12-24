@@ -49,3 +49,11 @@ fn a_class_reads_its_own_length() -> TestResult {
 fn a_bounded_method_takes_a_callback() -> TestResult {
     verify_node_parity("bounded_callback_members")
 }
+
+/// Function expressions and object methods with type parameters of their own,
+/// and a method of a bound that throws inside a `try` of a function that
+/// cannot throw itself.
+#[test]
+fn functions_in_values_keep_their_type_parameters() -> TestResult {
+    verify_node_parity("function_type_parameters")
+}

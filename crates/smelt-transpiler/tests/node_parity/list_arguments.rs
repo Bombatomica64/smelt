@@ -32,3 +32,18 @@ fn rest_arguments_are_one_list() -> TestResult {
 fn rest_arguments_have_the_type_of_the_call() -> TestResult {
     verify_node_parity("rest_argument_lists_at_the_call")
 }
+
+/// A list literal takes the element type the call resolves, so `join(wide,
+/// [1])` on a `(number | string)[]` writes the caller's own list.
+#[test]
+fn a_list_literal_has_the_type_of_the_call() -> TestResult {
+    verify_node_parity("list_literals_at_the_call")
+}
+
+/// A method that writes a list it is given writes the caller's list, whether
+/// it stores the elements at the class's type parameter, its own, `unknown` or
+/// a union.
+#[test]
+fn methods_write_the_callers_list() -> TestResult {
+    verify_node_parity("lists_written_by_methods")
+}

@@ -160,11 +160,7 @@ impl ModuleBuilder<'_> {
         };
         if method_item.0 == u32::MAX
             && self.ctx.krate.types.get(return_ty) == Some(&Type::Unknown)
-            && !self.receiver_declares_in_progress_method(
-                access_receiver_ty,
-                method,
-                member_span,
-            )?
+            && !self.receiver_declares_in_progress_method(access_receiver_ty, method)
         {
             // No declaration answers this method, so the value decides at run
             // time through the erased call ABI.
@@ -672,18 +668,12 @@ impl ModuleBuilder<'_> {
         &self,
         receiver_ty: smelt_hir::TypeId,
         method: smelt_hir::Symbol,
-        span: oxc::span::Span,
-    ) -> Result<bool, SmeltError> {
-        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(receiver_ty).cloned()
-        else {
-            return Ok(false);
+    ) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+            return false;
         };
-        if self.class_by_symbol(name).is_some() {
-            return Ok(false);
-        }
-        Ok(self
-            .in_progress_class_method_return(name, &args, method, span)?
-            .is_some())
+        self.class_by_symbol(name).is_none()
+            && self.in_progress_class_method_return(name, method).is_some()
     }
 
     /// Lower `receiver[key]()` over a receiver whose member set is known.

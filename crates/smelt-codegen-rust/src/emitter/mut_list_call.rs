@@ -1,7 +1,9 @@
 //! Passing a list to a callee that mutates it: the adapter that writes the
 //! element back through the caller's place, whatever storage holds it.
 
+use super::call_decision::StaticCall;
 use super::call_generics::CallMonomorphization;
+use super::static_call_args::StaticArgumentKind;
 use super::*;
 use crate::rust::{RustExpr, RustShape};
 
@@ -40,6 +42,12 @@ impl FunctionEmitter<'_> {
         // this adapter to the ordinary (non-throwing) statement path.
         if function.can_throw && !function.is_generator {
             return Ok(None);
+        }
+        if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
+            return self.member_mut_list_adapter(callee, call, dest_ty);
         }
         if args.len() != function.params.len() {
             return Ok(None);
@@ -89,9 +97,15 @@ impl FunctionEmitter<'_> {
         // The call's one instantiation. A call that pins none passes erased
         // values, to a callee with Rust generics as to one without.
         let pinned = self.call_monomorphization(call)?;
+        let nothing_spelled = HashSet::new();
         let site = MutListSite {
             function,
             generics: &callee_generics,
+            emission: if pinned.is_some() {
+                &callee_generics
+            } else {
+                &nothing_spelled
+            },
             pinned: pinned.as_ref(),
         };
         let mut needs_adapter = false;
@@ -107,9 +121,8 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let _boundary = self.context.carrier_boundary();
-        let mut prelude = String::new();
+        let mut conversions = ListConversions::default();
         let mut rendered_args = Vec::with_capacity(args.len());
-        let mut writebacks = String::new();
         for (index, arg) in args.iter().enumerate() {
             let target_ty = target_tys[index];
             if let Some((place, kind)) = self.mut_list_adapter_arg(&site, index, arg, target_ty)? {
@@ -138,110 +151,24 @@ impl FunctionEmitter<'_> {
                                 false,
                                 &TypeSubstitution::lexical(&caller_scope),
                             )?;
-                            prelude.push_str(&format!(
+                            conversions.prelude.push_str(&format!(
                                 "let mut {temp}: {temp_ty} = {}; ",
                                 access.read
                             ));
                             rendered_args.push(format!("&mut {temp}"));
-                            writebacks.push_str(&format!("{} = {temp}; ", access.assign_target));
+                            conversions
+                                .writebacks
+                                .push_str(&format!("{} = {temp}; ", access.assign_target));
                         }
                     }
-                    MutListArgKind::Erased => {
-                        let arg_item = self.list_element_ty(place_ty)?;
-                        let caller_elem = self.rust_type(
-                            arg_item,
-                            false,
-                            &TypeSubstitution::lexical(&caller_scope),
+                    MutListArgKind::Erased | MutListArgKind::UnionInjected => {
+                        self.convert_list_argument(
+                            (function, target_ty),
+                            (&place, kind),
+                            &temp,
+                            &mut conversions,
                         )?;
-                        // The callee renders its erased element as `SmeltUnknown`;
-                        // build the temporary at the callee's rendered parameter
-                        // type so the `&mut` reborrow is type-correct.
-                        // Rendered in the CALLEE's emission scope, which is
-                        // empty here precisely because the callee erased this
-                        // element. The emptiness is the callee's, not the
-                        // caller's; naming it keeps that deliberate.
-                        let temp_ty =
-                            self.rust_type(target_ty, false, &TypeSubstitution::erased())?;
-                        // A list the program links is handed over as its
-                        // linked erased view: the callee writes the caller's
-                        // array, so nothing is written back, and a callee that
-                        // keeps the list sees the caller's later writes. A
-                        // plain `Vec` local is shared with nothing, so its
-                        // converted copy is written back as before.
-                        let Place::Local(local) = &place else {
-                            return Err(EmitError::new(
-                                "mutable-list adapter place must be a local",
-                            ));
-                        };
-                        if !self.local_is_vec_list(*local)
-                            && self.links_list_to_unknown(
-                                arg_item,
-                                target_ty,
-                                &self.callee_parameter_render_scope(function),
-                            )
-                        {
-                            let erase = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                arg_item,
-                                self.list_element_ty(target_ty)?,
-                                &self.callee_parameter_render_scope(function),
-                            )?;
-                            let linked = self.linked_list(
-                                &RustExpr::atom(access.read.clone()),
-                                arg_item,
-                                &erase,
-                            );
-                            prelude.push_str(&format!(
-                                "let mut {temp} = {linked}; ",
-                                linked = linked.delimited()
-                            ));
-                            rendered_args.push(format!("&mut {temp}"));
-                            continue;
-                        }
-                        let erase = self
-                            .element_erasure_closure(arg_item, "smelt_element")?
-                            .unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned());
-                        prelude.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                            "let mut {temp}: {temp_ty} = {}.into_iter().map({erase}).collect::<{temp_ty}>(); ",
-                            access.read
-                        )));
                         rendered_args.push(format!("&mut {temp}"));
-                        // The temporary is a converted copy, so the callee's
-                        // writes come back through the caller's own buffer:
-                        // every alias of this JS array must observe them, which
-                        // rebinding the place to a new list would not do.
-                        writebacks.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                            "{}.replace_all({temp}.into_iter().map(|smelt_element| <{caller_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<Vec<_>>()); ",
-                            access.read
-                        )));
-                    }
-                    MutListArgKind::UnionInjected => {
-                        let arg_item = self.list_element_ty(place_ty)?;
-                        let target_item = self.list_element_ty(target_ty)?;
-                        let scope = TypeSubstitution::lexical(&caller_scope);
-                        let temp_ty = self.rust_type(target_ty, false, &scope)?;
-                        let render_scope = self.render_scope();
-                        let inject = self.rendered_at_type(
-                            &RustExpr::path("smelt_element"),
-                            arg_item,
-                            target_item,
-                            &render_scope,
-                        )?;
-                        let project = self.rendered_at_type(
-                            &RustExpr::path("smelt_element"),
-                            target_item,
-                            arg_item,
-                            &render_scope,
-                        )?;
-                        prelude.push_str(&format!(
-                            "let mut {temp}: {temp_ty} = {}.into_iter().map(|smelt_element| {inject}).collect::<{temp_ty}>(); ",
-                            access.read, inject = inject.delimited()
-                        ));
-                        rendered_args.push(format!("&mut {temp}"));
-                        writebacks.push_str(&format!(
-                            "{}.replace_all({temp}.into_iter().map(|smelt_element| {project}).collect::<Vec<_>>()); ",
-                            access.read, project = project.delimited()
-                        ));
                     }
                 }
             } else if function
@@ -321,10 +248,188 @@ impl FunctionEmitter<'_> {
             Some(_) => self.rendered_at_type(&result, return_ty, dest_ty, &self.render_scope())?,
             None => self.call_result_at(&result, callee, args, dest_ty)?,
         };
-        Ok(Some(RustExpr::atom(format!(
-            "{{ {prelude}let smelt_mut_call_result = {rust_function_name}({arg_values}); {writebacks}{result_expr} }}",
-            result_expr = result_expr.delimited()
-        ))))
+        Ok(Some(conversions.around(
+            &format!("{rust_function_name}({arg_values})"),
+            &result_expr,
+        )))
+    }
+
+    /// [`Self::static_call_mut_list_adapter`] for `call`, a call of a method or a
+    /// static method.
+    ///
+    /// The arguments cross as [`Self::call_arguments`] decided; only a list
+    /// whose elements the method stores at another type is converted here.
+    fn member_mut_list_adapter(
+        &self,
+        callee: &Callee,
+        call: StaticCall<'_>,
+        dest_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // A method's receiver is its first argument and crosses on its own.
+        let receivers = usize::from(matches!(
+            call.function.origin,
+            HirOrigin::ClassMethod { .. }
+        ));
+        let own = HashSet::new();
+        let mut lists = Vec::new();
+        let kinds = self.call_arguments(call)?.kinds;
+        let written = kinds.iter().zip(call.args.iter().skip(receivers));
+        for (position, (kind, arg)) in written.enumerate() {
+            let StaticArgumentKind::MutableReference {
+                substituted_target_ty,
+                caller_side,
+            } = kind
+            else {
+                continue;
+            };
+            let emission = self.mutable_target_scope(call.function, *caller_side);
+            let site = MutListSite {
+                function: call.function,
+                generics: &own,
+                emission: &emission,
+                pinned: None,
+            };
+            if let Some((place, conversion)) = self.mut_list_adapter_arg(
+                &site,
+                position.saturating_add(receivers),
+                arg,
+                *substituted_target_ty,
+            )? {
+                lists.push((position, *substituted_target_ty, place, conversion));
+            }
+        }
+        if lists.is_empty() {
+            return Ok(None);
+        }
+        // A method held in a field takes its arguments as a function value does.
+        if let HirOrigin::ClassMethod { method, .. } = call.function.origin
+            && let Some((receiver, rest)) = call.args.split_first()
+            && self
+                .call_virtual_function_field_expr(receiver, method, rest)?
+                .is_some()
+        {
+            return Ok(None);
+        }
+        let _boundary = self.context.carrier_boundary();
+        let mut conversions = ListConversions::default();
+        let mut converted = Vec::with_capacity(lists.len());
+        for (position, target_ty, place, conversion) in &lists {
+            let temp = format!("smelt_mut_arg_{position}");
+            self.convert_list_argument(
+                (call.function, *target_ty),
+                (place, *conversion),
+                &temp,
+                &mut conversions,
+            )?;
+            converted.push((*position, RustExpr::loose(format!("&mut {temp}"))));
+        }
+        let invoked = self.member_call(call, converted)?.into_expression();
+        let result = RustExpr::path("smelt_mut_call_result");
+        let result_expr = self.call_result_at(&result, callee, call.args, dest_ty)?;
+        Ok(Some(
+            conversions.around(&invoked.delimited().to_string(), &result_expr),
+        ))
+    }
+
+    /// Binds `temp` to the list at `place` with its elements as `target_ty`, the
+    /// parameter of `function`, holds them, and writes them back after the call.
+    fn convert_list_argument(
+        &self,
+        (function, target_ty): (&MirFunction, TypeId),
+        (place, kind): (&Place, MutListArgKind),
+        temp: &str,
+        conversions: &mut ListConversions,
+    ) -> Result<(), EmitError> {
+        let read = self.mut_list_place_access(place)?.read;
+        let place_ty = self.place_ty(place)?;
+        let caller_scope = self.current_function_type_params();
+        if kind == MutListArgKind::UnionInjected {
+            let arg_item = self.list_element_ty(place_ty)?;
+            let target_item = self.list_element_ty(target_ty)?;
+            let scope = TypeSubstitution::lexical(&caller_scope);
+            let temp_ty = self.rust_type(target_ty, false, &scope)?;
+            let render_scope = self.render_scope();
+            let inject = self.rendered_at_type(
+                &RustExpr::path("smelt_element"),
+                arg_item,
+                target_item,
+                &render_scope,
+            )?;
+            let project = self.rendered_at_type(
+                &RustExpr::path("smelt_element"),
+                target_item,
+                arg_item,
+                &render_scope,
+            )?;
+            conversions.prelude.push_str(&format!(
+                "let mut {temp}: {temp_ty} = {}.into_iter().map(|smelt_element| {inject}).collect::<{temp_ty}>(); ",
+                read, inject = inject.delimited()
+            ));
+            conversions.writebacks.push_str(&format!(
+                "{}.replace_all({temp}.into_iter().map(|smelt_element| {project}).collect::<Vec<_>>()); ",
+                read, project = project.delimited()
+            ));
+            return Ok(());
+        }
+        let arg_item = self.list_element_ty(place_ty)?;
+        let caller_elem =
+            self.rust_type(arg_item, false, &TypeSubstitution::lexical(&caller_scope))?;
+        // The callee renders its erased element as `SmeltUnknown`;
+        // build the temporary at the callee's rendered parameter
+        // type so the `&mut` reborrow is type-correct.
+        // Rendered in the CALLEE's emission scope, which is
+        // empty here precisely because the callee erased this
+        // element. The emptiness is the callee's, not the
+        // caller's; naming it keeps that deliberate.
+        let temp_ty = self.rust_type(target_ty, false, &TypeSubstitution::erased())?;
+        // A list the program links is handed over as its
+        // linked erased view: the callee writes the caller's
+        // array, so nothing is written back, and a callee that
+        // keeps the list sees the caller's later writes. A
+        // plain `Vec` local is shared with nothing, so its
+        // converted copy is written back as before.
+        let Place::Local(local) = &place else {
+            return Err(EmitError::new("mutable-list adapter place must be a local"));
+        };
+        if !self.local_is_vec_list(*local)
+            && self.links_list_to_unknown(
+                arg_item,
+                target_ty,
+                &self.callee_parameter_render_scope(function),
+            )
+        {
+            let erase = self.rendered_at_type(
+                &RustExpr::path("smelt_value"),
+                arg_item,
+                self.list_element_ty(target_ty)?,
+                &self.callee_parameter_render_scope(function),
+            )?;
+            let linked = self.linked_list(&RustExpr::atom(read.clone()), arg_item, &erase);
+            conversions.prelude.push_str(&format!(
+                "let mut {temp} = {linked}; ",
+                linked = linked.delimited()
+            ));
+            return Ok(());
+        }
+        let erase = self
+            .element_erasure_closure(arg_item, "smelt_element")?
+            .unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned());
+        conversions.prelude.push_str(&self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "let mut {temp}: {temp_ty} = {}.into_iter().map({erase}).collect::<{temp_ty}>(); ",
+                read
+            ),
+        ));
+        // The temporary is a converted copy, so the callee's
+        // writes come back through the caller's own buffer:
+        // every alias of this JS array must observe them, which
+        // rebinding the place to a new list would not do.
+        conversions.writebacks.push_str(&self.carrier_format(self.carrier()?, format_args!(
+            "{}.replace_all({temp}.into_iter().map(|smelt_element| <{caller_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<Vec<_>>()); ",
+            read
+        )));
+        Ok(())
     }
 
     /// Returns the place of the `index`-th argument, and how its elements must be
@@ -375,11 +480,6 @@ impl FunctionEmitter<'_> {
         // emits real Rust generics and this call pins them: one that does not
         // instantiates the callee at the erased value.
         let spelled = self.type_mentions_any(target_ty, site.generics);
-        let nothing_spelled = HashSet::new();
-        let emission = match site.pinned {
-            Some(_) => site.generics,
-            None => &nothing_spelled,
-        };
         let caller_scope = self.current_function_type_params();
         let arg_element =
             self.rust_type(*arg_item, false, &TypeSubstitution::lexical(&caller_scope))?;
@@ -392,7 +492,7 @@ impl FunctionEmitter<'_> {
         let param_element = self.rust_type(
             *target_item,
             false,
-            &TypeSubstitution::callee_emission(emission),
+            &TypeSubstitution::callee_emission(site.emission),
         )?;
         if arg_element.as_str() == param_element.as_str() {
             // Already invariance-compatible: the ordinary call path passes the
@@ -522,12 +622,36 @@ impl FunctionEmitter<'_> {
     }
 }
 
+/// What stands around a call that takes converted lists.
+#[derive(Default)]
+struct ListConversions {
+    /// The statements binding the converted lists.
+    prelude: String,
+    /// The statements writing their elements back.
+    writebacks: String,
+}
+
+impl ListConversions {
+    /// The block that makes `call` between them and answers `result`, an
+    /// expression of `smelt_mut_call_result`.
+    fn around(&self, call: &str, result: &RustExpr) -> RustExpr {
+        RustExpr::atom(format!(
+            "{{ {prelude}let smelt_mut_call_result = {call}; {writebacks}{result} }}",
+            prelude = self.prelude,
+            writebacks = self.writebacks,
+            result = result.delimited()
+        ))
+    }
+}
+
 /// The call whose mutable-list arguments are being adapted.
 struct MutListSite<'call> {
     /// The callee.
     function: &'call MirFunction,
     /// The type parameters it emits as Rust generics.
     generics: &'call HashSet<Symbol>,
+    /// The type parameters the callee's parameter types are spelled with here.
+    emission: &'call HashSet<Symbol>,
     /// What this call pins them to; `None` for a call that passes erased values.
     pinned: Option<&'call CallMonomorphization>,
 }

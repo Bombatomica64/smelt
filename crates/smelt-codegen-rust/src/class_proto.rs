@@ -1071,14 +1071,22 @@ pub(crate) fn static_receiver_path(
     class: smelt_hir::Symbol,
 ) -> Result<String, EmitError> {
     let rust_class = context.names().type_name(class)?.as_str().to_owned();
-    let params = crate::classes::find_class(mir, class).map_or(0, |found| found.type_params.len());
-    Ok(if params == 0 {
+    let erased_params: Vec<String> = crate::classes::find_class(mir, class)
+        .into_iter()
+        .flat_map(|found| &found.type_params)
+        .map(|param| {
+            crate::emitter::record_absence::listed_placeholder(
+                context,
+                class,
+                param.name,
+                "SmeltUnknown",
+            )
+        })
+        .collect();
+    Ok(if erased_params.is_empty() {
         rust_class
     } else {
-        format!(
-            "{rust_class}::<{}>",
-            vec!["SmeltUnknown"; params].join(", ")
-        )
+        format!("{rust_class}::<{}>", erased_params.join(", "))
     })
 }
 

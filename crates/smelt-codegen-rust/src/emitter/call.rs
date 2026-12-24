@@ -63,7 +63,7 @@ impl RenderedCall {
     }
 
     /// `call`, propagating exactly when the callee can throw.
-    fn propagating_if(call: impl Into<RustExpr>, propagates: bool) -> Self {
+    pub(super) fn propagating_if(call: impl Into<RustExpr>, propagates: bool) -> Self {
         Self {
             call: call.into(),
             propagates,
@@ -192,7 +192,10 @@ impl FunctionEmitter<'_> {
                         .into(),
                 )
             }
-            Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
+            Callee::Op(op, Some(ty)) => match self.bound_attempt_of(op)? {
+                Some((call, _)) => Ok(call),
+                None => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
+            },
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
             Callee::BaseInit(func) => self.base_initializer_call(*func, args),
             Callee::Static(..) => match self.static_call_of(callee, args, dest_ty)? {
@@ -788,6 +791,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The call of a bound's method that `op` is, with the type it answers.
+    fn bound_attempt_of(&self, op: &Rvalue) -> Result<Option<(RenderedCall, TypeId)>, EmitError> {
+        let Rvalue::BoundMethod {
+            receiver,
+            bound,
+            method,
+            args,
+            ..
+        } = op
+        else {
+            return Ok(None);
+        };
+        self.bound_method_attempt(receiver, *bound, *method, args)
+            .map(Some)
+    }
+
     /// Returns the static return type of a call expression.
     pub(super) fn call_source_ty(
         &self,
@@ -802,7 +821,11 @@ impl FunctionEmitter<'_> {
                 | BuiltinFn::ErasedListWriteBack
                 | BuiltinFn::PanicThrow,
             ) => self.none_ty,
-            Callee::Op(_, Some(ty)) => return Ok(*ty),
+            Callee::Op(op, Some(ty)) => {
+                return Ok(self
+                    .bound_attempt_of(op)?
+                    .map_or(*ty, |(_, answered)| answered));
+            }
             Callee::Op(op, None) => return Ok(self.fallible_op_call(op, dest_ty)?.source_ty),
             Callee::Static(func, _) | Callee::BaseInit(func) => {
                 let function = self
@@ -915,123 +938,149 @@ impl FunctionEmitter<'_> {
                 self.call_is_throwing(function),
             ));
         }
-        if let HirOrigin::ClassMethod { method, .. } = function.origin {
-            let Some((receiver, rest)) = args.split_first() else {
-                return Err(EmitError::new("method call is missing a receiver"));
-            };
-            if matches!(
-                self.mir.types.get(self.operand_ty(receiver)?),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-            ) || self.is_erased_class_type(self.operand_ty(receiver)?)
-            {
-                return self
-                    .default_value(function.return_ty)
-                    .map(RenderedCall::from);
+        self.member_call(call, Vec::new())
+    }
+
+    /// A direct call of a method, a static method or a free function.
+    ///
+    /// `converted` are the arguments of a member, by their position after its
+    /// receiver, that the caller has rendered itself.
+    pub(super) fn member_call(
+        &self,
+        call: StaticCall<'_>,
+        converted: Vec<(usize, RustExpr)>,
+    ) -> Result<RenderedCall, EmitError> {
+        match call.function.origin {
+            HirOrigin::ClassMethod { method, .. } => self.method_call(call, method, converted),
+            HirOrigin::ClassStaticMethod { class, .. } => {
+                self.class_static_method_call(call, (class, None), converted)
             }
-            let receiver_text = match receiver {
-                Operand::Copy(place) | Operand::Move(place) => self.place_expr(place)?,
-                Operand::Const(_) => {
-                    return Err(EmitError::new("method receiver cannot be a constant"));
-                }
-            };
-            // `super.method()` reaches the ancestor's copy, not the override
-            // the receiver's own method and slot hold.
-            let super_copy = self
-                .written_receiver_class(receiver)?
-                .filter(|class| self.context.is_super_call(self.mir, *class, function.id))
-                .and_then(|_| crate::classes::super_copy_name(self.context, function));
-            let method_name = match &super_copy {
-                Some(name) => name.clone(),
-                None => self.method_rust_name(method)?,
-            };
-            if super_copy.is_none()
-                && let Some(field_call) =
-                    self.call_virtual_function_field_expr(receiver, method, rest)?
-            {
-                return Ok(field_call.into());
+            HirOrigin::Body(_) | HirOrigin::ClassConstructor { .. } => {
+                self.static_call_positional(call)
             }
-            // A method declaring its own Rust generics (`map<U>`) is
-            // monomorphized here exactly as a free function is: the same
-            // decision types the call's result (`call_emitted_source_ty`),
-            // and each argument renders at its parameter with the call's
-            // bindings applied, so `U` is the caller's concrete type.
-            let pinned = self.call_monomorphization(call)?;
-            let mut rendered_args = self.render_call_arguments(
-                &self.call_arguments(call)?,
-                function,
-                rest,
-                pinned.as_ref().map(|instance| &instance.bindings),
-            )?;
-            // A parameter the call OMITS is padded with its default, the
-            // way the static-method and free-function arms already pad
-            // theirs: `#pushHandlerSets(sets, node, method, params)`
-            // leaves the trailing `params?: Record<string, string>`
-            // unwritten, and TypeScript's optional parameter is
-            // `Option<T>` here, whose default is `None`. Without this
-            // the call was short by one argument (`takes 5 arguments but
-            // 4 were supplied`, 19 more of the slice's errors).
-            //
-            // A by-reference parameter is skipped rather than padded:
-            // `&mut T` has no value-shaped default to invent, and such a
-            // parameter is only reachable through an explicit argument.
-            // Same rule, same reason, as `indirect_call_args_expr`.
-            for param in function.params.iter().skip(rest.len().saturating_add(1)) {
-                if self.parameter_needs_mutable_reference_in(function, *param) {
-                    break;
-                }
-                let declared_ty = self.function_local_decl(function, *param)?.ty;
-                let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
-                rendered_args.push(self.default_value(target_ty)?);
-            }
-            // An argument read through a reference class's cell
-            // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
-            // the end of the statement, so a method on a reference
-            // receiver that writes its own cell panicked "already
-            // borrowed" — `this.#addRoute(m, this.#path, h)` in Hono's
-            // base constructor. Such arguments are bound first, which
-            // drops each guard before the call runs (JavaScript
-            // evaluates arguments before the call anyway).
-            let prebound = if self.is_reference_class_type(self.operand_ty(receiver)?) {
-                self.prebind_ref_cell_arguments(function, rest, &mut rendered_args)?
-            } else {
-                Vec::new()
-            };
-            let arg_values = rendered_args.join(", ");
-            let invoked = receiver_text.postfix(format!(
-                ".{method_name}{turbofish}({arg_values})",
-                turbofish = self.absence_turbofish(
-                    if super_copy.is_some() {
-                        function
-                    } else {
-                        self.entered_method(function, receiver)
-                    },
-                    &CallMonomorphization::given(pinned.as_ref(), function),
-                )?
-            ));
-            let rendered = if prebound.is_empty() {
-                invoked
-            } else {
-                RustExpr::atom(format!(
-                    "{{ {} {invoked} }}",
-                    prebound.join(" "),
-                    invoked = invoked.delimited()
-                ))
-            };
-            if self.inherited_self_call_is_infallible(function, receiver) {
-                return Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                    "Ok::<_, Box<dyn std::error::Error>>({})",
-                    rendered.delimited()
-                ))));
-            }
-            return Ok(RenderedCall::propagating_if(
-                rendered,
-                self.call_is_throwing(function),
-            ));
         }
-        if let HirOrigin::ClassStaticMethod { class, .. } = function.origin {
-            return self.class_static_method_call(call, class, None);
+    }
+
+    /// `receiver.method(args)`, with `converted` as in [`Self::member_call`].
+    fn method_call(
+        &self,
+        call: StaticCall<'_>,
+        method: Symbol,
+        converted: Vec<(usize, RustExpr)>,
+    ) -> Result<RenderedCall, EmitError> {
+        let StaticCall { function, args, .. } = call;
+        let Some((receiver, rest)) = args.split_first() else {
+            return Err(EmitError::new("method call is missing a receiver"));
+        };
+        if matches!(
+            self.mir.types.get(self.operand_ty(receiver)?),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+        ) || self.is_erased_class_type(self.operand_ty(receiver)?)
+        {
+            return self
+                .default_value(function.return_ty)
+                .map(RenderedCall::from);
         }
-        self.static_call_positional(call)
+        let receiver_text = match receiver {
+            Operand::Copy(place) | Operand::Move(place) => self.place_expr(place)?,
+            Operand::Const(_) => {
+                return Err(EmitError::new("method receiver cannot be a constant"));
+            }
+        };
+        // `super.method()` reaches the ancestor's copy, not the override
+        // the receiver's own method and slot hold.
+        let super_copy = self
+            .written_receiver_class(receiver)?
+            .filter(|class| self.context.is_super_call(self.mir, *class, function.id))
+            .and_then(|_| crate::classes::super_copy_name(self.context, function));
+        let method_name = match &super_copy {
+            Some(name) => name.clone(),
+            None => self.method_rust_name(method)?,
+        };
+        if super_copy.is_none()
+            && let Some(field_call) =
+                self.call_virtual_function_field_expr(receiver, method, rest)?
+        {
+            return Ok(field_call.into());
+        }
+        // A method declaring its own Rust generics (`map<U>`) is
+        // monomorphized here exactly as a free function is: the same
+        // decision types the call's result (`call_emitted_source_ty`),
+        // and each argument renders at its parameter with the call's
+        // bindings applied, so `U` is the caller's concrete type.
+        let pinned = self.call_monomorphization(call)?;
+        let mut rendered_args = self.render_call_arguments(
+            &self.call_arguments(call)?,
+            function,
+            rest,
+            pinned.as_ref().map(|instance| &instance.bindings),
+        )?;
+        place_converted(&mut rendered_args, converted);
+        // A parameter the call OMITS is padded with its default, the
+        // way the static-method and free-function arms already pad
+        // theirs: `#pushHandlerSets(sets, node, method, params)`
+        // leaves the trailing `params?: Record<string, string>`
+        // unwritten, and TypeScript's optional parameter is
+        // `Option<T>` here, whose default is `None`. Without this
+        // the call was short by one argument (`takes 5 arguments but
+        // 4 were supplied`, 19 more of the slice's errors).
+        //
+        // A by-reference parameter is skipped rather than padded:
+        // `&mut T` has no value-shaped default to invent, and such a
+        // parameter is only reachable through an explicit argument.
+        // Same rule, same reason, as `indirect_call_args_expr`.
+        for param in function.params.iter().skip(rest.len().saturating_add(1)) {
+            if self.parameter_needs_mutable_reference_in(function, *param) {
+                break;
+            }
+            let declared_ty = self.function_local_decl(function, *param)?.ty;
+            let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
+            rendered_args.push(self.default_value(target_ty)?);
+        }
+        // An argument read through a reference class's cell
+        // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
+        // the end of the statement, so a method on a reference
+        // receiver that writes its own cell panicked "already
+        // borrowed" — `this.#addRoute(m, this.#path, h)` in Hono's
+        // base constructor. Such arguments are bound first, which
+        // drops each guard before the call runs (JavaScript
+        // evaluates arguments before the call anyway).
+        let prebound = if self.is_reference_class_type(self.operand_ty(receiver)?) {
+            self.prebind_ref_cell_arguments(function, rest, &mut rendered_args)?
+        } else {
+            Vec::new()
+        };
+        let arg_values = rendered_args.join(", ");
+        let invoked = receiver_text.postfix(format!(
+            ".{method_name}{turbofish}({arg_values})",
+            turbofish = self.absence_turbofish(
+                if super_copy.is_some() {
+                    function
+                } else {
+                    self.entered_method(function, receiver)
+                },
+                &CallMonomorphization::given(pinned.as_ref(), function),
+            )?
+        ));
+        let rendered = if prebound.is_empty() {
+            invoked
+        } else {
+            RustExpr::atom(format!(
+                "{{ {} {invoked} }}",
+                prebound.join(" "),
+                invoked = invoked.delimited()
+            ))
+        };
+        if self.inherited_self_call_is_infallible(function, receiver) {
+            return Ok(RenderedCall::propagating(RustExpr::atom(format!(
+                "Ok::<_, Box<dyn std::error::Error>>({})",
+                rendered.delimited()
+            ))));
+        }
+        return Ok(RenderedCall::propagating_if(
+            rendered,
+            self.call_is_throwing(function),
+        ));
     }
 
     /// `Class.staticMethod(args)`: the receiver-free associated function
@@ -1044,8 +1093,8 @@ impl FunctionEmitter<'_> {
     pub(super) fn class_static_method_call(
         &self,
         call: StaticCall<'_>,
-        class: Symbol,
-        receiver: Option<Symbol>,
+        (class, receiver): (Symbol, Option<Symbol>),
+        converted: Vec<(usize, RustExpr)>,
     ) -> Result<RenderedCall, EmitError> {
         let StaticCall { function, args, .. } = call;
         // `Class.staticMethod(args)` lowers to the receiver-free
@@ -1058,6 +1107,7 @@ impl FunctionEmitter<'_> {
         // (`static create<T>(v: T)`) monomorphizes like a free function.
         let mut rendered_args =
             self.render_call_arguments(&self.call_arguments(call)?, function, args, None)?;
+        place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
             rendered_args.push(self.missing_argument_value(target_ty)?);
@@ -1303,5 +1353,14 @@ impl FunctionEmitter<'_> {
             }
         }
         false
+    }
+}
+
+/// Puts each of `converted` at its position of `arguments`.
+fn place_converted(arguments: &mut [RustExpr], converted: Vec<(usize, RustExpr)>) {
+    for (position, value) in converted {
+        if let Some(argument) = arguments.get_mut(position) {
+            *argument = value;
+        }
     }
 }

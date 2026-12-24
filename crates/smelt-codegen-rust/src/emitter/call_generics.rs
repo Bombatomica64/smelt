@@ -1153,22 +1153,36 @@ impl FunctionEmitter<'_> {
                 bindings
             }
             HirOrigin::ClassMethod { .. } => {
-                let Some(receiver) = call.args.first() else {
-                    return Ok(own);
+                return match call.args.first() {
+                    Some(receiver) => self.at_receiver(call.function, receiver, own),
+                    None => Ok(own),
                 };
-                let Some(instance) =
-                    self.declaring_class_instantiation(call.function, self.operand_ty(receiver)?)
-                else {
-                    return Ok(own);
-                };
-                let names = self.callee_class_type_param_names(call.function);
-                bind_class_type_params(self.mir, &names, instance, self)
             }
             _ => return Ok(own),
         };
         Ok(
             crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)
                 .unwrap_or(own),
+        )
+    }
+
+    /// `ty`, of the signature of `method`, with its class's type parameters read
+    /// at the type of `receiver`.
+    fn at_receiver(
+        &self,
+        method: &MirFunction,
+        receiver: &Operand,
+        ty: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let Some(instance) = self.declaring_class_instantiation(method, self.operand_ty(receiver)?)
+        else {
+            return Ok(ty);
+        };
+        let names = self.callee_class_type_param_names(method);
+        let bindings = bind_class_type_params(self.mir, &names, instance, self);
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings)
+                .unwrap_or(ty),
         )
     }
 
@@ -1244,6 +1258,12 @@ impl FunctionEmitter<'_> {
             });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
+        if self.parameter_needs_mutable_reference_in(function, param) {
+            return Ok(StaticArgumentKind::MutableReference {
+                substituted_target_ty: target_ty,
+                caller_side: target_ty != declared_ty,
+            });
+        }
         Ok(
             if self.member_borrows_callback(function, param, target_ty) {
                 StaticArgumentKind::BorrowedCallback {
@@ -1293,20 +1313,22 @@ impl FunctionEmitter<'_> {
             });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
+        // A method's parameters carry the SAME ABI as every other callee's. A
+        // parameter the callee mutates in place is emitted `&mut T`
+        // (`parameter_needs_mutable_reference_in`, the very predicate that
+        // decided the signature), so the argument is a mutable borrow, of the
+        // type this call's own and its receiver's type arguments give it.
+        if self.parameter_needs_mutable_reference_in(function, param) {
+            let passed_ty = self.at_receiver(function, receiver, target_ty)?;
+            return Ok(StaticArgumentKind::MutableReference {
+                substituted_target_ty: passed_ty,
+                caller_side: passed_ty != declared_ty,
+            });
+        }
         if target_ty != declared_ty
             && !matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
         {
             return Ok(StaticArgumentKind::AtType(target_ty));
-        }
-        // A method's parameters carry the SAME ABI as every other callee's. A
-        // parameter the callee mutates in place is emitted `&mut T`
-        // (`parameter_needs_mutable_reference_in`, the very predicate that
-        // decided the signature), so the argument is a mutable borrow.
-        if self.parameter_needs_mutable_reference_in(function, param) {
-            return Ok(StaticArgumentKind::MutableReference {
-                substituted_target_ty: target_ty,
-                caller_side: false,
-            });
         }
         let class_type_params = self.callee_class_type_params(function);
         if self.member_borrows_callback(function, param, target_ty) {

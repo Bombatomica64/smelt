@@ -320,7 +320,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type parameters of `class` at the arguments `args`.
-    fn class_parameters_at(
+    pub(in crate::lowering) fn class_parameters_at(
         &mut self,
         class: Symbol,
         args: &[TypeId],
