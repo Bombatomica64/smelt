@@ -39,7 +39,8 @@
 //!
 //! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
 //! `x` is. `x = a % b`, `a / b`, `a >> b` and `a & b` between machine integers say
-//! what it is not above ([`shrink`](super::shrink)), and a cast between them that
+//! what it is not above ([`shrink`](super::shrink)); where `a` is a sum and `>> 1`
+//! or `/ 2` halves it, also how far `x` is from what was added. A cast between them says that
 //! `x` is the same number if that fits. A list made by `Array(n)` has the length
 //! `n`. Any other definition of a variable forgets it.
 //!
@@ -61,6 +62,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, PrimitiveCastOp, Type, TypeInterner, UnaryOp};
 
+use super::super::integer_range::{Steps, read_beside_operands};
 use super::Reach;
 use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
@@ -132,8 +134,13 @@ pub(super) struct Vars {
     primitive: Vec<bool>,
     /// List locals whose element type is such a primitive.
     primitive_elements: HashSet<LocalId>,
-    /// The width of each `FixedInt` local.
+    /// The width of each `FixedInt` local, and of each `number` taken for one.
     widths: HashMap<LocalId, IntWidth>,
+    /// The temporaries that hold the sum of two locals which still hold what
+    /// was added when the sum is read.
+    sums: Steps,
+    /// Whether there are such `number`s. Their operators are still JavaScript's.
+    has_numbers: bool,
 }
 
 /// `local + offset`, or `offset` alone: an operand of the integer forms.
@@ -152,6 +159,20 @@ enum Definition {
     Sum(Sum),
     /// `x = left op right`, for an operator that makes no number larger.
     Shrunk(Operation, Term, Term),
+    /// `x = left + right >> 1` or `(left + right) / 2`: the operation on the
+    /// sum, and what was added.
+    Middle {
+        /// Which of the two it is.
+        operation: Operation,
+        /// The sum.
+        sum: Term,
+        /// The constant that halves it.
+        by: Term,
+        /// The first number added.
+        left: Term,
+        /// The second number added.
+        right: Term,
+    },
     /// The low 32 bits of a wider integer.
     Cut(Term),
     /// The length of `Array(term)`. Where it is `checked`, a negative one throws,
@@ -207,6 +228,9 @@ impl Definition {
     fn terms(self) -> Vec<Term> {
         match self {
             Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => vec![left, right],
+            Self::Middle {
+                sum, left, right, ..
+            } => vec![sum, left, right],
             Self::Cut(term) | Self::Allocated { term, .. } => vec![term],
         }
     }
@@ -215,11 +239,13 @@ impl Definition {
 impl Vars {
     /// The variables of a body. `reach` holds the captures the body takes from
     /// the one that made it; those of the closures it makes are added here.
+    /// `integers` are `number` locals to treat as if they were integers.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         types: &TypeInterner,
         reach: Reach,
+        integers: &HashSet<LocalId>,
     ) -> Self {
         let Reach {
             confined,
@@ -243,7 +269,15 @@ impl Vars {
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
             widths: HashMap::new(),
+            sums: read_beside_operands(blocks, locals, BinOp::Add),
+            has_numbers: !integers.is_empty(),
         };
+        vars.sums.retain(|_, sum| {
+            [&sum.lhs, &sum.rhs]
+                .into_iter()
+                .filter_map(Operand::local)
+                .all(|local| !vars.captured.contains(&local))
+        });
         let is_primitive = |ty: Option<&Type>| {
             matches!(
                 ty,
@@ -276,10 +310,19 @@ impl Vars {
                         vars.primitive_elements.insert(local);
                     }
                 }
+                _ if integers.contains(&local) => {
+                    tracked.push((local, false));
+                    vars.widths.insert(local, IntWidth::I64);
+                }
                 _ => {}
             }
         }
-        tracked.extend(whole_temporaries(locals, blocks, types, &vars));
+        let whole = whole_temporaries(locals, blocks, types, &vars);
+        tracked.extend(
+            whole
+                .into_iter()
+                .filter(|(local, _)| !integers.contains(local)),
+        );
         // While the groups are made, every tracked local is in `columns`, for
         // `term` to know it.
         for (local, _) in &tracked {
@@ -416,6 +459,37 @@ impl Vars {
         })
     }
 
+    /// Adds to `facts` that no integer is outside the ends `known` gives it, as
+    /// the bounds of `-x` and of `x`, and that no list is longer than `longest`.
+    pub(super) fn confine(
+        &self,
+        facts: &mut Facts,
+        longest: i64,
+        known: impl Fn(LocalId) -> (Bound, Bound),
+    ) -> Reached {
+        for (local, Column { group, var }) in &self.columns {
+            let (least, most) = if self.lists.contains(local) {
+                (Some(0), Some(longest))
+            } else {
+                known(*local)
+            };
+            if let Some(zone) = facts.zones.get_mut(*group) {
+                zone.assume(fact(ZERO, *var, least))?;
+                zone.assume(fact(*var, ZERO, most))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The bounds of `-local` and of `local`.
+    pub(super) fn ends(&self, facts: &Facts, local: LocalId) -> (Bound, Bound) {
+        let at = self.columns.get(&local);
+        at.and_then(|at| Some((facts.zones.get(at.group)?, at.var)))
+            .map_or((None, None), |(zone, var)| {
+                (zone.bound(ZERO, var), zone.bound(var, ZERO))
+            })
+    }
+
     /// Whether `operand` reads a value no operator can run source code on.
     fn is_primitive(&self, operand: &Operand) -> bool {
         match operand {
@@ -481,17 +555,42 @@ impl Vars {
                 subtract: *op == BinOp::Sub,
             })),
             Rvalue::Binary { op, lhs, rhs } => {
-                let operation = Operation::of(*op)?;
+                // On `number`s, `/` does not round and a bit operator cuts its
+                // operands to 32 bits.
+                let operation = Operation::of(*op)
+                    .filter(|known| !self.has_numbers || *known == Operation::Remainder)?;
                 let (left, right) = (self.term(lhs)?, self.term(rhs)?);
                 // Between two constants it is still an operator on `number`s.
                 let is_machine = |term: Term| {
                     term.local
                         .is_none_or(|local| self.widths.contains_key(&local))
                 };
-                ((left.local.is_some() || right.local.is_some())
-                    && is_machine(left)
-                    && is_machine(right))
-                .then_some(Definition::Shrunk(operation, left, right))
+                if !is_machine(left)
+                    || !is_machine(right)
+                    || (left.local.is_none() && right.local.is_none())
+                {
+                    return None;
+                }
+                let halves = match operation {
+                    Operation::Shift => right == constant_term(1),
+                    Operation::Quotient => right == constant_term(2),
+                    Operation::Remainder | Operation::Mask => false,
+                };
+                let added = left
+                    .local
+                    .filter(|_| halves)
+                    .and_then(|local| self.sums.get(&local))
+                    .and_then(|sum| Some((self.term(&sum.lhs)?, self.term(&sum.rhs)?)));
+                Some(match added {
+                    Some((first, second)) => Definition::Middle {
+                        operation,
+                        sum: left,
+                        by: right,
+                        left: first,
+                        right: second,
+                    },
+                    None => Definition::Shrunk(operation, left, right),
+                })
             }
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToInt32,
@@ -534,7 +633,9 @@ impl Vars {
                 self.is_primitive(operand)
             }
             // A fresh list, or an error; no getter runs.
-            Rvalue::ListFromLength { length, .. } => self.is_primitive(length),
+            Rvalue::ListFromLength { length, .. } | Rvalue::ArrayLength { length } => {
+                self.is_primitive(length)
+            }
             // The `Vec` or string length; no getter runs.
             Rvalue::Len { operand } => operand
                 .local()
@@ -618,6 +719,18 @@ impl Vars {
                 (self.var(left), left.offset),
                 (self.var(right), right.offset),
             ),
+            Definition::Middle {
+                operation,
+                sum,
+                by,
+                left,
+                right,
+            } => {
+                let of = |term: Term| (self.var(term), term.offset);
+                let known = shrink::middle(zone, var, operation, of(left), of(right));
+                shrink::shrink(zone, var, operation, of(sum), of(by))?;
+                known.into_iter().try_for_each(|added| zone.assume(added))
+            }
             Definition::Cut(term) => shrink::cut(zone, var, (self.var(term), term.offset)),
             Definition::Allocated { term, checked } => {
                 if checked || zone.implies(ZERO, self.var(term), term.offset) {

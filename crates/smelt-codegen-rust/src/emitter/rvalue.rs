@@ -881,6 +881,7 @@ impl FunctionEmitter<'_> {
                 capacity,
                 capacity_checked,
             } => self.list_with_capacity_expr(capacity, *capacity_checked, dest_ty),
+            Rvalue::ArrayLength { length } => self.checked_array_length_expr(length, dest_ty),
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }

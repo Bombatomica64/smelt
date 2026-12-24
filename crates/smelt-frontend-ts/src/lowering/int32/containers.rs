@@ -209,6 +209,7 @@ impl ModuleBuilder<'_> {
             | ExprKind::ListClear { .. }
             | ExprKind::ListFromLength { .. }
             | ExprKind::ListWithCapacity { .. }
+            | ExprKind::ArrayLength { .. }
             | ExprKind::SetContains { .. }
             | ExprKind::SetRemove { .. }
             | ExprKind::SetClear { .. }

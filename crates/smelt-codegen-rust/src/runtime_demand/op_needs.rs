@@ -130,7 +130,8 @@ impl RuntimeDemand {
             | Rvalue::ListWithCapacity {
                 capacity_checked: true,
                 ..
-            } => {
+            }
+            | Rvalue::ArrayLength { .. } => {
                 self.add(Need::ListLength);
             }
             Rvalue::GlobalPattern { .. } => {

@@ -55,17 +55,21 @@
 //! `1.0` where an integer prints `1`, so the "prints identically" half of the
 //! behavioral requirement does not hold there.
 
+mod allocated;
 mod arithmetic;
 mod check;
 mod loops;
 mod operations;
 mod parameters;
+mod related;
 
 use std::collections::{HashMap, HashSet};
 
 use arithmetic::Range;
 use operations::{Form, Quotients};
-use parameters::{Known, ParameterWidths, Solution};
+pub(super) use operations::{Steps, read_beside_operands};
+use parameters::{Known as KnownParameters, ParameterWidths, Solution};
+use related::{Known, Related};
 use smelt_hir::{
     BinOp, IntWidth, Language, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp,
 };
@@ -178,6 +182,7 @@ impl IntegerRange {
                     .filter(|param| !own.iter().any(|(_, local)| local == param))
                     .chain(lengths)
                     .collect(),
+                shared: LocalSet::new(),
                 locals: &mut function.locals,
                 blocks: &mut function.blocks,
                 entry: function.entry,
@@ -187,19 +192,21 @@ impl IntegerRange {
             if !is_analyzed(closure.is_generator, closure.language) {
                 continue;
             }
-            let captured = closure
+            let captured: LocalSet = closure
                 .captures
                 .iter()
-                .filter_map(|capture| capture.target_local);
+                .filter_map(|capture| capture.target_local)
+                .collect();
             bodies.push(BodyMut {
                 function: None,
                 excluded: closure
                     .params
                     .iter()
                     .copied()
-                    .chain(captured)
+                    .chain(captured.iter().copied())
                     .chain(lengths)
                     .collect(),
+                shared: captured,
                 locals: &mut closure.locals,
                 blocks: &mut closure.blocks,
                 entry: closure.entry,
@@ -231,6 +238,8 @@ struct BodyMut<'body> {
     function: Option<FuncId>,
     /// Locals that hold a value this pass cannot see.
     excluded: HashSet<LocalId>,
+    /// The locals it shares with the body that made it.
+    shared: LocalSet,
     /// The body's locals.
     locals: &'body mut Vec<LocalDecl>,
     /// The body's blocks.
@@ -242,11 +251,14 @@ struct BodyMut<'body> {
 /// Analyzes every body, then retypes what was proven. Returns whether anything
 /// changed.
 fn retype_program(
-    bodies: Vec<BodyMut<'_>>,
-    known: &Known,
+    mut bodies: Vec<BodyMut<'_>>,
+    known: &KnownParameters,
     float: TypeId,
     types: &mut TypeInterner,
 ) -> bool {
+    for body in &mut bodies {
+        allocated::split_lengths(body, float);
+    }
     let prepared: Vec<Prepared> = bodies
         .iter()
         .map(|body| Prepared::new(body, float))
@@ -687,7 +699,7 @@ impl Prepared {
             .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
             .filter(|local| !excluded.contains(local))
             .collect();
-        let quotients = operations::quotients(body.blocks, body.locals);
+        let quotients = operations::read_beside_operands(body.blocks, body.locals, BinOp::Div);
         let (candidates, definitions) =
             definition_closed_candidates(body.blocks, initial, &quotients);
         let user_bindings = candidates
@@ -738,6 +750,8 @@ struct Plan {
     widths: HashMap<LocalId, IntWidth>,
     /// The integer code of each definition.
     forms: Forms,
+    /// The retyped locals that only hold what an array can have as its length.
+    lengths: LocalSet,
 }
 
 impl Plan {
@@ -752,6 +766,7 @@ impl Plan {
         let nothing = Self {
             widths: HashMap::new(),
             forms: Forms::new(),
+            lengths: LocalSet::new(),
         };
         let (locals, blocks) = (body.locals.as_slice(), body.blocks.as_slice());
         let Prepared {
@@ -764,12 +779,22 @@ impl Plan {
             return nothing;
         }
         let analysis = prepared.analysis(blocks, &solution.entry);
-        let (hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions);
-        let accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
+        let (mut hulls, mut forms) =
+            analysis.definition_hulls(&solution.states, definitions, None);
+        let mut accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
+        let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
+        let mut related = None;
+        if related::is_wanted(&indexed, prepared, &accepted)
+            && let Some(settled) =
+                related::settle(body, types, prepared, &analysis, &solution.states)
+            && settled.accepted.len() > accepted.len()
+        {
+            (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
+            related = Some(settled.related);
+        }
         if accepted.is_empty() {
             return nothing;
         }
-        let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
         // A parameter already has the value of the call.
         reassigned.extend(
             solution
@@ -780,7 +805,12 @@ impl Plan {
         let graph = FlowGraph::of_terminators(blocks, body.entry.index());
         let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
         let stepped = stepped_locals(blocks, definitions, &depths);
-        let lengths = compared_lengths(blocks, definitions, &accepted);
+        let compared = compared_lengths(blocks, definitions, &accepted);
+        let lengths = accepted
+            .iter()
+            .copied()
+            .filter(|local| hulls.get(local).is_some_and(|hull| holds_lengths(*hull)))
+            .collect();
         let widths = choose_widths(
             blocks,
             &accepted,
@@ -791,8 +821,9 @@ impl Plan {
                 depths: &depths,
                 parameters: &solution.entry,
                 integers,
+                lengths: &lengths,
             },
-            [&indexed, &reassigned, &stepped, &lengths],
+            [&indexed, &reassigned, &stepped, &compared],
         );
         let claims = check::Claims {
             states: &solution.states,
@@ -800,13 +831,18 @@ impl Plan {
             hulls: &hulls,
             forms: &forms,
             widths: &widths,
+            related: related.as_ref(),
         };
         let defect = claims.defect(&analysis);
         debug_assert_eq!(defect, None, "the range analysis contradicts itself");
         if defect.is_some() {
             return nothing;
         }
-        Self { widths, forms }
+        Self {
+            widths,
+            forms,
+            lengths,
+        }
     }
 
     /// Retypes the locals of `body`. Returns whether anything changed.
@@ -851,6 +887,7 @@ impl Plan {
             float,
             types,
             forms: &self.forms,
+            lengths: &self.lengths,
             quotients,
             parameters,
             span,
@@ -961,8 +998,8 @@ fn useful_locals(
     (useful, reassigned)
 }
 
-/// Accepted locals that only hold the `.length` of a local, and are only read by
-/// comparisons between integers: `xs.length === 0` is `xs.len() == 0`, and no
+/// Accepted locals that only hold the `.length` of a local, or one checked for an
+/// allocation, and are only read by that and by comparisons between integers: `xs.length === 0` is `xs.len() == 0`, and no
 /// use needs a conversion. A value read out of a field or a list is left out: when
 /// its type is not known it may be a function, whose length is an `f64`
 /// ([`held_function_lengths`]).
@@ -981,7 +1018,8 @@ fn compared_lengths(
                         block.and_then(|found| found.statements.get(site.statement)),
                         Some(
                             Statement::Assign {
-                                value: Rvalue::Len { operand },
+                                value: Rvalue::Len { operand }
+                                    | Rvalue::ArrayLength { length: operand },
                                 ..
                             } | Statement::AssignPlace {
                                 value: Rvalue::Len { operand },
@@ -996,7 +1034,8 @@ fn compared_lengths(
     for block in blocks {
         for statement in &block.statements {
             if let Statement::Assign { value, .. } = statement
-                && accepted_comparison(value, accepted).is_some()
+                && (accepted_comparison(value, accepted).is_some()
+                    || allocated_length(value).is_some())
             {
                 continue;
             }
@@ -1022,6 +1061,24 @@ fn compared_lengths(
         }
     }
     lengths
+}
+
+/// The local that gives a new list its length.
+fn allocated_length(value: &Rvalue) -> Option<LocalId> {
+    if let Rvalue::ListFromLength { length, .. }
+    | Rvalue::ListWithCapacity {
+        capacity: length, ..
+    } = value
+    {
+        length.local()
+    } else {
+        None
+    }
+}
+
+/// Whether every number of `hull` is the length of some array.
+fn holds_lengths(hull: Interval) -> bool {
+    hull.lo.is_some_and(|lo| lo >= 0) && hull.hi.is_some_and(|hi| hi <= MAX_LENGTH)
 }
 
 /// What the statement at `site` assigns.
@@ -1381,7 +1438,7 @@ impl Analysis<'_> {
                 self.operand_value(lhs, state)?,
                 self.operand_value(rhs, state)?,
             ),
-            Rvalue::Len { .. } => (
+            Rvalue::Len { .. } | Rvalue::ArrayLength { .. } => (
                 Value::number(Interval::new(Some(0), Some(MAX_LENGTH))),
                 Form::Plain,
             ),
@@ -1630,16 +1687,42 @@ impl Analysis<'_> {
         Some(state)
     }
 
+    /// What is known on entry to `block`, where the candidates hold `values`.
+    fn known(&self, block: usize, values: Vec<Option<Value>>, related: Option<&Related>) -> Known {
+        match related {
+            Some(found) => found.on_entry(block, values),
+            None => Known::of(values),
+        }
+    }
+
+    /// Applies one statement to what is known.
+    fn advance(&self, statement: &Statement, known: &mut Known, related: Option<&Related>) {
+        match related {
+            Some(found) => found.apply(self, statement, known),
+            None => self.apply(statement, &mut known.values),
+        }
+    }
+
+    /// The value of each candidate at a point.
+    fn values_at(&self, known: &Known, related: Option<&Related>) -> Vec<Option<Value>> {
+        related.map_or_else(
+            || known.values.clone(),
+            |found| found.narrowed(self, known),
+        )
+    }
+
     /// Per candidate that is never `NaN`: the join of the intervals of all its
     /// reachable definitions.
     ///
     /// A user binding also includes its implicit entry value `0`, a parameter
     /// what the calls give it. Also the
-    /// integer code of each reachable definition.
+    /// integer code of each reachable definition. What `related` knows narrows the
+    /// operands.
     fn definition_hulls(
         &self,
         entry_states: &[State],
         definitions: &Definitions,
+        related: Option<&Related>,
     ) -> (Hulls, Forms) {
         let mut forms = Forms::new();
         // Each block is swept once, stopping at its definitions in statement
@@ -1659,17 +1742,19 @@ impl Analysis<'_> {
             }
         }
         for (block, mut stops) in by_block {
-            let Some(mut state) = entry_states[block].clone() else {
+            let Some(state) = entry_states[block].clone() else {
                 continue;
             };
+            let mut known = self.known(block, state, related);
             stops.sort_unstable();
             let statements = &self.blocks[block].statements;
             let mut swept = 0;
             for (statement, position, ordinal) in stops {
                 for earlier in &statements[swept..statement] {
-                    self.apply(earlier, &mut state);
+                    self.advance(earlier, &mut known, related);
                 }
                 swept = statement;
+                let state = self.values_at(&known, related);
                 values[position][ordinal] = Some(match &statements[statement] {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
                         self.evaluate(value, &state).map(|(result, form)| {
@@ -1714,6 +1799,8 @@ struct Definers<'body> {
     parameters: &'body HashMap<LocalId, Value>,
     /// The parameters of the program that are integers in every call.
     integers: &'body HashSet<(FuncId, usize)>,
+    /// The accepted locals that only hold what an array can have as its length.
+    lengths: &'body LocalSet,
 }
 
 impl Definers<'_> {
@@ -2065,6 +2152,8 @@ fn profitable(
                             .is_some_and(|local| roots.contains_key(&local)),
                     };
                     reads_number = !is_integer(lhs) || !is_integer(rhs);
+                } else if let Some(length) = allocated_length(value) {
+                    reads_number = !definers.lengths.contains(&length);
                 }
             }
             if reads_number {
@@ -2160,6 +2249,8 @@ struct Rewriter<'body> {
     types: &'body mut TypeInterner,
     /// The integer code of each definition.
     forms: &'body Forms,
+    /// The accepted locals that only hold what an array can have as its length.
+    lengths: &'body LocalSet,
     /// The divisions that a later statement rounds.
     quotients: &'body Quotients,
     /// The parameters of the program that became integers.
@@ -2240,7 +2331,7 @@ impl Rewriter<'_> {
                 value,
             } if self.is_retyped(*dest) => {
                 let width = self.widths[dest];
-                if matches!(value, Rvalue::Len { .. }) {
+                if matches!(value, Rvalue::Len { .. } | Rvalue::ArrayLength { .. }) {
                     // The measured value is a container, but it may be an
                     // element read whose index needs the usual treatment.
                     self.rewrite_rvalue(value, prelude);
@@ -2434,6 +2525,22 @@ impl Rewriter<'_> {
 
     /// Rewrites every operand of a non-integer rvalue.
     fn rewrite_rvalue(&mut self, value: &mut Rvalue, prelude: &mut Vec<Statement>) {
+        if let Rvalue::ListFromLength {
+            length,
+            length_checked: checked,
+        }
+        | Rvalue::ListWithCapacity {
+            capacity: length,
+            capacity_checked: checked,
+        } = value
+            && length
+                .local()
+                .is_some_and(|local| self.is_retyped(local) && self.lengths.contains(&local))
+        {
+            // An integer that is a length needs no check, and no conversion.
+            *checked = false;
+            return;
+        }
         value.reads_mut(|operand| self.rewrite_number_operand(operand, prelude));
     }
 

@@ -1,0 +1,146 @@
+-- `x = a + b >> 1`, and `Math.floor((a + b) / 2)`. The sum of two variables is not a difference bound, but
+-- its half lies between them, and how far apart they are says how far it is from each.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, eqb-eq-false_iff
+from native.Int use
+    linear, mod-eq-sub-mul-div, mod-lt-abs, mod_nonneg, neg, of_nat, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from smelt.Bound use Bound, Within
+from smelt.Closure use State
+from smelt.Fact use Operand, value
+from smelt.Forget use set, set_other, set_same
+from smelt.Point use At, Point, havoc, step, step_sound
+from smelt.Sum use assume_bound, assume_bound_sound, offset, offset_sound
+from smelt.Table use entry
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use refl, subst, ◌≡◌
+
+-- rounded down, as `>>` rounds
+abbrev pub half : ℤ → ℤ
+half x = x / of_nat 2
+
+half_between : (x : ℤ) → (half x + half x ≤ x) × (x ≤ half x + half x + 𝟙)
+half_between x =
+    let n : of_nat 2 ≢ 𝟘 = λ e. omega (linear, e) in
+    let e = mod-eq-sub-mul-div x (of_nat 2) in
+    let l = mod_nonneg x n in
+    let h = mod-lt-abs x n in
+    (omega (linear, e, l, h), omega (linear, e, l, h))
+
+-- `a - b` is at most this
+unfoldable pub gap : Point → Operand → Operand → Bound
+gap none a b = none
+gap (some z) (x, c) (y, d) = offset (entry z x y) (c - d)
+
+gap_sound : (n : ℕ) (p : Point) (a b : Operand) (σ : State)
+    → a.0 < n
+    → b.0 < n
+    → At n p σ
+    → Within (value σ a) (value σ b) (gap p a b)
+unfolding gap
+gap_sound n none a b σ l m h = tt
+gap_sound n (some z) (x, c) (y, d) σ l m h =
+    offset_sound (σ x) (σ y) (σ x + c) (σ y + d) (c - d) (entry z x y) (h x y l m) (omega linear)
+
+-- where `a - b ≤ g`, the half is at most this above b's variable, and a's variable this above the half
+unfoldable pub above : Bound → ℤ → Bound
+above none c = none
+above (some g) c = some (half g + c)
+
+unfoldable pub below : Bound → ℤ → Bound
+below none c = none
+below (some g) c = some (neg (half (neg g)) - c)
+
+above_sound : (u v c d : ℤ) (g : Bound)
+    → Within (u + c) (v + d) g
+    → Within (half (u + c + (v + d))) v (above g d)
+unfolding above
+above_sound u v c d none h = tt
+above_sound u v c d (some g) h =
+    omega (linear, h, half_between (u + c + (v + d)), half_between g)
+
+below_sound : (u v c d : ℤ) (g : Bound)
+    → Within (u + c) (v + d) g
+    → Within u (half (u + c + (v + d))) (below g c)
+unfolding below
+below_sound u v c d none h = tt
+below_sound u v c d (some g) h =
+    omega (linear, h, half_between (u + c + (v + d)), half_between (neg g))
+
+-- what `a - b ≤ g` adds about x
+unfoldable pub aside : ℕ → ℕ → Operand → Operand → Bound → Point → Point
+aside n x (a, c) (b, d) g p =
+    cond (eqb a x) q (assume_bound n a x (below g c) q)
+  where
+    q : Point
+    q = cond (eqb b x) p (assume_bound n x b (above g d) p)
+
+aside_sound : (n x : ℕ) (a b : Operand) (g : Bound) (p : Point) (σ : State)
+    → Within (value σ a) (value σ b) g
+    → At n p (set σ x (half (value σ a + value σ b)))
+    → At n (aside n x a b g p) (set σ x (half (value σ a + value σ b)))
+unfolding aside
+aside_sound n x (a, c) (b, d) g p σ w h = last (eqb a x) refl
+  where
+    r : ℤ
+    r = half (σ a + c + (σ b + d))
+
+    τ : State
+    τ = set σ x r
+
+    here : τ x ≡ r
+    here = set_same σ x r x refl
+
+    q : Point
+    q = cond (eqb b x) p (assume_bound n x b (above g d) p)
+
+    first : At n q τ
+    first = go (eqb b x) refl
+      where
+        go : (t : Bool)
+            → eqb b x ≡ t
+            → At n (cond t p (assume_bound n x b (above g d) p)) τ
+        go true e = h
+        go false e =
+            assume_bound_sound n x b (above g d) p τ h
+              (rw (here, set_other σ x r b ((eqb-eq-false_iff b x).0 e))
+                (above_sound (σ a) (σ b) c d g w))
+
+    last : (t : Bool)
+        → eqb a x ≡ t
+        → At n (cond t q (assume_bound n a x (below g c) q)) τ
+    last true e = first
+    last false e =
+        assume_bound_sound n a x (below g c) q τ first
+          (rw (here, set_other σ x r a ((eqb-eq-false_iff a x).0 e))
+            (below_sound (σ a) (σ b) c d g w))
+
+-- `x = a + b >> 1`
+unfoldable pub halve : ℕ → ℕ → Operand → Operand → Point → Point
+halve n x a b p = aside n x b a (gap p b a) (aside n x a b (gap p a b) (step n (havoc x) p))
+
+pub halve_sound : (n x : ℕ) (a b : Operand) (p : Point) (σ : State)
+    → a.0 < n
+    → b.0 < n
+    → At n p σ
+    → At n (halve n x a b p) (set σ x (half (value σ a + value σ b)))
+unfolding halve
+halve_sound n x a b p σ l m h =
+    subst (λ r. At n (aside n x b a (gap p b a) first) (set σ x (half r))) swapped
+      (aside_sound n x b a (gap p b a) first σ (gap_sound n p b a σ m l h)
+        (subst (λ r. At n first (set σ x (half r))) (omega linear)
+          (aside_sound n x a b (gap p a b) (step n (havoc x) p) σ (gap_sound n p a b σ l m h)
+            (step_sound n (havoc x) p σ (set σ x (half (value σ a + value σ b))) h
+              (λ i ne. set_other σ x (half (value σ a + value σ b)) i ne)))))
+  where
+    first : Point
+    first = aside n x a b (gap p a b) (step n (havoc x) p)
+
+    swapped : value σ b + value σ a ≡ value σ a + value σ b
+    swapped = omega linear
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding gap above below aside halve offset
+runs = tt

@@ -37,13 +37,15 @@
 //! # What is not handled (left `Total`)
 //!
 //! Python bodies, generators, string reads, reads and stores with an unproven
-//! `number`, `Math.floor` midpoints, lists reached through a field, and any read
+//! `number`, lists reached through a field, and any read
 //! inside a fused dictionary update.
 
 mod flow;
 mod shrink;
 mod transfer;
 mod zone;
+
+pub(super) use self::transfer::Facts;
 
 #[cfg(test)]
 mod cases;
@@ -52,10 +54,10 @@ mod tests;
 
 use std::collections::HashSet;
 
-use self::flow::Flow;
+use self::flow::{Flow, States};
 use self::transfer::Vars;
 use crate::list_escape::{BodyKey, ListLocalClass, analyze_list_escapes};
-use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir};
+use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir, Statement};
 use smelt_hir::{Language, TypeInterner};
 
 /// The in-bounds pass; see the module documentation.
@@ -146,10 +148,75 @@ fn mark_body(
     types: &TypeInterner,
     reach: Reach,
 ) -> bool {
-    let vars = Vars::new(locals, blocks, types, reach);
+    let vars = Vars::new(locals, blocks, types, reach, &HashSet::new());
     if vars.is_empty() {
         return false;
     }
     let states = Flow::new(blocks, &vars).solve(entry);
     flow::mark(blocks, &vars, &states)
+}
+
+/// How the integers of a body relate, for [`IntegerRange`](super::IntegerRange):
+/// the facts of this pass, about `number`s that are not proven integers yet.
+///
+/// They hold for as long as those `number`s are exact integers. Whoever asks has
+/// to show that no step makes one that is not.
+pub(super) struct Relations {
+    /// The variables.
+    vars: Vars,
+    /// The facts on entry to each block that a run reaches.
+    states: States,
+}
+
+impl Relations {
+    /// The facts of a body when `integers` hold integers. The body shares
+    /// `captured` with the one that made it. `None` if there is nothing to relate.
+    pub(super) fn new(
+        locals: &[LocalDecl],
+        blocks: &[BasicBlock],
+        entry: BlockId,
+        types: &TypeInterner,
+        captured: HashSet<LocalId>,
+        integers: &HashSet<LocalId>,
+    ) -> Option<Self> {
+        let reach = Reach {
+            confined: HashSet::new(),
+            captured,
+        };
+        let vars = Vars::new(locals, blocks, types, reach, integers);
+        if vars.is_empty() {
+            return None;
+        }
+        let states = Flow::new(blocks, &vars).solve(entry);
+        Some(Self { vars, states })
+    }
+
+    /// The facts on entry to `block`.
+    pub(super) fn on_entry(&self, block: usize) -> Option<Facts> {
+        self.states.get(&block).cloned()
+    }
+
+    /// The facts after `statement`, if a run gets there.
+    pub(super) fn after(&self, statement: &Statement, mut facts: Facts) -> Option<Facts> {
+        let reached = self.vars.apply(statement, &mut facts);
+        reached.is_ok().then_some(facts)
+    }
+
+    /// `facts`, and that no integer is outside the ends `known` gives it (the
+    /// bounds of `-x` and of `x`), nor a list longer than `longest`. `None` where
+    /// they contradict each other: no run gets there.
+    pub(super) fn confined(
+        &self,
+        mut facts: Facts,
+        longest: i64,
+        known: impl Fn(LocalId) -> (zone::Bound, zone::Bound),
+    ) -> Option<Facts> {
+        let reached = self.vars.confine(&mut facts, longest, known);
+        reached.is_ok().then_some(facts)
+    }
+
+    /// The bounds of `-local` and of `local`.
+    pub(super) fn ends(&self, facts: &Facts, local: LocalId) -> (zone::Bound, zone::Bound) {
+        self.vars.ends(facts, local)
+    }
 }

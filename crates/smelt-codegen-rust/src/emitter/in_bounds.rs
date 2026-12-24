@@ -1,10 +1,13 @@
-//! Emission of list reads proven in bounds ([`IndexBounds::ProvenInBounds`]).
+//! Emission of list reads and stores proven in bounds ([`IndexBounds::ProvenInBounds`]).
 //!
 //! `smelt_mir::opt::InBoundsReads` marks a read `xs[i]` when it proves
 //! `0 <= i < xs.len()` on every run reaching it. A hand port writes `xs[i]`
 //! there; this module emits exactly that, as `xs.borrow()[i]` for a number or a
 //! `bool` and `xs.borrow()[i].clone()` for the rest, instead of the total read
 //! `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`.
+//!
+//! A store `xs[i] = v` proven so changes no length: it is written as that,
+//! without the branch that appends at the end or fills a gap.
 //!
 //! Both answer the same value whenever the fact holds (an in-range slot is
 //! returned as it is, a hole included). Rust's own `Index` bounds check stays:
@@ -28,9 +31,9 @@ impl FunctionEmitter<'_> {
         index: &Operand,
         bounds: IndexBounds,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if bounds != IndexBounds::ProvenInBounds {
+        let Some(slot) = self.proven_slot_text(base, index, bounds)? else {
             return Ok(None);
-        }
+        };
         let Some(Type::List(element)) = self.mir.types.get(self.local_decl(base)?.ty) else {
             return Ok(None);
         };
@@ -40,6 +43,28 @@ impl FunctionEmitter<'_> {
             Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
         );
         let clone = if copied { "" } else { ".clone()" };
+        let base_text = self.local_value(base)?;
+        Ok(Some(
+            list_read_expr(&base_text).postfix(format!("[{slot}]{clone}")),
+        ))
+    }
+
+    /// The slot that `base[index]` reads or stores into, as a `usize`, where the
+    /// element is proven to be there; `None` where it is not, or where `base` is
+    /// no plain list or `index` no integer.
+    pub(super) fn proven_slot_text(
+        &self,
+        base: LocalId,
+        index: &Operand,
+        bounds: IndexBounds,
+    ) -> Result<Option<String>, EmitError> {
+        let is_list = matches!(
+            self.mir.types.get(self.local_decl(base)?.ty),
+            Some(Type::List(_))
+        );
+        if bounds != IndexBounds::ProvenInBounds || !is_list {
+            return Ok(None);
+        }
         // The fact says that a signed index is not negative, so the cast keeps its
         // value. If the fact were wrong, a negative one would wrap past any
         // length, which `[]` refuses with a panic.
@@ -54,10 +79,7 @@ impl FunctionEmitter<'_> {
             }
             _ => return Ok(None),
         };
-        let base_text = self.local_value(base)?;
-        Ok(Some(
-            list_read_expr(&base_text).postfix(format!("[{index_text}]{clone}")),
-        ))
+        Ok(Some(index_text))
     }
 }
 

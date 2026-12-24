@@ -15,7 +15,7 @@ use proptest::test_runner::RngSeed;
 use serde_json::Value;
 use smelt_hir::BinOp;
 
-use super::shrink::{Operation, cut, shrink};
+use super::shrink::{Operation, cut, middle, shrink};
 use super::transfer::assume_comparison;
 use super::zone::{Fact, Reached, Unreachable, Var, ZERO, Zone, fact};
 
@@ -94,6 +94,13 @@ impl Names {
             };
             let (left, right) = (self.operand(&made[1]), self.operand(&made[3]));
             return shrink(zone, self.var(&made[0]), operation, left, right);
+        }
+        if let Some(halved) = step.get("middle") {
+            let var = self.var(&halved[0]);
+            let ends = (self.operand(&halved[1]), self.operand(&halved[2]));
+            let known = middle(zone, var, Operation::Shift, ends.0, ends.1);
+            zone.forget(var);
+            return known.into_iter().try_for_each(|added| zone.assume(added));
         }
         if let Some(copied) = step.get("int32") {
             return cut(zone, self.var(&copied[0]), self.operand(&copied[1]));
