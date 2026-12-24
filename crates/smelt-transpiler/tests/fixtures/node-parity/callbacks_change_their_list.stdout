@@ -49,5 +49,4 @@ forEach arr nested 10022,20122,
 getter behind an interface 4,4,,:1,2
 getter of a subclass 4,4,,:1,2
 getter of a literal 4,4,,:1,2
-getter of an erased record 13,22,,:1,2
-getter of an erased record by a computed name 4,4,,:1,2
+getter of an erased record 1,2,,:1,2
