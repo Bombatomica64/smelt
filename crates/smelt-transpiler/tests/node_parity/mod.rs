@@ -57,6 +57,7 @@ mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
 mod record_key_spelling;
+mod records_in_containers;
 mod recursive_aliases;
 mod refused_writes;
 mod regexp_patterns;
