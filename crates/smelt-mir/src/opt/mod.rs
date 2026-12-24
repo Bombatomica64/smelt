@@ -259,10 +259,12 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     check_after(mir, "lowering")?;
     // Part of what the MIR means, not an optimization, so no budget skips it.
     run_checked(mir, "int_bools", crate::int_bools::settle)?;
-    budget.run(mir, ProvenUnwrap.name(), |mir| ProvenUnwrap.run(mir))?;
-    budget.run(mir, PresentOnce.name(), |mir| PresentOnce.run(mir))?;
+    budget.run(mir, ProvenUnwrap.name(), |program| {
+        ProvenUnwrap.run(program)
+    })?;
+    budget.run(mir, PresentOnce.name(), |program| PresentOnce.run(program))?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
-    budget.run(mir, "IntegerRange", |mir| IntegerRange.run(mir))?;
+    budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     Ok(())
 }
 
@@ -277,7 +279,7 @@ fn run_fixpoint(
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
-            let run = |mir: &mut Mir| pass.run(mir);
+            let run = |program: &mut Mir| pass.run(program);
             let changed = if pass.is_required() {
                 run_checked(mir, pass.name(), run)?
             } else {

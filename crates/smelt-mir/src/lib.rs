@@ -327,8 +327,7 @@ mod tests {
         let captured = output
             .split_once("closure ClosureId(0) [copy ")
             .and_then(|(_, rest)| rest.split_once(']'))
-            .map(|(local, _)| local.to_owned());
-        let captured = captured.unwrap_or_default();
+            .map_or("", |(local, _)| local);
         assert!(captured.starts_with('%'), "{output}");
         assert!(
             !output.contains(&format!("call @console_log(copy {captured})")),

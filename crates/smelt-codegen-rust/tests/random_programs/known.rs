@@ -23,7 +23,7 @@ pub(crate) const FAULTS: [&Fault; 11] = [
     &LOOP_TEST_CALLS,
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
-    &FIELD_FROM_ALIAS,
+    &LABEL_SPLITS_PARAMETER,
     &CAPTURED_RECORD_ENTRY,
 ];
 
@@ -118,14 +118,16 @@ pub(crate) const FINALLY_RETURNS: Fault = Fault {
               g();",
 };
 
-/// Storing in a field what another name of the object holds.
-pub(crate) const FIELD_FROM_ALIAS: Fault = Fault {
-    what: "assigning a field from an alias of its object stops with a borrow error",
+/// A labelled loop that changes a parameter another closure reads.
+pub(crate) const LABEL_SPLITS_PARAMETER: Fault = Fault {
+    what: "after a labelled loop writes a closure's parameter, a closure inside reads the argument",
     program: "function g(): void {\n\
-              const v: { n: number; o?: number } = { n: 1 };\n\
-              const w: { n: number; o?: number } = v;\n\
-              w.o = v.o;\n\
-              console.log(w.n);\n\
+              const f = (a: number): number => {\n\
+              l: for (let i = 0; i < 2; i++) { a++; }\n\
+              const h = (b: number): number => a + b;\n\
+              return h(0);\n\
+              };\n\
+              console.log(f(5));\n\
               }\n\
               g();",
 };
@@ -134,10 +136,11 @@ pub(crate) const FIELD_FROM_ALIAS: Fault = Fault {
 pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
     what: "an entry updated in a record a closure writes makes Rust that borrows a temporary",
     program: "function g(): void {\n\
-              const r: Record<string, number> = {};\n\
-              const f = (): number => { r[\"c\"] = (r[\"c\"] ?? 0) + 1; return 1; };\n\
-              r[\"a\"] = (r[\"a\"] ?? 0) + f();\n\
-              console.log(r[\"a\"] ?? 0);\n\
+              let r: Record<string, number> = {};\n\
+              const f = (): void => { r[\"c\"] = 1; };\n\
+              f();\n\
+              r[\"a\"] = (r[\"a\"] ?? 0) + 1;\n\
+              console.log(r[\"a\"] ?? 9);\n\
               }\n\
               g();",
 };

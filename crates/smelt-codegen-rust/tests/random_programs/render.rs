@@ -200,18 +200,15 @@ pub(crate) fn file(programs: &[&Rendered]) -> String {
     for program in programs {
         out.push_str(&program.declarations);
     }
-    drop(writeln!(
-        out,
-        "const only: string = process.env.{ONLY} ?? \"\";"
-    ));
+    let _ = writeln!(out, "const only: string = process.env.{ONLY} ?? \"\";");
     for Rendered { entry, .. } in programs {
         let marker = marker(entry);
-        drop(writeln!(
+        let _ = writeln!(
             out,
             "if (only === \"\" || only === \"{entry}\") {{\n  \
              console.log(\"{marker}\");\n  \
              try {{ {entry}(); }} catch (error) {{ console.log(\"uncaught \" + reason(error)); }}\n}}"
-        ));
+        );
     }
     out.push_str("console.log(\"#end\");\n");
     out
@@ -1052,15 +1049,6 @@ impl Renderer {
         };
         match choose(&self.names(Ty::Item), pick) {
             Some(item) if self.write() && (ty != Ty::List || self.grow()) => {
-                // See `crate::known::FIELD_FROM_ALIAS`.
-                let reads = self.names(Ty::Item).iter().any(|item| text.contains(item));
-                let text = if reads || text.contains('(') {
-                    let value = self.fresh("v");
-                    self.line(&format!("const {value}: {} = {text};", ty.annotation()));
-                    value
-                } else {
-                    text
-                };
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),
@@ -1124,7 +1112,8 @@ impl Renderer {
             return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
         }
         let depth = self.vars.len();
-        let label = labelled.then(|| self.fresh("l"));
+        // See `crate::known::LABEL_SPLITS_PARAMETER`.
+        let label = (labelled && !self.frame.nested).then(|| self.fresh("l"));
         let prefix = label
             .as_ref()
             .map_or_else(String::new, |label| format!("{label}: "));

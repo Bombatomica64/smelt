@@ -178,7 +178,7 @@ impl Built {
             "[workspace]\n\n[package]\nname = \"{PACKAGE}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n"
         );
         for (name, requirement) in dependencies {
-            drop(writeln!(manifest, "{name} = {requirement}"));
+            let _ = writeln!(manifest, "{name} = {requirement}");
         }
         std::fs::write(root.path().join("Cargo.toml"), manifest).expect("write the manifest");
         let target = SharedTarget::acquire(root.path());

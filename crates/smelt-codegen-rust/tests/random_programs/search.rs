@@ -122,11 +122,11 @@ impl Findings {
     pub(crate) fn report(&self) -> String {
         let mut out = String::from("random programs, matched / generated:\n");
         for (name, (generated, matched)) in &self.profiles {
-            drop(writeln!(out, "  {name}: {matched} / {generated}"));
+            let _ = writeln!(out, "  {name}: {matched} / {generated}");
         }
-        drop(writeln!(out, "rejected by Smelt: {}", self.rejections()));
+        let _ = writeln!(out, "rejected by Smelt: {}", self.rejections());
         for (diagnostic, (count, seed)) in &self.rejected {
-            drop(writeln!(out, "  {count} x {diagnostic} (seed {seed})"));
+            let _ = writeln!(out, "  {count} x {diagnostic} (seed {seed})");
         }
         let compile = |failure: &Failure| matches!(failure, Failure::DoesNotCompile(_));
         let uncompiled = self
@@ -134,12 +134,9 @@ impl Findings {
             .iter()
             .filter(|(_, failure)| compile(failure))
             .count();
-        drop(writeln!(
-            out,
-            "generated Rust does not compile: {uncompiled}"
-        ));
+        let _ = writeln!(out, "generated Rust does not compile: {uncompiled}");
         let wrong = self.failures.len().saturating_sub(uncompiled);
-        drop(writeln!(out, "output differs from Node: {wrong}"));
+        let _ = writeln!(out, "output differs from Node: {wrong}");
         for (seed, failure) in &self.failures {
             let summary = match failure {
                 Failure::DoesNotCompile(error) => {
@@ -147,7 +144,7 @@ impl Findings {
                 }
                 Failure::Differs { node, smelt } => first_difference(node, smelt),
             };
-            drop(writeln!(out, "  seed {seed}: {summary}"));
+            let _ = writeln!(out, "  seed {seed}: {summary}");
         }
         // Wrong output first: nothing else would have caught it.
         let (compiling, differing): (Vec<_>, Vec<_>) = self
