@@ -1283,10 +1283,6 @@ impl ModuleBuilder<'_> {
         // (`lowering::assertion_views`): it stays the object it is, and the
         // slot it fills decides whether it needs the missing property.
         if self.is_incomplete_literal(expression, asserted) {
-            eprintln!(
-                self.span(expression.span().start, expression.span().end),
-                self.ctx.krate.types.get(asserted)
-            ); // TMP
             return self.expression(peel(expression, Wrappers::Casts), body);
         }
         let asserted = slot
