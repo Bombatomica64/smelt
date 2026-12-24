@@ -649,7 +649,7 @@ impl FunctionEmitter<'_> {
                         match zero_defaulted {
                             Some(value) => RustExpr::loose(format!("&mut ({})", value.delimited())),
                             None => match self
-                                .repeated_container_argument(args, index, *param, None)?
+                                .container_handle_argument(args, index, *param, None)?
                             {
                                 Some(value) => value,
                                 None => self.mutable_reference_argument_expr(arg, *param, None)?,

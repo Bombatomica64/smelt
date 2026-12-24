@@ -533,8 +533,8 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// [`Self::repeated_container_argument`] for an argument classified `kind`.
-    fn repeated_argument(
+    /// [`Self::container_handle_argument`] for an argument classified `kind`.
+    fn handle_argument(
         &self,
         kind: &StaticArgumentKind,
         function: &MirFunction,
@@ -549,7 +549,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let scope = self.mutable_target_scope(function, *caller_side);
-        self.repeated_container_argument(args, index, *substituted_target_ty, Some(&scope))
+        self.container_handle_argument(args, index, *substituted_target_ty, Some(&scope))
     }
 
     /// Render the arguments of a call that `arguments` decided, in order.
@@ -587,7 +587,7 @@ impl FunctionEmitter<'_> {
                     rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
                 }
                 Some(value) => rendered.push(value),
-                None => match self.repeated_argument(kind, function, args, index)? {
+                None => match self.handle_argument(kind, function, args, index)? {
                     Some(value) => rendered.push(value),
                     None => rendered.extend(self.render_static_call_argument(
                         kind,

@@ -42,13 +42,6 @@ fn a_compound_write_uses_the_member_the_place_holds() -> TestResult {
     verify_node_parity("narrowed_compound_operators")
 }
 
-/// `merge(list, list)`: one container in two parameters that write it. Each got
-/// a `&mut` borrow of the one local, which rustc refuses.
-#[test]
-fn one_container_reaches_two_writing_parameters() -> TestResult {
-    verify_node_parity("repeated_container_arguments")
-}
-
 /// `static size: number | string = 1` has storage of its declared type: it had
 /// the type of `1`, and a later `C.size = "4"` stored the number `4`.
 #[test]

@@ -543,7 +543,7 @@ impl ModuleBuilder<'_> {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;
         let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body),
+            Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body)?,
             None => self.python_arithmetic(op, current, rhs, span, body)?,
         };
         if Self::expr_ty(body, compound) != ty {
