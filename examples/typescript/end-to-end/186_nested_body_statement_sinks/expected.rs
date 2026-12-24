@@ -168,21 +168,19 @@ impl K {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a + x_1;
-    _smelt_tmp_12 = _smelt_tmp_11 + self.v;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a + x_1;
+    _smelt_tmp_9 = _smelt_tmp_8 + self.v;
+    return _smelt_tmp_9;
     }
 }
 
@@ -207,21 +205,19 @@ impl Scaled {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    return _smelt_tmp_9;
     }
 }
 
@@ -234,21 +230,19 @@ impl C {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    return _smelt_tmp_9;
     }
 }
 
@@ -257,22 +251,20 @@ impl Pair {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let mut this: Self = Pair { v: 0.0 };
     let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    this.v = _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    this.v = _smelt_tmp_9;
     return this;
     }
 }
