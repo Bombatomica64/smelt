@@ -132,7 +132,7 @@ impl ModuleBuilder<'_> {
                 let slot = Self::expr_ty(body, element);
                 let hint = self.holds_python_value(slot).then_some(slot);
                 let written = self.expression_with_hint(&s.value, body, hint)?;
-                let value = self.at_dynamic_slot(written, slot, body);
+                let value = self.at_dynamic_slot(written, slot, body)?;
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
             }
@@ -666,12 +666,8 @@ impl ModuleBuilder<'_> {
             ));
         };
 
-        let mut args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let base_init = self.constructor_of(base_sym);
+        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true }, body)?;
         // A program exception base that keeps its constructor arguments takes
         // them as its hidden first parameter: `BaseException.__new__` already
         // ran for this instance, so they are the instance's current `args`

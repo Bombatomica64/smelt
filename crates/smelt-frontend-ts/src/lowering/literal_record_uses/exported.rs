@@ -69,7 +69,7 @@ pub(super) type ImportedUses = Result<Vec<SlotUse>, Disqualifier>;
 )]
 pub(crate) struct ExportedLiterals {
     /// The path of each module, by its [`SlotFile::Module`] index.
-    files: Vec<String>,
+    files: Vec<(ModuleKey, String)>,
     /// The imported uses of each module's exported literals, by the start of
     /// the binding identifier.
     uses: HashMap<ModuleKey, HashMap<u32, ImportedUses>>,
@@ -108,22 +108,25 @@ impl ExportedLiterals {
             }
         }
         Self {
-            files: modules.iter().map(|module| module.path.clone()).collect(),
+            files: modules
+                .iter()
+                .map(|module| (module.key.clone(), module.path.clone()))
+                .collect(),
             uses,
             interfaces: plain_interfaces(modules),
         }
     }
 
-    /// The path of the module `is_file` picks and the properties of the plain
+    /// The path of the module `is_module` picks and the properties of the plain
     /// interface `name` it declares.
     pub(in crate::lowering) fn plain_interface(
         &self,
         name: &str,
-        is_file: impl Fn(&str) -> bool,
+        is_module: impl Fn(&ModuleKey) -> bool,
     ) -> Option<(&str, &[InterfaceProperty])> {
-        let place = self.files.iter().position(|path| is_file(path))?;
+        let place = self.files.iter().position(|(key, _)| is_module(key))?;
         let properties = self.interfaces.get(&(place, name.to_owned()))?;
-        Some((self.files.get(place)?, properties))
+        Some((self.path(place)?, properties))
     }
 
     /// The imported uses of the literals the module `key` exports.
@@ -133,7 +136,7 @@ impl ExportedLiterals {
 
     /// The path of the module numbered `index`.
     pub(in crate::lowering) fn path(&self, index: usize) -> Option<&str> {
-        self.files.get(index).map(String::as_str)
+        self.files.get(index).map(|(_, path)| path.as_str())
     }
 }
 

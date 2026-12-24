@@ -809,9 +809,12 @@ impl FunctionEmitter<'_> {
                 method,
                 args,
             } => self.erased_function_method_call_expr(receiver, *method, args, dest_ty),
-            Rvalue::ListCallback { op, list, callback } => {
-                self.list_callback_expr(*op, list, callback, dest_ty)
-            }
+            Rvalue::ListCallback {
+                op,
+                walk,
+                list,
+                callback,
+            } => self.list_callback_expr(*op, *walk, list, callback, dest_ty),
             Rvalue::ListFromLength {
                 length,
                 length_checked,

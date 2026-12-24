@@ -21,6 +21,11 @@ members = [
 # this repository through `[patch.crates-io]`. Excluded here so
 # `cargo build --workspace` never compiles gpui.
 exclude = ["crates/smelt-gui"]
+# What a cargo command without `-p` or `--workspace` works on. Cargo turns on the
+# features of every package it selects, wherever else that package is used:
+# selecting smelt-runtime makes `cargo build --bin smelt` compile the runtime,
+# with SQLite, rustls and reqwest, though `smelt` only embeds its text. So it is
+# left out here; `cargo test --workspace` covers it.
 default-members = [
     "crates/smelt-frontend-ts",
     "crates/smelt-frontend-py",
@@ -28,7 +33,6 @@ default-members = [
     "crates/smelt-mir",
     "crates/smelt-codegen-rust",
     "crates/smelt-stdlib",
-    "crates/smelt-runtime",
     "crates/smelt-specialize",
     "crates/smelt-transpiler",
 ]

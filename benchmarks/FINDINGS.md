@@ -55,7 +55,7 @@ Nothing about the source demands this. A `.clone()` here is only needed if the
 original is used again afterwards; borrowing is the ordinary answer, and it is what a
 team writing this by hand would have written without thinking about it.
 
-**This is not the `clone-strategy` setting.** The fixtures do set
+**This is not the `clone-strategy` setting** (since removed). The fixtures did set
 `clone-strategy = "aggressive"`, and that was the first suspect, but `CloneStrategy` in
 `crates/smelt-transpiler/src/config.rs:215-233` is never read (the `#[expect(dead_code)]`
 sits on the `Runtime` struct): the option is parsed and discarded. The clones come from

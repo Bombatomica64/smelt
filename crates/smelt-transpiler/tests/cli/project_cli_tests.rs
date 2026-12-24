@@ -194,9 +194,6 @@ entries = ["src/{file}"]
 target = "./dist"
 crate-name = "unmodelled"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#
     )
 }

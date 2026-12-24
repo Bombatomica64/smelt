@@ -1,0 +1,27 @@
+member: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot set properties of null (setting 'name')
+member: TypeError: Cannot read properties of undefined (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | TypeError: Cannot set properties of undefined (setting 'name')
+member: n | nnundefined | n | w
+asserted: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | z
+checked: t
+one kind: TypeError: Cannot read properties of null (reading 'name') | 1 | TypeError: Cannot read properties of undefined (reading 'name') | 2
+chain: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | in c
+asks: TypeError: Cannot read properties of null (reading 'name') | 1 | object true false true true null undefined | undefined false true true true undefined undefined | object false false false false [obj
+guards: absent | absent | g | gone null | gone undefined | e | nnoo | pp
+default: TypeError: Cannot read properties of null (reading 'name') | d | d | g | true false | false true | false true
+pattern: TypeError | TypeError | p | TypeError | whole | whole
+classes: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | TypeError | f
+overrides: derived true | TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of null (reading 'name') | sq s
+overloads: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of null (reading 'name') | o2
+modules: TypeError: Cannot read properties of null (reading 'name') | m
+record: TypeError | TypeError | - | TypeError
+record: TypeError | TypeError | - | TypeError
+record: 1 | true | -a | 0
+whole: {} | {"z":1} | false | true | true
+whole: {} | {"z":1} | false | true | false
+whole: {"name":"r"} | {"name":"r","z":1} | false | true | false
+stored: TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | again
+stored: TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | TypeError | again
+stored: ok | ok | ok | ok | ok | ok | ok | ok | again
+caught: caught fin again | xx
+caught: caught fin again | xx
+caught: kfin k | kkkk

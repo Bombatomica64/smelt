@@ -9,6 +9,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Base64Op, PythonDivisionOp, Type, TypeId, UriTranscodeOp};
+use smelt_mir::list_borrow::ElementBorrow;
 use smelt_mir::{Operand, Rvalue};
 
 use super::call::RenderedCall;
@@ -318,12 +319,23 @@ impl FunctionEmitter<'_> {
             )?
         };
         let closure_expr = self.called_callback_expr(key)?;
-        let list_text = super::list_read_expr(&self.operand_borrow_expr(list)?);
+        // `max` reads the list as it goes, so a key that changes it changes
+        // what is still to come.
+        let (items, entry) = match self.walk_borrow(list, key) {
+            ElementBorrow::Hold => (
+                super::list_read_expr(&self.operand_borrow_expr(list)?).cloned_value(),
+                "smelt_item in smelt_items",
+            ),
+            ElementBorrow::Release => (
+                self.operand_expr(list)?,
+                "(_, smelt_item) in smelt_items.iterate_entries()",
+            ),
+        };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {list_text}; let mut smelt_best = None; for smelt_item in smelt_items {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
+                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {items}; let mut smelt_best = None; for {entry} {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
                 closure = closure_expr.delimited(),
-                list_text = list_text.cloned_value().tight(),
+                items = items.tight(),
                 item_arg = item_arg.delimited(),
             ))),
             item_ty,
