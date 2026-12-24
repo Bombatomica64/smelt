@@ -462,14 +462,12 @@ impl ModuleBuilder<'_> {
         } else if matches!(self.ctx.krate.types.get(else_ty), Some(Type::Union(items)) if items.contains(&then_ty))
         {
             else_ty
-        } else if (self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
-            || self.ctx.krate.types.get(else_ty) == Some(&Type::Unknown))
-            && type_hint.is_none_or(|hint| self.ctx.krate.types.get(hint) != Some(&Type::Unknown))
-            && let Some(strings) =
-                self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
-        {
-            // Smelt holds an arm erased that the checker knows is a string
-            // (`c.req.header("origin") || ""`, an overloaded method).
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
             strings
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
@@ -699,6 +697,13 @@ impl ModuleBuilder<'_> {
             // `unknown`.
             let item_ty = self.unify_conditional_list_item_type(then_item, else_item);
             Ok(self.ctx.krate.types.intern(Type::List(item_ty)))
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            Ok(strings)
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)

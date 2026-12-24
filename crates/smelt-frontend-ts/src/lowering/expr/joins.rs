@@ -65,6 +65,24 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// [`Self::string_join`] of two operands one of which Smelt holds erased
+    /// while the checker knows the join is a string (`c.req.header("origin") ||
+    /// ""`, an overloaded method). `None` where the context asks for an erased
+    /// value anyway.
+    pub(in crate::lowering) fn erased_string_join(
+        &mut self,
+        left: TypeId,
+        right: TypeId,
+        type_hint: Option<TypeId>,
+        span: Span,
+    ) -> Option<TypeId> {
+        let erased = |ty| self.ctx.krate.types.get(ty) == Some(&Type::Unknown);
+        if type_hint.is_some_and(erased) || !(erased(left) || erased(right)) {
+            return None;
+        }
+        self.string_join(left, right, span)
+    }
+
     /// The type holding every value of `left` and of `right`: their union, or
     /// the erased type when one of them is held erased.
     pub(in crate::lowering) fn either_type(&mut self, left: TypeId, right: TypeId) -> TypeId {
