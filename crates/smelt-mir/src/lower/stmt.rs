@@ -31,6 +31,8 @@ enum LoopSource {
     Enumerated {
         /// The count, in the type the pair holds it.
         counter: LocalId,
+        /// One, in the count's type.
+        step: Constant,
         /// The type of a pair.
         item_ty: TypeId,
         /// What is enumerated.
@@ -66,8 +68,13 @@ impl LoopSource {
     fn counters(&self) -> Vec<(LocalId, Constant)> {
         match self {
             Self::List(_) | Self::Counter(_) => Vec::new(),
-            Self::Enumerated { counter, inner, .. } => {
-                let mut counters = vec![(*counter, Constant::Int(1))];
+            Self::Enumerated {
+                counter,
+                step,
+                inner,
+                ..
+            } => {
+                let mut counters = vec![(*counter, step.clone())];
                 counters.extend(inner.counters());
                 counters
             }
@@ -1079,13 +1086,21 @@ impl LoweringCtx<'_> {
                     Some(smelt_hir::Type::Tuple(parts)) if parts.len() == 2 => parts[0],
                     _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
                 };
+                let (zero, step) = match self.krate.types.get(index_ty) {
+                    Some(smelt_hir::Type::PyInt) => {
+                        (Constant::PyInt("0".into()), Constant::PyInt("1".into()))
+                    }
+                    Some(smelt_hir::Type::Float) => (Constant::Float(0.0), Constant::Float(1.0)),
+                    _ => (Constant::Int(0), Constant::Int(1)),
+                };
                 let counter = self.push_temp(index_ty, iter_span);
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest: counter,
-                    value: Rvalue::Use(Operand::Const(Constant::Int(0))),
+                    value: Rvalue::Use(Operand::Const(zero)),
                 });
                 Ok(LoopSource::Enumerated {
                     counter,
+                    step,
                     item_ty,
                     inner: Box::new(inner),
                 })
