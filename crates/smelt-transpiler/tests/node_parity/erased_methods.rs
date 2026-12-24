@@ -1,0 +1,42 @@
+//! Calls of a class method through an erased value (`service.keep(row)` with a
+//! `service: any`), whose arguments are the objects the caller holds.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Records, class instances, records with a function property and typed
+/// containers enter a method called through `any` as themselves: what it stores
+/// is `===` to the caller's value, and a write on either side is read on the
+/// other. `null`, a left-out argument and a union pass as they are.
+#[test]
+fn erased_method_records() -> TestResult {
+    let program = verified_program("erased_method_records", &[])?;
+    // `Service.read cannot be called through an erased value` is gone.
+    ensure(
+        !program.contains("smelt_unbridged_member(\""),
+        "a method of the program has no erased adapter",
+    )
+}
+
+/// The same on a generic class, an inherited method, a static one, an override
+/// of an abstract one, a bound method and a receiver only known as `unknown`.
+#[test]
+fn erased_method_receivers() -> TestResult {
+    verified_program("erased_method_receivers", &[]).map(drop)
+}
+
+/// Arrays, dictionaries and records holding them, typed by the caller, written as
+/// a literal in the call or parsed from JSON: the method writes the one the
+/// caller sees.
+#[test]
+fn erased_method_containers() -> TestResult {
+    verified_program("erased_method_containers", &[]).map(drop)
+}
+
+/// An untyped container the method was the first to give a type goes on as one
+/// object: through every handle on it, nested in another, kept by the method,
+/// written by the caller with a value of another kind.
+#[test]
+fn erased_method_views() -> TestResult {
+    verified_program("erased_method_views", &[]).map(drop)
+}

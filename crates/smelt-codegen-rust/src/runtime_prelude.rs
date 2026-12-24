@@ -342,6 +342,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
+        "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
         "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,

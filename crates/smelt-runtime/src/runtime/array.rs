@@ -219,12 +219,17 @@ pub struct SmeltArray {
 impl ::std::fmt::Debug for SmeltArray { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltArray").field("id", &self.id()).field("values", &self.clone().into_vec()).finish() } }
 impl Clone for SmeltArray { fn clone(&self) -> Self { Self { identity: self.identity, values: self.values.clone(), /*@if live_arrays*/live: self.live.clone(), /*@end*/} } }
 impl SmeltArray {
+    //~ The cell of an array that is no view yet, which the typed list built from
+    //~ it can fill (`smelt_adopt_list`).
+    // @smelt:if argument_aliases
+    fn empty_view() -> Option<::std::rc::Rc<::std::cell::RefCell<Option<::std::rc::Rc<dyn SmeltLiveList>>>>> { Some(::std::rc::Rc::new(::std::cell::RefCell::new(None))) }
+    // @smelt:end
     //~ Create an identity-bearing erased JavaScript array.
-    fn new(values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::owned(smelt_next_object_id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None, /*@end*/} }
+    fn new(values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::owned(smelt_next_object_id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None/*@end*//*@if argument_aliases*/.or_else(Self::empty_view)/*@end*//*@if live_arrays*/, /*@end*/} }
     //~ The object id (`===` on arrays compares it).
     const fn id(&self) -> usize { self.identity.id() }
     //~ Reuse a caller-supplied identity so repeated erasures of one source list compare `===` equal.
-    fn with_id(id: usize, values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::detached(id), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None, /*@end*/} }
+    fn with_id(id: usize, values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::detached(id), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None/*@end*//*@if argument_aliases*/.or_else(Self::empty_view)/*@end*//*@if live_arrays*/, /*@end*/} }
     //~ Reuse an existing shared buffer, so a re-wrap keeps aliasing the same array.
     fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>) -> Self { Self { identity: SmeltArrayIdentity::owned(id), values, /*@if live_arrays*/live: None, /*@end*/} }
     //~ The twin of `SmeltList::storage()`. An erased array re-wrapped as a
@@ -319,7 +324,7 @@ impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = Smelt
 //~ Identity-registry keys are `Rc` addresses, so sharing relies on the
 //~ address-reuse guarantee in `callable_registry` (see
 //~ `callable_object_identity_runtime`).
-impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { SmeltArray::with_storage(list.id(), list.storage()) } }
+impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { /*@if argument_aliases*/if ::std::rc::Rc::strong_count(&list.values) == 1 { let id = list.id(); return SmeltArray { identity: SmeltArrayIdentity::owned(id), values: list.storage(), live: SmeltArray::empty_view() }; } /*@end*/SmeltArray::with_storage(list.id(), list.storage()) } }
 //~ A callback that declares a list parameter receives it by shared reference
 //~ (see `callback_param_is_shared_reference`), so the erasure adapters need to
 //~ build an erased array from `&SmeltList` as well as from an owned one. The

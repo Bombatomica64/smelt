@@ -34,15 +34,18 @@ impl FunctionEmitter<'_> {
     /// function (`extract_function`); a borrowed callback parameter takes
     /// `&*` of it, which a `&dyn Fn` and a `&F0` (`F0: Fn + ?Sized`) both
     /// accept. A rest list extracts element-wise from the erased array the
-    /// adapter packs the remaining arguments into.
+    /// adapter packs the remaining arguments into. `convert` wraps the
+    /// extraction, which an adapter that adopts untyped containers brackets.
     pub(crate) fn erased_proto_argument(
         &self,
         param: LocalId,
         erased: &str,
+        convert: impl FnOnce(String) -> String,
     ) -> Result<String, EmitError> {
         let ty = self.local_decl(param)?.ty;
         let scope = self.render_scope();
         let value = self.extract_rendered(&RustExpr::atom(erased), ty, &scope)?;
+        let value = RustExpr::atom(convert(value.into_string()));
         Ok(match self.parameter_passing(param)? {
             ParameterPassing::MutableReference => {
                 format!("&mut ({value})", value = value.delimited())

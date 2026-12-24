@@ -552,6 +552,88 @@ fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::
 
 // @smelt:item-end
 
+// @smelt:item smelt_adopt_containers when unknown & argument_aliases
+thread_local! {
+    //~ The method and argument number whose containers are being adopted, and
+    //~ whether a copy may stand in for one that cannot be.
+    static SMELT_ADOPTS: ::std::cell::Cell<Option<(&'static str, usize, bool)>> = const { ::std::cell::Cell::new(None) };
+}
+/// While this lives, an untyped array, `Map`, `Set` or dictionary converted to
+/// its typed form becomes a live view of it.
+//~
+//~ The argument of an erased call may be a container no typed code has seen
+//~ (`JSON.parse`, `const rows: any = []`). The method is the first to give it a
+//~ type, and it must get the caller's object, not a copy: what it pushes, keeps
+//~ or returns is that array. So the typed container built from it becomes the
+//~ store, and the untyped value a view of it, as a typed container handed to
+//~ `any` is. Every handle on the untyped value shares the cell that says so.
+struct SmeltAdopts(Option<(&'static str, usize, bool)>);
+impl Drop for SmeltAdopts { fn drop(&mut self) { SMELT_ADOPTS.with(|adopts| adopts.set(self.0)); } }
+/// Adopt the containers of argument `argument` of `method` until the answer is dropped.
+fn smelt_adopt_containers(method: &'static str, argument: usize, copies: bool) -> SmeltAdopts { SmeltAdopts(SMELT_ADOPTS.with(|adopts| adopts.replace(Some((method, argument, copies))))) }
+/// A container the typed one cannot stand for: the method would write a copy
+/// of it, so the call throws, unless `copies` says a copy does.
+fn smelt_refuse_copied_argument() { if let Some((method, argument, false)) = SMELT_ADOPTS.with(::std::cell::Cell::get) { smelt_throw_builtin_error("TypeError", format!("{method}: argument {argument} holds a value its type does not declare")) } }
+/// Whether `typed`, the erased form of what `value` was converted to, says all `value` does.
+//~
+//~ A record, class instance or container that is a view already is the typed
+//~ value itself.
+fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+    match value {
+        SmeltUnknown::Object(object) if object.store.is_live() || object.store.origin().is_some() => true,
+        SmeltUnknown::Array(array) if array.live_view().is_some() => true,
+        _ => smelt_live_same_content(value, typed, 0),
+    }
+}
+impl SmeltArray {
+    /// `list`, just converted from this array, which becomes a view of it.
+    fn smelt_adopt_list<T: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
+        if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return list; }
+        //~ Every handle on the array holds the cell. A list of erased values that
+        //~ shares its elements (`const all: unknown[] = rows`) does not, and would
+        //~ not see the view.
+        let handles = ::std::rc::Rc::strong_count(&self.values);
+        let shared = SmeltList::<SmeltUnknown>::with_storage(self.id(), self.values.clone());
+        if let Some(shared) = (&shared as &dyn ::std::any::Any).downcast_ref::<SmeltList<T>>() { return shared.clone(); }
+        let erase: fn(T) -> SmeltUnknown = T::smelt_into_shared_unknown;
+        let Some(cell) = self.live.as_ref().filter(|cell| cell.borrow().is_none() && ::std::rc::Rc::strong_count(cell) == handles) else { smelt_refuse_copied_argument(); return list; };
+        let whole = { let (values, items) = (self.values.borrow(), list.borrow()); values.len() == items.len() && values.iter().zip(items.iter()).all(|(value, item)| smelt_adopts_whole(value, &erase(item.clone()))) };
+        if !whole { smelt_refuse_copied_argument(); return list; }
+        *cell.borrow_mut() = Some(::std::rc::Rc::new(SmeltLiveListWith { list: list.clone(), erase }));
+        self.values.borrow_mut().clear();
+        list
+    }
+}
+impl SmeltObject {
+    /// `dictionary`, just converted from this object, which becomes a view of it.
+    fn smelt_adopt_dictionary<V: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+        if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return dictionary; }
+        if self.store.is_live() || self.store.origin().is_some() || self.store.borrow().has_internal_keys() { smelt_refuse_copied_argument(); return dictionary; }
+        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.clone().smelt_into_shared_unknown()));
+        if !whole { smelt_refuse_copied_argument(); return dictionary; }
+        let object = SmeltLiveDict { record: dictionary.clone(), erase: ::std::rc::Rc::new(|value: &V| value.clone().smelt_into_shared_unknown()) };
+        *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(object)));
+        dictionary
+    }
+    /// Make this untyped `Map` or `Set` a view of the typed one just converted
+    /// from it, whose live erased form is `typed`.
+    fn smelt_adopt_container(&self, typed: impl FnOnce() -> SmeltUnknown) {
+        if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return; }
+        let SmeltUnknown::Object(typed) = typed() else { return };
+        let marker = ["__smelt_map", "__smelt_set", "__smelt_weakmap", "__smelt_weakset"].into_iter().find(|marker| self.contains_key(marker));
+        let whole = marker.is_some_and(|marker| match (self.get(marker), typed.get(marker)) {
+            (Some(SmeltUnknown::Array(left)), Some(SmeltUnknown::Array(right))) => { let (left, right) = (left.into_vec(), right.into_vec()); left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| match (left, right) {
+                (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) if marker.ends_with("map") => left.clone().into_vec().iter().zip(&right.clone().into_vec()).all(|(left, right)| smelt_adopts_whole(left, right)),
+                (left, right) => smelt_adopts_whole(left, right),
+            }) }
+            _ => false,
+        });
+        if self.contains_key(SMELT_LIVE_HOOK) || !whole { smelt_refuse_copied_argument(); return; }
+        if let Some(hook) = typed.get(SMELT_LIVE_HOOK) { self.insert(SMELT_LIVE_HOOK, hook); }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_require_promise_receiver when promise_receiver
 /// Enforce the object and capability-constructor checks of a Promise static.
 fn smelt_require_promise_receiver(receiver: &SmeltUnknown, builtin: &str) {
