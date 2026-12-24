@@ -239,7 +239,7 @@ impl FunctionEmitter<'_> {
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
-    ///    is E0282/E0283, so the site demotes instead. No `T | null` of the
+    ///    is E0282/E0283, so the site demotes instead. No `T | null` inside the
     ///    signature is bound to a type that has `undefined` outside
     ///    ([`crate::generic_bindings::moves_absence`]);
     /// 5. every parameter position mentioning a type parameter is its argument's
@@ -655,13 +655,19 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         // (4b) — the instantiated signature keeps each absent value in the
-        // layer its type says.
+        // layer its type says. A `T | null` the call answers moves its layers
+        // where it is stored (`settled_type_argument_layers`).
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
+        let answers_own_null = matches!(
+            self.mir.types.get(declared_return),
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
+        );
         if declared
             .iter()
-            .chain([&declared_return])
+            .chain((!answers_own_null).then_some(&declared_return))
             .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
         {
             return Ok(None);
