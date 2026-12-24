@@ -1124,6 +1124,16 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// Whether every value enters one of `entered` as itself or as a declared
+    /// object, whose conversion its declaration spells. At any other type
+    /// (`unknown`, an optional) the caller converts the union whole.
+    fn converts_by_itself(&self, entered: &[EnteredArm]) -> bool {
+        every_value_enters(entered)
+            && entered.iter().all(|EnteredArm { fit, kept }| {
+                *kept || matches!(self.mir.types.get(fit.arm), Some(Type::Class { .. }))
+            })
+    }
+
     /// Whether a value of type `source` converted to `target` is still that
     /// value: a number is, and an object when the conversion shares it
     /// ([`Self::shared_object_expr`]).
@@ -1402,7 +1412,7 @@ impl FunctionEmitter<'_> {
             // is the same conversion: the caller does that. Decided before
             // those arms render, so a conversion never spelled records no
             // erasure. The same holds when the only other arms are ones that
-            // fit an arm of another type, unless every value enters one.
+            // fit an arm of another type, unless each converts by itself.
             let settled = arms
                 .len()
                 .saturating_sub(free_param_reads.len())
@@ -1410,7 +1420,7 @@ impl FunctionEmitter<'_> {
             let all_enter = fitted.len() == source_members.len()
                 && fitted
                     .iter()
-                    .all(|(_, _, _, entered)| every_value_enters(entered));
+                    .all(|(_, _, _, entered)| self.converts_by_itself(entered));
             if settled == 0 && !all_enter {
                 return Ok(None);
             }
@@ -1528,12 +1538,10 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .any(|(found, _, entered)| *found == index && every_value_enters(entered))
         };
-        // At `unknown`, which everything enters, the caller erases the union whole.
-        let all_enter = !matches!(self.mir.types.get(target), Some(Type::Unknown))
-            && fitted.len() == source_members.len()
+        let all_enter = fitted.len() == source_members.len()
             && fitted
                 .iter()
-                .all(|(_, _, entered)| every_value_enters(entered));
+                .all(|(_, _, entered)| self.converts_by_itself(entered));
         // No arm is the target, and none holds the erased carrier
         // (`Self::call_arm_erased_ty`): the only arms that could convert are
         // free type parameters read by their value, so the caller erases the
