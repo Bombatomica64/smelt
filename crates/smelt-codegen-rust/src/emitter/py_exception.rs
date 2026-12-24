@@ -114,6 +114,9 @@ impl FunctionEmitter<'_> {
                     && items.len() <= 6
                     && items.iter().all(|item| self.type_has_py_json(*item))
             }
+            Some(Type::Class { .. }) => self
+                .var_tuple_item(ty)
+                .is_some_and(|item| self.type_has_py_json(item)),
             Some(Type::Dict(key, value)) => {
                 !self.dict_uses_js_key_map(*key)
                     && matches!(

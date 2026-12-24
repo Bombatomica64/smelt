@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::rust::RustExpr;
-use smelt_stdlib::StdlibClass;
 
 /// What a Python sort sorts.
 pub(super) enum PySortTarget {
@@ -156,10 +155,9 @@ impl FunctionEmitter<'_> {
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
-            Some(Type::Class { .. }) => self.py_collection_class(ty).is_ok_and(|(class, items)| {
-                class == StdlibClass::PyTuple
-                    && items.iter().all(|item| self.py_orders_natively(*item))
-            }),
+            Some(Type::Class { .. }) => self
+                .var_tuple_item(ty)
+                .is_some_and(|item| self.py_orders_natively(item)),
             _ => false,
         }
     }

@@ -37,7 +37,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The class and type arguments of a Python container type.
-    pub(super) fn py_collection_class(
+    fn py_collection_class(
         &self,
         ty: TypeId,
     ) -> Result<(StdlibClass, Vec<TypeId>), EmitError> {
@@ -58,6 +58,14 @@ impl FunctionEmitter<'_> {
         Err(EmitError::new(
             "internal: a Python collection operation needs a container receiver",
         ))
+    }
+
+    /// The item type of a `tuple[T, ...]`.
+    pub(super) fn var_tuple_item(&self, ty: TypeId) -> Option<TypeId> {
+        match self.py_collection_class(ty) {
+            Ok((StdlibClass::PyTuple, args)) => args.first().copied(),
+            _ => None,
+        }
     }
 
     /// Whether `ty` is a `collections` container whose `repr` the runtime
