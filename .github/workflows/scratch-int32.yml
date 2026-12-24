@@ -59,6 +59,14 @@ jobs:
           cargo clippy --workspace --all-targets --keep-going --message-format=json > clippy.json
           status=$?
           set -e
+          python3 -c "
+          import json
+          for l in open('clippy.json'):
+              m=json.loads(l).get('message') or {}
+              c=(m.get('code') or {}).get('code','')
+              if 'shadow' in c or 'ptr_as' in c:
+                  for x in m['spans'][:1]: print('AT', c, x['file_name'], x['line_start'], x['text'][0]['text'].strip()[:90] if x['text'] else '')
+          " | sort -u
           python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json --messages clippy.json --cargo-status "$status"
   compare:
     needs: build
