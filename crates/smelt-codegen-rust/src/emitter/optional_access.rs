@@ -181,7 +181,16 @@ impl FunctionEmitter<'_> {
         from_end: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let (receiver_text, inner_ty, is_optional) = self.optional_receiver_parts(receiver)?;
+        let (receiver_text, inner_ty, is_optional) = if matches!(
+            self.mir.types.get(self.operand_ty(receiver)?),
+            Some(Type::List(_))
+        ) {
+            // One element of the list is copied out, never the list.
+            let list = self.operand_value_place_expr(receiver)?;
+            (list, self.operand_ty(receiver)?, false)
+        } else {
+            self.optional_receiver_parts(receiver)?
+        };
         let result_ty = if let Some(Type::Optional(inner, _)) = self.mir.types.get(dest_ty) {
             *inner
         } else {

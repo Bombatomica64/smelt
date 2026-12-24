@@ -41,9 +41,11 @@
 //! therefore also records every expression whose own value a test looks at, and
 //! those lower to the value they really have ([`PresenceTests::observed`]).
 //!
-//! Passing a value on tests it where the function called tests its parameter
-//! (`takes(p)` with `const takes = (p: Node) => (p ? ..)`). Functions are matched
-//! by name and position within the module.
+//! A parameter is widened only where its own function asks whether it is there
+//! ([`Frame::guarded`]): it asks for the type it declares otherwise. Handing a
+//! value to a widened parameter (`takes(p)` with
+//! `const takes = (p: Node) => (p ? ..)`) tests it. Functions are matched by name
+//! and position within the module.
 //!
 //! The scan is purely syntactic. A test or an assignment in a nested closure
 //! counts for the function that declares the name.
@@ -94,8 +96,7 @@ type TestedParams = HashMap<(String, usize), PresenceTest>;
 
 /// The presence tests of `program`.
 pub(super) fn presence_tests(program: &Program<'_>) -> PresenceTests {
-    let mut known = TestedParams::new();
-    loop {
+    let scan = |known| {
         let mut collector = PresenceTestedLocalCollector {
             frames: vec![Frame::default()],
             tests: PresenceTests::default(),
@@ -105,13 +106,12 @@ pub(super) fn presence_tests(program: &Program<'_>) -> PresenceTests {
         };
         collector.visit_program(program);
         collector.pop_frame();
-        // A parameter passed on to a tested one is tested too. What is known
-        // only grows, up to the parameters of the program.
-        if collector.found == collector.known {
-            return collector.tests;
-        }
-        known = collector.found;
-    }
+        collector
+    };
+    // A function may be called before it is declared, so its parameters are
+    // found first. What they are does not depend on the calls.
+    let parameters = scan(TestedParams::new()).found;
+    scan(parameters).tests
 }
 
 /// Per-function facts gathered while walking one function body.
@@ -132,6 +132,10 @@ struct Frame {
     asserted: HashMap<String, Vec<(u32, u32)>>,
     /// Names whose presence this function tests, with the strongest test.
     tested: HashMap<String, PresenceTest>,
+    /// Names this function asks the presence of in its own body, with the
+    /// strongest test: by truthiness, `?.`, `??` or a comparison with `null` or
+    /// `undefined`. `typeof x` and `x === y` read the value and ask nothing.
+    guarded: HashMap<String, PresenceTest>,
     /// Binding span start of each simple parameter of this function, with its
     /// position.
     params: HashMap<String, (u32, usize)>,
@@ -176,7 +180,7 @@ impl PresenceTestedLocalCollector {
             // A parameter the body tests for presence accepts an absent value
             // whatever its annotation says: `options?.times` on `options: Options`
             // is valid for `null as any`, and only `Option` can hold it.
-            if let Some(test) = frame.tested.get(name).copied() {
+            if let Some(test) = frame.guarded.get(name).copied() {
                 strengthen(&mut self.tests.widened, *span, test);
                 if let Some(function) = &frame.function_name {
                     strengthen(&mut self.found, (function.clone(), *position), test);
@@ -259,6 +263,16 @@ impl PresenceTestedLocalCollector {
     /// while walking; a missing one records nothing).
     fn frame(&mut self) -> Option<&mut Frame> {
         self.frames.last_mut()
+    }
+
+    /// Record that the source asks whether `expression` is there.
+    fn record_guard(&mut self, expression: &Expression<'_>, test: PresenceTest) {
+        if let Expression::Identifier(identifier) = peel(expression, Wrappers::Transparent)
+            && let Some(frame) = self.frame()
+        {
+            strengthen(&mut frame.guarded, identifier.name.to_string(), test);
+        }
+        self.record_test(expression, test);
     }
 
     /// Record a presence test of kind `test` of `expression`: of the name it
@@ -387,7 +401,7 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
     /// Visits a call, which needs its callee.
     fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
         if call.optional {
-            self.record_test(&call.callee, PresenceTest::Value);
+            self.record_guard(&call.callee, PresenceTest::Value);
         } else {
             self.record_object_use(&call.callee);
         }
@@ -479,7 +493,7 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
     /// Visits a unary expression to collect presence-tested locals.
     fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
         if unary.operator == UnaryOperator::LogicalNot {
-            self.record_test(&unary.argument, PresenceTest::Truthiness);
+            self.record_guard(&unary.argument, PresenceTest::Truthiness);
         } else if unary.operator == UnaryOperator::Typeof {
             self.record_test(&unary.argument, PresenceTest::Value);
         }
@@ -488,32 +502,32 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
 
     /// Visits a if statement to collect presence-tested locals.
     fn visit_if_statement(&mut self, statement: &IfStatement<'a>) {
-        self.record_test(&statement.test, PresenceTest::Truthiness);
+        self.record_guard(&statement.test, PresenceTest::Truthiness);
         oxc::ast_visit::walk::walk_if_statement(self, statement);
     }
 
     /// Visits a while statement to collect presence-tested locals.
     fn visit_while_statement(&mut self, statement: &WhileStatement<'a>) {
-        self.record_test(&statement.test, PresenceTest::Truthiness);
+        self.record_guard(&statement.test, PresenceTest::Truthiness);
         oxc::ast_visit::walk::walk_while_statement(self, statement);
     }
 
     /// Visits a conditional expression to collect presence-tested locals.
     fn visit_conditional_expression(&mut self, conditional: &ConditionalExpression<'a>) {
-        self.record_test(&conditional.test, PresenceTest::Truthiness);
+        self.record_guard(&conditional.test, PresenceTest::Truthiness);
         oxc::ast_visit::walk::walk_conditional_expression(self, conditional);
     }
 
     /// Visits a logical expression to collect presence-tested locals.
     fn visit_logical_expression(&mut self, logical: &LogicalExpression<'a>) {
         if !logical.operator.is_coalesce() {
-            self.record_test(&logical.left, PresenceTest::Truthiness);
+            self.record_guard(&logical.left, PresenceTest::Truthiness);
         } else if !matches!(
             logical.left.without_parentheses(),
             Expression::ComputedMemberExpression(_)
         ) {
             // `a[k] ?? b` reads the element or `b` in one step already.
-            self.record_test(&logical.left, PresenceTest::Value);
+            self.record_guard(&logical.left, PresenceTest::Value);
         }
         oxc::ast_visit::walk::walk_logical_expression(self, logical);
     }
@@ -524,7 +538,7 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         member: &oxc::ast::ast::StaticMemberExpression<'a>,
     ) {
         if member.optional {
-            self.record_test(&member.object, PresenceTest::Value);
+            self.record_guard(&member.object, PresenceTest::Value);
         } else {
             self.record_object_use(&member.object);
         }
@@ -537,7 +551,7 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         member: &oxc::ast::ast::ComputedMemberExpression<'a>,
     ) {
         if member.optional {
-            self.record_test(&member.object, PresenceTest::Value);
+            self.record_guard(&member.object, PresenceTest::Value);
         } else {
             self.record_object_use(&member.object);
         }
@@ -550,9 +564,9 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         // just as `!x` does.
         if binary.operator.is_equality() {
             if is_nullish_literal(&binary.right) {
-                self.record_test(&binary.left, PresenceTest::NullishComparison);
+                self.record_guard(&binary.left, PresenceTest::NullishComparison);
             } else if is_nullish_literal(&binary.left) {
-                self.record_test(&binary.right, PresenceTest::NullishComparison);
+                self.record_guard(&binary.right, PresenceTest::NullishComparison);
             } else {
                 // `x === y` is an answer for an absent operand as well, and a
                 // falsy default compares as one where it matters.
