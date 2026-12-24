@@ -213,7 +213,6 @@ async fn cleanup_after__module_main (FuncId(4)) -> String
     %1 = "no"
     goto bb1
   bb1:
-    %2 = undefined
     %3 = false
     goto bb4
   bb2:
@@ -258,7 +257,6 @@ fn rethrow_through__module_main (FuncId(6)) -> String
     %1 = 0
     goto bb1
   bb1:
-    %2 = undefined
     goto bb3
   bb2:
     %6 = "kind " + move %0
@@ -267,20 +265,15 @@ fn rethrow_through__module_main (FuncId(6)) -> String
     %8 = move %7 + move %9
     return move %8
   bb3:
-    %4 = copy %0 == 0.0
-    switch move %4 ? bb6 : bb7
+    goto bb6
   bb4:
     %1 = move %1 + 1
-    goto bb8
+    goto bb7
   bb5:
     goto bb4
   bb6:
-    %2 = "first"
     goto bb5
   bb7:
-    %2 = "second"
-    goto bb5
-  bb8:
     goto bb2
 
 fn smelt_global_init__algorithm__0 (FuncId(7)) -> Dict<String, String>

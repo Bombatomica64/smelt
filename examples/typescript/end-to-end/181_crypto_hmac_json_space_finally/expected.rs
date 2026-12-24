@@ -6626,12 +6626,10 @@ pub(crate) async fn verify__module_main(value: JsString, claimed: JsString, key:
 }
 
 pub(crate) async fn cleanup_after__module_main(work: ::std::rc::Rc<dyn Fn() -> SmeltFuture<()>>) -> Result<JsString, Box<dyn std::error::Error>> {
-    let mut smelt_pending_thrown: SmeltUnknown;
     let mut _smelt_tmp_3: bool;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let mut cleaned: JsString = JsString::from("no");
-    smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_3 = false;
     let _smelt_tmp_4: SmeltFuture<()> = (work)();
     match _smelt_tmp_4.await {
@@ -6639,7 +6637,7 @@ pub(crate) async fn cleanup_after__module_main(work: ::std::rc::Rc<dyn Fn() -> S
             let _smelt_tmp_5: () = { let _ = __smelt_value; };
         }
         Err(__smelt_error) => {
-            smelt_pending_thrown = smelt_thrown_value(&*__smelt_error);
+            let smelt_pending_thrown = smelt_thrown_value(&*__smelt_error);
     _smelt_tmp_3 = true;
         }
     }
@@ -6658,16 +6656,11 @@ pub(crate) async fn failing__module_main() -> Result<(), Box<dyn std::error::Err
 }
 
 pub(crate) fn rethrow_through__module_main(kind: f64) -> JsString {
-    let mut smelt_pending_thrown: SmeltUnknown;
-    let _smelt_tmp_4: bool;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: f64;
     let mut ran: usize = 0;
-    smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_4 = kind == 0.0;
-    let mut smelt_pending_thrown: SmeltUnknown = if _smelt_tmp_4 { SmeltUnknown::String("first".into()) } else { SmeltUnknown::String("second".into()) };
     ran = ran + 1;
     _smelt_tmp_6 = JsString::from("kind ") + &JsString::from(smelt_number_to_string(kind));
     _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(" caught, finally ran ");

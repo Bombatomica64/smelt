@@ -5896,7 +5896,6 @@ fn main() {
     let router: Router;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_11: JsString;
-    let path_error: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol()@237"));
     let _smelt_tmp_3: Router = Router::new();
     router = _smelt_tmp_3;
     let _ = try_add(router.clone(), JsString::from("GET"), JsString::from("/posts/:id"));

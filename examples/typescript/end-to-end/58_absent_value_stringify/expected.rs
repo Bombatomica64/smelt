@@ -765,7 +765,6 @@ fn main() {
     let present_text: Option<JsString>;
     let missing_count: Option<f64>;
     let present_count: Option<f64>;
-    let nothing: JsNull;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_11: JsString;
@@ -790,7 +789,6 @@ fn main() {
     present_count = Some(3.0);
     _smelt_tmp_15 = JsString::from("count=") + &JsString::from(present_count.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    nothing = JsNull;
     _smelt_tmp_17 = JsString::new() + &JsString::from("null");
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = JsString::new() + &JsString::from("null");
