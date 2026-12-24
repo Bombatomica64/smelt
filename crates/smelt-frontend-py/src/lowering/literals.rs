@@ -2433,8 +2433,7 @@ impl ModuleBuilder<'_> {
         let mut chained: Option<smelt_hir::ExprId> = None;
         for (op, comparator) in c.ops.iter().zip(c.comparators()) {
             // `paths == {(1, 2), (3,)}`: the other side types the literal.
-            let beside = Self::expr_ty(body, lhs);
-            let hint = (matches!(op, CmpOp::Eq | CmpOp::NotEq) && self.holds_immutable(beside)).then_some(beside);
+            let hint = if matches!(op, CmpOp::Eq | CmpOp::NotEq) { self.literal_beside(comparator, Self::expr_ty(body, lhs)) } else { None };
             let rhs = self.expression_with_hint(comparator, body, hint)?;
             let comparison = self.compare_pair(*op, lhs, rhs, span, body)?;
             chained = Some(chained.map_or(comparison, |previous| {

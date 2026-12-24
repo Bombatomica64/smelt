@@ -56,6 +56,16 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type of `literal` where it is compared with a value of type `other`
+    /// that mentions one of the two containers. A set display beside a frozen
+    /// set is a `set` of the same items.
+    fn literal_beside(&mut self, literal: &Expr, other: TypeId) -> Option<TypeId> {
+        match self.frozen_set_item(other) {
+            Some(item) if matches!(literal, Expr::Set(_) | Expr::SetComp(_)) => Some(self.intern_type(Type::Set(item))),
+            _ => self.holds_immutable(other).then_some(other),
+        }
+    }
+
     /// Whether `ty` mentions one of the two containers, whose literal is typed
     /// by the slot it is for: `(1, 2)` alone is a pair.
     fn holds_immutable(&self, ty: TypeId) -> bool {

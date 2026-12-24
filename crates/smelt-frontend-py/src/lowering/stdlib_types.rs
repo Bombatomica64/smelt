@@ -451,15 +451,16 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut list = self.expression(&call.arguments.args[0], body)?;
-        // A `str` reverses its characters.
-        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+        // A set has no order to reverse; anything else reverses what it yields.
+        let given_ty = Self::expr_ty(body, list);
+        if !matches!(self.ctx.krate.types.get(given_ty), Some(Type::Set(_))) && self.frozen_set_item(given_ty).is_none() {
             list = self.iterable_as_list(list, body);
         }
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "reversed() argument must be a list or a string",
+                "reversed() argument must be a list, str, dict or container with an order",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {
