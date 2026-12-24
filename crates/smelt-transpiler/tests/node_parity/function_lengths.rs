@@ -1,4 +1,4 @@
-//! `Function.prototype.length` of a function value.
+//! Functions read through a callable interface or another signature.
 
 use crate::common::TestResult;
 use crate::verify_node_parity;
@@ -8,4 +8,11 @@ use crate::verify_node_parity;
 #[test]
 fn a_function_keeps_the_length_it_was_created_with() -> TestResult {
     verify_node_parity("function_lengths")
+}
+
+/// The call passed the interface's default, an inert function, in place of the
+/// one the source wrote: a silently wrong answer.
+#[test]
+fn a_function_is_passed_as_a_callable_interface() -> TestResult {
+    verify_node_parity("callable_interface_arguments")
 }

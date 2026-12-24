@@ -55,6 +55,20 @@ struct ParamAbi {
     rendered_is_reference: bool,
 }
 
+/// The statements that give `smelt_slot_adapted` the identity of the callable of
+/// type `from_text` it wraps, when the program asks for it (`demanded`). Only a
+/// shared `'static` callable has one.
+fn slot_identity_link(demanded: bool, from_text: &str) -> (&'static str, &'static str) {
+    if demanded && from_text.starts_with("::std::rc::Rc<dyn Fn") && !from_text.contains('\'') {
+        (
+            "let smelt_identity_source = smelt_slot_callback.clone(); ",
+            "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
+        )
+    } else {
+        ("", "")
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The DECLARED type of `field` on the nominal record `record_ty`, plus the
     /// bindings that instantiate the record's own type parameters.
@@ -418,10 +432,15 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
+        // A program that reads a function's length reads the source's through
+        // the adapter.
+        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
+        let (identity_source, identity_link) =
+            slot_identity_link(self.context.demand().has(Need::FunctionLengths), &from_text);
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_slot_callback = {value_text}; let smelt_slot_adapted: {slot_text} = \
+            "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
              ::std::rc::Rc::new(move |{param_decls}| {returned}); \
-             smelt_slot_adapted }}",
+             {identity_link}smelt_slot_adapted }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
@@ -558,17 +577,10 @@ impl FunctionEmitter<'_> {
         // `prototype`), as for every other function-shape adapter: it shares
         // the source's identity when the source is a shared callable.
         let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
-        let link_identity = self.context.demand().has(Need::FunctionIdentity)
-            && from_text.starts_with("::std::rc::Rc<dyn Fn")
-            && !from_text.contains('\'');
-        let (identity_source, identity_link) = if link_identity {
-            (
-                "let smelt_identity_source = smelt_slot_callback.clone(); ",
-                "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
-            )
-        } else {
-            ("", "")
-        };
+        let (identity_source, identity_link) = slot_identity_link(
+            self.context.demand().has(Need::FunctionIdentity),
+            &from_text,
+        );
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
              ::std::rc::Rc::new(move |{param_decls}| {returned}); \

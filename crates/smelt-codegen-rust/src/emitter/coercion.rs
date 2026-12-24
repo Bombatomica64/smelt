@@ -130,6 +130,14 @@ impl FunctionEmitter<'_> {
             return Ok(record);
         }
         let operand_expr = self.operand_expr(operand)?;
+        if let Some(wrapped) = self.callable_interface_from_function_expr(
+            Some(operand),
+            &operand_expr,
+            (source_ty, target),
+            scope,
+        )? {
+            return Ok(wrapped);
+        }
         if let Some(key) = self.prop_key_conversion(&operand_expr, source_ty, target)? {
             return Ok(key);
         }
@@ -494,7 +502,7 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         if let Some(wrapped) =
-            self.callable_interface_from_function_expr(value_text, source, target, scope)?
+            self.callable_interface_from_function_expr(None, value_text, (source, target), scope)?
         {
             return Ok(wrapped);
         }
