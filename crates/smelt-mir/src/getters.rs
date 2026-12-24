@@ -3,7 +3,9 @@
 //! A read of a class member declared `get x()` (a Python property) calls its
 //! function, whether the class declares the getter or inherits it. An interface
 //! stores a getter of the object literal or the class instance behind it, and
-//! runs it on each read. An object literal with a `get` and no declared type is a
+//! runs it on each read: a member of an interface counts when an object literal
+//! computes it, or when a class with a getter of that name can be assigned to the
+//! interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
@@ -16,109 +18,250 @@
     reason = "read by the lowering and by the optimizer, outside this private module"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 
-use crate::{Body, Mir, Operand, Place};
+use crate::{Body, HirOrigin, Mir, Operand, Place};
 
 /// The getters of one program.
 #[derive(Debug, Default)]
 pub(crate) struct Getters {
-    /// The interfaces and object shapes of the program.
-    interfaces: HashSet<Symbol>,
     /// Each class with the name of a getter an instance of it or of a subclass
-    /// has, and each interface with the name of a property an object literal
-    /// computes. A host class is here only when a class of the program extends it.
+    /// has, and each interface with the name of a member a getter can answer. A
+    /// host class is here only when a class of the program extends it.
     members: HashSet<(Symbol, Symbol)>,
-    /// The name of every class getter. An interface property of that name can be
-    /// answered by one.
-    names: HashSet<Symbol>,
 }
 
-/// A class, its bases and the names of the instance getters it declares.
-type DeclaredGetters = (Symbol, Vec<Symbol>, Vec<Symbol>);
+/// What a type says about the values it admits, as far as it can rule out that
+/// one type is assignable to another.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum Kind {
+    /// A boolean.
+    Bool,
+    /// A number.
+    Number,
+    /// A `bigint`.
+    BigInt,
+    /// A string.
+    Text,
+    /// A function, a method included.
+    Function,
+    /// Any other type: it rules nothing out.
+    Open,
+}
+
+impl Kind {
+    /// That of `ty`, its absences left out.
+    fn of(types: &TypeInterner, ty: TypeId) -> Self {
+        let present = types.get(smelt_hir::type_normalize::peel_optional(types, ty).0);
+        if matches!(present, Some(Type::Bool)) {
+            Self::Bool
+        } else if matches!(present, Some(Type::Int | Type::PyInt | Type::Float)) {
+            Self::Number
+        } else if matches!(present, Some(Type::BigInt)) {
+            Self::BigInt
+        } else if matches!(present, Some(Type::String | Type::PyStr)) {
+            Self::Text
+        } else if matches!(present, Some(Type::Function(_))) {
+            Self::Function
+        } else {
+            Self::Open
+        }
+    }
+
+    /// Whether a value of this kind can be one of `other`.
+    fn meets(self, other: Self) -> bool {
+        self == other || self == Self::Open || other == Self::Open
+    }
+}
+
+/// A class as the getter analysis sees it.
+#[derive(Debug, Default, Clone)]
+struct ClassShape {
+    /// Its bases.
+    bases: Vec<Symbol>,
+    /// The names of its instance getters.
+    getters: HashSet<Symbol>,
+    /// Its fields, getters and methods.
+    members: HashMap<Symbol, Kind>,
+    /// Whether it extends a class the program does not declare, whose members
+    /// are not listed.
+    has_host_base: bool,
+}
+
+/// A member an interface declares.
+#[derive(Debug, Clone, Copy)]
+struct Wanted {
+    /// Its name.
+    name: Symbol,
+    /// The kind of its type.
+    kind: Kind,
+    /// Whether a value must have it.
+    is_required: bool,
+}
+
+impl Wanted {
+    /// The member `name` of type `ty`.
+    fn of(types: &TypeInterner, name: Symbol, ty: TypeId, optional: bool) -> Self {
+        Self {
+            name,
+            kind: Kind::of(types, ty),
+            is_required: !optional && !matches!(types.get(ty), Some(Type::Optional(..))),
+        }
+    }
+}
+
+impl ClassShape {
+    /// Lists `members`.
+    fn has(&mut self, types: &TypeInterner, members: impl Iterator<Item = (Symbol, TypeId)>) {
+        self.members
+            .extend(members.map(|(name, ty)| (name, Kind::of(types, ty))));
+    }
+
+    /// Lists the methods `names`.
+    fn has_methods(&mut self, names: impl IntoIterator<Item = Symbol>) {
+        self.members
+            .extend(names.into_iter().map(|name| (name, Kind::Function)));
+    }
+
+    /// Lists `getters`.
+    fn has_getters(
+        &mut self,
+        types: &TypeInterner,
+        getters: impl Iterator<Item = (Symbol, TypeId)>,
+    ) {
+        for (name, ty) in getters {
+            self.getters.insert(name);
+            self.members.insert(name, Kind::of(types, ty));
+        }
+    }
+
+    /// Whether an instance can be assigned to an interface with the members
+    /// `wanted`: it has every required one, and each it has at a type that can be
+    /// the declared one. Answers yes when the types do not decide.
+    fn fits(&self, wanted: &[Wanted]) -> bool {
+        wanted.iter().all(|want| {
+            self.members.get(&want.name).map_or_else(
+                || !want.is_required || self.has_host_base,
+                |kind| kind.meets(want.kind),
+            )
+        })
+    }
+}
+
+/// The classes of a program by name.
+type Classes = HashMap<Symbol, ClassShape>;
+
+/// The interfaces and object shapes of a program, with their members.
+type Interfaces = Vec<(Symbol, Vec<Wanted>)>;
 
 impl Getters {
     /// Those of `krate`.
     pub(crate) fn of_hir(krate: &smelt_hir::Crate) -> Self {
-        let classes = krate.items.iter().filter_map(|item| {
-            let smelt_hir::Item::Class(class) = item else {
-                return None;
-            };
-            let getters = class
-                .descriptors
-                .iter()
-                .filter(|member| member.getter.is_some() && !member.is_static)
-                .map(|member| member.name);
-            Some((class.name, class.program_bases(), getters.collect()))
-        });
-        let interfaces = krate.items.iter().filter_map(|item| {
-            if let smelt_hir::Item::Interface(interface) = item {
-                Some(interface.name)
-            } else {
-                None
+        let mut classes = Classes::new();
+        let mut interfaces = Interfaces::new();
+        for item in &krate.items {
+            if let smelt_hir::Item::Class(class) = item {
+                let shape = classes.entry(class.name).or_default();
+                shape.bases = class.program_bases();
+                shape.has(&krate.types, class.fields.iter().map(|it| (it.name, it.ty)));
+                shape.has_methods(class.abstract_methods.iter().map(|method| method.name));
+                shape.has_getters(
+                    &krate.types,
+                    class
+                        .descriptors
+                        .iter()
+                        .filter(|member| member.getter.is_some() && !member.is_static)
+                        .map(|member| (member.name, member.read_ty)),
+                );
+            } else if let smelt_hir::Item::Interface(interface) = item {
+                let fields = interface.fields.iter();
+                let wanted = fields.map(|it| Wanted::of(&krate.types, it.name, it.ty, it.optional));
+                interfaces.push((interface.name, wanted.collect()));
+            } else if let smelt_hir::Item::Function(function) = item
+                && let smelt_hir::FunctionOwner::ClassMethod { class, method } = function.owner
+            {
+                classes.entry(class).or_default().has_methods([method]);
             }
-        });
-        Self::of(
-            &classes.collect::<Vec<_>>(),
-            interfaces.collect(),
-            &krate.accessor_fields,
-        )
+        }
+        Self::of(&classes, &interfaces, &krate.accessor_fields)
     }
 
     /// Those of `mir`.
     pub(crate) fn of_mir(mir: &Mir) -> Self {
-        let classes = mir.classes.iter().map(|class| {
-            let getters = class
-                .descriptors
+        let mut classes = Classes::new();
+        for class in &mir.classes {
+            let shape = classes.entry(class.name).or_default();
+            shape.bases = class
+                .base
                 .iter()
-                .filter(|member| member.getter.is_some() && !member.is_static)
-                .map(|member| member.name);
-            let bases = class.base.iter().chain(&class.extra_bases).copied();
-            (class.name, bases.collect(), getters.collect())
-        });
-        Self::of(
-            &classes.collect::<Vec<_>>(),
-            mir.interfaces.iter().map(|shape| shape.name).collect(),
-            &mir.accessor_fields,
-        )
+                .chain(&class.extra_bases)
+                .copied()
+                .collect();
+            shape.has(&mir.types, class.fields.iter().map(|it| (it.name, it.ty)));
+            shape.has_methods(class.abstract_methods.iter().map(|method| method.name));
+            shape.has_getters(
+                &mir.types,
+                class
+                    .descriptors
+                    .iter()
+                    .filter(|member| member.getter.is_some() && !member.is_static)
+                    .map(|member| (member.name, member.read_ty)),
+            );
+        }
+        for function in &mir.functions {
+            if let HirOrigin::ClassMethod { class, method, .. } = function.origin {
+                classes.entry(class).or_default().has_methods([method]);
+            }
+        }
+        let interfaces: Interfaces = mir
+            .interfaces
+            .iter()
+            .map(|interface| {
+                let fields = interface.fields.iter();
+                let wanted = fields.map(|it| Wanted::of(&mir.types, it.name, it.ty, it.optional));
+                (interface.name, wanted.collect())
+            })
+            .collect();
+        Self::of(&classes, &interfaces, &mir.accessor_fields)
     }
 
-    /// Those `classes` declare or inherit, and the `computed` properties of the
-    /// `interfaces`.
-    fn of(
-        classes: &[DeclaredGetters],
-        interfaces: HashSet<Symbol>,
-        computed: &[(Symbol, Symbol)],
-    ) -> Self {
+    /// Those `classes` declare or inherit, those of the `interfaces` such a class
+    /// fits, and the `computed` properties of object literals.
+    fn of(classes: &Classes, interfaces: &Interfaces, computed: &[(Symbol, Symbol)]) -> Self {
         let declared: HashSet<(Symbol, Symbol)> = classes
             .iter()
-            .flat_map(|(class, _, getters)| getters.iter().map(|name| (*class, *name)))
+            .flat_map(|(class, shape)| shape.getters.iter().map(|name| (*class, *name)))
             .collect();
-        let names = declared.iter().map(|(_, name)| *name).collect();
         let edges = || {
             classes
                 .iter()
-                .flat_map(|(class, bases, _)| bases.iter().map(|base| (*class, *base)))
+                .flat_map(|(class, shape)| shape.bases.iter().map(|base| (*class, *base)))
         };
-        let inherited = along(
-            declared.clone(),
-            &edges()
-                .map(|(class, base)| (base, class))
-                .collect::<Vec<_>>(),
-        );
         // A value of a class can be an instance of a subclass that has the getter.
         let overriding = along(declared, &edges().collect::<Vec<_>>());
-        Self {
-            interfaces,
-            members: inherited
-                .into_iter()
-                .chain(overriding)
-                .chain(computed.iter().copied())
-                .collect(),
-            names,
+        let mut members: HashSet<(Symbol, Symbol)> = overriding
+            .into_iter()
+            .chain(computed.iter().copied())
+            .collect();
+        for class in classes.keys() {
+            let whole = with_inherited(classes, *class);
+            members.extend(whole.getters.iter().map(|name| (*class, *name)));
+            if whole.getters.is_empty() {
+                continue;
+            }
+            for (interface, wanted) in interfaces {
+                let mut answered = wanted
+                    .iter()
+                    .filter(|want| whole.getters.contains(&want.name))
+                    .peekable();
+                if answered.peek().is_some() && whole.fits(wanted) {
+                    members.extend(answered.map(|want| (*interface, want.name)));
+                }
+            }
         }
+        Self { members }
     }
 
     /// Whether a read of `member` of a value of type `receiver` can run a getter;
@@ -131,10 +274,7 @@ impl Getters {
     ) -> bool {
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
         if let Some(Type::Class { name: owner, .. }) = types.get(present) {
-            return member.is_some_and(|name| {
-                self.members.contains(&(*owner, name))
-                    || self.interfaces.contains(owner) && self.names.contains(&name)
-            });
+            return member.is_some_and(|name| self.members.contains(&(*owner, name)));
         }
         if let Some(Type::Dict(key, value)) = types.get(present) {
             return matches!(types.get(*key), Some(Type::String | Type::PyStr))
@@ -161,6 +301,28 @@ impl Getters {
         body.local_decl(base)
             .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
     }
+}
+
+/// The class named `name` with what it inherits; its own members win.
+fn with_inherited(classes: &Classes, name: Symbol) -> ClassShape {
+    let mut whole = ClassShape::default();
+    let mut seen = HashSet::new();
+    let mut ahead = vec![name];
+    while let Some(next) = ahead.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        let Some(shape) = classes.get(&next) else {
+            whole.has_host_base = true;
+            continue;
+        };
+        whole.getters.extend(&shape.getters);
+        for (member, kind) in &shape.members {
+            whole.members.entry(*member).or_insert(*kind);
+        }
+        ahead.extend(&shape.bases);
+    }
+    whole
 }
 
 /// `getters`, and each handed on from the first class of an edge to the second,

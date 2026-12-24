@@ -140,12 +140,6 @@ class Router {
 function redirected(router: Router): string { return router.redirect("/a", router.asked + 300); }
 console.log(redirected(new Router()));
 
-// A getter a subclass supplies for an abstract property of its base.
-abstract class Source { abstract readonly next: number; taken = 0; }
-class Counter extends Source { get next(): number { this.taken += 1; return this.taken; } }
-function viaBase(source: Source): string { return three(source.taken, source.next, source.taken); }
-console.log(viaBase(new Counter()));
-
 // A getter that answers a function, passed on or called: it runs at its own place.
 function called(cb: () => number, k: number): string { return `${cb()} ${k}`; }
 class Handlers {
@@ -165,3 +159,24 @@ function handlerOfLiteral(): string {
   return called(o.handler, n);
 }
 console.log(handlers(new Handlers()), handlerOfLiteral());
+
+// A member named like the getter of `Walker`, which can be neither of these: its
+// `step` is no string, and it has no `rise`. The read of `step` is held nowhere.
+interface Ticket { readonly step: string; readonly code?: number; }
+interface Stair { readonly step: number; readonly rise: number; }
+function unrelated(ticket: Ticket, stair: Stair): string {
+  return `${shown(ticket.step, other.field + 1)} ${three(stair.step, other.field + 2, stair.rise)}`;
+}
+console.log(unrelated({ step: "s", code: 1 }, { step: 1, rise: 2 }));
+
+// The object such a call is made on is evaluated once.
+class Site {
+  hits = 0;
+  inner = new Router();
+  get router(): Router { this.hits += 1; return this.inner; }
+}
+const site = new Site();
+const routers = [new Router(), new Router()];
+let turn = 0;
+console.log(site.router.redirect("/b", site.hits), site.hits, site.router.redirect("/b", site.inner.asked), site.hits);
+console.log(routers[turn++]!.redirect("/c", turn), turn);

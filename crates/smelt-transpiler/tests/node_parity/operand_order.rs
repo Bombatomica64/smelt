@@ -126,5 +126,10 @@ fn getter_order() -> TestResult {
     ensure(
         !same_whenever.contains("= smelt_record_property(&rec, &key.clone());"),
         format!("a read is held ahead of a sibling no getter can change:\n{same_whenever}"),
+    )?;
+    let unrelated = generated_fn(&program, "unrelated")?;
+    ensure(
+        !unrelated.contains("= ticket.step") && !unrelated.contains("= stair.step"),
+        format!("a field is held for a getter of a class the interface refuses:\n{unrelated}"),
     )
 }

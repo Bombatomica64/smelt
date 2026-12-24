@@ -362,18 +362,24 @@ impl LoweringCtx<'_> {
     /// a getter (`router.redirect(path, router.asked)`), is bound to the object it
     /// was read from, which the call no longer names.
     fn lower_member_callee(&mut self, callee: ExprId) -> Result<Operand, LowerError> {
-        let read = self.lower_expr(callee)?;
         let expr = self.hir_expr(callee)?;
         let (ty, span) = (expr.ty, expr.span);
         let smelt_hir::ExprKind::Field { receiver, .. } = expr.kind else {
-            return Ok(read);
+            return self.lower_expr(callee);
         };
         if !self.volatile_locals.is_early_read(self.body.id, callee) {
-            return Ok(read);
+            return self.lower_expr(callee);
         }
+        // The receiver is evaluated once, for the read and for the call.
+        let object = self.lower_expr(receiver)?;
+        let object_ty = self.hir_expr(receiver)?.ty;
+        let base = Operand::Copy(Place::Local(
+            self.materialize_operand_local(object, object_ty, span)?,
+        ));
+        self.exprs.insert(receiver, base.clone());
         let bound = Rvalue::BindThis {
-            callee: read,
-            receiver: self.lower_expr(receiver)?,
+            callee: self.lower_expr(callee)?,
+            receiver: base,
         };
         self.assign_temp(ty, span, bound)
     }
