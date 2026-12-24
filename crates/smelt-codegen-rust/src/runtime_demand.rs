@@ -2330,7 +2330,7 @@ fn logs_a_match(mir: &Mir, locals: &[LocalDecl], terminator: &Terminator) -> boo
             mir.symbols
                 .get(name)
                 .and_then(smelt_stdlib::typescript_stdlib_class),
-            Some(smelt_stdlib::StdlibClass::Match | smelt_stdlib::StdlibClass::MatchGroups)
+            Some(StdlibClass::Match | StdlibClass::MatchGroups)
         )
     };
     logs_a_value_where(locals, terminator, |ty| {

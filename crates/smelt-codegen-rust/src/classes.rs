@@ -288,11 +288,7 @@ pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId, nominal: NominalStorage
 
 /// Whether a value of type `ty` holds a value of the class `is_wanted` names,
 /// by the walk of [`type_holds_function`] that follows classes.
-pub(crate) fn type_holds_class(
-    mir: &Mir,
-    ty: TypeId,
-    is_wanted: impl Fn(smelt_hir::Symbol) -> bool,
-) -> bool {
+pub(crate) fn type_holds_class(mir: &Mir, ty: TypeId, is_wanted: impl Fn(Symbol) -> bool) -> bool {
     let is_class = |found: &Type| matches!(found, Type::Class { name, .. } if is_wanted(*name));
     type_holds_seen(
         mir,
