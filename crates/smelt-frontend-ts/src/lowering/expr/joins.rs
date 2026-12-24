@@ -681,10 +681,13 @@ impl ModuleBuilder<'_> {
                 .any(|arm| self.declares_all(arm, object)),
             Expression::ArrayExpression(array) => {
                 let mut arms = self.flatten_union_member_types(base);
+                // `cache.get(key) || []` over a `Record<number, string>`: an empty
+                // literal has no element the record would convert.
+                let empty = array.elements.is_empty();
                 arms.retain(|arm| {
                     !self.is_plain_other_than(*arm, |kind| {
                         matches!(kind, Type::List(_) | Type::Tuple(_))
-                    })
+                    }) || empty && matches!(self.ctx.krate.types.get(*arm), Some(Type::Dict(..)))
                 });
                 arms.into_iter().any(|arm| {
                     array.elements.iter().enumerate().all(|(at, element)| {
