@@ -49,6 +49,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 insta = "1.49"
+# Draws and shrinks the programs of `tests/random_programs`.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The shared cases of the cycle collector's proof (`proofs/cases/cycles.json`).
 serde_json = { workspace = true }
 smelt-frontend-py = { path = "../smelt-frontend-py" }

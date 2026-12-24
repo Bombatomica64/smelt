@@ -513,6 +513,43 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
+  # Random TypeScript programs held to Node, the large run
+  # (crates/smelt-codegen-rust/tests/random_programs): a fixed range of seeds,
+  # each compared with Node, a wrong one shrunk and traced to its MIR pass. The
+  # `test` shards run the same harness over a small range on every pull request.
+  random-programs:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.full == 'true' && needs.build.outputs.archived == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Unpack test archive
+        uses: ./.github/actions/test-archive
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          cache: false
+
+      - name: Read the Node pin
+        id: node-pin
+        run: echo "node=$(python3 scripts/ci_pin.py tool node)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-pin.outputs.node }}
+
+      - name: Compare random programs with Node
+        env:
+          SMELT_REQUIRE_SANDBOX: "1"
+        run: |
+          cargo nextest run $NEXTEST_META --run-ignored only --no-capture \
+            -E 'binary_id(smelt-codegen-rust::random_programs)'
+
   # Slow tier: compile the emitted-Rust corpus, plus the gates that need only
   # the smelt binary. Both from build's archive.
   corpus:

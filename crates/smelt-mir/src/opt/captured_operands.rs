@@ -32,6 +32,11 @@ pub struct CapturedOperands;
 pub(super) type FieldTypes = HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), TypeId>;
 
 impl Pass for CapturedOperands {
+    /// The emitted program borrows a cell twice without it.
+    fn is_required(&self) -> bool {
+        true
+    }
+
     fn run(&self, mir: &mut Mir) -> bool {
         let mut reads = captured_reads(mir);
         if reads.is_empty() {
