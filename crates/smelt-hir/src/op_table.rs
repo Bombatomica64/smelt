@@ -207,9 +207,10 @@ macro_rules! op_group_transcribed {
                 fallible(!*builtin)
                 call(format!("@generator_{kind:?}"))
                 => (
-                    value.map_or_else(
-                        || format!("{kind:?} {generator}"),
-                        |value| format!("{kind:?} {generator} with {value}"),
+                    format!(
+                        "{kind:?} {generator}{}{}",
+                        value.map_or_else(String::new, |value| format!(" with {value}")),
+                        if *builtin { " builtin" } else { "" },
                     )
                 );
             /// Drain a synchronous generator into a fresh list (`[...gen]`,
@@ -223,7 +224,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(!*builtin)
                 call("@generator_collect".to_owned())
-                => (format!("generator_collect {generator}"));
+                => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
             /// Take up to `count` values from a synchronous generator into a
             /// fresh list, then close it (`IteratorClose`, its `return()`):
             /// array destructuring without a rest element (`const [a, b] =
@@ -240,7 +241,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(!*builtin)
                 call("@generator_take".to_owned())
-                => (format!("generator_take {generator} {count}"));
+                => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
             /// A hand-written iterator object as the generator carrier
             /// (`SmeltGenerator::from_protocol`): each resume command calls the
             /// iterator's own protocol method, so `next(v)`, `return(v)` and
