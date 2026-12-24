@@ -250,6 +250,10 @@ fn generic_literal_types() -> TestResult {
     ensure(
         program.contains(": HasLen = longest(") && program.contains(": HasLen = longest_of("),
         "a literal that is its bound is built as the bound",
+    )?;
+    ensure(
+        program.matches("Record<f64> = zip(").count() == 3,
+        "the answer holds the type its literal arguments fix",
     )
 }
 

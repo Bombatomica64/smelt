@@ -40,3 +40,11 @@ wide[1].test = (value) => `w${value}`;
 console.log(narrow.value, narrow.test?.(5));
 delete narrow.test;
 console.log(wide[0].test === undefined, wide[0] === wide[1]);
+
+interface Cell<T> { value: T; }
+const cells: Cell<number | string>[] = [];
+const cell: Cell<number> = { value: 1 };
+cells.push(cell);
+cells[0].value = 5;
+cell.value += 1;
+console.log(cell.value, cells[0].value);
