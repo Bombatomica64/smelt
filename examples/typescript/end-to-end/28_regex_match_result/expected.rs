@@ -732,6 +732,30 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// A Smelt `throw` crossing an unwind boundary, keeping its class.
+#[derive(Debug)]
+struct SmeltPanic { class: String, message: String }
+impl ::std::fmt::Display for SmeltPanic { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { write!(formatter, "{}: {}", self.class, self.message) } }
+static SMELT_PANIC_HOOK: ::std::sync::Once = ::std::sync::Once::new();
+thread_local! { static SMELT_PANIC_CATCH_DEPTH: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) }; }
+/// Arm a Smelt `catch` around the call about to unwind into it.
+#[allow(dead_code)]
+fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() + 1)); }
+/// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
+#[allow(dead_code)]
+fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
+/// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
+/// instead, so one test's throw fails that test and not the whole harness.
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+/// Report a Smelt error through the panic channel, keeping its identity.
+fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
+/// Recover the message text a `catch` observes from a caught panic.
+fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
+/// Recover the error class a `catch` observes from a caught panic.
+fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Build the unwind payload for a crate with no erased values.
+fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { SmeltPanic { class: "Error".to_owned(), message: error.to_string() } }
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -826,6 +850,82 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+#[derive(Clone, Debug)]
+pub enum SmeltGeneratorResult<Y, R> { Yielded(Y), Complete(R) }
+#[derive(Debug)]
+pub enum SmeltGeneratorCommand<N, R> { Next(Option<N>), Return(Option<R>), Throw(Box<dyn ::std::error::Error>) }
+type SmeltProtocolCall<Y, R> = ::std::rc::Rc<dyn Fn() -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>>>;
+type SmeltProtocolSend<A, Y, R> = ::std::rc::Rc<dyn Fn(A) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>>>;
+pub struct SmeltGenerator<Y, R, N> {
+    resume: ::std::rc::Rc<::std::cell::RefCell<Box<dyn FnMut(SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>>>>>,
+    completed: ::std::rc::Rc<::std::cell::RefCell<Option<R>>>,
+    started: ::std::rc::Rc<::std::cell::Cell<bool>>,
+    latches: bool,
+    source: Option<::std::rc::Rc<dyn ::std::any::Any>>,
+}
+impl<Y, R, N> Clone for SmeltGenerator<Y, R, N> { fn clone(&self) -> Self { Self { resume: self.resume.clone(), completed: self.completed.clone(), started: self.started.clone(), latches: self.latches, source: self.source.clone() } } }
+impl<Y, R, N> PartialEq for SmeltGenerator<Y, R, N> { fn eq(&self, other: &Self) -> bool { self.identity() == other.identity() } }
+impl<Y, R, N> SmeltGenerator<Y, R, N> {
+    #[allow(dead_code)]
+    fn identity(&self) -> usize { self.source.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.resume).cast::<()>() as usize, |source| ::std::rc::Rc::as_ptr(source).cast::<()>() as usize) }
+}
+impl<Y, R, N> ::std::fmt::Debug for SmeltGenerator<Y, R, N> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltGenerator") } }
+impl<Y, R: Clone + Default, N> SmeltGenerator<Y, R, N> {
+    fn new(resume: impl FnMut(SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(false)), latches: true, source: None } }
+    fn try_resume(&self, command: SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>> {
+        if self.latches {
+            if self.completed.borrow().is_some() { return Ok(SmeltGeneratorResult::Complete(R::default())); }
+            if !self.started.replace(true) {
+                match command {
+                    SmeltGeneratorCommand::Next(_) => {}
+                    SmeltGeneratorCommand::Return(value) => { let value = value.unwrap_or_default(); *self.completed.borrow_mut() = Some(value.clone()); return Ok(SmeltGeneratorResult::Complete(value)); }
+                    SmeltGeneratorCommand::Throw(error) => { *self.completed.borrow_mut() = Some(R::default()); return Err(error); }
+                }
+            }
+        }
+        let result = (self.resume.borrow_mut())(command);
+        match &result {
+            Ok(SmeltGeneratorResult::Complete(value)) => *self.completed.borrow_mut() = Some(value.clone()),
+            Err(_) => *self.completed.borrow_mut() = Some(R::default()),
+            Ok(SmeltGeneratorResult::Yielded(_)) => {}
+        }
+        result
+    }
+    fn resume(&self, command: SmeltGeneratorCommand<N, R>) -> SmeltGeneratorResult<Y, R> { self.try_resume(command).unwrap_or_else(|error| smelt_panic_throw(error)) }
+    #[allow(dead_code)]
+    fn is_started(&self) -> bool { self.started.get() }
+}
+impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, N> {
+    #[allow(dead_code)]
+    fn adapt<Y2: 'static, R2: Clone + Default + 'static, N2: 'static>(&self, sent: impl Fn(N2) -> N + 'static, returned_in: impl Fn(R2) -> R + 'static, yielded: impl Fn(Y) -> Y2 + 'static, returned_out: impl Fn(R) -> R2 + 'static) -> SmeltGenerator<Y2, R2, N2> {
+        let inner = self.clone();
+        let resume = move |command: SmeltGeneratorCommand<N2, R2>| {
+            let command = match command { SmeltGeneratorCommand::Next(value) => SmeltGeneratorCommand::Next(value.map(&sent)), SmeltGeneratorCommand::Return(value) => SmeltGeneratorCommand::Return(value.map(&returned_in)), SmeltGeneratorCommand::Throw(error) => SmeltGeneratorCommand::Throw(error) };
+            inner.try_resume(command).map(|step| match step { SmeltGeneratorResult::Yielded(value) => SmeltGeneratorResult::Yielded(yielded(value)), SmeltGeneratorResult::Complete(value) => SmeltGeneratorResult::Complete(returned_out(value)) })
+        };
+        let identity: ::std::rc::Rc<dyn ::std::any::Any> = match &self.source { Some(source) => source.clone(), None => self.resume.clone() };
+        SmeltGenerator { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source: Some(identity) }
+    }
+}
+fn smelt_live_iterator<Y: 'static>(mut step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, (), ()> {
+    let mut next = Some(0_usize);
+    let resume = move |command| match command {
+        SmeltGeneratorCommand::Next(_) => { let found = next.and_then(&mut step); next = found.as_ref().map(|(position, _)| position.saturating_add(1)); Ok(found.map_or(SmeltGeneratorResult::Complete(()), |(_, value)| SmeltGeneratorResult::Yielded(value))) }
+        SmeltGeneratorCommand::Return(_) => Ok(SmeltGeneratorResult::Complete(())),
+        SmeltGeneratorCommand::Throw(error) => Err(error),
+    };
+    SmeltGenerator { latches: false, ..SmeltGenerator::new(resume) }
+}
+impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
+    #[allow(dead_code)]
+    fn collect_yields(&self) -> Vec<Y> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
+    #[allow(dead_code)]
+    fn try_take_yields(&self, count: usize) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while items.len() < count { match self.try_resume(SmeltGeneratorCommand::Next(None))? { SmeltGeneratorResult::Yielded(value) => items.push(value), SmeltGeneratorResult::Complete(_) => return Ok(items) } } self.try_resume(SmeltGeneratorCommand::Return(None))?; Ok(items) }
+    #[allow(dead_code)]
+    fn take_yields(&self, count: usize) -> Vec<Y> { let mut items = Vec::new(); while items.len() < count && let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
+    #[allow(dead_code)]
+    fn try_collect_yields(&self) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.try_resume(SmeltGeneratorCommand::Next(None))? { items.push(value); } Ok(items) }
+}
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -1126,26 +1226,27 @@ fn main() {
     let mut second: Option<JsString>;
     let mut single: SmeltRegExp;
     let mut found_1: Option<SmeltMatch>;
-    let mut _smelt_tmp_14: usize;
-    let mut _smelt_tmp_15: bool;
-    let mut _smelt_tmp_17: SmeltMatch;
-    let mut _smelt_tmp_32: bool;
-    let mut _smelt_tmp_34: Option<JsString>;
-    let mut _smelt_tmp_37: SmeltMatch;
-    let mut _smelt_tmp_40: Option<JsString>;
-    let mut _smelt_tmp_43: Option<JsString>;
-    let mut _smelt_tmp_47: SmeltMatch;
+    let mut _smelt_tmp_17: bool;
+    let mut _smelt_tmp_18: bool;
+    let mut _smelt_tmp_21: SmeltMatch;
+    let mut _smelt_tmp_37: bool;
+    let mut _smelt_tmp_39: Option<JsString>;
+    let mut _smelt_tmp_42: SmeltMatch;
+    let mut _smelt_tmp_45: Option<JsString>;
+    let mut _smelt_tmp_48: Option<JsString>;
+    let mut _smelt_tmp_52: SmeltMatch;
     let pattern: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<letter>[a-z])(\\d)?"), JsString::from("g"));
-    let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b c3")));
-    let mut _smelt_tmp_13: usize = 0;
+    let _smelt_tmp_14: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b c3")));
+    let matches: SmeltGenerator<SmeltMatch, (), ()> = smelt_live_iterator({ let smelt_source = _smelt_tmp_14.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) });
+    let mut __smelt_generator_step: SmeltGeneratorResult<SmeltMatch, ()> = matches.resume(SmeltGeneratorCommand::Next(None));
     loop {
-    _smelt_tmp_14 = matches.len();
-    _smelt_tmp_15 = _smelt_tmp_13 < _smelt_tmp_14;
-    if !(_smelt_tmp_15) { break; }
-    found = matches.borrow()[_smelt_tmp_13].clone();
+    _smelt_tmp_17 = matches!(__smelt_generator_step, SmeltGeneratorResult::Complete(_));
+    _smelt_tmp_18 = !(_smelt_tmp_17);
+    if !(_smelt_tmp_18) { break; }
+    found = match __smelt_generator_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => SmeltMatch::default() };
     whole = found.clone().group_owned(0.0 as usize);
-    _smelt_tmp_17 = found.clone();
-    letter = _smelt_tmp_17.named_group_owned("letter").clone();
+    _smelt_tmp_21 = found.clone();
+    letter = _smelt_tmp_21.named_group_owned("letter").clone();
     digit = found.clone().group_owned(2.0 as usize);
     let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
@@ -1158,22 +1259,22 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &second { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_13 = _smelt_tmp_13 + 1;
+    __smelt_generator_step = matches.resume(SmeltGeneratorCommand::Next(None));
     }
     single = SmeltRegExp::new(JsString::from("(?<year>\\d{4})-(\\d{2})"), JsString::new());
     found_1 = single.exec(&JsString::from("2024-07"));
-    _smelt_tmp_32 = !(found_1.is_none());
-    if _smelt_tmp_32 {
-    _smelt_tmp_47 = found_1.expect("optional value was absent after narrowing");
-    _smelt_tmp_34 = _smelt_tmp_47.clone().group_owned(0.0 as usize);
-    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_34 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_37 = _smelt_tmp_47.clone();
-    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_37.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_40 = _smelt_tmp_47.clone().group_owned(1.0 as usize);
-    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_43 = _smelt_tmp_47.clone().group_owned(2.0 as usize);
-    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_43 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_47.index()))); };
+    _smelt_tmp_37 = !(found_1.is_none());
+    if _smelt_tmp_37 {
+    _smelt_tmp_52 = found_1.expect("optional value was absent after narrowing");
+    _smelt_tmp_39 = _smelt_tmp_52.clone().group_owned(0.0 as usize);
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    _smelt_tmp_42 = _smelt_tmp_52.clone();
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_42.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    _smelt_tmp_45 = _smelt_tmp_52.clone().group_owned(1.0 as usize);
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_45 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    _smelt_tmp_48 = _smelt_tmp_52.clone().group_owned(2.0 as usize);
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_48 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_52.index()))); };
     }
     return;
 }

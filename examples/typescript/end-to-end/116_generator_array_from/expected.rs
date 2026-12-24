@@ -3464,14 +3464,21 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
     }
 }
 fn smelt_live_iterator<Y: 'static>(mut step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, (), ()> {
-    let mut from = 0_usize;
-    SmeltGenerator::new(move |_command| Ok(step(from).map_or(SmeltGeneratorResult::Complete(()), |(position, value)| { from = position.saturating_add(1); SmeltGeneratorResult::Yielded(value) })))
+    let mut next = Some(0_usize);
+    let resume = move |command| match command {
+        SmeltGeneratorCommand::Next(_) => { let found = next.and_then(&mut step); next = found.as_ref().map(|(position, _)| position.saturating_add(1)); Ok(found.map_or(SmeltGeneratorResult::Complete(()), |(_, value)| SmeltGeneratorResult::Yielded(value))) }
+        SmeltGeneratorCommand::Return(_) => Ok(SmeltGeneratorResult::Complete(())),
+        SmeltGeneratorCommand::Throw(error) => Err(error),
+    };
+    SmeltGenerator { latches: false, ..SmeltGenerator::new(resume) }
 }
 impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     #[allow(dead_code)]
     fn collect_yields(&self) -> Vec<Y> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
     #[allow(dead_code)]
     fn try_take_yields(&self, count: usize) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while items.len() < count { match self.try_resume(SmeltGeneratorCommand::Next(None))? { SmeltGeneratorResult::Yielded(value) => items.push(value), SmeltGeneratorResult::Complete(_) => return Ok(items) } } self.try_resume(SmeltGeneratorCommand::Return(None))?; Ok(items) }
+    #[allow(dead_code)]
+    fn take_yields(&self, count: usize) -> Vec<Y> { let mut items = Vec::new(); while items.len() < count && let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
     #[allow(dead_code)]
     fn try_collect_yields(&self) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.try_resume(SmeltGeneratorCommand::Next(None))? { items.push(value); } Ok(items) }
 }
