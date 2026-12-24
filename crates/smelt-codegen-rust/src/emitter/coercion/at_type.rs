@@ -122,7 +122,8 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(target_base),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
         ) || self.is_erased_class_type(target_base);
-        if source_layers == 2 && target_layers == 0 && !target_erased {
+        let typed_union = self.concrete_union_members(target_base).is_some();
+        if source_layers == 2 && target_layers == 0 && (typed_union || !target_erased) {
             // A read narrowed to the payload is present by construction, as
             // the one-layer narrowing asserts (`expect`). A record may also be
             // a parameter that an unchecked `null` reached: storing it where

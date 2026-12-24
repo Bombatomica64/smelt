@@ -691,6 +691,7 @@ impl FunctionEmitter<'_> {
             // rest (`callback_matches_where_bound`).
             if self.type_mentions_any(*target_ty, own_params)
                 && !self.argument_injects(*target_ty, actual_ty, &bindings)?
+                && !self.enters_generic_union(*target_ty, actual_ty, &bindings)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
                 && !crate::generic_bindings::callback_matches_where_bound(
@@ -1091,15 +1092,22 @@ impl FunctionEmitter<'_> {
     /// of a static method that pins `pinned`.
     pub(super) fn static_method_argument_kind(
         &self,
-        function: &MirFunction,
+        call: StaticCall<'_>,
         index: usize,
         pinned: Option<&CallMonomorphization>,
     ) -> Result<StaticArgumentKind, EmitError> {
-        let Some(param) = function.params.get(index).copied() else {
+        let StaticCall { function, args, .. } = call;
+        let (Some(param), Some(arg)) = (function.params.get(index).copied(), args.get(index))
+        else {
             return Ok(StaticArgumentKind::AsIs);
         };
-        let target_ty =
-            self.own_generic_target(self.function_local_decl(function, param)?.ty, pinned);
+        let declared_ty = self.function_local_decl(function, param)?.ty;
+        if let Some(pin) = pinned
+            && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &pin.bindings)
+        {
+            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+        }
+        let target_ty = self.own_generic_target(declared_ty, pinned);
         Ok(
             if self.member_borrows_callback(function, param, target_ty) {
                 StaticArgumentKind::BorrowedCallback {
@@ -1140,6 +1148,11 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::AsIs);
         };
         let declared_ty = self.function_local_decl(function, param)?.ty;
+        if let Some(call) = pinned
+            && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &call.bindings)
+        {
+            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+        }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         if target_ty != declared_ty
             && !matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
