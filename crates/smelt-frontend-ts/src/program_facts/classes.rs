@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use oxc::ast::ast::{
     Class, ClassElement, Declaration, ExportDefaultDeclarationKind, Expression,
-    MethodDefinitionKind, Program, PropertyDefinition, PropertyDefinitionType, PropertyKey,
-    Statement,
+    MethodDefinitionKind, MethodDefinitionType, Program, PropertyDefinition,
+    PropertyDefinitionType, PropertyKey, Statement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -30,10 +30,35 @@ pub(super) struct ClassFacts {
     /// Every instance member name it declares (fields, methods, accessors,
     /// parameter properties).
     pub(super) members: Vec<String>,
+    /// The instance properties among them, with how each is declared.
+    pub(super) member_forms: Vec<MemberFacts>,
     /// Candidate fields: name and the start of the declaration, in `path`.
     pub(super) candidates: Vec<(String, u32)>,
     /// The source path the class is declared in.
     pub(super) path: String,
+}
+
+/// One instance property a class declares.
+pub(super) struct MemberFacts {
+    /// Its name.
+    pub(super) name: String,
+    /// The start of its declaration.
+    pub(super) start: u32,
+    /// How it is declared.
+    pub(super) form: MemberForm,
+}
+
+/// How a class declares an instance property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MemberForm {
+    /// `x = 1`, or a parameter property.
+    Field,
+    /// `abstract x: number`.
+    AbstractProperty,
+    /// `get x()` or `set x(value)`.
+    Accessor,
+    /// `abstract get x()` or `abstract set x(value)`.
+    AbstractAccessor,
 }
 
 /// The class key the checker gives the declaration named at `span` (a class
@@ -132,6 +157,7 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
         class_key_at(facts, path, span.start, span.end)
     });
     let mut members = Vec::new();
+    let mut member_forms = Vec::new();
     let mut candidates = Vec::new();
     for element in &class.body.body {
         match element {
@@ -142,6 +168,16 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
                 if top_level && qualifies(property, facts, path) {
                     candidates.push((name.clone(), property.span.start));
                 }
+                member_forms.push(MemberFacts {
+                    name: name.clone(),
+                    start: property.span.start,
+                    form: match property.r#type {
+                        PropertyDefinitionType::PropertyDefinition => MemberForm::Field,
+                        PropertyDefinitionType::TSAbstractPropertyDefinition => {
+                            MemberForm::AbstractProperty
+                        }
+                    },
+                });
                 members.push(name);
             }
             ClassElement::MethodDefinition(method) if !method.r#static => {
@@ -150,10 +186,28 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
                         if (param.accessibility.is_some() || param.readonly)
                             && let Some(name) = param.pattern.get_identifier_name()
                         {
+                            member_forms.push(MemberFacts {
+                                name: name.to_string(),
+                                start: param.span.start,
+                                form: MemberForm::Field,
+                            });
                             members.push(name.to_string());
                         }
                     }
                 } else if let Some(name) = property_name(&method.key) {
+                    let is_abstract =
+                        method.r#type == MethodDefinitionType::TSAbstractMethodDefinition;
+                    if method.kind != MethodDefinitionKind::Method {
+                        member_forms.push(MemberFacts {
+                            name: name.clone(),
+                            start: method.span.start,
+                            form: if is_abstract {
+                                MemberForm::AbstractAccessor
+                            } else {
+                                MemberForm::Accessor
+                            },
+                        });
+                    }
                     members.push(name);
                 }
             }
@@ -170,6 +224,7 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
         base_unknown: matches!(base, Some(None)),
         base: base.flatten(),
         members,
+        member_forms,
         candidates,
         path: path.to_owned(),
     }

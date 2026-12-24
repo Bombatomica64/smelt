@@ -86,6 +86,8 @@ pub(super) struct VolatileLocals {
     branches: HashMap<BodyId, HashSet<ExprId>>,
     /// The types whose members are read off an erased value.
     erased: ErasedReceivers,
+    /// The members a getter can answer.
+    getters: Getters,
 }
 
 impl VolatileLocals {
@@ -164,7 +166,13 @@ impl VolatileLocals {
             replaced,
             branches,
             erased,
+            getters: getters.getters,
         }
+    }
+
+    /// The members a getter can answer.
+    pub(super) const fn getters(&self) -> &Getters {
+        &self.getters
     }
 
     /// The types whose members are read off an erased value.

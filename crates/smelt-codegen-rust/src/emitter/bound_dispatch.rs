@@ -130,7 +130,9 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             });
         out.push_str(&format!("impl {} for {type_name} {{\n", planned.trait_name));
         for (member, how) in planned.members.iter().zip(&implementor.members) {
-            let body = member_body(member, how, reference, view_getters.as_ref())?;
+            let accessor =
+                crate::accessor_prelude::is_accessor_field(mir, implementor.name, member.name);
+            let body = member_body(member, how, (reference, accessor), view_getters.as_ref())?;
             out.push_str(&format!(
                 "    {} {{ {body} }}\n",
                 member_signature(mir, context, member)?
@@ -144,22 +146,30 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
 /// The body of one member in one implementor's `impl`.
 ///
 /// `reference` selects the handle representation (`self.0.borrow().x`) over the
-/// by-value struct (`self.x`); `view_getters` the accessors of a view target
+/// by-value struct (`self.x`), and `accessor` says that the field keeps a getter,
+/// which a read runs (`crate::accessor_prelude`); `view_getters` are the accessors
+/// of a view target
 /// (`(*self.0.x())`). A stored function is cloned out of the cell
 /// before it is called, so the call may borrow the instance again.
 fn member_body(
     member: &crate::bound_traits::BoundMember,
     how: &MemberImpl,
-    reference: bool,
+    (reference, accessor): (bool, bool),
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
-        if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
-            format!("(*self.0.{getter}()).clone()")
+        let slot = if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
+            format!("(*self.0.{getter}())")
         } else if reference {
-            format!("self.0.borrow().{name}.clone()")
+            format!("self.0.borrow().{name}")
         } else {
-            format!("self.{name}.clone()")
+            format!("self.{name}")
+        };
+        // The getter runs on a copy of the slot, so it may borrow the instance.
+        if accessor {
+            crate::accessor_prelude::read_shared_expr(&RustExpr::path(slot)).into_string()
+        } else {
+            format!("{slot}.clone()")
         }
     };
     let (args, trait_throws) = match &member.kind {

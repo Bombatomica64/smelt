@@ -945,8 +945,16 @@ impl FunctionEmitter<'_> {
                     }
                     // An accessor erases the value its getter answers now.
                     let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name);
+                    let accessor_read = || {
+                        let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
+                        if self.is_reference_class_type(target) {
+                            crate::accessor_prelude::read_shared_expr(&slot)
+                        } else {
+                            crate::accessor_prelude::read_expr(&slot)
+                        }
+                    };
                     let optional_read = if accessor {
-                        crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())))
+                        accessor_read()
                     } else {
                         field_place(field.name, &field_name)?.cloned_value()
                     };
@@ -973,6 +981,27 @@ impl FunctionEmitter<'_> {
                             field_value = field_value.delimited()
                         ));
                     }
+                    // So does an accessor; a getter answering `undefined` is a
+                    // key the object has.
+                    if accessor
+                        && crate::accessor_prelude::holds_undefined(self.mir, field.ty)
+                        && let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty)
+                    {
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
+                        let read = field_base.postfix(format!(".{field_name}"));
+                        // The getter may write a shared record: its accessor is
+                        // taken out of the cell.
+                        let slot = if self.is_reference_class_type(target) {
+                            read.cloned_value()
+                        } else {
+                            RustExpr::atom(format!("&{}", read.tight()))
+                        };
+                        return Ok(format!(
+                            "{{ let smelt_accessor = {slot}; if smelt_accessor.is_present() {{ smelt_object_entries.push(({source_name:?}.to_owned(), match smelt_accessor.get() {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }} }}",
+                            slot = slot.delimited(),
+                            field_value = field_value.delimited()
+                        ));
+                    }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
                         // A `p: T | null` field holds `null` when its `Option` is
@@ -993,19 +1022,16 @@ impl FunctionEmitter<'_> {
                         self.virtual_method_storage_field_expr(target, target, field.name)?
                     {
                         self.erase_rendered(&value, field.ty)?
+                    } else if accessor {
+                        self.erase_rendered(
+                            &RustExpr::atom(format!("({})", accessor_read().delimited())),
+                            field.ty,
+                        )?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.
                         self.erase_rendered(
                             &field_place(field.name, &field_name)?.cloned_value(),
-                            field.ty,
-                        )?
-                    } else if accessor {
-                        self.erase_rendered(
-                            &RustExpr::atom(format!(
-                                "({})",
-                                crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()))).delimited()
-                            )),
                             field.ty,
                         )?
                     } else {

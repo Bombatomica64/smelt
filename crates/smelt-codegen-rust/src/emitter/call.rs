@@ -377,6 +377,28 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// `call`, a call of `smelt_function`, on the function that the optional
+    /// `callee` (rendered as `callee_text`) holds, `None` when it holds none.
+    ///
+    /// A callee read through a shared cell is taken out first: the function may
+    /// write the object it was read from.
+    pub(super) fn present_callee_call_expr(
+        &self,
+        callee: &Operand,
+        callee_text: &RustExpr,
+        call: &RustExpr,
+    ) -> RustExpr {
+        let run = call.delimited();
+        if self.operand_reads_through_ref_cell(callee) {
+            RustExpr::atom(format!(
+                "{{ let smelt_callee = {callee}; smelt_callee.map(|smelt_function| {run}) }}",
+                callee = callee_text.cloned_value().delimited()
+            ))
+        } else {
+            callee_text.postfix(format!(".clone().map(|smelt_function| {run})"))
+        }
+    }
+
     /// Emits an optional first-class function call as an optional return value.
     pub(super) fn optional_indirect_call_expr_for_dest(
         &self,
@@ -419,10 +441,7 @@ impl FunctionEmitter<'_> {
         };
         let coerced_call =
             self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-        let mapped = callee_text.postfix(format!(
-            ".clone().map(|smelt_function| {coerced_call})",
-            coerced_call = coerced_call.delimited()
-        ));
+        let mapped = self.present_callee_call_expr(callee, &callee_text, &coerced_call);
         if dest_is_optional {
             return Ok(Some(mapped));
         }

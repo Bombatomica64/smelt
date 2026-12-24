@@ -37,6 +37,7 @@ mod inline_object_types;
 mod instance_forms;
 mod instance_printing;
 mod int32_slots;
+mod interface_accessors;
 mod json_records;
 mod keyof_records;
 mod list_identity;
