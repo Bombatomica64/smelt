@@ -70,7 +70,7 @@ impl FunctionEmitter<'_> {
             return false;
         }
         // The rest parameter is an array of the callee's own (`rest_list`).
-        if super::rest_list::rest_list_param(function) == Some(local) {
+        if rest_list::rest_list_param(function) == Some(local) {
             return false;
         }
         if !self
