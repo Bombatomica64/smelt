@@ -116,19 +116,27 @@ fn a_literal_may_be_answered_by_an_empty_object() -> TestResult {
     Ok(())
 }
 
-/// Rule: a generic record at other type arguments than it was made at, which no
-/// converting view reaches (one of its properties is a function over a type
-/// parameter), has its fields converted.
+/// Rule: a generic record at other type arguments than it was made at is the same
+/// object there, also when one of its properties is a function over a type
+/// parameter: the wrapper of its handle is given the function's conversions.
 ///
-/// Behaviour, against Node: the kept record answers as the one it was made
-/// from. Type preservation: the list holds `Matcher`s, not erased values.
+/// Behaviour, against Node: a write through either handle, a replaced function
+/// included, is seen through the other. Type preservation: the lists hold
+/// records, not erased values, and `string | number` stays a union.
 #[test]
-fn a_record_is_kept_at_other_type_arguments() -> TestResult {
+fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
     let program = verified_program("record_at_other_arguments", &[])?;
-    ensure(
-        program.contains("let mut some: Vec<Matcher<"),
-        "the kept records stay typed",
-    )
+    for part in [
+        "SmeltList<Matcher<SmeltUnknown, SmeltUnknown>>",
+        "SmeltList<Slot<SmeltUnion",
+        "smelt_retarget_as(",
+    ] {
+        ensure(
+            program.contains(part),
+            &format!("the kept records stay typed: {part}"),
+        )?;
+    }
+    Ok(())
 }
 
 /// The one place this differs from Node: a read at the property's own type
@@ -139,11 +147,12 @@ fn a_typed_read_of_another_value_throws() -> TestResult {
     let name = "typed_read_of_another_value";
     let (_, project) = build_fixture(name, &[])?;
     let message = "true property 'v' holds a string, which its declared type does not allow";
+    let of_slot = message.replace("'v'", "'held'");
     run_in_zone(
         &project,
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        &format!("s\n{message}\n3 2\n{message}\n4\n"),
+        &format!("s\n{message}\n3 2\n{message}\n4\n{of_slot}\n7 n3\n"),
     )
 }
 

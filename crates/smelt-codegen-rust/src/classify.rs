@@ -1177,8 +1177,8 @@ pub(crate) fn for_each_value_flow(
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
 /// another value: a property of a record literal against the property's
-/// declared type, an element of an array literal against the array's element
-/// type, a store into a field (`holder.part = value`) or a module-level
+/// declared type, an element of an array literal or one put into a list
+/// (`push`, `unshift`, `splice`, `xs[i] = v`) against the list's element type, a store into a field (`holder.part = value`) or a module-level
 /// binding against its declared type.
 ///
 /// Read by `crate::structural_views` only, which pairs record types on both
@@ -1280,6 +1280,32 @@ fn function_value_params(
     }
 }
 
+/// The element type of the list `list` names: a local, or a record's field.
+fn list_element_type(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    list: &Operand,
+) -> Option<smelt_hir::TypeId> {
+    let (Operand::Copy(place) | Operand::Move(place)) = list else {
+        return None;
+    };
+    let holder = match place {
+        Place::Local(local) => declared_local_type(locals, *local)?,
+        Place::Field { base, field } => {
+            let owner = declared_local_type(locals, *base)?;
+            match mir.types.get(strip_optionals(mir, owner)) {
+                Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field)?,
+                _ => return None,
+            }
+        }
+        Place::Index { .. } | Place::Global { .. } => return None,
+    };
+    match mir.types.get(strip_optionals(mir, holder)) {
+        Some(Type::List(element)) => Some(*element),
+        _ => None,
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1347,6 +1373,37 @@ pub(crate) fn for_each_operand_flow(
                         for operand in items {
                             hand(operand, *element, SlotOwner::Body);
                         }
+                    }
+                }
+                // What is put into a list lands in its element type, like an
+                // element written in a literal.
+                Statement::Assign {
+                    value: Rvalue::ListPush { list, item } | Rvalue::ListInsert { list, item, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        hand(item, element, SlotOwner::Body);
+                    }
+                }
+                Statement::Assign {
+                    value:
+                        Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        for item in items.iter().filter(|item| !item.spread) {
+                            hand(&item.value, element, SlotOwner::Body);
+                        }
+                    }
+                }
+                Statement::AssignPlace {
+                    place: Place::Index { base, .. },
+                    value: Rvalue::Use(operand),
+                } => {
+                    if let Some(Type::List(element) | Type::Dict(_, element)) =
+                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        hand(operand, *element, SlotOwner::Body);
                     }
                 }
                 Statement::Assign {

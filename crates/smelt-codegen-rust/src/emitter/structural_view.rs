@@ -513,10 +513,12 @@ impl FunctionEmitter<'_> {
             )?
         };
         let handle = wanted.replacen('<', "::<", 1);
-        if !own_args
-            .iter()
-            .chain(args)
-            .any(|arg| mentions_null(self.mir, *arg))
+        let callables = crate::view_retarget::callable_properties(self.mir, *to);
+        if callables.is_empty()
+            && !own_args
+                .iter()
+                .chain(args)
+                .any(|arg| mentions_null(self.mir, *arg))
         {
             return Ok(Some(RustExpr::atom(format!(
                 "{handle}::smelt_retarget({own})"
@@ -530,11 +532,52 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
         };
+        let conversions = callables
+            .into_iter()
+            .map(|(_, declared)| {
+                self.callable_conversions(declared, *to, (&own_args, args), &scope)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let conversions = if conversions.is_empty() {
+            String::new()
+        } else {
+            format!(", ({},)", conversions.join(", "))
+        };
         Ok(Some(RustExpr::atom(format!(
-            "{handle}::smelt_retarget_as({own}, {}, {})",
+            "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
             codecs(&own_args)?,
             codecs(args)?
         ))))
+    }
+
+    /// The conversions of a function property declared at `declared` by the
+    /// record `record`, from its type at the type arguments `held` to its type
+    /// at `wanted`, and back.
+    fn callable_conversions(
+        &self,
+        declared: TypeId,
+        record: Symbol,
+        (held, wanted): (&[TypeId], &[TypeId]),
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let params = crate::structural_views::record_type_params(self.mir, record);
+        let at = |args: &[TypeId]| {
+            let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+            for (param, arg) in params.iter().zip(args) {
+                bindings.state(*param, *arg);
+            }
+            crate::generic_bindings::substituted_type_id_interning(self.mir, declared, &bindings)
+                .ok_or_else(|| EmitError::new("a function property has no type at its record's"))
+        };
+        let (source, target) = (at(held)?, at(wanted)?);
+        let value = RustExpr::path("smelt_value");
+        Ok(format!(
+            "(|smelt_value| {}, |smelt_value| {})",
+            self.rendered_at_type(&value, source, target, scope)?
+                .delimited(),
+            self.rendered_at_type(&value, target, source, scope)?
+                .delimited()
+        ))
     }
 
     /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless

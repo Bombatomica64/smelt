@@ -25,6 +25,11 @@
 //! Types: the object keeps the type of its properties; only the accesses through
 //! the wrapper convert. Lifetime: the wrapper owns its source and nothing owns
 //! the wrapper but its handles, so it makes no new cycle.
+//!
+//! A property that is a function over a type parameter (`hit(x: T): boolean`)
+//! has no conversion generic code could write: its parameters and result are
+//! converted by their types. The place that makes the wrapper knows both, and
+//! hands it the two conversions of the function type ([`callable_properties`]).
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the wrapper is planned with the views and emitted with the record storage"
@@ -53,10 +58,12 @@ enum Access {
     Param,
     /// An optional type parameter, with the value that is its absence.
     OptionalParam(Absence),
+    /// A function over a type parameter, or an optional one.
+    Callable,
 }
 
 /// The [`Access`] of a property declared at `ty`, `None` when a wrapper has
-/// none: a container or a callable over the parameter would be a converted copy.
+/// none: a container over the parameter would be a converted copy.
 fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
     if !visit_type_params(mir, ty, &mut |_| true) {
         return Some(Access::Kept);
@@ -66,6 +73,12 @@ fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
         Some(Type::TypeParam { .. }) => Some(Access::Param),
         Some(Type::Optional(inner, absence)) if is_param(*inner) => {
             Some(Access::OptionalParam(*absence))
+        }
+        Some(Type::Function(_)) => Some(Access::Callable),
+        Some(Type::Optional(inner, _))
+            if matches!(mir.types.get(*inner), Some(Type::Function(_))) =>
+        {
+            Some(Access::Callable)
         }
         _ => None,
     }
@@ -93,8 +106,33 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
         .collect()
 }
 
+/// The properties of `target` whose conversions a wrapper is handed where it
+/// is made, each with its declared type, without the option a kept key stands
+/// for (`crate::presence_storage`), in the order of the record's properties.
+pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeId)> {
+    structural_views::is_viewable_shape(mir, target)
+        .map(|shape| crate::classes::effective_interface_fields(mir, shape))
+        .into_iter()
+        .flatten()
+        .filter(|field| access(mir, field.ty) == Some(Access::Callable))
+        .map(|field| {
+            let held = match mir.types.get(field.ty) {
+                Some(Type::Optional(inner, _))
+                    if presence_storage::is_presence_field(mir, target, field.name) =>
+                {
+                    *inner
+                }
+                _ => field.ty,
+            };
+            (field.name, held)
+        })
+        .collect()
+}
+
 /// Leave in `targets` only those whose further views can be given from a
-/// wrapper: each is `targets`' own or names no type parameter.
+/// wrapper: each is `targets`' own, with no function property (whose
+/// conversions a wrapper does not have for another record), or names no type
+/// parameter.
 pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<Symbol>) {
     loop {
         let kept: HashSet<Symbol> = targets
@@ -102,7 +140,7 @@ pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<S
             .copied()
             .filter(|target| {
                 views.targets(*target).iter().all(|further| {
-                    targets.contains(further)
+                    targets.contains(further) && callable_properties(mir, *further).is_empty()
                         || structural_views::record_type_params(mir, *further).is_empty()
                 })
             })
@@ -194,6 +232,7 @@ pub(crate) const DEFAULT_CODEC: &str = "SmeltCodec::default()";
 fn moved_value(value: &str, access: Access, (from, into): (&str, &str)) -> String {
     match access {
         Access::Kept => value.to_owned(),
+        Access::Callable => format!("({into})({value})"),
         Access::Param => format!("({into}.take)(({from}.erase)({value}))"),
         Access::OptionalParam(absence) => {
             format!(
@@ -212,6 +251,7 @@ fn accessor_methods(
     spelling: &Spelling,
     (read, write): (&str, &str),
     leaves: bool,
+    callable: Option<usize>,
 ) -> Option<Vec<String>> {
     let kind = access(mir, field.ty)?;
     let (get, get_mut) = (&names.get, &names.get_mut);
@@ -229,7 +269,15 @@ fn accessor_methods(
             .unwrap_or(field_type)
             .trim_start_matches("Option")
             .trim_matches(['<', '>']);
-        let codecs = Codecs::of(param, &spelling.idents);
+        // A function's one conversion each way takes the place of the pair a
+        // type parameter's value passes through.
+        let codecs = callable.map_or_else(
+            || Codecs::of(param, &spelling.idents),
+            |index| Codecs {
+                own: format!("self.callables.{index}.0"),
+                source: format!("self.callables.{index}.1"),
+            },
+        );
         let moved = |value: &str, between: (&str, &str)| {
             if keyed.is_some() {
                 presence_storage::mapped_text(value, &moved_value("smelt_held", kind, between))
@@ -241,7 +289,7 @@ fn accessor_methods(
             &format!("(*self.source.0.{get}()).clone()"),
             (&codecs.source, &codecs.own),
         );
-        if leaves {
+        if leaves && kind != Access::Callable {
             return Some(stray_methods(
                 mir,
                 field,
@@ -254,7 +302,8 @@ fn accessor_methods(
         (
             format!("SmeltFieldRead::Owned({current})"),
             format!(
-                "SmeltFieldWrite::converted({current}, move |smelt_value| {{ let smelt_stored = {stored}; *self.source.0.{get_mut}() = smelt_stored; }})"
+                "SmeltFieldWrite::converted({current}, move |smelt_value| {{ let smelt_stored = {stored}; *self.source.0.{get_mut}({}) = smelt_stored; }})",
+                if leaves { "smelt_cell" } else { "" }
             ),
         )
     };
@@ -303,7 +352,9 @@ fn stray_methods(
             "match smelt_present {{ {} => None, smelt_other => Some(({codec}.take)(smelt_other)) }}",
             stray_storage::absent_text(absence)
         ),
-        Access::Kept | Access::Param => format!("({codec}.take)(smelt_present)"),
+        Access::Kept | Access::Param | Access::Callable => {
+            format!("({codec}.take)(smelt_present)")
+        }
     };
     let current = format!(
         "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ Some(smelt_stray) => {}, None => {seen} }}",
@@ -314,7 +365,7 @@ fn stray_methods(
             "match {value} {{ Some(smelt_present) => ({codec}.erase)(smelt_present), None => {} }}",
             stray_storage::absent_text(absence)
         ),
-        Access::Kept | Access::Param => {
+        Access::Kept | Access::Param | Access::Callable => {
             format!("({codec}.erase)({value})")
         }
     };
@@ -449,7 +500,18 @@ pub(crate) fn items_text(
     let (params, impl_params) = (both(args, source_args), both(&bounds, &source_bounds));
     let names = structural_views::accessor_names(mir, context, fields);
     let mut methods: Vec<String> = Vec::new();
+    let callables = callable_properties(mir, target);
+    let mut callable_types: Vec<String> = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
+        let callable = callables.iter().position(|(name, _)| *name == field.name);
+        if callable.is_some() {
+            let own = field_type
+                .strip_prefix(presence_storage::PRESENCE_TYPE)
+                .and_then(|held| held.strip_prefix('<')?.strip_suffix('>'))
+                .unwrap_or(field_type);
+            let held = source_side(own, idents);
+            callable_types.push(format!("(fn({held}) -> {own}, fn({own}) -> {held})"));
+        }
         let pair = names.get(&field.name).and_then(|accessors| {
             accessor_methods(
                 mir,
@@ -458,6 +520,7 @@ pub(crate) fn items_text(
                 &spelling,
                 guards(field.name),
                 context.strays().leaves(target, field.name),
+                callable,
             )
         });
         methods.extend(pair.into_iter().flatten());
@@ -477,19 +540,38 @@ pub(crate) fn items_text(
         .collect();
     let (own_codecs, source_codecs) = (codec_types(idents), codec_types(&sources));
     let defaults = format!("({},)", vec![DEFAULT_CODEC; idents.len()].join(", "));
+    // Conversions of function properties are only had where the wrapper is made.
+    let (callable_field, callable_param, callable_init, plain) = if callable_types.is_empty() {
+        (
+            String::new(),
+            String::new(),
+            "",
+            format!(
+                "\x20   /// `source` at these type arguments: itself, the handle it wraps, or a wrapper of it.\n\
+                 \x20   fn smelt_retarget{source_bounds}(source: {name}{source_args}) -> Self {{ Self::smelt_retarget_as(source, {defaults}, {defaults}) }}\n"
+            ),
+        )
+    } else {
+        let types = format!("({},)", callable_types.join(", "));
+        (
+            format!(", callables: {types}"),
+            format!(", callables: {types}"),
+            ", callables",
+            String::new(),
+        )
+    };
     Ok(format!(
         "#[allow(dead_code)]\n\
-         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs} }}\n\
+         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs}{callable_field} }}\n\
          #[allow(non_snake_case)]\n\
          impl{impl_params} {view}{args} for {view}At{params} {{ {method_text} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
          #[allow(dead_code)]\n\
          impl{bounds} {name}{args} {{\n\
          \x20   /// The address of the object behind the handle.\n\
          \x20   fn smelt_identity(&self) -> *const () {{ self.0.smelt_identity() }}\n\
-         \x20   /// `source` at these type arguments: itself, the handle it wraps, or a wrapper of it.\n\
-         \x20   fn smelt_retarget{source_bounds}(source: {name}{source_args}) -> Self {{ Self::smelt_retarget_as(source, {defaults}, {defaults}) }}\n\
-         \x20   /// [`Self::smelt_retarget`] where the types alone do not say how an argument is erased.\n\
-         \x20   fn smelt_retarget_as{source_bounds}(source: {name}{source_args}, source_codecs: {source_codecs}, codecs: {own_codecs}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, codecs, source_codecs }})) }}\n\
+         {plain}\
+         \x20   /// `source` at these type arguments, where the types alone do not say how it is converted.\n\
+         \x20   fn smelt_retarget_as{source_bounds}(source: {name}{source_args}, source_codecs: {source_codecs}, codecs: {own_codecs}{callable_param}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, codecs, source_codecs{callable_init} }})) }}\n\
          }}"
     ))
 }

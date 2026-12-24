@@ -571,7 +571,8 @@ fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mir [TypeId]>
 /// the position of another record type in `slot`: the two types themselves,
 /// or the same position inside matching `Optional`, array, tuple and
 /// dictionary-value types, or a union's arm and the arm it enters
-/// (`crate::union_arm_fit`).
+/// (`crate::union_arm_fit`). A generic record at two sets of type arguments is
+/// paired with itself.
 fn for_each_record_pair(
     mir: &Mir,
     facts: &RecordFacts,
@@ -596,6 +597,14 @@ fn for_each_record_pair(
             if from != to =>
         {
             pair(*from, *to);
+        }
+        // A slot naming a type parameter is bound from the value instead.
+        (Some(Type::Class { name, .. }), Some(Type::Class { args, .. }))
+            if !args.iter().any(|arg| {
+                crate::generic_bindings::visit_type_params(mir, *arg, &mut |_| true)
+            }) =>
+        {
+            pair(*name, *name);
         }
         (Some(Type::List(from)), Some(Type::List(to))) => {
             for_each_record_pair(mir, facts, *from, *to, deeper, pair);
@@ -797,6 +806,16 @@ impl StructuralViews {
                 if !judged.insert((from, to)) {
                     return;
                 }
+                // One record at other type arguments: its handle is wrapped
+                // (`crate::view_retarget`).
+                if from == to {
+                    if crate::view_retarget::wrappable(mir, to)
+                        && let Some(index) = position.get(&to)
+                    {
+                        generic_edges.insert((*index, *index));
+                    }
+                    return;
+                }
                 // A value of a class with subclasses may be an instance of
                 // any of them: each one's cell is viewed as `to` too.
                 let cells = subclasses.descendants(from);
@@ -822,7 +841,10 @@ impl StructuralViews {
         let mut direct_sources: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
         for (from, to) in &edges {
             if let (Some(source), Some(target)) = (name_at(*from), name_at(*to)) {
-                direct_sources.entry(target).or_default().push(source);
+                let sources = direct_sources.entry(target).or_default();
+                if source != target {
+                    sources.push(source);
+                }
             }
         }
         // A class read as an object makes its slot's shape a target too.

@@ -1,1 +1,7 @@
-[ 2, 'ctruefalse' ] c [ 0, 'none' ]
+[ 2, 'atruefalse' ] [ 0, 'none' ]
+c
+a false true
+true false
+2 3 n4
+8 w5
+true true

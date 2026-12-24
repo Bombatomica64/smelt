@@ -874,8 +874,7 @@ pub(crate) fn main__2() -> () {
     let _smelt_tmp_8: SmeltRecord4accbc50f2f669fd;
     let mut _smelt_tmp_10: SmeltRecord4accbc50f2f669fd;
     let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: SmeltRecord4accbc50f2f669fd;
-    let _smelt_tmp_16: SmeltRecord4accbc50f2f669fd;
+    let _smelt_tmp_15: SmeltRecord4accbc50f2f669fd;
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, y: 2.0 })));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(point.clone().0.clone()));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(point.clone().0.clone()));
@@ -888,11 +887,10 @@ pub(crate) fn main__2() -> () {
     _smelt_tmp_10 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_11 = (*_smelt_tmp_10.0.x()).clone() + 2.0;
     (*_smelt_tmp_10.0.x_mut()) = _smelt_tmp_11;
-    _smelt_tmp_12 = { let smelt_global_value = _smelt_tmp_10; SMELT_GLOBAL_LAST_0.set(smelt_global_value.clone()); smelt_global_value };
     let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
     other = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 100.0, y: 0.0 })));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(other.clone().0.clone()));
-    _smelt_tmp_16 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {} {}", smelt_console_number(other.0.borrow().x.clone()), smelt_console_number(point.0.borrow().x.clone()), smelt_console_number((*_smelt_tmp_16.0.x()).clone())); };
+    _smelt_tmp_15 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
+    let _ = { println!("{} {} {}", smelt_console_number(other.0.borrow().x.clone()), smelt_console_number(point.0.borrow().x.clone()), smelt_console_number((*_smelt_tmp_15.0.x()).clone())); };
     return;
 }
