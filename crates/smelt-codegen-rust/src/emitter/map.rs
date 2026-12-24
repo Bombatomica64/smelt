@@ -529,6 +529,11 @@ impl FunctionEmitter<'_> {
         if self.key_ty_is_erased(key_ty) {
             return Ok(true);
         }
+        // A key that may be absent (`Map<Row | undefined, string>`) takes an
+        // absence and a present key, which `value_at_type` puts in the `Option`.
+        if self.is_optional_item_value(key_ty, operand_ty) {
+            return Ok(true);
+        }
         // A function key of another function type (a throwing closure at a
         // non-throwing key type) is adapted by `value_at_type`, and the
         // adapter keeps the function's identity.
@@ -1100,14 +1105,58 @@ impl FunctionEmitter<'_> {
             *target_value,
             &self.render_scope(),
         )?;
-        Ok(Some({
-            let receiver = self.operand_expr(source)?;
-            receiver.postfix(format!(
-                ".iter().map(|(smelt_key, smelt_value)| ({key_text}, {value_text}))",
+        let receiver = self.operand_expr(source)?;
+        if let Some(kept) = self.kept_entry_at(
+            *source_key,
+            *source_value,
+            *target_value,
+            &self.render_scope(),
+        )? {
+            return Ok(Some(receiver.postfix(format!(
+                ".smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {value_text}, Err(smelt_stray) => {kept} }}))",
                 key_text = key_text.delimited(),
-                value_text = value_text.delimited()
-            ))
-        }))
+                value_text = value_text.delimited(),
+                kept = kept.delimited()
+            ))));
+        }
+        Ok(Some(receiver.postfix(format!(
+            ".iter().map(|(smelt_key, smelt_value)| ({key_text}, {value_text}))",
+            key_text = key_text.delimited(),
+            value_text = value_text.delimited()
+        ))))
+    }
+
+    /// The value `smelt_stray`, kept for the property `smelt_key` of a
+    /// dictionary whose value type `source` does not have it
+    /// (`crate::stray_storage`), at the value type `target` it is copied to: a
+    /// type that does not have it either throws.
+    ///
+    /// `None` when no entry of such a dictionary is one: no property of the
+    /// program can hold another type's value, or only a dictionary with text
+    /// keys is a view of the object that holds it.
+    pub(super) fn kept_entry_at(
+        &self,
+        key: TypeId,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.context.demand().has(Need::Strays)
+            || self.mir.types.get(key) != Some(&Type::String)
+            || source == target
+            || matches!(self.mir.types.get(source), Some(Type::Unknown))
+        {
+            return Ok(None);
+        }
+        if matches!(self.mir.types.get(target), Some(Type::Unknown)) {
+            return Ok(Some(RustExpr::path("smelt_stray")));
+        }
+        let taken = self.extract_rendered(&RustExpr::path("smelt_present"), target, scope)?;
+        Ok(Some(RustExpr::atom(crate::stray_storage::carried_text(
+            self.mir,
+            target,
+            &taken.into_string(),
+        ))))
     }
 
     /// One object key (`key`, borrowed) converted from a record keyed by

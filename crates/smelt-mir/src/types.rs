@@ -1027,6 +1027,31 @@ impl Constant {
             _ => None,
         }
     }
+
+    /// The list slot this constant names as an index: `0` for `xs[0]` and for
+    /// `xs[-0]`, which is the same property. `None` for a constant that names no
+    /// slot (`1.5`, `-1`, a string).
+    #[must_use]
+    pub fn list_slot(&self) -> Option<u64> {
+        /// JavaScript's `Number.MAX_SAFE_INTEGER`; no list is longer.
+        const LAST: f64 = 9_007_199_254_740_991.0;
+        if let Self::Int(position) = self {
+            return u64::try_from(*position).ok();
+        }
+        let Self::Float(key) = self else {
+            return None;
+        };
+        if key.fract() != 0.0_f64 || !(0.0_f64..=LAST).contains(key) {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::as_conversions,
+            reason = "a whole number from 0 to 2^53 - 1 converts exactly"
+        )]
+        Some(*key as u64)
+    }
 }
 
 /// Generates [`Rvalue`]: the forms only MIR has, then every operation in the op
@@ -1434,6 +1459,8 @@ pub enum BuiltinFn {
     ConsoleLog {
         /// How this call site's language spells an absent value.
         absent: AbsentSpelling,
+        /// Whether it goes to standard error (`console.error`, `console.warn`).
+        stderr: bool,
     },
     /// Write exact text to stdout.
     ConsoleWrite,

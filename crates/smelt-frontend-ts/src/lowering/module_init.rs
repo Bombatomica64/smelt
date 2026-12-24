@@ -69,6 +69,7 @@ impl ModuleBuilder<'_> {
         self.any_written_bindings = any_written.bindings;
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
+        self.required_members = super::assertion_views::RequiredMembers::collect(program);
         self.function_names = super::function_names::function_names(program);
         if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
             // Each name is renamed on its own, so the order does not matter.
@@ -780,6 +781,8 @@ impl ModuleBuilder<'_> {
                 ExprKind::HttpCreateServer { .. }
                     | ExprKind::HttpCreateFetchServer { .. }
                     | ExprKind::HttpServerOp { .. }
+                    // `stream.write(text, callback)` queues its callback.
+                    | ExprKind::ProcessStream { .. }
             ) {
                 return true;
             }
@@ -826,7 +829,8 @@ impl ModuleBuilder<'_> {
             ),
             ExprKind::HttpCreateServer { .. }
             | ExprKind::HttpCreateFetchServer { .. }
-            | ExprKind::HttpServerOp { .. } => true,
+            | ExprKind::HttpServerOp { .. }
+            | ExprKind::ProcessStream { .. } => true,
             ExprKind::Lambda {
                 body: lambda_body, ..
             } => self.body_schedules_work(*lambda_body, visited),

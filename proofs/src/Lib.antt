@@ -4,6 +4,8 @@ pub mod Calls
 pub mod Cases
 pub mod Closure
 pub mod Complete
+pub mod Cycle
+pub mod Differ
 pub mod Fact
 pub mod Flow
 pub mod Forget

@@ -64,6 +64,20 @@ pub(crate) fn startup_functions(
         .collect()
 }
 
+/// The first statement of a `main` without an event loop: when it returns, a
+/// failed `process.stdout.write` stops the program as in Node. Empty in a
+/// program that has none.
+pub(crate) fn output_check(context: &EmitContext) -> &'static str {
+    if context
+        .demand()
+        .has(crate::runtime_demand::Need::OutputErrors)
+    {
+        "let _output_check = SmeltOutputCheck;\n"
+    } else {
+        ""
+    }
+}
+
 /// The statements calling the start-up bodies of `context` other than
 /// `skip`, for a caller that returns `Result` when `caller_throws`.
 ///

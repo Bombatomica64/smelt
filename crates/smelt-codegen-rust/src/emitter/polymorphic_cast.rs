@@ -345,6 +345,13 @@ impl FunctionEmitter<'_> {
         if self.method_name.is_some() {
             return Ok(String::new());
         }
+        // Every call of a Python `__init__` names its body, unless the source
+        // calls one again on a finished instance.
+        if crate::classes::is_python_initializer(self.mir, self.function)
+            && !self.context.initializes_again(self.mir)
+        {
+            return Ok(String::new());
+        }
         let Some(owner) = self.method_impl_owner() else {
             return Ok(String::new());
         };

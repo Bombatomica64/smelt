@@ -310,7 +310,7 @@ fn main (FuncId(5)) -> None
     %92 = call fn0(3, "", "", move %91) -> bb22
   bb22:
     %17 = [move %89, move %90, move %92]
-    %94 = json_stringify copy %17[0.0]
+    %94 = json_stringify copy %17[0.0]!inb
     %95 = call @console_log(move %94) -> bb23
   bb23:
     %96 = json_stringify copy %17

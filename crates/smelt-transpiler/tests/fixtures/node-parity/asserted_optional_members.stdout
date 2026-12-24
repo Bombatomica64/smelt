@@ -1,0 +1,9 @@
+true false false false number
+false true false true undefined
+false true false true undefined
+false true false true undefined
+false false true true object
+false true false true undefined
+false true false true undefined
+false true false true undefined
+function true

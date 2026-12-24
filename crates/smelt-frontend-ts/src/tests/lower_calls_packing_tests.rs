@@ -510,7 +510,7 @@ function build(ids: number[], position: { before?: number }): Relation[] {
     ensure_signature(
         &ctx,
         "build",
-        "build(ids: List<Float>, position: Dict<String, Optional<Float>>) -> List<Relation>",
+        "build(ids: List<Float>, position: SmeltRecorde3ca72a396af5b0f) -> List<Relation>",
     )?;
     ensure_exprs!(&ctx, ListCallback);
     ensure!(
@@ -2439,7 +2439,7 @@ function outer(value: number): { inner: (next: number) => void } {
     ensure_signature(
         &ctx,
         "outer",
-        "outer(value: Float) -> Dict<String, fn(Float) -> None>",
+        "outer(value: Float) -> SmeltRecord5fe41c7885ef92e2",
     )?;
     ensure_exprs!(&ctx, Closure, DictLit);
     Ok(())
@@ -2502,7 +2502,7 @@ function fakeDate(date: number | Date): { fakeNow: (date: number | Date) => void
     ensure_signature(
         &ctx,
         "fake_date",
-        "fake_date(date: Float | Date) -> Dict<String, fn(Float | Date) -> None>",
+        "fake_date(date: Float | Date) -> SmeltRecord22927dde0ca1f8d1",
     )?;
     ensure_exprs!(&ctx, Closure, OptionalField, PrimitiveCast);
     ensure!(
@@ -2756,7 +2756,7 @@ function first(items: Items): string {
     ensure_signature(
         &ctx,
         "first",
-        "first(items: (Dict<String, String>, Optional<Dict<String, String>>)) -> String",
+        "first(items: (SmeltRecord42330705d724face, Optional<SmeltRecord2ba7cecae86c5a4f>)) -> String",
     )?;
     ensure_exprs!(&ctx, TupleIndex);
     ensure!(crate_has_field(&ctx, "a"), "no read of field `a`");
@@ -2908,7 +2908,7 @@ function alter(removed: ForeignKey[], updated: { object: ForeignKey }[]): void {
     ensure_signature(
         &ctx,
         "alter",
-        "alter(removed: List<ForeignKey>, updated: List<Dict<String, ForeignKey>>) -> None",
+        "alter(removed: List<ForeignKey>, updated: List<SmeltRecord2b05b03066bbb45f>) -> None",
     )?;
     ensure_exprs!(&ctx, Call);
     ensure!(crate_has_field(&ctx, "object"), "no read of field `object`");
@@ -3164,7 +3164,7 @@ export const identifiers = new Identifiers();
     ensure_signature(
         &ctx,
         "get_name_from_tokens",
-        "get_name_from_tokens(this: Identifiers, name_tokens: List<Dict<String, String>>) -> String",
+        "get_name_from_tokens(this: Identifiers, name_tokens: List<SmeltRecord0da80015acc37743>) -> String",
     )?;
     ensure_signature(&ctx, "new", "new() -> Identifiers")?;
     ensure_exprs!(&ctx, StringJoin, ListCallback);
@@ -8473,7 +8473,7 @@ function wire(api: { generateSessionId?: () => string }, manager: Manager) {
     ensure_signature(
         &ctx,
         "wire",
-        "wire(api: Dict<String, Optional<fn() -> String>>, manager: Manager) -> None",
+        "wire(api: SmeltRecord3f49b7c07c12d15c, manager: Manager) -> None",
     )?;
     ensure_signature(
         &ctx,
@@ -8634,7 +8634,7 @@ function run(metas: { componentContext?: { pathToComponent?: string[] } }, name:
         &ctx,
         "run",
         // `metas?.` tests `metas`, so the function accepts an absent one.
-        "run(metas: Optional<Dict<String, Optional<Dict<String, Optional<List<String>>>>>>, name: String) -> List<String>",
+        "run(metas: Optional<SmeltRecordf8c865a528edb5b8>, name: String) -> List<String>",
     )?;
     ensure_exprs!(&ctx, ListConcat, OptionalField, OptionalCoalesce);
     Ok(())
@@ -8658,7 +8658,7 @@ function run({ model }: { model: { attributes: Record<string, string> } }, data:
     ensure_signature(
         &ctx,
         "run",
-        "run(__param0: Dict<String, Dict<String, Dict<String, String>>>, data: List<String>) -> Dict<String, String>",
+        "run(__param0: SmeltRecorde32093201e3c5c00, data: List<String>) -> Dict<String, String>",
     )?;
     ensure_exprs!(&ctx, ListReduce, Index);
     ensure!(crate_has_field(&ctx, "model"), "no read of field `model`");

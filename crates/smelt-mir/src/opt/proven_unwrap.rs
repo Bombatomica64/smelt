@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Pass;
 use super::shared_locals::SharedLocals;
+use crate::flow_graph::{FlowGraph, successors_with_yields};
 use crate::narrowing::{ProvenReads, proven_reads};
 use crate::{
     BasicBlock, BlockId, Body, GlobalProjection, LocalDecl, LocalId, LocalInit, LocalKind, Mir,
@@ -93,10 +94,18 @@ fn plan(mir: &Mir, body: MirBody<'_>, shared: &SharedLocals) -> Vec<Unwrap> {
             if temps.len() < 2 {
                 return None;
             }
-            let dominators = tree.get_or_insert_with(|| Dominators::of(body));
-            let block = dominators.closest(temps.iter().map(|(_, block)| *block), |above| {
-                proven.present_in.contains(&above)
-            })?;
+            let dominators = tree.get_or_insert_with(|| {
+                FlowGraph::with_yields(body.blocks, body.entry.index()).dominators()
+            });
+            let mut above =
+                dominators.closest_common(temps.iter().map(|(_, block)| block.index()))?;
+            let block = loop {
+                let id = body.blocks.get(above)?.id;
+                if proven.present_in.contains(&id) {
+                    break id;
+                }
+                above = dominators.immediate(above)?;
+            };
             let stale = writes(body.view(), optional)
                 .into_iter()
                 .any(|written| reaches_around(body.blocks, written, block, &temps));
@@ -143,135 +152,16 @@ fn reaches_around(
         if reads.iter().any(|(_, block)| *block == id) {
             return true;
         }
-        for next in successors(blocks, id) {
+        for next in blocks
+            .get(id.index())
+            .map_or_default(successors_with_yields)
+        {
             if next != unwrap && seen.insert(next) {
                 pending.push(next);
             }
         }
     }
     false
-}
-
-/// The blocks control can enter from `id`.
-fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
-    let Some(block) = blocks.get(id.index()) else {
-        return Vec::new();
-    };
-    let yields = block
-        .statements
-        .iter()
-        .flat_map(crate::definite_assignment::yield_edges)
-        .map(|(target, _)| target);
-    let ends = block
-        .terminator
-        .iter()
-        .flat_map(crate::Terminator::edges)
-        .map(|edge| edge.target);
-    yields.chain(ends).collect()
-}
-
-/// The immediate dominator of every reachable block.
-pub(super) struct Dominators {
-    /// By block; the entry block has none.
-    immediate: HashMap<BlockId, BlockId>,
-    /// Each reachable block's place in reverse postorder.
-    order: HashMap<BlockId, usize>,
-}
-
-impl Dominators {
-    /// Computes them for `body` (Cooper, Harvey and Kennedy's fixpoint over the
-    /// reverse postorder).
-    pub(super) fn of(body: MirBody<'_>) -> Self {
-        let mut postorder = Vec::new();
-        let mut seen = HashSet::from([body.entry]);
-        let mut stack = vec![(body.entry, successors(body.blocks, body.entry))];
-        while let Some((id, pending)) = stack.last_mut() {
-            if let Some(next) = pending.pop() {
-                if seen.insert(next) {
-                    stack.push((next, successors(body.blocks, next)));
-                }
-            } else {
-                postorder.push(*id);
-                stack.pop();
-            }
-        }
-        postorder.reverse();
-        let order: HashMap<BlockId, usize> = postorder
-            .iter()
-            .enumerate()
-            .map(|(position, id)| (*id, position))
-            .collect();
-        let mut dominators = Self {
-            immediate: HashMap::new(),
-            order,
-        };
-        let mut incoming: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
-        for id in &postorder {
-            for next in successors(body.blocks, *id) {
-                incoming.entry(next).or_default().push(*id);
-            }
-        }
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for id in postorder.iter().filter(|id| **id != body.entry) {
-                let known = incoming
-                    .get(id)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .filter(|from| *from == body.entry || dominators.immediate.contains_key(from))
-                    .reduce(|left, right| dominators.common(left, right));
-                if let Some(found) = known
-                    && dominators.immediate.insert(*id, found) != Some(found)
-                {
-                    changed = true;
-                }
-            }
-        }
-        dominators
-    }
-
-    /// Whether every way into `block` goes through `above`.
-    pub(super) fn dominates(&self, above: BlockId, block: BlockId) -> bool {
-        self.order.contains_key(&block) && self.common(above, block) == above
-    }
-
-    /// The place of `block` in an order that visits each block after those
-    /// dominating it; `None` when nothing reaches it.
-    pub(super) fn position(&self, block: BlockId) -> Option<usize> {
-        self.order.get(&block).copied()
-    }
-
-    /// The closest block dominating both `left` and `right`.
-    fn common(&self, one: BlockId, other: BlockId) -> BlockId {
-        let (mut left, mut right) = (one, other);
-        while left != right {
-            let later = if self.order.get(&left) > self.order.get(&right) {
-                &mut left
-            } else {
-                &mut right
-            };
-            match self.immediate.get(later) {
-                Some(above) => *later = *above,
-                None => return *later,
-            }
-        }
-        left
-    }
-
-    /// The closest block dominating every one of `blocks` that `accepts`.
-    fn closest(
-        &self,
-        blocks: impl Iterator<Item = BlockId>,
-        accepts: impl Fn(BlockId) -> bool,
-    ) -> Option<BlockId> {
-        let mut block = blocks.reduce(|left, right| self.common(left, right))?;
-        while !accepts(block) {
-            block = *self.immediate.get(&block)?;
-        }
-        Some(block)
-    }
 }
 
 /// Performs `unwraps` in one body; true when there were any.

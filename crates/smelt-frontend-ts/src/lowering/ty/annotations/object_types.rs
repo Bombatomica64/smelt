@@ -87,36 +87,6 @@ impl ModuleBuilder<'_> {
         has_reference && has_object_literal_fields
     }
 
-    /// Whether a type literal declares a REQUIRED property whose type is a
-    /// literal or a union of literals (`kind: "a"`, `ok: true`, `level: 1 |
-    /// 2`): the discriminant of a discriminated union arm.
-    pub(in crate::lowering) fn type_literal_has_literal_property(
-        literal: &oxc::ast::ast::TSTypeLiteral<'_>,
-        required_only: bool,
-    ) -> bool {
-        fn is_literal(ty: &TSType<'_>) -> bool {
-            match ty {
-                TSType::TSLiteralType(literal) => !matches!(
-                    literal.literal,
-                    oxc::ast::ast::TSLiteral::TemplateLiteral(_)
-                ),
-                // A union admitting `null`/`undefined` is no discriminant: its
-                // empty value would be stored as `None` (see the caller).
-                TSType::TSUnionType(union) => union.types.iter().all(is_literal),
-                TSType::TSParenthesizedType(inner) => is_literal(&inner.type_annotation),
-                _ => false,
-            }
-        }
-        literal.members.iter().any(|member| {
-            matches!(member, TSSignature::TSPropertySignature(property)
-                if (!required_only || !property.optional) && property
-                    .type_annotation
-                    .as_ref()
-                    .is_some_and(|annotation| is_literal(&annotation.type_annotation)))
-        })
-    }
-
-    /// Convert an inline TypeScript object type into Smelt's record-like dict type.
     /// Whether every member of a type literal names an `Object.prototype`
     /// member, so that every object satisfies it (see `type_literal_to_hir`).
     fn type_literal_is_object_prototype_surface(
@@ -143,10 +113,10 @@ impl ModuleBuilder<'_> {
                     oxc::ast::ast::PropertyKey::StaticIdentifier(identifier) => {
                         std::borrow::Cow::Borrowed(identifier.name.as_str())
                     }
-                    oxc::ast::ast::PropertyKey::StringLiteral(literal)
-                        if !has_lone_surrogate(literal.value) =>
+                    oxc::ast::ast::PropertyKey::StringLiteral(quoted)
+                        if !has_lone_surrogate(quoted.value) =>
                     {
-                        js_str_text(literal.value)
+                        js_str_text(quoted.value)
                     }
                     _ => return false,
                 };
@@ -154,6 +124,7 @@ impl ModuleBuilder<'_> {
             })
     }
 
+    /// An object type written in place as the structural record it declares.
     pub(in crate::lowering) fn type_literal_to_hir(
         &mut self,
         literal: &oxc::ast::ast::TSTypeLiteral<'_>,
@@ -307,6 +278,13 @@ impl ModuleBuilder<'_> {
         if let Some(record_ty) = self.anonymous_method_record_type(literal)? {
             return Ok(record_ty);
         }
+        // Named properties are a struct's fields (see
+        // `decls::anonymous_record`); what is left has a key only the running
+        // program knows, or none at all.
+        let fields = self.type_literal_fields(literal)?;
+        if let Some(record_ty) = self.anonymous_record_literal_type(literal, &fields) {
+            return Ok(record_ty);
+        }
         let mut key_ty = self.ctx.krate.types.intern(Type::String);
         let mut member_tys = Vec::new();
         for member in &literal.members {
@@ -334,7 +312,6 @@ impl ModuleBuilder<'_> {
                 key_ty = self.ctx.krate.types.intern(Type::PropKey);
             }
         }
-        let fields = self.type_literal_fields(literal)?;
         for field in &fields {
             member_tys.push(if field.optional {
                 self.ctx
@@ -377,11 +354,6 @@ impl ModuleBuilder<'_> {
                     value_tys.push(arm);
                 }
             }
-        }
-        // Fields of different types have no common `Dict` value type: the
-        // merged union would retype every field (see `decls::anonymous_record`).
-        if let Some(record_ty) = self.anonymous_record_literal_type(literal, &fields) {
-            return Ok(record_ty);
         }
         // Every member absent (`{ foo: null }`): the value is the absent
         // values themselves, `null`, `undefined` or the optional `null` of

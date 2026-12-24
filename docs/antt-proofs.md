@@ -32,8 +32,8 @@ in it, a negative one included.
 
 ## What is proved
 
-Everything below is about the **model** in `proofs/src`, over exact integers, for any number of
-variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
+Everything below is about the **model** in `proofs/src`. For the bounds prover it is over exact
+integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
 
 | Module | Rust it models | Theorems |
 | --- | --- | --- |
@@ -41,8 +41,9 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Closure` | closure of the table | `walk_sound`: the sum along any path is a true fact. `negative_cycle`: a negative cycle leaves no state. `close_exact`: `close` keeps exactly the same states. `contradiction_sound`: a negative diagonal after `close` leaves no state |
 | `Forget` | the kill of a variable | `forget_sound`: what remains holds whatever the variable becomes. `forget_exact`: after closure, each state of what remains extends to a state of the whole table |
 | `Complete` | (precision) | `nonempty`: a closed table with no negative diagonal has a state. `counterexample`: if the entry for `x`, `y` does not give `x - y <= c`, some state breaks it |
-| `Fact` | guards, length facts | `guard_taken`, `guard_not_taken`: the facts on each edge of `<`, `<=`, `>`, `>=`, `==`, `!=`. `comparison_exact`: they say no less than the comparison, `!=` apart. `nonnegative_fact`: `0 <= len` |
-| `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
+| `Fact` | guards, length facts | `guard_taken`, `guard_not_taken`: the facts on each edge of `<`, `<=`, `>`, `>=`, `==`, `!=`. `comparison_exact`: they say no less than the comparison, `!=` apart (see `Differ`). `nonnegative_fact`: `0 <= len` |
+| `Differ` | `!=` where one side is known not to be larger | `differ_sound`: `a != b` with `a <= b` gives `a <= b - 1`, and nothing without it. `walked_proved`, `walked_unreachable`: what the answers after such steps mean |
+| `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len`. `constant_in_bounds_sound`: the same for a constant index |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
@@ -50,6 +51,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
+| `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -98,6 +100,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - the control-flow graph, and that the facts are asked for at the right place;
+- **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
+  their types, and that an edge called early is only ever made while nothing points to its source
+  (`cycle_collection/late_writes.rs`). A mistake there leaks memory; it never frees a live value;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -147,7 +152,8 @@ Start with nothing known, take in the `facts`, run the steps in `then` (optional
 - `answer`:
   - `"proved"`: the end can be reached, and the fact holds each time;
   - `"unproved"`: the end can be reached in a state where the fact is false. The one exception is a
-    `!=` guard, which gives no fact, so an answer after it only says that the facts do not suffice;
+    `!=` guard, which gives a fact only where one side is known not to be larger, so an answer after it
+    only says that the facts do not suffice;
   - `"unreachable"`: the facts contradict each other on every path.
 
 By the theorems in `Answer`, exactly one answer is right for a case, however it is computed. So a
@@ -161,6 +167,22 @@ Bounds reach the ends of `i64`. A sum that does not fit has to give no fact.
 `{"name", "op", "left", "right", "result"}`, with `op` one of `add`, `sub`, `join`, `widen`, `mul`.
 An interval is `[lo, hi]`, and `null` is no bound on that side. `widen` widens `left` by `right`, and
 has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
+
+### `cycles.json`
+
+```json
+{"name": "field_written_later", "components": [["node", "child"]],
+ "edges": [["node", "child", "late"], ["child", "node", "early"]], "type": "node", "answer": "traced"}
+```
+
+- An edge `[a, b, when]` says that a value of type `a` can own one of type `b`. `"early"` means the
+  reference is only made while nothing points to its `a` yet; `"late"` is every other one.
+- `components` are the strongly connected components, each after the ones it leads to. A type is
+  named in exactly one.
+- `answer` for `type`: `"plain"`, no value of it can be on a cycle; `"traced"`, one may be; or
+  `"malformed"`, the components are not in that order, so they decide nothing. The Rust
+  test takes the components from the case; that the compiler computes the right ones is not checked
+  here, but a wrong order gives `malformed`, and then every type is traced.
 
 ### `calls.json`
 
@@ -243,7 +265,12 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+| an early reference that need not be fresh; one from an object to itself | refused at `ages`, both |
+| `collection` that ignores late edges; one that does not check the order | cases fail, both |
+| a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
+| `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
+| `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
 
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 

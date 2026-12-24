@@ -1,0 +1,16 @@
+made Widget widget:a False
+made Button button:b True
+made Big big c True
+[1, 5, 16]
+[1, 5, 100] True
+8
+setup 2
+setup 3
+2 x y
+AttributeError: 'Late' object has no attribute 'extra'
+ValueError: no setup 3
+log truck BLUE 1
+log vehicle
+8 True 0
+10 Last
+5 Middle

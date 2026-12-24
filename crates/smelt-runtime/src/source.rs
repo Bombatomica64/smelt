@@ -147,6 +147,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/console_inspect.rs"),
     },
     RuntimeModule {
+        name: "console_object",
+        source: include_str!("runtime/console_object.rs"),
+    },
+    RuntimeModule {
         name: "conversions",
         source: include_str!("runtime/conversions.rs"),
     },
@@ -233,6 +237,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "live_container",
         source: include_str!("runtime/live_container.rs"),
+    },
+    RuntimeModule {
+        name: "list_link",
+        source: include_str!("runtime/list_link.rs"),
     },
     RuntimeModule {
         name: "js_set",
