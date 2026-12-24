@@ -160,8 +160,7 @@ run("getter", () => {
   state.step = () => {
     state = new State("b", idle);
   };
-  const shown = state.shown;
-  return shown + state.name;
+  return state.shown + state.name;
 });
 run("called", () => {
   let f = (): string => "none";
@@ -207,8 +206,27 @@ run("getter", () => {
   state.step = () => {
     state = new Shown("b", () => {});
   };
-  const shown = state.shown;
-  return shown + state.name;
+  return state.shown + state.name;
+});
+class Counter {
+  private seen = 0;
+  get count(): number {
+    return this.seen;
+  }
+  get next(): number {
+    this.seen += 1;
+    return this.seen;
+  }
+  inc(): number {
+    this.seen += 1;
+    return this.seen;
+  }
+}
+const pair = (a: number, b: number): string => `${a}/${b}`;
+run("getter operands", () => {
+  const c = new Counter();
+  const first = pair(c.count, c.inc()) + " " + pair(c.next, c.count) + " " + pair(c.count, c.next);
+  return `${first} ${c.count + c.inc() + c.count} ${c.count > 100 && c.next > 0} ${c.count}`;
 });
 const later = async (): Promise<string> => {
   let n = 1;
