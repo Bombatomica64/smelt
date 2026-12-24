@@ -104,16 +104,18 @@ fn parameter_defaults() -> TestResult {
 /// Behaviour, against Node: a record parameter whose body tests that it is
 /// there sees an absent argument, and fails where the test does not reach.
 ///
-/// Type preservation, on the same source: the parameter is an optional record,
-/// not an erased value.
+/// Type preservation, on the same source: the parameter is a record in an option
+/// per absence that reaches it, not an erased value.
 #[test]
 fn presence_tested_records() -> TestResult {
     let program = verified_program("presence_tested_records", &[])?;
-    for name in ["size", "first"] {
+    // `size` is given `null` and `undefined`, `first` only `null`.
+    for (name, param) in [
+        ("size", "Option<Option<SmeltRecord<JsString, f64>>>"),
+        ("first", "Option<SmeltRecord<JsString, f64>>"),
+    ] {
         ensure(
-            program.contains(&format!(
-                "fn {name}(obj: Option<SmeltRecord<JsString, f64>>"
-            )),
+            program.contains(&format!("fn {name}(obj: {param}")),
             format!("`{name}` cannot hold an absent record:\n{program}"),
         )?;
     }
@@ -133,4 +135,29 @@ fn match_array_joins() -> TestResult {
         get.contains("pattern: Option<SmeltList<Option<JsString>>>"),
         format!("the match and the lists do not share a typed list:\n{get}"),
     )
+}
+
+/// Behaviour, against Node: a `typeof` test on a union that may be `null`,
+/// `undefined` or both, in each order with the absence tests, and a ternary
+/// over an optional object and a string or a number.
+///
+/// Type preservation, on the same source: every narrowed read is a field of the
+/// struct.
+#[test]
+fn narrowed_optional_unions() -> TestResult {
+    let program = verified_program("narrowed_optional_unions", &[])?;
+    for name in [
+        "by_kind",
+        "both_absences",
+        "each_kind",
+        "join_both",
+        "unchecked",
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("smelt_get_unknown_field"),
+            format!("a narrowed read is erased:\n{body}"),
+        )?;
+    }
+    Ok(())
 }

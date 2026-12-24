@@ -14,7 +14,7 @@ fn string_repeat_counts() -> TestResult {
     let program = verified_program("string_repeat_counts", &[])?;
     let pad = generated_fn(&program, "pad")?;
     ensure(
-        pad.starts_with("text: JsString, count: f64) -> JsString"),
+        pad.starts_with("(text: JsString, count: f64) -> JsString"),
         format!("`pad` lost its types:\n{pad}"),
     )
 }

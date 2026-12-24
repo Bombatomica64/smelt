@@ -77,7 +77,8 @@ declare_needs! {
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
-    /// The `TypeError` of a member read on an absent value (`PresentValue`).
+    /// The `TypeError` of a member read on an absent value (`PresentValue`), or
+    /// of a record conversion the emitter writes ([`EMITTED_NEEDS`]).
     AbsentRead,
     /// The `TypeError` of a method an erased receiver lacks (`smelt_check_method`).
     MethodCheck,
@@ -250,6 +251,8 @@ declare_needs! {
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
+    /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
+    IntBools,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// Python's format-spec mini-language (`py_format.rs`).
@@ -498,6 +501,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
+    (Need::IntBools, &[Need::PyInt]),
     (Need::PyStrMethods, &[Need::PyException]),
     (
         Need::PyValue,
@@ -860,6 +864,7 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
+    Need::AbsentRead,
     Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,
@@ -963,6 +968,9 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::int_bools::int_holds_bool(mir) {
+            demand.add(Need::IntBools);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);
@@ -1077,7 +1085,7 @@ impl RuntimeDemand {
         // A dict whose key space is neither a JS map's nor a record's renders as
         // `indexmap::IndexMap`: a leaf need, added after the closure.
         if reachable.ids().any(|id| {
-            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if crate::emitter::dict_renders_as_index_map(mir, *key))
+            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if smelt_mir::shared_storage::dict_renders_as_index_map(&mir.types, *key))
         }) || demand.has(Need::PyCollections)
         {
             // The `collections` mappings and `Counter` keep their entries in
@@ -1473,12 +1481,12 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
-                Type::Dict(key, _) if crate::emitter::dict_key_uses_smelt_record(mir, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
                 // of typed keys and values.
-                Type::Dict(key, _) if crate::emitter::dict_key_uses_js_key_map(mir, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_js_key_map(&mir.types, *key) => {
                     self.add(if crate::emitter::js_map_key_is_typed(mir, *key) {
                         Need::JsKeyed
                     } else {

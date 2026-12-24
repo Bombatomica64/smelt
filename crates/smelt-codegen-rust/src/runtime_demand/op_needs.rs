@@ -514,6 +514,8 @@ impl RuntimeDemand {
             }
             // Its receiver is erased, which the receiver's type asks for.
             Rvalue::PropertyWriteCheck { .. } => {}
+            // What keeps the other value is asked for by the stray plan.
+            Rvalue::PropertyReadCheck { .. } => {}
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
@@ -737,6 +739,7 @@ impl RuntimeDemand {
             | Rvalue::ListPop { .. }
             | Rvalue::ListShift { .. }
             | Rvalue::Use(..)
+            | Rvalue::StoreBack(..)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::GeneratorYield { .. }
             | Rvalue::List(..)

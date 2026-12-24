@@ -258,6 +258,7 @@ impl ThisChannelPlan {
     fn rvalue_may_reach_reader(&self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) -> bool {
         match value {
             Rvalue::Use(_)
+            | Rvalue::StoreBack(_)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::List(_)
             | Rvalue::Set(_)

@@ -1057,7 +1057,6 @@ impl<T: Clone + Default + 'static> Chain<T> {
     fn push(&self, next: T) -> Chain<T> {
     let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().history.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = next.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().history = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     self.0.borrow_mut().value = next;
     return self.clone();
     }

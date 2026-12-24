@@ -1148,16 +1148,30 @@ pub(crate) fn generated_fn<'program>(
     program: &'program str,
     name: &str,
 ) -> TestResult<&'program str> {
-    let declaration = format!("fn {name}(");
+    let declaration = format!("fn {name}");
     program
         .match_indices(&declaration)
-        .filter_map(|(at, _)| program.split_at_checked(at))
-        .find(|(before, _)| {
-            let line = before.rsplit('\n').next().unwrap_or(before);
-            !line.starts_with(' ')
+        .filter_map(|(at, _)| {
+            let (before, found) = program.split_at_checked(at)?;
+            Some((before, found.strip_prefix(&declaration)?))
         })
-        .and_then(|(_, found)| found.strip_prefix(&declaration)?.split("\n}\n").next())
+        .find(|(before, rest)| {
+            let line = before.rsplit('\n').next().unwrap_or(before);
+            !line.starts_with(' ') && rest.starts_with(['(', '<'])
+        })
+        .and_then(|(_, rest)| rest.split("\n}\n").next())
         .ok_or_else(|| format!("no `{name}` in the generated program").into())
+}
+
+/// The text of the first generated method `name` that borrows its receiver.
+pub(crate) fn generated_method<'program>(
+    program: &'program str,
+    name: &str,
+) -> TestResult<&'program str> {
+    program
+        .split_once(&format!("    fn {name}(&self"))
+        .and_then(|(_, found)| found.split("\n    }\n").next())
+        .ok_or_else(|| format!("no method `{name}` in the generated program").into())
 }
 
 /// Fails the test when `condition` is false.

@@ -562,7 +562,9 @@ impl ModuleBuilder<'_> {
         // payload itself, and their extra temporary would just hold an erased
         // value. A list method also takes its receiver as it
         // stands, and asks for the arm itself ([`Self::narrowed_receiver`]).
-        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
+        let (inner, _, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
+        if inner != base_ty
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
@@ -662,12 +664,10 @@ impl ModuleBuilder<'_> {
         }) else {
             return receiver;
         };
-        if let Some(Type::Optional(inner, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::local_ty(body, local))
-            .cloned()
+        let local_ty = Self::local_ty(body, local);
+        let (inner, _, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty);
+        if inner != local_ty
             && ty != inner
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(arms)) if arms.contains(&ty))
             && self.union_payload_is_concrete(inner)

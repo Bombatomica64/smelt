@@ -123,7 +123,82 @@ impl ModuleBuilder<'_> {
         }
         self.pending_module_items.push(init_item);
         self.pending_module_items.push(item);
+        self.shared_defaults.push((default.range(), item));
         Ok(item)
+    }
+
+    /// The default values that the definition `stmt` evaluates by running code
+    /// (`def f(x: T = made())`, `= Config()`), in source order.
+    ///
+    /// Each one's global initializes at the first read, which would be the
+    /// first call that leaves the argument out; Python runs it when the module
+    /// reaches the definition, so the module body reads it there. A default
+    /// that runs nothing (`= []`) cannot tell. A definition that ran other code
+    /// while it was specialized has its output replayed as a whole instead, and
+    /// answers none here.
+    fn default_touches(&self, stmt: &Stmt, module: &ModModule) -> Vec<ItemId> {
+        let evaluated = match stmt {
+            Stmt::FunctionDef(function) => function.parameters.range,
+            Stmt::ClassDef(class) => class.range,
+            _ => return Vec::new(),
+        };
+        let mut defaults = self
+            .shared_defaults
+            .iter()
+            .filter(|(range, item)| evaluated.contains_range(*range) && self.initializer_runs_code(*item))
+            .copied()
+            .collect::<Vec<_>>();
+        if self.specialization.is_some() && !self.runs_only_defaults(stmt, module) {
+            return Vec::new();
+        }
+        defaults.sort_by_key(|(range, _)| range.start());
+        defaults.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// Whether the only code the definition `stmt` runs is its default values:
+    /// it has no decorator or hook that a specialization runs, and no other
+    /// statement of a class body computes a value.
+    fn runs_only_defaults(&self, stmt: &Stmt, module: &ModModule) -> bool {
+        let class = match stmt {
+            Stmt::FunctionDef(function) => return function.decorator_list.is_empty(),
+            Stmt::ClassDef(class) => class,
+            _ => return false,
+        };
+        let has_hooks = |candidate: &Stmt| matches!(candidate, Stmt::ClassDef(other) if self.class_requires_specialization(other));
+        let inherits = class.arguments.as_deref().is_some_and(|arguments| !arguments.args.is_empty());
+        if self.class_requires_specialization(class) || (inherits && module.body.iter().any(has_hooks)) {
+            return false;
+        }
+        let is_default = |value: &Expr| Self::default_is_literal(value) || self.shared_defaults.iter().any(|(range, _)| *range == value.range());
+        class.body.iter().all(|member| match member {
+            Stmt::FunctionDef(method) => method.decorator_list.iter().all(|decorator| {
+                matches!(expr_simple_name(&decorator.expression), Some("staticmethod" | "classmethod" | "property"))
+            }),
+            Stmt::AnnAssign(field) => field.value.as_deref().is_none_or(is_default),
+            Stmt::Assign(field) => is_default(&field.value),
+            Stmt::Expr(documentation) => documentation.value.is_string_literal_expr(),
+            Stmt::Pass(_) => true,
+            _ => false,
+        })
+    }
+
+    /// Whether initializing the global `item` calls a function or a method, or
+    /// constructs an instance.
+    fn initializer_runs_code(&self, item: ItemId) -> bool {
+        let Item::MutableGlobal(global) = self.item_ref(item) else {
+            return false;
+        };
+        let smelt_hir::MutableGlobalInit::Initializer(init) = global.init else {
+            return false;
+        };
+        let Item::Function(Function { body: Some(body), .. }) = self.item_ref(init) else {
+            return false;
+        };
+        self.ctx.krate.bodies.get(usize::try_from(body.0).unwrap_or(usize::MAX)).is_some_and(|lowered| {
+            lowered.exprs.iter().any(|expr| {
+                matches!(expr.kind, ExprKind::Call { .. } | ExprKind::ClosureCall { .. } | ExprKind::Method { .. } | ExprKind::New { .. })
+            })
+        })
     }
 
     /// Rebind `name` at the top of the body to the argument, or the default
