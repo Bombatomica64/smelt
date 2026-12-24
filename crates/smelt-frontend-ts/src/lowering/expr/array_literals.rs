@@ -7,7 +7,7 @@ use crate::lowering::{
     ArrayExpressionElement, Body, Expr, ExprKind, Literal, ModuleBuilder, SetProjectionOp,
     SmeltError, Type,
 };
-use oxc::ast::ast::{Expression, SpreadElement, TSType};
+use oxc::ast::ast::{Expression, SpreadElement, TSAsExpression};
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 
@@ -82,16 +82,8 @@ impl ModuleBuilder<'_> {
                 self.conditional_expression(conditional, body, None)
             }
             ArrayExpressionElement::UnaryExpression(unary) => self.unary_expression(unary, body),
-            // An assertion says what a literal is built as, unless it is one to
-            // `any` or `unknown`; any other operand has a type of its own.
             ArrayExpressionElement::TSAsExpression(as_expr)
-                if matches!(
-                    as_expr.type_annotation,
-                    TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_)
-                ) || !matches!(
-                    peel(&as_expr.expression, Wrappers::Casts),
-                    Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
-                ) =>
+                if !self.assertion_types_a_literal(as_expr) =>
             {
                 self.expression(&as_expr.expression, body)
             }
@@ -201,6 +193,23 @@ impl ModuleBuilder<'_> {
                 ))
             }
         }
+    }
+
+    /// Whether `assertion` says what its operand is built as: the operand is a
+    /// literal, and the type asserted has a representation of its own. Any
+    /// other operand has a type already, and an erased type (`any`, `Error`)
+    /// takes the literal as it is.
+    fn assertion_types_a_literal(&mut self, assertion: &TSAsExpression<'_>) -> bool {
+        if !matches!(
+            peel(&assertion.expression, Wrappers::Casts),
+            Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+        ) {
+            return false;
+        }
+        self.ts_type_to_hir(&assertion.type_annotation)
+            .is_ok_and(|asserted| {
+                !matches!(self.ctx.krate.types.get(asserted), Some(Type::Unknown))
+            })
     }
 
     /// Project a UNION hint to the arm an array literal can be lowered at.
