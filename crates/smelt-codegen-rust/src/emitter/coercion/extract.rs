@@ -654,8 +654,6 @@ pub(super) fn erased_to_list_expr(
 /// What linking an erased array to a typed list takes beside the item
 /// conversion (`smelt_typed_array_list`).
 pub(in crate::emitter) struct ErasedArrayLink {
-    /// The element's JavaScript kind, as a `TypeError` names it.
-    pub(in crate::emitter) expected: String,
     /// The erasure of one element, an expression of `smelt_value`.
     pub(in crate::emitter) erase: RustExpr,
 }
@@ -665,8 +663,7 @@ impl ErasedArrayLink {
     /// element, each item converted by `item`, an expression of `smelt_value`.
     pub(in crate::emitter) fn list_expr(&self, array: &str, item: &str) -> String {
         format!(
-            "smelt_typed_array_list({array}, \"{expected}\", move |smelt_value: SmeltUnknown| {{ {item} }}, |smelt_value| {erase})",
-            expected = self.expected.escape_default(),
+            "smelt_typed_array_list({array}, move |smelt_value: SmeltUnknown| {{ {item} }}, |smelt_value| {erase})",
             erase = self.erase.delimited()
         )
     }

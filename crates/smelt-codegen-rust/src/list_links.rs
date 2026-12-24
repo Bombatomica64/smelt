@@ -49,11 +49,11 @@
 //! An array that was erased first (parsed, or written as an `any`) has a
 //! `Vec<SmeltUnknown>` and no typed list. Reading it at `number[]` makes one,
 //! linked to it the other way round, so the two directions are one rule: a
-//! list at another element type is the same array. An array that already
-//! holds a value the element type cannot hold (a string at `number[]`) has no
-//! typed view, since a write through one would replace that value: it is
-//! copied, element by element. [`reads_erased_arrays`] says which programs
-//! read one.
+//! list at another element type is the same array. The array may hold a value
+//! the element type cannot hold (a string at `number[]`). Typed code reads its
+//! conversion, as `o.xs[0] as number` does, and the array keeps the value until
+//! typed code writes that slot. [`elements_read_from_erased`] says which
+//! programs read one.
 //!
 //! # Functions as elements
 //!
@@ -222,7 +222,7 @@ fn elements_read_from_erased(
     });
     crossings
         .elements
-        .retain(|element| emitter.links_element(*element));
+        .retain(|element| !matches!(mir.types.get(*element), Some(Type::Unknown)));
     Ok(crossings.elements)
 }
 
@@ -342,7 +342,10 @@ pub(crate) fn settle(
         functions: HashSet::new(),
     };
     let mut elements = elements_at_erased_slots(mir, context, calls)?;
-    elements.extend(elements_read_from_erased(mir, context)?);
+    let read = elements_read_from_erased(mir, context)?;
+    // Such a list converts its elements in place, whatever they are.
+    settled.links = !read.is_empty();
+    elements.extend(read);
     for element in elements {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);

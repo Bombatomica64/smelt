@@ -58,24 +58,23 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(source_item)
     }
 
-    /// How an erased array is read at the element type `item` as the same
-    /// array (`crate::list_links`, "Erased arrays read at a type"): the program
-    /// carries links and `item` is one a link carries. `None` copies.
+    /// How an erased array is read at the element type `item`, rendered in
+    /// `scope`, as the same array (`crate::list_links`, "Erased arrays read at
+    /// a type"). `None` copies: the program carries no link, or an `item`
+    /// cannot be erased.
     pub(super) fn erased_array_link(
         &self,
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
-        if !self.context.demand().has(Need::ListLinks)
-            || !self.links_element(item)
-            || !self.list_erases_live(item)
-        {
+        if !self.context.demand().has(Need::ListLinks) {
             return Ok(None);
         }
-        Ok(Some(coercion::ErasedArrayLink {
-            expected: self.js_type_name(item),
-            erase: self.list_element_at(item, self.type_id(Type::Unknown)?, scope)?,
-        }))
+        let unknown = self.type_id(Type::Unknown)?;
+        Ok(self
+            .list_element_at(item, unknown, scope)
+            .ok()
+            .map(|erase| coercion::ErasedArrayLink { erase }))
     }
 
     /// The erased-element list `list`, of type `source` in the emitted item's

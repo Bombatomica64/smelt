@@ -1552,11 +1552,17 @@ pub(crate) fn for_each_erased_flow(
                     if declared_local_type(locals, *base).is_some_and(erased)
             )
         };
-        for_each_operand_flow(mir, (locals, blocks), return_ty, true, |operand, slot, _| {
-            if member_of_erased(operand) {
-                flow(None, slot);
-            }
-        });
+        for_each_operand_flow(
+            mir,
+            (locals, blocks),
+            return_ty,
+            true,
+            |operand, slot, _| {
+                if member_of_erased(operand) {
+                    flow(None, slot);
+                }
+            },
+        );
         for statement in blocks.iter().flat_map(|block| &block.statements) {
             if let Statement::Assign {
                 value: Rvalue::UnknownCast { target, .. },
