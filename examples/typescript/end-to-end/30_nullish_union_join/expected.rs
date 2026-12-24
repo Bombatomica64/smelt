@@ -3071,6 +3071,25 @@ fn smelt_unknown_iterator_take(source: SmeltUnknown, limit: usize) -> Vec<SmeltU
 fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
     match receiver {
         SmeltUnknown::Function(function) => {
+            if method == "bind" {
+                return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
+                    let mut args = args.into_iter();
+                    let this_arg = args.next().unwrap_or(SmeltUnknown::Undefined);
+                    let bound_arguments: Vec<SmeltUnknown> = args.collect();
+                    let argument_count: f64 = bound_arguments.iter().map(|_| 1.0).sum();
+                    let target = function.clone();
+                    let bound = SmeltUnknown::Function(::std::rc::Rc::new(move |rest: Vec<SmeltUnknown>| { let mut all = bound_arguments.clone(); all.extend(rest); target(all) }));
+                    let _ = this_arg;
+                    if let SmeltUnknown::Function(callable) = &bound {
+                        let target_identity = smelt_canonical_function_identity(&function);
+                        let length = target_identity.0.length.get().unwrap_or(0.0);
+                        smelt_register_function_length(callable, (length - argument_count).max(0.0));
+                        let name = format!("bound {}", target_identity.0.name.borrow().as_deref().unwrap_or_default());
+                        smelt_register_function_name_once(callable, &name);
+                    }
+                    Ok(bound)
+                }));
+            }
             let method = method.to_owned();
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
@@ -4405,14 +4424,16 @@ pub trait IntoSmeltUnknown {
     fn smelt_integer_key(&self) -> Option<i32> { None }
     #[allow(dead_code)]
     fn smelt_element_erasure(_slot: &mut dyn ::std::any::Any) where Self: Sized + 'static {}
+    fn smelt_is_nullish(&self) -> bool { false }
 }
 
-impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } }
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) } }
 
 impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn smelt_integer_key(&self) -> Option<i32> {
@@ -4463,6 +4484,7 @@ impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Undefined
     }
+    fn smelt_is_nullish(&self) -> bool { true }
 }
 
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> {
@@ -4585,10 +4607,11 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+    fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
 }
 
 impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Vec<T> {
