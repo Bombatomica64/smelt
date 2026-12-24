@@ -318,7 +318,8 @@ impl ModuleBuilder<'_> {
                     span: self.span(elision.span.start, elision.span.end),
                 })
             } else {
-                self.array_element_with_hint(element, body, element_hint)?
+                let item = self.array_element_with_hint(element, body, element_hint)?;
+                self.present_at_slot(item, element_hint, body)
             };
             items.push(item);
         }

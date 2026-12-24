@@ -6763,15 +6763,13 @@ pub(crate) async fn cleanup_after__module_main(work: ::std::rc::Rc<dyn Fn() -> S
         }
     }
     cleaned = JsString::from("yes");
-    'smelt_branch_6_9_5_643: {
     if _smelt_tmp_3 {
-    break 'smelt_branch_6_9_5_643;
-    }
-    _smelt_tmp_7 = JsString::from("resolved, cleaned up: ") + &cleaned;
-    return Ok(_smelt_tmp_7);
-    };
     _smelt_tmp_6 = JsString::from("rejected, cleaned up: ") + &cleaned;
     return Ok(_smelt_tmp_6);
+    } else {
+    _smelt_tmp_7 = JsString::from("resolved, cleaned up: ") + &cleaned;
+    return Ok(_smelt_tmp_7);
+    }
 }
 
 pub(crate) async fn failing__module_main() -> Result<(), Box<dyn std::error::Error>> {
@@ -6793,15 +6791,13 @@ pub(crate) fn rethrow_through__module_main(kind: f64) -> JsString {
     let mut smelt_pending_thrown: SmeltUnknown = if _smelt_tmp_4 { SmeltUnknown::String("first".into()) } else { SmeltUnknown::String("second".into()) };
     _smelt_tmp_3 = true;
     ran = ran + 1;
-    'smelt_branch_6_10_5_567: {
     if _smelt_tmp_3 {
-    break 'smelt_branch_6_10_5_567;
-    }
-    return JsString::new();
-    };
     _smelt_tmp_6 = JsString::from("kind ") + &JsString::from(smelt_number_to_string(kind));
     _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(" caught, finally ran ");
     _smelt_tmp_9 = ran as f64;
     _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
     return _smelt_tmp_8;
+    } else {
+    return JsString::new();
+    }
 }

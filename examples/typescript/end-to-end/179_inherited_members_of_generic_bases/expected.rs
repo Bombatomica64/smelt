@@ -973,6 +973,7 @@ impl<T> SmeltList<T> {
     fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     fn len(&self) -> usize { self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.values.borrow().is_empty() }
+    fn store_sorted(&self, mut sorted: Vec<T>) { let mut values = self.borrow_mut(); if values.len() > sorted.len() { sorted.extend(values.drain(sorted.len()..)); } *values = sorted; }
     fn replace_all(&self, values: Vec<T>) { *self.values.borrow_mut() = values; }
 }
 #[allow(dead_code)]
@@ -985,6 +986,9 @@ impl<T: Clone> SmeltList<T> {
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
+    fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ { (0..self.len()).map(|index| (index, self.get_index(index))) }
+    fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ { self.visit_slots().filter_map(|(index, slot)| slot.map(|item| (index, item))) }
+    fn iterate_entries(&self) -> impl Iterator<Item = (usize, T)> + '_ { (0..).map_while(|index| self.get_index(index).map(|item| (index, item))) }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -5890,7 +5894,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &T, _arg0: i64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -5940,7 +5944,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<T>, _arg0: i64, _arg1: &SmeltList<SmeltList<T>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
@@ -6001,7 +6005,7 @@ impl Leaf {
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: i64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
@@ -6056,7 +6060,7 @@ impl Nums {
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

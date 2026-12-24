@@ -103,13 +103,13 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9423 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14653 | 471 | 6316 | 29.5% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14638 | 471 | 6313 | 29.5% |
 |  | reads | 399 | 58 | 941 | 67.3% |
 |  | calls | 2328 | 77 | 1044 | 30.3% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14903 | 521 | 6402 | 29.3% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14904 | 521 | 6400 | 29.3% |
 |  | reads | 335 | 33 | 782 | 68.0% |
 |  | calls | 2840 | 65 | 1685 | 36.7% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13652 | 315 | 4013 | 22.3% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13651 | 315 | 4007 | 22.3% |
 |  | reads | 2173 | 115 | 690 | 23.2% |
 |  | calls | 2065 | 19 | 1493 | 41.7% |
 <!-- results:typedness:end -->
@@ -135,9 +135,9 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7788 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2732 | 29224 | 12018 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2382 | 47340 | 12192 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2703 | 32816 | 7462 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2739 | 29313 | 11993 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2389 | 47329 | 12186 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2710 | 32817 | 7454 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -163,7 +163,9 @@ No third-party Python library is gated in CI. In the 2026-12-17 library-probes
 run, none of the six probed Python libraries (returns, result, more-itertools,
 funcy, toolz, cachetools) transpiles. Definition-time metaprogramming
 (metaclasses, decorators, dataclasses) is handled by build-time specialization,
-described in [`docs/metaprogramming.md`](docs/metaprogramming.md). Python and
+described in [`docs/metaprogramming.md`](docs/metaprogramming.md). The places
+where a generated program prints something else than CPython on purpose are
+listed in [`docs/python-differences.md`](docs/python-differences.md). Python and
 TypeScript modules can share one crate, but only for thin cases (a free
 function with primitive types); see
 [`blocker-logs/hono-crud-python-app.md`](blocker-logs/hono-crud-python-app.md)
@@ -290,7 +292,7 @@ scripts/check.sh --ts   # TypeScript-only work: skips the Python stack
 ```
 
 Before a commit, run `cargo fmt --all` and `scripts/check.sh --full` (clippy on
-every target, the source rules, `cargo test`). CI's `ci-gates` job
+every target, the source rules, `cargo test --workspace`). CI's `ci-gates` job
 checks formatting with `cargo fmt --all -- --check`, and fails on any rise in the per-crate clippy
 warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
 in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
@@ -368,29 +370,39 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.95% |
-| Lines | 85.65% |
-| Regions | 79.69% |
-| Branches | 74.99% |
+| Functions | 83.20% |
+| Lines | 85.85% |
+| Regions | 79.94% |
+| Branches | 75.33% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 93.08% | 88.92% | 78.31% |
-| `smelt-frontend-py` | 89.43% | 84.61% | 74.39% |
-| `smelt-frontend-ts` | 93.38% | 87.85% | 76.56% |
-| `smelt-hir` | 89.94% | 84.40% | 75.44% |
-| `smelt-mir` | 93.93% | 93.26% | 80.65% |
+| `smelt-codegen-rust` | 93.18% | 89.08% | 78.57% |
+| `smelt-frontend-py` | 89.81% | 85.03% | 75.11% |
+| `smelt-frontend-ts` | 93.47% | 87.98% | 76.76% |
+| `smelt-hir` | 90.08% | 84.56% | 76.15% |
+| `smelt-mir` | 94.23% | 93.56% | 81.50% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 86.49% | 94.62% | 82.26% |
-| `smelt-runtime` | 37.70% | 45.64% | 46.80% |
-| `smelt-specialize` | 71.88% | 79.64% | 61.77% |
+| `smelt-runtime` | 37.67% | 45.56% | 46.62% |
+| `smelt-specialize` | 71.46% | 79.50% | 61.77% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
-| `smelt-transpiler` | 83.67% | 81.61% | 71.09% |
-| `smelt-ts-model` | 94.87% | 95.88% | 50.00% |
-| `smelt-ts-types` | 88.02% | 92.66% | 87.30% |
+| `smelt-transpiler` | 83.70% | 81.61% | 71.12% |
+| `smelt-ts-model` | 95.45% | 96.34% | 87.50% |
+| `smelt-ts-types` | 89.18% | 93.56% | 89.26% |
 <!-- COVERAGE:END -->
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -9,17 +9,21 @@ use smelt_hir::FileId;
 
 use super::{
     ElementBorrow, ElementLocalVerdict, HazardRoute, ListBorrowFacts, OwnedUse, RangeHazard,
-    SiteVerdict,
+    SiteVerdict, method_walks_that_write,
 };
 use crate::{BodyKey, LocalId, LocalKind, Mir, lower_hir, opt};
 
-/// Lower TypeScript source to optimized MIR.
-fn mir_of(source: &str) -> Result<Mir, String> {
+/// Lower TypeScript source to the MIR the optimizer starts from.
+pub(super) fn lowered(source: &str) -> Result<Mir, String> {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .map_err(|error| format!("HIR lowering failed: {error:?}"))?;
-    let mut mir =
-        lower_hir(&ctx.krate).map_err(|errors| format!("MIR lowering failed: {errors:?}"))?;
+    lower_hir(&ctx.krate).map_err(|errors| format!("MIR lowering failed: {errors:?}"))
+}
+
+/// Lower TypeScript source to optimized MIR.
+fn mir_of(source: &str) -> Result<Mir, String> {
+    let mut mir = lowered(source)?;
     opt::optimize(&mut mir);
     Ok(mir)
 }
@@ -367,4 +371,27 @@ fn a_tuple_element_read_by_component_is_a_view() {
         element_local_of(source, "total", "entry"),
         Ok(ElementLocalVerdict::View)
     );
+}
+
+/// How many loops of `source` need the length their list had at the start.
+fn bounded_walks(source: &str) -> Result<usize, String> {
+    Ok(method_walks_that_write(&lowered(source)?).len())
+}
+
+/// `forEach` needs the starting length only where its body can add elements.
+#[test]
+fn only_a_for_each_that_can_write_its_list_keeps_the_starting_length() {
+    let walk = |body: &str| {
+        bounded_walks(&format!(
+            "export function f(xs: number[]): number {{\n\
+             \x20 const out: number[] = [];\n\
+             \x20 {body}\n\
+             \x20 return out.length;\n\
+             }}\n"
+        ))
+    };
+    assert_eq!(walk("xs.forEach((x) => { xs.push(x); });"), Ok(1));
+    assert_eq!(walk("xs.forEach((x) => { out.push(x); });"), Ok(0));
+    assert_eq!(walk("let n = 0; xs.forEach((x) => { n += x; });"), Ok(0));
+    assert_eq!(walk("for (const x of xs) { xs.push(x); }"), Ok(0));
 }

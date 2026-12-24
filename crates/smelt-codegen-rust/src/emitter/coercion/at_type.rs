@@ -104,6 +104,9 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         use smelt_hir::type_normalize::peel_optional;
+        if let Some(settled) = self.settled_type_argument_layers(value, source, target, scope)? {
+            return Ok(Some(settled));
+        }
         let (source_base, source_undefined, source_null) = peel_optional(&self.mir.types, source);
         let (target_base, target_undefined, target_null) = peel_optional(&self.mir.types, target);
         let layers = |undefined: bool, null: bool| match (undefined, null) {
@@ -122,10 +125,20 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(target_base),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
         ) || self.is_erased_class_type(target_base);
-        if source_layers == 2 && target_layers == 0 && !target_erased {
+        let typed_union = self.concrete_union_members(target_base).is_some();
+        if source_layers == 2 && target_layers == 0 && (typed_union || !target_erased) {
             // A read narrowed to the payload is present by construction, as
-            // the one-layer narrowing asserts (`expect`).
-            let present = value.postfix(".flatten()").postfix(PRESENT_AFTER_NARROWING);
+            // the one-layer narrowing asserts (`expect`). A record may also be
+            // a parameter that an unchecked `null` reached: storing it where
+            // only a record fits is a use of it.
+            let present = if matches!(
+                self.mir.types.get(source_base),
+                Some(Type::Class { .. } | Type::Dict(..))
+            ) {
+                self.present_record(value)
+            } else {
+                value.postfix(".flatten()").postfix(PRESENT_AFTER_NARROWING)
+            };
             if source_base == target {
                 return Ok(Some(present));
             }
@@ -196,6 +209,57 @@ impl FunctionEmitter<'_> {
                 mapped = mapped.delimited()
             ))
         }))
+    }
+
+    /// Convert the optional a generic function answered at a type argument that
+    /// is itself optional: `T | null` at `T = number | undefined`.
+    ///
+    /// The callee's `Option<T>` is then `Option<Option<f64>>` with `null`
+    /// outside, where a value of the written type has `undefined` outside
+    /// (`docs/null-and-undefined.md`). Each layer's `None` becomes what `target`
+    /// holds for that absent value. Two layers of one absent value are one
+    /// value: `T | null` at `T = number | null` has a single `null`.
+    ///
+    /// `None` when `source` has the layers its own type is written with.
+    fn settled_type_argument_layers(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        use smelt_hir::Absence;
+        if source == target {
+            return Ok(None);
+        }
+        let mut layers = Vec::new();
+        let mut base = source;
+        while let Some(&Type::Optional(inner, absence)) = self.mir.types.get(base) {
+            layers.push((base, absence));
+            base = inner;
+        }
+        let [(_, outer), (inner, second), ..] = *layers.as_slice() else {
+            return Ok(None);
+        };
+        if (outer, second, layers.len()) == (Absence::Undefined, Absence::Null, 2) {
+            return Ok(None);
+        }
+        if outer == second {
+            let flat = value.postfix(".flatten()");
+            return if inner == target {
+                Ok(Some(flat))
+            } else {
+                self.rendered_at_type(&flat, inner, target, scope).map(Some)
+            };
+        }
+        let absent = self.absent_value_at(target, outer)?;
+        let held = self.rendered_at_type(&RustExpr::path("smelt_value"), inner, target, scope)?;
+        Ok(Some(RustExpr::atom(format!(
+            "match {} {{ None => {}, Some(smelt_value) => {} }}",
+            value.delimited(),
+            absent.delimited(),
+            held.delimited()
+        ))))
     }
 
     /// Convert an optional `value` whose absent value, or the one its erased
@@ -288,7 +352,19 @@ impl FunctionEmitter<'_> {
             }
             return self.optional_value_map_expr(&value_text, *source_inner, *target_inner, scope);
         }
-        if matches!(self.mir.types.get(target), Some(Type::Optional(..)))
+        // A union asserted to be one of its arms (`raw as string`) fills the
+        // slot with that arm.
+        if let Some(projected) = self.optional_union_cast_expr(
+            &self.operand_expr(operand)?,
+            self.operand_ty(operand)?,
+            target,
+        )? {
+            return Ok(projected);
+        }
+        // A property that holds an erased value may hold an absence as its tag.
+        // One whose type is the slot's own payload, stored typed, is present.
+        if let Some(Type::Optional(slot, _)) = self.mir.types.get(target)
+            && (self.operand_ty(operand)? != *slot || self.is_carrier_payload(*slot, scope))
             && matches!(
                 operand,
                 Operand::Copy(Place::Field { .. }) | Operand::Move(Place::Field { .. })

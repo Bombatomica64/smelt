@@ -1,0 +1,17 @@
+self [ true, null, undefined ]
+text [ 'is true', 'is null', 'is undefined', 'is false' ]
+plain is true
+plain null is null
+either [ 'false', 'q', 'null' ]
+wider [ 'string bo', 'number 1', 'string z', 'number 0' ]
+record [ 'bo', 'a', 'null' ]
+same [ 'bo', 'q', 'undefined' ]
+used true
+used null TypeError Cannot read properties of null (reading 'kind')
+lazily true
+lazily null TypeError Cannot read properties of null (reading 'kind')
+skipped [ 'string bo 0', 'number 1 1', 'number 2 2' ]
+thrown bo
+thrown absent RangeError ran
+fresh [ 'bo', 'atrue' ]
+chain [ 'stringbo', 'booleantrue', 'number1' ]

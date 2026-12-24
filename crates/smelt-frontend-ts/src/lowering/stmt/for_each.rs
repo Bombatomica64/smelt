@@ -13,60 +13,332 @@ use smelt_hir::{
     Stmt, Type,
 };
 
+/// What a [`ModuleBuilder::for_each_walk`] walks.
+struct ForEachWalk {
+    /// The local holding the collection ([`ModuleBuilder::evaluated_once`]).
+    source: smelt_hir::LocalId,
+    /// Which part of an entry each item is.
+    op: DictProjectionOp,
+    /// The type of an item.
+    item_ty: smelt_hir::TypeId,
+    /// The span of the call.
+    span: smelt_hir::Span,
+    /// The span of the callback's body.
+    body_span: smelt_hir::Span,
+}
+
 impl ModuleBuilder<'_> {
-    /// The key and value types of a KEYED collection, for a `forEach` loop.
-    ///
-    /// `Some` for the collections whose `forEach` callback receives a key as
-    /// its second argument rather than a numeric index: a record, a `Map`, a `Set`, and
-    /// the modeled host collections. One rule, so a host collection's callback
-    /// is typed from its own surface — `FormData`'s entry value is the same
-    /// `string | File` union every other member of that surface answers.
-    fn for_each_keyed_entry_types(
+    /// The loop of a `forEach` over a `Set`, a `Map` or a record: a `for` over
+    /// the collection's live iterator, as `for...of` is. `fill` lowers the call
+    /// into the loop's block, given the local that holds the current item.
+    fn for_each_walk(
         &mut self,
-        iter_ty: smelt_hir::TypeId,
-    ) -> Option<(smelt_hir::TypeId, smelt_hir::TypeId)> {
-        if let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
-            self.ctx.krate.types.get(iter_ty).cloned()
-        {
-            return Some((key_ty, value_ty));
-        }
-        // A `Set` passes the member as both the value and the key.
-        if let Some(Type::Set(item_ty)) = self.ctx.krate.types.get(iter_ty) {
-            return Some((*item_ty, *item_ty));
-        }
-        if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData) {
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            let value_ty = self.form_data_value_type();
-            return Some((string_ty, value_ty));
-        }
-        None
+        walk: &ForEachWalk,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+        fill: impl FnOnce(
+            &mut Self,
+            smelt_hir::LocalId,
+            &mut Body,
+            smelt_hir::BlockId,
+        ) -> Result<(), SmeltError>,
+    ) -> Result<(), SmeltError> {
+        let &ForEachWalk {
+            source,
+            op,
+            item_ty,
+            span,
+            body_span,
+        } = walk;
+        let collection = body.push_expr(Expr {
+            kind: ExprKind::Local(source),
+            ty: Self::local_ty(body, source),
+            span,
+        });
+        let iter = self.collection_iterator(op, collection, span, body);
+        let item_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
+        let item = body.push_local(LocalDecl {
+            name: Some(item_symbol),
+            ty: item_ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(item));
+        let loop_body = body.push_block(body_span);
+        fill(self, item, body, loop_body)?;
+        body.push_stmt_to_block(
+            block,
+            Stmt::For {
+                pat,
+                iter,
+                body: loop_body,
+                walk: smelt_hir::ListWalk::Iterator,
+            },
+        );
+        Ok(())
     }
 
-    /// The `[key, value]` entries a `forEach` over a keyed collection visits.
-    ///
-    /// A `Map`, `Set` or record is walked live, as JavaScript's `forEach` does:
-    /// an entry added during the loop is visited, one deleted before its turn is
-    /// not. A `FormData` answers its own `entries()` list.
-    fn for_each_entries(
+    /// The key type (`None` for a `Set`) and the value type of a collection
+    /// whose `forEach` walks its entries live; `None` for any other receiver.
+    fn walked_entry_types(
+        &self,
+        collection_ty: smelt_hir::TypeId,
+    ) -> Option<(Option<smelt_hir::TypeId>, smelt_hir::TypeId)> {
+        match self.ctx.krate.types.get(collection_ty) {
+            Some(Type::Set(member)) => Some((None, *member)),
+            Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                Some((Some(*key_ty), *value_ty))
+            }
+            _ => None,
+        }
+    }
+
+    /// `collection.forEach(callback)` over a `Set`, a `Map` or a record where
+    /// the callback is a value (`m.forEach(report)`) or the call is an
+    /// expression: the loop of [`Self::collection_for_each`], calling the
+    /// callback with the value, the key and the collection, as many of them as
+    /// it takes. `None` when `collection` is no such collection.
+    pub(in crate::lowering) fn collection_for_each_call(
         &mut self,
-        receiver: smelt_hir::ExprId,
-        iter_ty: smelt_hir::TypeId,
-        entries_ty: smelt_hir::TypeId,
+        callback_argument: &Argument<'_>,
+        collection: smelt_hir::ExprId,
         span: smelt_hir::Span,
         body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData) {
-            return body.push_expr(Expr {
-                kind: ExprKind::FormDataOp {
-                    op: smelt_hir::FormDataOp::Entries,
-                    form: receiver,
-                    args: Vec::new(),
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let collection_ty = Self::expr_ty(body, collection);
+        let Some((map_key_ty, value_ty)) = self.walked_entry_types(collection_ty) else {
+            return Ok(None);
+        };
+        let set = map_key_ty.is_none();
+        let key_ty = map_key_ty.unwrap_or(value_ty);
+        let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let param_tys = [value_ty, key_ty, collection_ty];
+        self.type_rest_from_fixed_arguments(callback_argument, &param_tys);
+        // The receiver is evaluated before the argument, with whatever lowering
+        // the argument has to run first.
+        let outer = body.push_block(span);
+        let source = self.evaluated_once("__smelt_collection", collection, span, body, outer);
+        let callback = self.with_stmt_block(outer, |this| {
+            this.callback_argument_with_return_hint(
+                callback_argument,
+                &param_tys,
+                undefined_ty,
+                "collection forEach callback",
+                body,
+            )
+        })?;
+        let (callback, function) =
+            self.callback_function(callback.expr, &param_tys, undefined_ty, span, body);
+        let callback_ty = Self::expr_ty(body, callback);
+        let callback_local =
+            self.evaluated_once("__for_each_callback", callback, span, body, outer);
+        let keyed = !set && (function.params.len() >= 2 || function.rest.is_some());
+        let (op, item_ty) = if keyed {
+            let entry_ty = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Tuple(vec![key_ty, value_ty]));
+            (DictProjectionOp::Entries, entry_ty)
+        } else {
+            (DictProjectionOp::Values, value_ty)
+        };
+        let walk = ForEachWalk {
+            source,
+            op,
+            item_ty,
+            span,
+            body_span: span,
+        };
+        self.for_each_walk(&walk, body, outer, |this, item_local, arena, inner| {
+            let mut read =
+                |kind: ExprKind, ty: smelt_hir::TypeId| arena.push_expr(Expr { kind, ty, span });
+            let mut part = |index: usize, ty: smelt_hir::TypeId| {
+                let whole = read(ExprKind::Local(item_local), item_ty);
+                if keyed {
+                    read(
+                        ExprKind::TupleIndex {
+                            tuple: whole,
+                            index,
+                        },
+                        ty,
+                    )
+                } else {
+                    whole
+                }
+            };
+            let value = part(1, value_ty);
+            let key = part(0, key_ty);
+            let whole = read(ExprKind::Local(source), collection_ty);
+            let fixed = function.rest.unwrap_or(function.params.len());
+            let mut given = vec![value, key, whole];
+            let extra = given.split_off(fixed.min(given.len()));
+            if let Some(list_ty) = function
+                .rest
+                .and_then(|index| function.params.get(index).copied())
+                && let Some(Type::List(rest_item_ty)) = this.ctx.krate.types.get(list_ty).cloned()
+            {
+                let items = extra
+                    .into_iter()
+                    .map(|argument| read(ExprKind::TypeAssert { value: argument }, rest_item_ty))
+                    .collect();
+                given.push(read(ExprKind::ListLit(items), list_ty));
+            }
+            let callee = read(ExprKind::Local(callback_local), callback_ty);
+            let outcome = read(
+                ExprKind::ClosureCall {
+                    callee,
+                    args: given,
                 },
-                ty: entries_ty,
-                span,
-            });
+                function.return_ty,
+            );
+            arena.push_stmt_to_block(inner, Stmt::Expr(outcome));
+            Ok(())
+        })?;
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::Block(outer),
+            ty: undefined_ty,
+            span,
+        })))
+    }
+
+    /// `callback` as the function it is called as, with its signature. A value of
+    /// another static type (`any`, a union of functions, an optional one) is
+    /// asserted to be a function of the parameters the method passes, which is
+    /// what calling it asserts.
+    fn callback_function(
+        &mut self,
+        callback: smelt_hir::ExprId,
+        param_tys: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::FunctionType) {
+        let (present, known) = self.present_function_value(callback, span, body);
+        if let Some(function) = known {
+            return (present, function);
         }
-        self.collection_iterator(DictProjectionOp::Entries, receiver, span, body)
+        let function = smelt_hir::FunctionType {
+            params: param_tys.to_vec(),
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: true,
+        };
+        let ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(function.clone()));
+        let asserted = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: present },
+            ty,
+            span,
+        });
+        (asserted, function)
+    }
+
+    /// Lower `collection.forEach((value, key, collection) => { ... })` over a
+    /// `Set`, a `Map` or a record as the live walk `for...of` over it is:
+    /// JavaScript visits an entry the callback adds and not one it deletes.
+    ///
+    /// The loop reads only what the callback names: the values when it takes one
+    /// parameter, the entries when it takes the key as well. A `Set` hands its
+    /// member as both, so its entry is the type of a member with no key type.
+    fn collection_for_each(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        collection: smelt_hir::ExprId,
+        (map_key_ty, value_ty): (Option<smelt_hir::TypeId>, smelt_hir::TypeId),
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let span = self.span(call.span.start, call.span.end);
+        let collection_ty = Self::expr_ty(body, collection);
+        let set = map_key_ty.is_none();
+        let key_ty = map_key_ty.unwrap_or(value_ty);
+        let keyed = !set && arrow.params.items.len() >= 2;
+        let (op, item_ty) = if keyed {
+            let entry_ty = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Tuple(vec![key_ty, value_ty]));
+            (DictProjectionOp::Entries, entry_ty)
+        } else {
+            (DictProjectionOp::Values, value_ty)
+        };
+        let source = self.evaluated_once("__smelt_collection", collection, span, body, block);
+        let walk = ForEachWalk {
+            source,
+            op,
+            item_ty,
+            span,
+            body_span: self.arrow_body_span(arrow),
+        };
+        let mut param_names = Vec::new();
+        for param in arrow.params.items.iter().take(3) {
+            Self::binding_pattern_names(&param.pattern, &mut param_names);
+        }
+        let saved_locals = param_names
+            .iter()
+            .map(|name| (name.clone(), self.scope.lookup(name)))
+            .collect::<Vec<_>>();
+        self.for_each_walk(&walk, body, block, |this, item_local, arena, inner| {
+            for (position, param) in arrow.params.items.iter().take(3).enumerate() {
+                let (value, ty) = if position == 2 {
+                    let read = arena.push_expr(Expr {
+                        kind: ExprKind::Local(source),
+                        ty: collection_ty,
+                        span,
+                    });
+                    (read, collection_ty)
+                } else {
+                    let read = arena.push_expr(Expr {
+                        kind: ExprKind::Local(item_local),
+                        ty: item_ty,
+                        span,
+                    });
+                    if keyed {
+                        // Entries are `[key, value]`; the callback takes the
+                        // value first.
+                        let (index, ty) = if position == 0 {
+                            (1_usize, value_ty)
+                        } else {
+                            (0_usize, key_ty)
+                        };
+                        let part = arena.push_expr(Expr {
+                            kind: ExprKind::TupleIndex { tuple: read, index },
+                            ty,
+                            span,
+                        });
+                        (part, ty)
+                    } else {
+                        (read, item_ty)
+                    }
+                };
+                this.binding_declaration(
+                    &param.pattern,
+                    Some(value),
+                    Some(ty),
+                    false,
+                    arena,
+                    inner,
+                )?;
+            }
+            this.for_each_callback_body(arrow, arena, inner)
+        })?;
+        for (name, prior) in saved_locals {
+            if let Some(local) = prior {
+                self.scope.bind(name, local);
+            } else {
+                self.scope.unbind(name.as_str());
+            }
+        }
+        Ok(())
     }
 
     /// Lower side-effecting `array.forEach((item) => { ... })` as a normal loop.
@@ -93,31 +365,31 @@ impl ModuleBuilder<'_> {
             // the closure-body path) handles it instead of failing here.
             return Ok(false);
         };
-        // A parameter default only the closure-body path applies.
-        if arrow
-            .params
-            .items
-            .iter()
-            .any(|param| param.initializer.is_some())
+        // A parameter default and a rest parameter after the item only the
+        // closure-body path applies.
+        if arrow.params.rest.is_some()
+            || arrow
+                .params
+                .items
+                .iter()
+                .any(|param| param.initializer.is_some())
         {
             return Ok(false);
         }
         let mut iter = self.expression(&member.object, body)?;
         let iter_ty = Self::expr_ty(body, iter);
-        // A KEYED collection's `forEach` receives the *key* as its second
-        // argument, not a numeric index: iterate the `[key, value]` entries
-        // list and bind the callback parameters from each entry tuple. Which
-        // collections are keyed comes from
-        // [`Self::for_each_keyed_entry_types`], so a `Map`, a record and a
-        // modeled host collection such as `FormData` share one rule — Hono's
-        // `formData.forEach((value, key) => key.endsWith('[]'))` used to fall
-        // into the ARRAY path below, where the parameters got no type at all
-        // and `key.endsWith` reported "string prefix/suffix methods require
-        // string receiver and argument" for a key the surface has always known
-        // to be a string.
-        if let Some((key_ty, value_ty)) = self.for_each_keyed_entry_types(iter_ty)
+        if let Some(entry) = self.walked_entry_types(iter_ty) {
+            self.collection_for_each(call, arrow, iter, entry, body, block)?;
+            return Ok(true);
+        }
+        // `FormData` is the one keyed collection with no position to read at:
+        // its callback walks the `[key, value]` entries its own `entries()`
+        // answers, and takes the KEY second, not a numeric index.
+        if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData)
             && arrow.params.items.len() >= 2
         {
+            let key_ty = self.ctx.krate.types.intern(Type::String);
+            let value_ty = self.form_data_value_type();
             let span = self.span(call.span.start, call.span.end);
             let entry_ty = self
                 .ctx
@@ -134,23 +406,7 @@ impl ModuleBuilder<'_> {
             // two more `SmeltUnknown` mentions in the generated crate, which
             // is a ratchet regression for a value that did not change).
             let source_local = if arrow.params.items.len() >= 3 {
-                let source_symbol = self.ctx.krate.symbols.intern("__for_each_source");
-                let source_local = body.push_local(LocalDecl {
-                    name: Some(source_symbol),
-                    ty: iter_ty,
-                    mutable: false,
-                    span,
-                });
-                let source_pat = body.push_pattern(Pattern::Binding(source_local));
-                body.push_stmt_to_block(
-                    block,
-                    Stmt::Let {
-                        pat: source_pat,
-                        ty: iter_ty,
-                        value: Some(iter),
-                    },
-                );
-                Some(source_local)
+                Some(self.evaluated_once("__for_each_source", iter, span, body, block))
             } else {
                 None
             };
@@ -161,7 +417,15 @@ impl ModuleBuilder<'_> {
                     span,
                 })
             });
-            let entries = self.for_each_entries(projected, iter_ty, entries_ty, span, body);
+            let entries = body.push_expr(Expr {
+                kind: ExprKind::FormDataOp {
+                    op: smelt_hir::FormDataOp::Entries,
+                    form: projected,
+                    args: Vec::new(),
+                },
+                ty: entries_ty,
+                span,
+            });
             let entry_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
             let entry_local = body.push_local(LocalDecl {
                 name: Some(entry_symbol),
@@ -248,19 +512,13 @@ impl ModuleBuilder<'_> {
                     pat: entry_pat,
                     iter: entries,
                     body: loop_body,
+                    walk: smelt_hir::ListWalk::Method,
                 },
             );
             return Ok(true);
         }
         let item_ty = match self.ctx.krate.types.get(iter_ty).cloned() {
             Some(Type::List(item_ty)) => item_ty,
-            // `set.forEach(value => …)` iterates the set's values in
-            // insertion order, live.
-            Some(Type::Set(item_ty)) => {
-                let span = self.span(member.object.span().start, member.object.span().end);
-                iter = self.collection_iterator(DictProjectionOp::Values, iter, span, body);
-                item_ty
-            }
             // A modeled host collection with one callback parameter iterates
             // its VALUES, the same answer the record arm below gives. Placed
             // before it because a host collection is a `Type::Class`, which no
@@ -279,11 +537,6 @@ impl ModuleBuilder<'_> {
                     ty: list_ty,
                     span: self.span(member.object.span().start, member.object.span().end),
                 });
-                value_ty
-            }
-            Some(Type::Dict(_, value_ty) | Type::JsMap(_, value_ty)) => {
-                let span = self.span(member.object.span().start, member.object.span().end);
-                iter = self.collection_iterator(DictProjectionOp::Values, iter, span, body);
                 value_ty
             }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
@@ -331,6 +584,22 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
+        // The third parameter is the list itself, which the loop then evaluates
+        // once for both.
+        let whole = arrow.params.items.get(2).map(|param| {
+            let span = self.span(member.object.span().start, member.object.span().end);
+            let list_ty = Self::expr_ty(body, iter);
+            let source = self.evaluated_once("__for_each_source", iter, span, body, block);
+            let mut read = || {
+                body.push_expr(Expr {
+                    kind: ExprKind::Local(source),
+                    ty: list_ty,
+                    span,
+                })
+            };
+            iter = read();
+            (param, read(), list_ty)
+        });
         let item_binding = match &item_param.pattern {
             BindingPattern::BindingIdentifier(binding) => Some(binding),
             _ => None,
@@ -457,7 +726,35 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
+        let mut whole_names = Vec::new();
+        if let Some((param, ..)) = whole {
+            Self::binding_pattern_names(&param.pattern, &mut whole_names);
+        }
+        let saved_whole = whole_names
+            .into_iter()
+            .map(|name| {
+                let prior = self.scope.lookup(&name);
+                (name, prior)
+            })
+            .collect::<Vec<_>>();
+        if let Some((param, list, list_ty)) = whole {
+            self.binding_declaration(
+                &param.pattern,
+                Some(list),
+                Some(list_ty),
+                false,
+                body,
+                loop_body,
+            )?;
+        }
         self.for_each_callback_body(arrow, body, loop_body)?;
+        for (name, prior) in saved_whole {
+            if let Some(local) = prior {
+                self.scope.bind(name, local);
+            } else {
+                self.scope.unbind(name.as_str());
+            }
+        }
         if let Some(index_binding) = index_binding {
             if let Some(prior) = saved_index_local {
                 self.scope.bind(index_binding.name.to_string(), prior);
@@ -478,6 +775,7 @@ impl ModuleBuilder<'_> {
                 pat: item_pat,
                 iter,
                 body: loop_body,
+                walk: smelt_hir::ListWalk::Method,
             },
         );
         Ok(true)

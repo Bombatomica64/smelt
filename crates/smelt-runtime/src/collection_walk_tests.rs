@@ -18,7 +18,9 @@ struct Specified {
 impl Specified {
     /// Where the entry of `key` is.
     fn find(&self, key: u16) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.is_some_and(|(held, _)| held == key))
+        self.entries
+            .iter()
+            .position(|entry| entry.is_some_and(|(held, _)| held == key))
     }
     /// `map.set(key, value)`.
     fn insert(&mut self, key: u16, value: usize) {
@@ -67,75 +69,189 @@ fn name(key: u16) -> JsString {
 
 /// The number in a [`name`].
 fn number(name: &JsString) -> u16 {
-    name.to_string().trim_start_matches('k').parse().unwrap_or(u16::MAX)
+    name.to_string()
+        .trim_start_matches('k')
+        .parse()
+        .unwrap_or(u16::MAX)
 }
 
 impl Walked for SmeltJsMap<f64, usize> {
-    fn insert_entry(&mut self, key: u16, value: usize) { self.insert(f64::from(key), value); }
-    fn remove_entry(&mut self, key: u16) { self.remove(&f64::from(key)); }
-    fn clear_entries(&mut self) { self.clear(); }
-    fn held(&self) -> Vec<(u16, usize)> { self.iter().map(|(key, value)| (key as u16, value)).collect() }
-    fn has(&self, key: u16) -> bool { self.contains_key(&f64::from(key)) }
-    fn count(&self) -> usize { self.len() }
-    fn slots(&self) -> usize { self.store.borrow().entries.slot_count() }
-    fn end(&self) -> usize { self.smelt_end() }
-    fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
-    fn read(&self, position: usize) -> Option<(u16, usize)> { self.smelt_entry_at(position).map(|(key, value)| (key as u16, value)) }
+    fn insert_entry(&mut self, key: u16, value: usize) {
+        self.insert(f64::from(key), value);
+    }
+    fn remove_entry(&mut self, key: u16) {
+        self.remove(&f64::from(key));
+    }
+    fn clear_entries(&mut self) {
+        self.clear();
+    }
+    fn held(&self) -> Vec<(u16, usize)> {
+        self.iter()
+            .map(|(key, value)| (key as u16, value))
+            .collect()
+    }
+    fn has(&self, key: u16) -> bool {
+        self.contains_key(&f64::from(key))
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn slots(&self) -> usize {
+        self.store.borrow().entries.slot_count()
+    }
+    fn end(&self) -> usize {
+        self.smelt_end()
+    }
+    fn next(&self, from: usize) -> usize {
+        self.smelt_next_position(from)
+    }
+    fn read(&self, position: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_at(position)
+            .map(|(key, value)| (key as u16, value))
+    }
 }
 
 impl Walked for SmeltJsMap<JsString, usize> {
-    fn insert_entry(&mut self, key: u16, value: usize) { self.insert(name(key), value); }
-    fn remove_entry(&mut self, key: u16) { self.remove(&name(key)); }
-    fn clear_entries(&mut self) { self.clear(); }
-    fn held(&self) -> Vec<(u16, usize)> { self.iter().map(|(key, value)| (number(&key), value)).collect() }
-    fn has(&self, key: u16) -> bool { self.contains_key(&name(key)) }
-    fn count(&self) -> usize { self.len() }
-    fn slots(&self) -> usize { self.store.borrow().entries.slot_count() }
-    fn end(&self) -> usize { self.smelt_end() }
-    fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
-    fn read(&self, position: usize) -> Option<(u16, usize)> { self.smelt_entry_at(position).map(|(key, value)| (number(&key), value)) }
+    fn insert_entry(&mut self, key: u16, value: usize) {
+        self.insert(name(key), value);
+    }
+    fn remove_entry(&mut self, key: u16) {
+        self.remove(&name(key));
+    }
+    fn clear_entries(&mut self) {
+        self.clear();
+    }
+    fn held(&self) -> Vec<(u16, usize)> {
+        self.iter()
+            .map(|(key, value)| (number(&key), value))
+            .collect()
+    }
+    fn has(&self, key: u16) -> bool {
+        self.contains_key(&name(key))
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn slots(&self) -> usize {
+        self.store.borrow().entries.slot_count()
+    }
+    fn end(&self) -> usize {
+        self.smelt_end()
+    }
+    fn next(&self, from: usize) -> usize {
+        self.smelt_next_position(from)
+    }
+    fn read(&self, position: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_at(position)
+            .map(|(key, value)| (number(&key), value))
+    }
 }
 
 impl Walked for SmeltJsSet<f64> {
     const KEEPS_VALUES: bool = false;
-    fn insert_entry(&mut self, key: u16, _value: usize) { self.insert(f64::from(key)); }
-    fn remove_entry(&mut self, key: u16) { self.remove(&f64::from(key)); }
-    fn clear_entries(&mut self) { self.clear(); }
-    fn held(&self) -> Vec<(u16, usize)> { self.iter().map(|key| (key as u16, 0)).collect() }
-    fn has(&self, key: u16) -> bool { self.contains(&f64::from(key)) }
-    fn count(&self) -> usize { self.len() }
-    fn slots(&self) -> usize { self.store.borrow().entries.slot_count() }
-    fn end(&self) -> usize { self.smelt_end() }
-    fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
-    fn read(&self, position: usize) -> Option<(u16, usize)> { self.smelt_member_at(position).map(|key| (key as u16, 0)) }
+    fn insert_entry(&mut self, key: u16, _value: usize) {
+        self.insert(f64::from(key));
+    }
+    fn remove_entry(&mut self, key: u16) {
+        self.remove(&f64::from(key));
+    }
+    fn clear_entries(&mut self) {
+        self.clear();
+    }
+    fn held(&self) -> Vec<(u16, usize)> {
+        self.iter().map(|key| (key as u16, 0)).collect()
+    }
+    fn has(&self, key: u16) -> bool {
+        self.contains(&f64::from(key))
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn slots(&self) -> usize {
+        self.store.borrow().entries.slot_count()
+    }
+    fn end(&self) -> usize {
+        self.smelt_end()
+    }
+    fn next(&self, from: usize) -> usize {
+        self.smelt_next_position(from)
+    }
+    fn read(&self, position: usize) -> Option<(u16, usize)> {
+        self.smelt_member_at(position).map(|key| (key as u16, 0))
+    }
 }
 
 impl Walked for SmeltPrimSet<u16> {
     const KEEPS_VALUES: bool = false;
-    fn insert_entry(&mut self, key: u16, _value: usize) { self.insert(key); }
-    fn remove_entry(&mut self, key: u16) { self.remove(&key); }
-    fn clear_entries(&mut self) { self.clear(); }
-    fn held(&self) -> Vec<(u16, usize)> { self.iter().map(|key| (key, 0)).collect() }
-    fn has(&self, key: u16) -> bool { self.contains(&key) }
-    fn count(&self) -> usize { self.len() }
-    fn slots(&self) -> usize { self.store.borrow().entries.slot_count() }
-    fn end(&self) -> usize { self.smelt_end() }
-    fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
-    fn read(&self, position: usize) -> Option<(u16, usize)> { self.smelt_member_at(position).map(|key| (key, 0)) }
+    fn insert_entry(&mut self, key: u16, _value: usize) {
+        self.insert(key);
+    }
+    fn remove_entry(&mut self, key: u16) {
+        self.remove(&key);
+    }
+    fn clear_entries(&mut self) {
+        self.clear();
+    }
+    fn held(&self) -> Vec<(u16, usize)> {
+        self.iter().map(|key| (key, 0)).collect()
+    }
+    fn has(&self, key: u16) -> bool {
+        self.contains(&key)
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn slots(&self) -> usize {
+        self.store.borrow().entries.slot_count()
+    }
+    fn end(&self) -> usize {
+        self.smelt_end()
+    }
+    fn next(&self, from: usize) -> usize {
+        self.smelt_next_position(from)
+    }
+    fn read(&self, position: usize) -> Option<(u16, usize)> {
+        self.smelt_member_at(position).map(|key| (key, 0))
+    }
 }
 
 impl Walked for SmeltRecord<JsString, usize> {
-    fn insert_entry(&mut self, key: u16, value: usize) { self.insert(name(key), value); }
-    fn remove_entry(&mut self, key: u16) { self.remove(&name(key)); }
+    fn insert_entry(&mut self, key: u16, value: usize) {
+        self.insert(name(key), value);
+    }
+    fn remove_entry(&mut self, key: u16) {
+        self.remove(&name(key));
+    }
     // A record's `clear` starts its positions again, as a Python `dict`'s does.
-    fn clear_entries(&mut self) { for (key, _) in self.iter() { self.remove(&key); } }
-    fn held(&self) -> Vec<(u16, usize)> { self.iter().map(|(key, value)| (number(&key), value)).collect() }
-    fn has(&self, key: u16) -> bool { self.contains_key(&name(key)) }
-    fn count(&self) -> usize { self.len() }
-    fn slots(&self) -> usize { self.store.borrow().entries.slot_count() }
-    fn end(&self) -> usize { self.smelt_end() }
-    fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
-    fn read(&self, position: usize) -> Option<(u16, usize)> { self.smelt_entry_at(position).map(|(key, value)| (number(&key), value)) }
+    fn clear_entries(&mut self) {
+        for (key, _) in self.iter() {
+            self.remove(&key);
+        }
+    }
+    fn held(&self) -> Vec<(u16, usize)> {
+        self.iter()
+            .map(|(key, value)| (number(&key), value))
+            .collect()
+    }
+    fn has(&self, key: u16) -> bool {
+        self.contains_key(&name(key))
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn slots(&self) -> usize {
+        self.store.borrow().entries.slot_count()
+    }
+    fn end(&self) -> usize {
+        self.smelt_end()
+    }
+    fn next(&self, from: usize) -> usize {
+        self.smelt_next_position(from)
+    }
+    fn read(&self, position: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_at(position)
+            .map(|(key, value)| (number(&key), value))
+    }
 }
 
 /// One thing a program does between two steps of its loops.
@@ -190,28 +306,53 @@ fn check<W: Walked>(mut walked: W, actions: &[Action]) -> Result<(), TestCaseErr
         };
         if let Some(key) = removed {
             walked.remove_entry(key);
-            if let Some(place) = specified.find(key) { specified.entries[place] = None; }
+            if let Some(place) = specified.find(key) {
+                specified.entries[place] = None;
+            }
         }
         match *action {
-            Action::Insert(key) => { walked.insert_entry(key, value); specified.insert(key, value); }
-            Action::Clear => { walked.clear_entries(); specified.entries.fill(None); }
+            Action::Insert(key) => {
+                walked.insert_entry(key, value);
+                specified.insert(key, value);
+            }
+            Action::Clear => {
+                walked.clear_entries();
+                specified.entries.fill(None);
+            }
             Action::Begin(index) => loops[index] = (0, 0, None),
             Action::Step(index) => {
                 let (place, from, at) = &mut loops[index];
                 let expected = specified.step(place);
                 let position = walked.next(*from);
-                let found = if position < walked.end() { walked.read(position) } else { None };
+                let found = if position < walked.end() {
+                    walked.read(position)
+                } else {
+                    None
+                };
                 prop_assert_eq!(found, expected, "step of loop {} at turn {}", index, turn);
-                if found.is_some() { *from = position + 1; }
+                if found.is_some() {
+                    *from = position + 1;
+                }
                 *at = found.map(|(key, _)| key);
             }
             Action::Remove(_) | Action::RemoveVisited(_) => {}
         }
         let held = specified.held();
         prop_assert_eq!(walked.count(), held.len(), "the size at turn {}", turn);
-        prop_assert!(walked.slots() <= 2 * held.len(), "{} slots for {} entries", walked.slots(), held.len());
+        prop_assert!(
+            walked.slots() <= 2 * held.len(),
+            "{} slots for {} entries",
+            walked.slots(),
+            held.len()
+        );
         if let Action::Insert(key) | Action::Remove(key) = *action {
-            prop_assert_eq!(walked.has(key), specified.find(key).is_some(), "key {} at turn {}", key, turn);
+            prop_assert_eq!(
+                walked.has(key),
+                specified.find(key).is_some(),
+                "key {} at turn {}",
+                key,
+                turn
+            );
         }
         prop_assert_eq!(walked.held(), held, "the entries at turn {}", turn);
     }
@@ -240,22 +381,43 @@ fn a_queue_stays_small() {
     let mut queue: SmeltJsMap<f64, usize> = SmeltJsMap::new();
     for turn in 0..100_000_usize {
         queue.insert(turn as f64, turn);
-        if turn >= 100 { queue.remove(&((turn - 100) as f64)); }
+        if turn >= 100 {
+            queue.remove(&((turn - 100) as f64));
+        }
     }
     let store = queue.store.borrow();
-    let runs = match &store.entries.places { SmeltSlotPlaces::Far(moved) => moved.runs.len(), SmeltSlotPlaces::Near { .. } => 0 };
+    let runs = match &store.entries.places {
+        SmeltSlotPlaces::Far(moved) => moved.runs.len(),
+        SmeltSlotPlaces::Near { .. } => 0,
+    };
     assert_eq!(store.entries.len(), 100, "the queue holds the last hundred");
-    assert!(store.entries.slot_count() <= 200 && runs <= 200, "{} slots, {runs} runs", store.entries.slot_count());
+    assert!(
+        store.entries.slot_count() <= 200 && runs <= 200,
+        "{} slots, {runs} runs",
+        store.entries.slot_count()
+    );
 }
 
 /// `CPython` 3.14's answers at a step of a loop over a `dict` and a `set`.
 #[test]
 fn a_python_walk_raises_when_the_size_changed() {
-    let step = |set, next, len, seen| smelt_py_next_position(set, next, 5, len, 3, seen).map_err(|error| error.to_string());
+    let step = |set, next, len, seen| {
+        smelt_py_next_position(set, next, 5, len, 3, seen).map_err(|error| error.to_string())
+    };
     assert_eq!(step(false, 2, 3, 2), Ok(2), "same size: go on");
     assert_eq!(step(false, 5, 3, 3), Ok(5), "nothing left: stop");
-    assert_eq!(step(false, 4, 3, 3), Err("dictionary keys changed during iteration".to_owned()));
+    assert_eq!(
+        step(false, 4, 3, 3),
+        Err("dictionary keys changed during iteration".to_owned())
+    );
     assert_eq!(step(true, 4, 3, 3), Ok(5), "a set stops after its members");
-    assert_eq!(step(false, 5, 2, 3), Err("dictionary changed size during iteration".to_owned()), "also at the end");
-    assert_eq!(step(true, 2, 4, 2), Err("Set changed size during iteration".to_owned()));
+    assert_eq!(
+        step(false, 5, 2, 3),
+        Err("dictionary changed size during iteration".to_owned()),
+        "also at the end"
+    );
+    assert_eq!(
+        step(true, 2, 4, 2),
+        Err("Set changed size during iteration".to_owned())
+    );
 }

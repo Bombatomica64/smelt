@@ -1,0 +1,55 @@
+//! The loops over a Python `dict` or `set` whose code may write the collection
+//! they walk.
+//!
+//! `CPython` raises at the step after the one that changed the size of the
+//! collection, so lowering checks the size on every step. A loop whose code
+//! writes no collection the walked one could be never fails that check.
+
+use std::collections::HashSet;
+
+use super::{Analysis, Effect, Frame, LocalTarget, Written};
+use crate::{BodyKey, LocalId, Mir};
+
+/// One checked step of a loop over a collection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CollectionStep {
+    /// The body holding the loop.
+    pub(crate) body: BodyKey,
+    /// The collection walked: a local the loop does not assign.
+    pub(crate) collection: LocalId,
+    /// The blocks of the loop, by index.
+    pub(crate) blocks: HashSet<usize>,
+}
+
+/// For each of `steps`, whether the code of its loop may write the collection
+/// walked, or may not be proven to leave it alone.
+pub(crate) fn collection_walks_that_write(mir: &Mir, steps: &[CollectionStep]) -> Vec<bool> {
+    let mut analysis = Analysis::of(mir, Written::Collections);
+    analysis.solve_effects();
+    // Per step, the requirements on the body's callers under which its loop
+    // leaves the collection alone; `None` where nothing rules a write out.
+    let resting: Vec<_> = steps
+        .iter()
+        .map(|step| {
+            let body = analysis.bodies.iter().find(|body| body.key == step.body)?;
+            let mut effect = Effect::default();
+            super::for_each_site(body.blocks, |(block, _), statement, terminator| {
+                if usize::try_from(block).is_ok_and(|index| step.blocks.contains(&index)) {
+                    effect.merge(analysis.site_effect(Frame::root(body), statement, terminator));
+                }
+            });
+            Analysis::interpret(body, &effect, LocalTarget::Local(step.collection)).ok()
+        })
+        .collect();
+    let solved = analysis.solve_requirements(resting.iter().flatten().flatten().copied());
+    resting
+        .into_iter()
+        .map(|requirements| {
+            requirements.is_none_or(|rests_on| {
+                rests_on
+                    .iter()
+                    .any(|requirement| !matches!(solved.get(requirement), Some(Ok(_))))
+            })
+        })
+        .collect()
+}

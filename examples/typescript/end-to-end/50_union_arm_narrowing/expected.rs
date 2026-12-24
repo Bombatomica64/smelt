@@ -6074,7 +6074,7 @@ fn main() {
     let _smelt_tmp_34: f64;
     let _smelt_tmp_38: bool;
     let _smelt_tmp_42: bool;
-    let _smelt_tmp_45: SmeltList<SmeltUnion14>;
+    let _smelt_tmp_45: Vec<SmeltUnion14>;
     let mut _smelt_tmp_46: usize;
     let mut _smelt_tmp_47: usize;
     let mut _smelt_tmp_48: bool;
@@ -6131,13 +6131,13 @@ fn main() {
     } else {
     let _ = { println!("{}", JsString::from("absent is not a file")); };
     }
-    _smelt_tmp_45 = Into::<SmeltList<_>>::into(SmeltList::new(form.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) }).collect::<Vec<_>>()));
+    _smelt_tmp_45 = Into::<Vec<_>>::into(SmeltList::new(form.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_46 = 0;
     loop {
     _smelt_tmp_47 = _smelt_tmp_45.len();
     _smelt_tmp_48 = _smelt_tmp_46 < _smelt_tmp_47;
     if !(_smelt_tmp_48) { break; }
-    value = _smelt_tmp_45.borrow().get(_smelt_tmp_46).cloned().unwrap_or_else(|| SmeltUnion14::M0(JsString::new()));
+    value = _smelt_tmp_45.get(_smelt_tmp_46).cloned().unwrap_or_else(|| SmeltUnion14::M0(JsString::new()));
     _smelt_tmp_49 = matches!(value.clone(), SmeltUnion14::M1(_));
     if _smelt_tmp_49 {
     _smelt_tmp_50 = match value { SmeltUnion14::M1(value) => value, SmeltUnion14::M0(_) => smelt_throw_union_arm("File", "string") };

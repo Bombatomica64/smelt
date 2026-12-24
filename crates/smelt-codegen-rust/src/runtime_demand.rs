@@ -79,7 +79,8 @@ declare_needs! {
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
-    /// The `TypeError` of a member read on an absent value (`PresentValue`).
+    /// The `TypeError` of a member read on an absent value (`PresentValue`), or
+    /// of a record conversion the emitter writes ([`EMITTED_NEEDS`]).
     AbsentRead,
     /// The `TypeError` of a method an erased receiver lacks (`smelt_check_method`).
     MethodCheck,
@@ -92,6 +93,13 @@ declare_needs! {
     UnionArmCopied,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
+    /// The walks over a typed list that hold no borrow while a callback runs
+    /// (`SmeltList::visit_slots`), recorded by the emitter when it writes one
+    /// ([`EMITTED_NEEDS`]): only it knows which walks may keep the borrow.
+    ListWalks,
+    /// `list.sort(key=..)` whose key may reach the list, which raises when the
+    /// key changed it; recorded like the one above.
+    PyListSort,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -154,6 +162,8 @@ declare_needs! {
     PyRepr,
     /// `smelt_erased_pattern_call`: `.match`/`.search` on an erased receiver.
     ErasedPatternCall,
+    /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
+    HeldRegexp,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -491,7 +501,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
     (Need::PyRepr, &[Need::PythonNumberFormat]),
-    (Need::ErasedPatternCall, &[Need::Unknown, Need::DepRegress]),
+    (
+        Need::ErasedPatternCall,
+        &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
+    ),
     (Need::PyException, &[Need::PyRepr]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
@@ -567,6 +580,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::UnionArmCopied, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
+    (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -854,9 +868,15 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
+    Need::AbsentRead,
     Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,
+    Need::ListWalks,
+    Need::PyListSort,
+    Need::PyException,
+    Need::PyRepr,
+    Need::PythonNumberFormat,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -1654,6 +1674,15 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        if let Rvalue::StringSplit {
+            separator: pattern, ..
+        }
+        | Rvalue::StringReplace { pattern, .. } = value
+            && crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| pattern_may_be_erased(mir, ty))
+        {
+            self.add(Need::HeldRegexp);
+        }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
             && host_value_coerces_to_collection(mir, locals, operand, dest_ty)
@@ -2293,6 +2322,22 @@ fn class_read_with_a_runtime_key(mir: &Mir, locals: &[LocalDecl], place: &Place)
         Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
     };
     base_is_class && key_is_text
+}
+
+/// Whether a pattern of type `ty` can be an erased value, whose `RegExp` only
+/// the runtime recognizes. A text, a `RegExp` and a union with arms of its own
+/// never are.
+fn pattern_may_be_erased(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    match mir.types.get(crate::classify::strip_optionals(mir, ty)) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Union(_)) => !crate::union_storage::union_is_concrete(
+            mir,
+            crate::classify::strip_optionals(mir, ty),
+            &|_| false,
+        ),
+        Some(Type::Class { name, .. }) => mir.symbols.get(*name) != Some("RegExp"),
+        _ => false,
+    }
 }
 
 /// Whether `base` is a bigint typed-array view (`BigInt64Array`,

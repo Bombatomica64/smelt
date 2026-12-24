@@ -5,15 +5,19 @@
 //! into each other without a conflict; two modules do not.
 
 mod bool_in_an_int;
+mod changed_lists;
 mod collection_walks;
 mod container_text;
+mod control_flow;
 mod dynamic_values;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
 mod instance_tests;
+mod int_in_a_float;
 mod literal_types;
 mod loops;
+mod method_arguments;
 mod operand_order;
 mod subclass_slots;
 mod type_parameter_text;

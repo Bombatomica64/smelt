@@ -14,9 +14,7 @@ use crate::verified_program;
 #[test]
 fn collections_changed_in_loops() -> TestResult {
     let program = verified_program("collections_changed_in_loops", &[])?;
-    let filled = program
-        .split_once("fn main(")
-        .map_or("", |(_, body)| body);
+    let filled = program.split_once("fn main(").map_or("", |(_, body)| body);
     ensure(
         filled.contains(".smelt_next_position(0)") && filled.contains(".smelt_end()"),
         format!("the loops must step over positions:\n{program}"),

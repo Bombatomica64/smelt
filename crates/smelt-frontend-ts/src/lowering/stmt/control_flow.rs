@@ -816,6 +816,36 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Binds `value` to a new local named `name`, at this point of `block`: what
+    /// runs later reads the local and does not evaluate `value` again.
+    pub(in crate::lowering) fn evaluated_once(
+        &mut self,
+        name: &'static str,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::LocalId {
+        let ty = Self::expr_ty(body, value);
+        let symbol = self.intern_synthesized_name(name);
+        let local = body.push_local(LocalDecl {
+            name: Some(symbol),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(local));
+        body.push_stmt_to_block(
+            block,
+            Stmt::Let {
+                pat,
+                ty,
+                value: Some(value),
+            },
+        );
+        local
+    }
+
     /// The type of the items a loop over `iter_ty` binds.
     fn loop_item_type(
         &mut self,

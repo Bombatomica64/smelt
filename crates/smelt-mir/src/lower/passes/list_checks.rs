@@ -39,7 +39,8 @@ use smelt_hir::{BinOp, Symbol, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::definite_assignment::yield_edges;
 use crate::list_escape::{
-    ValueUse, rvalue_mints_fresh_list, rvalue_runs_source_code, rvalue_value_uses,
+    ValueUse, rvalue_mints_fresh_list, rvalue_passed_through_operands, rvalue_runs_source_code,
+    rvalue_value_uses,
 };
 use crate::{
     BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalKind, Mir, Operand,
@@ -49,7 +50,6 @@ use crate::{
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
 use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
-use super::private_values::private_values;
 
 /// A list as a body names it. A place base is always a local, so a list
 /// further in is read through a temporary of its own.
@@ -134,7 +134,7 @@ pub(in crate::lower) fn check_list_reads(
         let body = ListUses {
             types,
             locals,
-            private: private_values(locals, blocks, rvalue_mints_fresh_list, |_| None),
+            private: private_lists(locals, blocks),
             fields: &fields,
         };
         let sites = check_sites(&body, blocks, entry, marks);
@@ -193,6 +193,85 @@ fn has_erased_lists(mir: &Mir) -> bool {
         pending.extend(found.children());
     }
     false
+}
+
+/// The list locals no other code can write: the body builds the list, and only
+/// ever reads its elements, changes them or returns it. (An escape analysis asks
+/// less: a callee that keeps no handle can still write the list it is handed.)
+fn private_lists(locals: &[LocalDecl], blocks: &[BasicBlock]) -> HashSet<LocalId> {
+    let mut defined: HashSet<LocalId> = HashSet::new();
+    let mut shared: HashSet<LocalId> = HashSet::new();
+    // `b = a` names one list twice: what is true of either is true of both.
+    let mut aliases: Vec<(LocalId, LocalId)> = Vec::new();
+    for block in blocks {
+        for statement in &block.statements {
+            let value = statement.value();
+            if let Some(dest) = statement.defs() {
+                defined.insert(dest);
+                match value {
+                    Some(Rvalue::Use(operand)) if operand.local().is_some() => {}
+                    Some(built) if rvalue_mints_fresh_list(built) => {}
+                    _ => {
+                        shared.insert(dest);
+                    }
+                }
+            }
+            match (statement, value) {
+                (Statement::Assign { dest, .. }, Some(Rvalue::Use(operand)))
+                    if operand.local().is_some() =>
+                {
+                    aliases.extend(operand.local().map(|source| (source, *dest)));
+                }
+                (_, Some(used)) => shared.extend(handed_on(used)),
+                (_, None) => {}
+            }
+        }
+        if let Some(terminator @ (Terminator::Call { dest, .. } | Terminator::Await { dest, .. })) =
+            &block.terminator
+        {
+            shared.insert(*dest);
+            terminator.read_locals(|local| {
+                shared.insert(local);
+            });
+        }
+    }
+    loop {
+        let before = shared.len();
+        for (source, dest) in &aliases {
+            if !defined.contains(source) || shared.contains(source) || shared.contains(dest) {
+                shared.extend([*source, *dest]);
+            }
+        }
+        if shared.len() == before {
+            break;
+        }
+    }
+    (0..locals.len())
+        .filter_map(|index| u32::try_from(index).ok().map(LocalId))
+        .filter(|local| defined.contains(local) && !shared.contains(local))
+        .collect()
+}
+
+/// The locals whose own value `value` hands on: every operand but one it only
+/// looks at, or changes without answering it.
+fn handed_on(value: &Rvalue) -> Vec<LocalId> {
+    let uses = rvalue_value_uses(value);
+    let answers_operand = !rvalue_passed_through_operands(value).is_empty();
+    let mut handed = Vec::new();
+    value.reads(|operand| {
+        let kept = uses.iter().any(|(used, usage)| {
+            std::ptr::eq(*used, operand)
+                && match usage {
+                    ValueUse::Looked => true,
+                    ValueUse::Mutated => !answers_operand,
+                    ValueUse::Called | ValueUse::Copied | ValueUse::Kept(_) => false,
+                }
+        });
+        if !kept {
+            handed.extend(operand.local());
+        }
+    });
+    handed
 }
 
 /// The declared type of every field of each record, inherited ones included.
@@ -254,7 +333,7 @@ struct ListUses<'a> {
     types: &'a TypeInterner,
     /// The body's locals.
     locals: &'a [LocalDecl],
-    /// The lists no other code can write ([`private_values`]).
+    /// The lists no other code can write ([`private_lists`]).
     private: HashSet<LocalId>,
     /// The fields of the program's records.
     fields: &'a RecordFields,
