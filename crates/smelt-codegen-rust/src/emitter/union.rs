@@ -3221,7 +3221,7 @@ impl FunctionEmitter<'_> {
                 joined
             } else {
                 let Some(optional) =
-                    self.find_type_id(&Type::Optional(joined, smelt_hir::Absence::Undefined))
+                    self.find_type_id(&Type::Optional(joined, Absence::Undefined))
                 else {
                     return Ok(None);
                 };
@@ -3315,7 +3315,7 @@ impl FunctionEmitter<'_> {
                 UnionArmIndexRead::Element(ty, text) if *ty == inner => format!("Some({text})"),
                 UnionArmIndexRead::Element(ty, text)
                     if self.mir.types.get(*ty)
-                        == Some(&Type::Optional(inner, smelt_hir::Absence::Undefined)) =>
+                        == Some(&Type::Optional(inner, Absence::Undefined)) =>
                 {
                     text.clone()
                 }
@@ -3408,7 +3408,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let read_ty = if optional {
-            match self.find_type_id(&Type::Optional(base, smelt_hir::Absence::Undefined)) {
+            match self.find_type_id(&Type::Optional(base, Absence::Undefined)) {
                 Some(ty) => ty,
                 None => return Ok(None),
             }
