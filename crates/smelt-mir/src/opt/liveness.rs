@@ -4,223 +4,285 @@
 //! has: a loop's back edge, a call's unwind edge, and the catch and finally
 //! continuations of a `yield`, which no terminator spells. A local a closure
 //! captures is outside it; [`private_locals`] leaves those out.
+//!
+//! Each block is summarised once, so the fixpoint walks no statement.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use crate::{BasicBlock, LocalDecl, LocalId, Rvalue, Statement};
+use crate::{BasicBlock, BlockId, Edge, LocalId, Rvalue, Statement, Terminator};
 
-/// The live-in set of every block of a body.
+/// A set of the locals of one body, one bit per local.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct LocalSet(Vec<u64>);
+
+impl LocalSet {
+    /// The empty set, with room for `count` locals.
+    fn new(count: usize) -> Self {
+        Self(vec![0; count.div_ceil(64)])
+    }
+
+    /// The word and mask of `local`.
+    fn bit(local: LocalId) -> Option<(usize, u64)> {
+        let index = usize::try_from(local.0).ok()?;
+        let shift = u32::try_from(index.checked_rem(64)?).ok()?;
+        Some((index.checked_div(64)?, 1_u64.checked_shl(shift)?))
+    }
+
+    /// Whether `local` is in the set.
+    pub(super) fn contains(&self, local: LocalId) -> bool {
+        Self::bit(local)
+            .is_some_and(|(word, mask)| self.0.get(word).is_some_and(|bits| bits & mask != 0))
+    }
+
+    /// Adds `local`.
+    pub(super) fn insert(&mut self, local: LocalId) {
+        if let Some((word, mask)) = Self::bit(local) {
+            if self.0.len() <= word {
+                self.0.resize(word.saturating_add(1), 0);
+            }
+            if let Some(bits) = self.0.get_mut(word) {
+                *bits |= mask;
+            }
+        }
+    }
+
+    /// Takes `local` out.
+    pub(super) fn remove(&mut self, local: LocalId) {
+        if let Some((word, mask)) = Self::bit(local)
+            && let Some(bits) = self.0.get_mut(word)
+        {
+            *bits &= !mask;
+        }
+    }
+
+    /// Adds the locals of `other` that are not in `removed`. Returns whether
+    /// any was new.
+    fn extend_without(&mut self, other: &Self, removed: &Self) -> bool {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        let mut grew = false;
+        for (index, (bits, added)) in self.0.iter_mut().zip(&other.0).enumerate() {
+            let kept = added & !removed.0.get(index).copied().unwrap_or(0);
+            grew |= kept & !*bits != 0;
+            *bits |= kept;
+        }
+        grew
+    }
+}
+
+/// The locals live on entry to every block of a body.
 pub(super) struct Liveness {
-    /// Position of each block in `sets`.
-    index_of: HashMap<crate::BlockId, usize>,
-    /// Live-in set by block position.
-    sets: Vec<HashSet<LocalId>>,
+    /// Position of each block in `entries`.
+    index_of: HashMap<BlockId, usize>,
+    /// What is live on entry, by block position.
+    entries: Vec<LocalSet>,
+}
+
+/// One way out of a block.
+struct Exit {
+    /// The block it leads to.
+    target: BlockId,
+    /// What the block has written by then, the exit's own binding included.
+    written: LocalSet,
+}
+
+impl Exit {
+    /// The way out along `edge` once the block has written `written`.
+    fn new(edge: &Edge, written: &LocalSet) -> Self {
+        let mut before = written.clone();
+        if let Some(local) = edge.defines {
+            before.insert(local);
+        }
+        Self {
+            target: edge.target,
+            written: before,
+        }
+    }
+}
+
+/// A place in a block, for [`Liveness::walk_back`].
+pub(super) enum Point<'a> {
+    /// The statement at an index.
+    Statement(usize, &'a mut Statement),
+    /// The terminator.
+    Terminator(&'a mut Terminator),
 }
 
 impl Liveness {
-    /// Computes the live-in set of every block.
-    pub(super) fn of(blocks: &[BasicBlock]) -> Self {
-        let index_of = block_positions(blocks);
-        let sets = compute_block_live_in(blocks, &index_of);
-        Self { index_of, sets }
-    }
-
-    /// The live sets inside `block`, which has not changed since [`Self::of`].
-    pub(super) fn of_block(&self, block: &BasicBlock) -> BlockLiveness {
-        let lookup = LiveIn {
-            index_of: &self.index_of,
-            sets: &self.sets,
-        };
-        block_program_point_liveness(block, &lookup, true)
-    }
-}
-
-/// Live-after sets of a block's statements, recorded in reverse order.
-type ProgramPoints = Vec<HashSet<LocalId>>;
-
-/// Per-program-point live-after sets within a single block.
-pub(super) struct BlockLiveness {
-    /// Live locals immediately after statement `i` executes, on every path
-    /// that leaves it (a `yield`'s catch and finally continuations included).
-    pub(super) after_statement: Vec<HashSet<LocalId>>,
-    /// Live locals immediately after the terminator, on every edge out of it.
-    pub(super) after_terminator: HashSet<LocalId>,
-    /// Live locals on entry to the block.
-    entry: HashSet<LocalId>,
-}
-
-/// The live-in set of every block of a body, by [`crate::BlockId`].
-struct LiveIn<'a> {
-    /// Position of each block in `sets`.
-    index_of: &'a HashMap<crate::BlockId, usize>,
-    /// Live-in set by block position.
-    sets: &'a [HashSet<LocalId>],
-}
-
-/// Each block's position in `blocks`, by id.
-fn block_positions(blocks: &[BasicBlock]) -> HashMap<crate::BlockId, usize> {
-    blocks
-        .iter()
-        .enumerate()
-        .map(|(index, block)| (block.id, index))
-        .collect()
-}
-
-impl LiveIn<'_> {
-    /// Add the live-in set of `block` to `live`, less `defined` (what the edge
-    /// into it writes before the block runs).
-    fn add(&self, block: crate::BlockId, defined: Option<LocalId>, live: &mut HashSet<LocalId>) {
-        if let Some(set) = self
-            .index_of
-            .get(&block)
-            .and_then(|&index| self.sets.get(index))
-        {
-            live.extend(set.iter().copied().filter(|local| Some(*local) != defined));
+    /// Computes what is live on entry to every block of a body of
+    /// `local_count` locals.
+    pub(super) fn of(blocks: &[BasicBlock], local_count: usize) -> Self {
+        let index_of: HashMap<BlockId, usize> = blocks
+            .iter()
+            .enumerate()
+            .map(|(index, block)| (block.id, index))
+            .collect();
+        let mut entries = Vec::with_capacity(blocks.len());
+        let mut exits = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let (read_first, ways_out) = summary(block, local_count);
+            entries.push(read_first);
+            exits.push(ways_out);
         }
-    }
-}
-
-/// Compute the block's live-in set and, when `record`, the live-after sets of
-/// every statement and of the terminator.
-fn block_program_point_liveness(
-    block: &BasicBlock,
-    live_in: &LiveIn<'_>,
-    record: bool,
-) -> BlockLiveness {
-    let mut after_terminator = HashSet::new();
-    if let Some(terminator) = &block.terminator {
-        // Per edge: a call's `dest` is written only on its normal edge, so the
-        // unwind edge keeps the OLD value of `dest` live (`x = f(x)` in a `try`
-        // whose `catch` reads `x` must not move `x` into the call).
-        for edge in terminator.edges() {
-            live_in.add(edge.target, edge.defines, &mut after_terminator);
-        }
-    }
-
-    let mut live = after_terminator.clone();
-    if let Some(terminator) = &block.terminator {
-        terminator.read_locals(|local| {
-            live.insert(local);
-        });
-    }
-
-    let mut after_statement = Vec::with_capacity(block.statements.len());
-    for stmt in block.statements.iter().rev() {
-        apply_statement_transfer(
-            stmt,
-            live_in,
-            &mut live,
-            record.then_some(&mut after_statement),
-        );
-    }
-    after_statement.reverse();
-
-    BlockLiveness {
-        after_statement,
-        after_terminator,
-        entry: live,
-    }
-}
-
-/// Transfer `live` backward across one statement and record the statement's
-/// live-after set in `after`.
-///
-/// A generator `yield` can also leave through its catch or finally
-/// continuation (`gen.throw()`, `gen.return()`), edges no terminator spells:
-/// whatever those blocks read is live after the yield too, and the yield's
-/// destination is not written on them.
-fn apply_statement_transfer(
-    stmt: &Statement,
-    live_in: &LiveIn<'_>,
-    live: &mut HashSet<LocalId>,
-    record: Option<&mut ProgramPoints>,
-) {
-    let mut exceptional = HashSet::new();
-    if let Some(Rvalue::GeneratorYield {
-        unwind, cleanup, ..
-    }) = stmt.value()
-    {
-        if let Some(handler) = unwind {
-            live_in.add(
-                handler.catch_block,
-                handler.exception_local,
-                &mut exceptional,
-            );
-        }
-        if let Some(finally) = cleanup {
-            live_in.add(finally.block, None, &mut exceptional);
-            live_in.add(finally.after, None, &mut exceptional);
-        }
-    }
-    live.extend(exceptional.iter().copied());
-    if let Some(points) = record {
-        points.push(live.clone());
-    }
-    if let Some(def) = stmt.defs()
-        && !exceptional.contains(&def)
-    {
-        live.remove(&def);
-    }
-    stmt.read_locals(|local| {
-        live.insert(local);
-    });
-}
-
-/// Whole-body backward liveness producing a live-in set per block.
-fn compute_block_live_in(
-    blocks: &[BasicBlock],
-    index_of: &HashMap<crate::BlockId, usize>,
-) -> Vec<HashSet<LocalId>> {
-    let mut live_in = vec![HashSet::new(); blocks.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (index, block) in blocks.iter().enumerate().rev() {
-            let lookup = LiveIn {
-                index_of,
-                sets: &live_in,
-            };
-            let entry = block_program_point_liveness(block, &lookup, false).entry;
-            if live_in.get(index) != Some(&entry) {
-                if let Some(slot) = live_in.get_mut(index) {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (index, ways_out) in exits.iter().enumerate().rev() {
+                // Out of the vector while it grows: a block that leads to
+                // itself adds nothing it does not have.
+                let Some(mut entry) = entries.get_mut(index).map(std::mem::take) else {
+                    continue;
+                };
+                for exit in ways_out {
+                    if let Some(target) = index_of
+                        .get(&exit.target)
+                        .and_then(|target| entries.get(*target))
+                    {
+                        changed |= entry.extend_without(target, &exit.written);
+                    }
+                }
+                if let Some(slot) = entries.get_mut(index) {
                     *slot = entry;
                 }
-                changed = true;
             }
         }
+        Self { index_of, entries }
     }
-    live_in
+
+    /// Visits `block` from its end to its start, each point with what is live
+    /// right after it on some way out of it.
+    ///
+    /// The visit may rewrite a point, but not what it reads or writes.
+    pub(super) fn walk_back(
+        &self,
+        block: &mut BasicBlock,
+        mut visit: impl FnMut(Point<'_>, &LocalSet),
+    ) {
+        let mut live = LocalSet::default();
+        if let Some(terminator) = &mut block.terminator {
+            // Per edge: a call's `dest` is written only on its normal edge, so
+            // the unwind edge keeps the OLD value of `dest` live (`x = f(x)` in
+            // a `try` whose `catch` reads `x` must not move `x` into the call).
+            for edge in terminator.edges() {
+                self.add_entry(&edge, &mut live);
+            }
+            visit(Point::Terminator(terminator), &live);
+            terminator.read_locals(|local| live.insert(local));
+        }
+        for (index, statement) in block.statements.iter_mut().enumerate().rev() {
+            let mut leaving = LocalSet::default();
+            for edge in yield_exits(statement) {
+                self.add_entry(&edge, &mut leaving);
+            }
+            live.extend_without(&leaving, &LocalSet::default());
+            visit(Point::Statement(index, statement), &live);
+            if let Some(dest) = statement.defs()
+                && !leaving.contains(dest)
+            {
+                live.remove(dest);
+            }
+            statement.read_locals(|local| live.insert(local));
+        }
+    }
+
+    /// Adds to `live` what is live where `edge` leads, less what it binds.
+    fn add_entry(&self, edge: &Edge, live: &mut LocalSet) {
+        if let Some(entry) = self
+            .index_of
+            .get(&edge.target)
+            .and_then(|index| self.entries.get(*index))
+        {
+            let mut written = LocalSet::default();
+            if let Some(local) = edge.defines {
+                written.insert(local);
+            }
+            live.extend_without(entry, &written);
+        }
+    }
 }
 
-/// The locals only the body's own statements read and write: not one of its
-/// `shared` locals, and not the source of a closure's capture, which the closure
-/// reads whenever it runs.
+/// The locals `block` reads before it writes them, and its ways out.
+fn summary(block: &BasicBlock, local_count: usize) -> (LocalSet, Vec<Exit>) {
+    let mut read_first = LocalSet::new(local_count);
+    let mut written = LocalSet::new(local_count);
+    let mut exits = Vec::new();
+    for statement in &block.statements {
+        statement.read_locals(|local| {
+            if !written.contains(local) {
+                read_first.insert(local);
+            }
+        });
+        for edge in yield_exits(statement) {
+            exits.push(Exit::new(&edge, &written));
+        }
+        if let Some(dest) = statement.defs() {
+            written.insert(dest);
+        }
+    }
+    if let Some(terminator) = &block.terminator {
+        terminator.read_locals(|local| {
+            if !written.contains(local) {
+                read_first.insert(local);
+            }
+        });
+        for edge in terminator.edges() {
+            exits.push(Exit::new(&edge, &written));
+        }
+    }
+    (read_first, exits)
+}
+
+/// Where `statement` can leave its block, and what each way out binds: a
+/// generator's `yield` through its catch or finally continuation
+/// (`gen.throw()`, `gen.return()`). Its destination is not written on them.
+fn yield_exits(statement: &Statement) -> Vec<Edge> {
+    let Some(Rvalue::GeneratorYield {
+        unwind, cleanup, ..
+    }) = statement.value()
+    else {
+        return Vec::new();
+    };
+    let handler = unwind.iter().map(|handler| Edge {
+        target: handler.catch_block,
+        defines: handler.exception_local,
+    });
+    let finally = cleanup
+        .iter()
+        .flat_map(|finally| [finally.block, finally.after])
+        .map(|target| Edge {
+            target,
+            defines: None,
+        });
+    handler.chain(finally).collect()
+}
+
+/// The locals only the body's own statements read and write: not one of
+/// `captures`, whose storage outlives a call, and not the source of a capture
+/// of a closure made in the body, which the closure reads whenever it runs.
 pub(super) fn private_locals(
-    locals: &[LocalDecl],
     blocks: &[BasicBlock],
-    shared: &HashSet<LocalId>,
-) -> HashSet<LocalId> {
-    let mut excluded = shared.clone();
-
-    for block in blocks {
-        for stmt in &block.statements {
-            if let Some(Rvalue::Closure { captures, .. }) = stmt.value() {
-                for capture in captures {
-                    capture.read_locals(&mut |local| {
-                        excluded.insert(local);
-                    });
-                }
+    local_count: usize,
+    captures: &[LocalId],
+) -> LocalSet {
+    let mut private = LocalSet::new(local_count);
+    for index in 0..local_count {
+        if let Ok(id) = u32::try_from(index) {
+            private.insert(LocalId(id));
+        }
+    }
+    for local in captures {
+        private.remove(*local);
+    }
+    for statement in blocks.iter().flat_map(|block| &block.statements) {
+        if let Some(Rvalue::Closure {
+            captures: sources, ..
+        }) = statement.value()
+        {
+            for capture in sources {
+                capture.read_locals(&mut |local| private.remove(local));
             }
         }
     }
-
-    (0..locals.len())
-        .map(local_id)
-        .filter(|id| !excluded.contains(id))
-        .collect()
-}
-
-/// Build a [`LocalId`] from a positional index.
-fn local_id(index: usize) -> LocalId {
-    LocalId(u32::try_from(index).unwrap_or(u32::MAX))
+    private
 }

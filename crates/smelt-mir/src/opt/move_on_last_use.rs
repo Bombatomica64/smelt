@@ -37,139 +37,171 @@
 //! an ordinary CFG whose locals are fresh per call, except its captures.
 //!
 //! These guards are intentionally conservative; later passes relax them.
+//!
+//! The same liveness answers which assignments nothing reads, so the pass also
+//! drops those: see [`super::unread_value`].
 
-use std::collections::{HashMap, HashSet};
+use smelt_hir::TypeId;
 
-use crate::{BasicBlock, LocalDecl, LocalId, Mir, Operand, Place, Statement, Terminator};
+use crate::{BasicBlock, LocalId, Mir, Operand, Place};
 
 use super::Pass;
-use super::liveness::{BlockLiveness, Liveness, private_locals};
-use super::shared_locals::SharedLocals;
+use super::liveness::{Liveness, LocalSet, Point, private_locals};
+use super::unread_value::{Effects, StoredFields, drop_unread};
 
-/// Rewrites the last `Copy` use of an owned local into a `Move`.
+/// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the
+/// assignments nothing reads.
 #[derive(Debug, Default)]
 pub struct MoveOnLastUse;
 
 impl Pass for MoveOnLastUse {
     /// Applies the pass to `mir`, returning true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
-        let facts = SharedLocals::of(mir);
-        let empty = HashSet::new();
+        let Mir {
+            functions,
+            closures,
+            classes,
+            accessor_fields,
+            types,
+            symbols,
+            ..
+        } = mir;
+        let fields = StoredFields::of(classes, accessor_fields);
+        let capture_types: Vec<Vec<TypeId>> = closures
+            .iter()
+            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
+            .collect();
         let mut changed = false;
-        for function in &mut mir.functions {
-            changed |= run_body(&function.locals, &mut function.blocks, &empty);
+        for function in functions {
+            let effects = Effects {
+                types,
+                symbols,
+                captures: &capture_types,
+                fields: &fields,
+                locals: &function.locals,
+                language: function.language,
+            };
+            changed |= run_body(&mut function.blocks, &effects, &[]);
         }
-        for (index, closure) in mir.closures.iter_mut().enumerate() {
-            let shared = facts.of_closure(index).unwrap_or(&empty);
-            changed |= run_body(&closure.locals, &mut closure.blocks, shared);
+        for closure in closures {
+            let captures: Vec<LocalId> = closure
+                .captures
+                .iter()
+                .filter_map(|capture| capture.target_local)
+                .collect();
+            let effects = Effects {
+                types,
+                symbols,
+                captures: &capture_types,
+                fields: &fields,
+                locals: &closure.locals,
+                language: closure.language,
+            };
+            changed |= run_body(&mut closure.blocks, &effects, &captures);
         }
         changed
     }
 }
 
-/// Apply move-on-last-use to one function or closure body. `shared` are the
-/// body's locals whose storage outlives the body (a closure's captures): they
-/// never move. Returns true if modified.
-fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], shared: &HashSet<LocalId>) -> bool {
-    let convertible = private_locals(locals, blocks, shared);
-    if convertible.is_empty() {
-        return false;
-    }
-
-    let liveness = Liveness::of(blocks);
+/// Apply the pass to one function or closure body. `captures` are the body's
+/// locals whose storage outlives the body: they never move, and something else
+/// can read them. Returns true if modified.
+fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalId]) -> bool {
+    let local_count = effects.locals.len();
     let mut changed = false;
-    for block in blocks.iter_mut() {
-        let live_after = liveness.of_block(block);
-        changed |= rewrite_block(block, &live_after, &convertible);
-    }
-    changed
-}
-
-/// Rewrite convertible operands of a block in place. Returns true if modified.
-fn rewrite_block(
-    block: &mut BasicBlock,
-    live: &BlockLiveness,
-    convertible: &HashSet<LocalId>,
-) -> bool {
-    let mut changed = false;
-
-    for (stmt, live_after) in block.statements.iter_mut().zip(&live.after_statement) {
-        let counts = statement_read_counts(stmt);
-        if let Some(value) = stmt.value_mut() {
-            value.reads_mut(|operand| {
-                changed |= try_convert(operand, live_after, &counts, convertible);
+    loop {
+        let private = private_locals(blocks, local_count, captures);
+        let liveness = Liveness::of(blocks, local_count);
+        let mut holds_unread = false;
+        for block in blocks.iter_mut() {
+            // A move reads what the copy read, so the liveness still holds.
+            liveness.walk_back(block, |point, live| match point {
+                Point::Terminator(terminator) => {
+                    let mut last = LastUses::new(live, &private);
+                    terminator.reads(|operand| last.offer(operand));
+                    terminator.read_locals(|local| last.count(local));
+                    terminator.reads_mut(|operand| changed |= last.rewrite(operand));
+                }
+                Point::Statement(_, statement) => {
+                    if let (Some(dest), Some(value)) = (statement.defs(), statement.value()) {
+                        holds_unread |= private.contains(dest)
+                            && !live.contains(dest)
+                            && effects.none(dest, value);
+                    }
+                    let mut last = LastUses::new(live, &private);
+                    if let Some(value) = statement.value() {
+                        value.reads(|operand| last.offer(operand));
+                    }
+                    statement.read_locals(|local| last.count(local));
+                    if let Some(value) = statement.value_mut() {
+                        value.reads_mut(|operand| changed |= last.rewrite(operand));
+                    }
+                }
             });
         }
+        if !holds_unread || !drop_unread(blocks, effects, &liveness, &private) {
+            return changed;
+        }
+        // Without them, other reads can be the last.
+        changed = true;
     }
-
-    if let Some(terminator) = &mut block.terminator {
-        let counts = terminator_read_counts(terminator);
-        changed |= rewrite_terminator(terminator, &live.after_terminator, &counts, convertible);
-    }
-
-    changed
 }
 
-/// Convert a single operand to a move when all guards hold. Returns true if modified.
-fn try_convert(
-    operand: &mut Operand,
-    live_after: &HashSet<LocalId>,
-    read_counts: &HashMap<LocalId, usize>,
-    convertible: &HashSet<LocalId>,
-) -> bool {
-    let Operand::Copy(Place::Local(local)) = operand else {
-        return false;
-    };
-    let target = *local;
-    if convertible.contains(&target)
-        && read_counts.get(&target).copied() == Some(1)
-        && !live_after.contains(&target)
-    {
-        *operand = Operand::Move(Place::Local(target));
-        return true;
-    }
-    false
-}
-
-/// Rewrite the operands directly held by a terminator. Returns true if modified.
+/// The operands of one statement or terminator that can move.
 ///
 /// `Switch`/`Match` scrutinees can move on last use: the Rust emitter's
 /// structured-loop reconstruction accepts both `switch copy %local` and
 /// `switch move %local` headers, and re-emits the condition via an explicit
 /// `Copy` when generating the loop.
-fn rewrite_terminator(
-    terminator: &mut Terminator,
-    live_after: &HashSet<LocalId>,
-    read_counts: &HashMap<LocalId, usize>,
-    convertible: &HashSet<LocalId>,
-) -> bool {
-    let mut changed = false;
-    terminator.reads_mut(|operand| {
-        changed |= try_convert(operand, live_after, read_counts, convertible);
-    });
-    changed
+struct LastUses<'a> {
+    /// What is live after it.
+    live: &'a LocalSet,
+    /// The locals only this body reads.
+    private: &'a LocalSet,
+    /// The locals copied here for the last time, with how often it reads each.
+    candidates: Vec<(LocalId, usize)>,
 }
 
-/// Count reads of each local within a statement.
-fn statement_read_counts(stmt: &Statement) -> HashMap<LocalId, usize> {
-    let mut reads = Vec::new();
-    stmt.read_locals(|local| reads.push(local));
-    count(reads)
-}
-
-/// Count reads of each local within a terminator.
-fn terminator_read_counts(terminator: &Terminator) -> HashMap<LocalId, usize> {
-    let mut reads = Vec::new();
-    terminator.read_locals(|local| reads.push(local));
-    count(reads)
-}
-
-/// Build an occurrence histogram from a list of locals.
-fn count(reads: Vec<LocalId>) -> HashMap<LocalId, usize> {
-    let mut counts = HashMap::new();
-    for local in reads {
-        let entry = counts.entry(local).or_insert(0usize);
-        *entry = entry.saturating_add(1);
+impl<'a> LastUses<'a> {
+    /// No operand yet.
+    const fn new(live: &'a LocalSet, private: &'a LocalSet) -> Self {
+        Self {
+            live,
+            private,
+            candidates: Vec::new(),
+        }
     }
-    counts
+
+    /// Notes the local `operand` copies, if nothing reads it later.
+    fn offer(&mut self, operand: &Operand) {
+        if let Operand::Copy(Place::Local(local)) = operand
+            && self.private.contains(*local)
+            && !self.live.contains(*local)
+            && !self.candidates.iter().any(|(other, _)| other == local)
+        {
+            self.candidates.push((*local, 0));
+        }
+    }
+
+    /// Counts one read of `local`, through any projection.
+    fn count(&mut self, local: LocalId) {
+        for (candidate, reads) in &mut self.candidates {
+            if *candidate == local {
+                *reads = reads.saturating_add(1);
+            }
+        }
+    }
+
+    /// Turns `operand` into a move if it is the only read of its local here.
+    fn rewrite(&self, operand: &mut Operand) -> bool {
+        let Operand::Copy(Place::Local(local)) = operand else {
+            return false;
+        };
+        let target = *local;
+        let moves = self.candidates.contains(&(target, 1));
+        if moves {
+            *operand = Operand::Move(Place::Local(target));
+        }
+        moves
+    }
 }

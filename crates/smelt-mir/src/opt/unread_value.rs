@@ -11,6 +11,8 @@
 //! it, and the other passes leave a copy behind when they forward its source.
 //! Each costs a clone.
 //!
+//! [`super::MoveOnLastUse`] calls this, since both ask which locals are live.
+//!
 //! # What is unread
 //!
 //! The local is not live after the assignment: no path from there reads it
@@ -71,138 +73,58 @@ use smelt_hir::{
 };
 use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
-use super::Pass;
-use super::liveness::{Liveness, private_locals};
-use super::shared_locals::SharedLocals;
+use super::liveness::{Liveness, LocalSet, Point};
 use crate::{
-    BasicBlock, Body, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
+    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
     Rvalue, Statement,
 };
 
-/// See the module docs.
-#[derive(Debug, Default)]
-pub struct UnreadValue;
-
-impl Pass for UnreadValue {
-    fn run(&self, mir: &mut Mir) -> bool {
-        let fields = StoredFields::of(mir);
-        let captures: Vec<Vec<TypeId>> = mir
-            .closures
-            .iter()
-            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
-            .collect();
-        // Most bodies hold nothing to drop, and most runs find none that do.
-        let holds_candidate = |body: Body<'_>, language: Language| {
-            let effects = Effects {
-                types: &mir.types,
-                symbols: &mir.symbols,
-                captures: &captures,
-                fields: &fields,
-                locals: body.locals,
-                language,
-            };
-            Uses::of(body.blocks, &effects).may_be_unread(body.blocks, &effects)
-        };
-        let functions: Vec<bool> = mir
-            .functions
-            .iter()
-            .map(|function| holds_candidate(function.body(), function.language))
-            .collect();
-        let closures: Vec<bool> = mir
-            .closures
-            .iter()
-            .map(|closure| holds_candidate(closure.body(), closure.language))
-            .collect();
-        if !functions.iter().chain(&closures).any(|holds| *holds) {
-            return false;
-        }
-
-        let shared = SharedLocals::of(mir);
-        let empty = HashSet::new();
-        let types = &mir.types;
-        let symbols = &mir.symbols;
-        let mut changed = false;
-        for (index, function) in mir.functions.iter_mut().enumerate() {
-            if functions.get(index) != Some(&true) {
-                continue;
+/// Drops the unread assignments of one body. Returns whether there were any;
+/// dropping one can leave what it read unread.
+///
+/// `private` are the locals only the body reads.
+pub(super) fn drop_unread(
+    blocks: &mut [BasicBlock],
+    effects: &Effects<'_>,
+    liveness: &Liveness,
+    private: &LocalSet,
+) -> bool {
+    let uses = Uses::of(blocks, effects);
+    let mut dropped = false;
+    for block in blocks {
+        let mut unread = Vec::new();
+        liveness.walk_back(block, |point, live| {
+            if let Point::Statement(index, statement) = point
+                && uses
+                    .droppable(statement, effects)
+                    .is_some_and(|dest| private.contains(dest) && !live.contains(dest))
+            {
+                unread.push(index);
             }
-            let effects = Effects {
-                types,
-                symbols,
-                captures: &captures,
-                fields: &fields,
-                locals: &function.locals,
-                language: function.language,
-            };
-            let outside = shared.of_function(index).unwrap_or(&empty);
-            changed |= run_body(&mut function.blocks, &effects, outside);
+        });
+        // From the last to the first, so the positions left stay right.
+        for index in &unread {
+            block.statements.remove(*index);
         }
-        for (index, closure) in mir.closures.iter_mut().enumerate() {
-            if closures.get(index) != Some(&true) {
-                continue;
-            }
-            let effects = Effects {
-                types,
-                symbols,
-                captures: &captures,
-                fields: &fields,
-                locals: &closure.locals,
-                language: closure.language,
-            };
-            let outside = shared.of_closure(index).unwrap_or(&empty);
-            changed |= run_body(&mut closure.blocks, &effects, outside);
-        }
-        changed
+        dropped |= !unread.is_empty();
     }
-}
-
-/// Drops the unread assignments of one body until none is left: dropping one
-/// can leave what it read unread. Returns whether there were any.
-fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, shared: &HashSet<LocalId>) -> bool {
-    let mut changed = false;
-    loop {
-        let uses = Uses::of(blocks, effects);
-        if !uses.may_be_unread(blocks, effects) {
-            return changed;
-        }
-        let private = private_locals(effects.locals, blocks, shared);
-        let liveness = Liveness::of(blocks);
-        let mut dropped = false;
-        for block in blocks.iter_mut() {
-            let live = liveness.of_block(block);
-            let mut live_after = live.after_statement.iter();
-            block.statements.retain(|statement| {
-                let read_later = live_after.next();
-                let unread = uses.droppable(statement, effects).is_some_and(|dest| {
-                    private.contains(&dest)
-                        && read_later.is_some_and(|locals| !locals.contains(&dest))
-                });
-                dropped |= unread;
-                !unread
-            });
-        }
-        if !dropped {
-            return changed;
-        }
-        changed = true;
-    }
+    dropped
 }
 
 /// How the statements and terminators of one body use its locals.
 #[derive(Default)]
 struct Uses {
     /// The locals something reads.
-    read: HashSet<LocalId>,
-    /// The locals something writes.
-    written: HashSet<LocalId>,
-    /// The locals something writes more than once.
-    rewritten: HashSet<LocalId>,
+    read: LocalSet,
     /// The locals something other than a [`Statement::Assign`] writes, which
     /// does not declare them.
-    reassigned: HashSet<LocalId>,
+    reassigned: LocalSet,
     /// The locals a write that stays gives a value: a computation that does
     /// something, or the name of one's result.
-    computed: HashSet<LocalId>,
+    computed: LocalSet,
+    /// The locals that hold the result of a computation that stays, which
+    /// temporaries can hand on: `%4 = ask(); %3 = %4;`.
+    results: LocalSet,
 }
 
 impl Uses {
@@ -217,9 +139,6 @@ impl Uses {
                 let Some(dest) = statement.defs() else {
                     continue;
                 };
-                if !uses.written.insert(dest) {
-                    uses.rewritten.insert(dest);
-                }
                 if !matches!(statement, Statement::Assign { .. }) {
                     uses.reassigned.insert(dest);
                 }
@@ -227,6 +146,7 @@ impl Uses {
                     Some(value) if effects.none(dest, value) => {}
                     Some(_) | None => {
                         uses.computed.insert(dest);
+                        uses.results.insert(dest);
                     }
                 }
             }
@@ -235,46 +155,44 @@ impl Uses {
                     uses.read.insert(local);
                 });
                 if let Some(dest) = terminator.defs() {
-                    if !uses.written.insert(dest) {
-                        uses.rewritten.insert(dest);
-                    }
                     uses.reassigned.insert(dest);
                     uses.computed.insert(dest);
+                    uses.results.insert(dest);
                 }
             }
         }
-        let naming: Vec<LocalId> = blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter_map(|statement| {
-                let dest = statement.defs()?;
-                uses.names_result(dest, statement.value()?, effects)
-                    .then_some(dest)
-            })
-            .collect();
-        uses.computed.extend(naming);
+        uses.follow_results(blocks, effects);
         uses
     }
 
-    /// Whether some statement of `blocks` may go: it writes a local nothing
-    /// reads, or one written again elsewhere. The only write of a local that is
-    /// read is read, so a body with no such statement needs no liveness.
-    fn may_be_unread(&self, blocks: &[BasicBlock], effects: &Effects<'_>) -> bool {
-        blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .any(|statement| {
-                statement.defs().is_some_and(|dest| {
-                    !self.read.contains(&dest) || self.rewritten.contains(&dest)
-                }) && self.droppable(statement, effects).is_some()
-            })
+    /// Follows each result through the temporaries that hand it on, up to the
+    /// source names it gets.
+    fn follow_results(&mut self, blocks: &[BasicBlock], effects: &Effects<'_>) {
+        let mut found = true;
+        while found {
+            found = false;
+            for statement in blocks.iter().flat_map(|block| &block.statements) {
+                let (Some(dest), Some(value)) = (statement.defs(), statement.value()) else {
+                    continue;
+                };
+                if !self.takes_result(value, effects) {
+                    continue;
+                }
+                if !effects.is_temp(dest) {
+                    self.computed.insert(dest);
+                } else if !self.results.contains(dest) {
+                    self.results.insert(dest);
+                    found = true;
+                }
+            }
+        }
     }
 
     /// The local `statement` writes, if the statement can go once that local is
     /// not live: see the module docs.
     fn droppable(&self, statement: &Statement, effects: &Effects<'_>) -> Option<LocalId> {
         let (dest, value) = match statement {
-            Statement::Assign { dest, value } if !self.reassigned.contains(dest) => (*dest, value),
+            Statement::Assign { dest, value } if !self.reassigned.contains(*dest) => (*dest, value),
             Statement::AssignPlace {
                 place: Place::Local(dest),
                 value,
@@ -284,39 +202,37 @@ impl Uses {
             | Statement::DictEntryUpdate { .. }
             | Statement::StorageLive(_) => return None,
         };
-        let some_write_stays = self.computed.contains(&dest) && !self.read.contains(&dest);
-        (!some_write_stays && effects.none(dest, value) && !self.names_result(dest, value, effects))
-            .then_some(dest)
+        let some_write_stays = self.computed.contains(dest) && !self.read.contains(dest);
+        let names_result = !effects.is_temp(dest) && self.takes_result(value, effects);
+        (!some_write_stays && !names_result && effects.none(dest, value)).then_some(dest)
     }
 
-    /// Whether assigning `value` to `dest` gives a source name to a temporary
-    /// that holds the result of a computation that stays.
-    fn names_result(&self, dest: LocalId, value: &Rvalue, effects: &Effects<'_>) -> bool {
+    /// Whether `value` is a temporary that holds the result of a computation
+    /// that stays.
+    fn takes_result(&self, value: &Rvalue, effects: &Effects<'_>) -> bool {
         let Rvalue::Use(operand) = value else {
             return false;
         };
-        !effects.is_temp(dest)
-            && operand
-                .local()
-                .is_some_and(|source| effects.is_temp(source) && self.computed.contains(&source))
+        operand
+            .local()
+            .is_some_and(|source| effects.is_temp(source) && self.results.contains(source))
     }
 }
 
 /// The fields a read of which only loads a value: see the module docs.
-struct StoredFields(HashSet<(Symbol, Symbol)>);
+pub(super) struct StoredFields(HashSet<(Symbol, Symbol)>);
 
 impl StoredFields {
     /// Every `(class, field)` the program's classes store, less the names a
     /// getter answers anywhere.
-    fn of(mir: &Mir) -> Self {
-        let computed: HashSet<Symbol> = mir
-            .classes
+    pub(super) fn of(classes: &[MirClass], accessor_fields: &[(Symbol, Symbol)]) -> Self {
+        let computed: HashSet<Symbol> = classes
             .iter()
             .flat_map(|class| class.descriptors.iter().map(|descriptor| descriptor.name))
-            .chain(mir.accessor_fields.iter().map(|(_, field)| *field))
+            .chain(accessor_fields.iter().map(|(_, field)| *field))
             .collect();
         Self(
-            mir.classes
+            classes
                 .iter()
                 .flat_map(|class| class.fields.iter().map(|field| (class.name, field.name)))
                 .filter(|(_, field)| !computed.contains(field))
@@ -326,19 +242,19 @@ impl StoredFields {
 }
 
 /// What computing a value does, in one body.
-struct Effects<'a> {
+pub(super) struct Effects<'a> {
     /// The type table.
-    types: &'a TypeInterner,
+    pub(super) types: &'a TypeInterner,
     /// The program's names.
-    symbols: &'a SymbolInterner,
-    /// By position in [`Mir::closures`], the types of a closure's captures.
-    captures: &'a [Vec<TypeId>],
+    pub(super) symbols: &'a SymbolInterner,
+    /// By position in the program's closures, the types of their captures.
+    pub(super) captures: &'a [Vec<TypeId>],
     /// The fields a read of which only loads a value.
-    fields: &'a StoredFields,
+    pub(super) fields: &'a StoredFields,
     /// The body's locals.
-    locals: &'a [LocalDecl],
+    pub(super) locals: &'a [LocalDecl],
     /// The body's language.
-    language: Language,
+    pub(super) language: Language,
 }
 
 impl Effects<'_> {
@@ -348,7 +264,7 @@ impl Effects<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "an allowlist: a value not proven to do nothing stays"
     )]
-    fn none(&self, dest: LocalId, value: &Rvalue) -> bool {
+    pub(super) fn none(&self, dest: LocalId, value: &Rvalue) -> bool {
         let Some(decl) = self.local(dest) else {
             return false;
         };
