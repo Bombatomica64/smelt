@@ -1093,11 +1093,16 @@ impl ModuleBuilder<'_> {
         };
         if optional_access {
             let ty = self.optional_chain_result_type(field_ty);
-            return Ok(body.push_expr(Expr {
+            let read = body.push_expr(Expr {
                 kind: ExprKind::OptionalField { receiver, field },
                 ty,
                 span: self.span(member.span.start, member.span.end),
-            }));
+            });
+            return Ok(if is_assignment_target {
+                read
+            } else {
+                self.record_lookup(read, body)
+            });
         }
         let ty = field_ty;
         let read = body.push_expr(Expr {
