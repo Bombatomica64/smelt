@@ -590,7 +590,12 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&coalesced, *inner, dest_ty, &self.render_scope())
             }
             Some(Type::Optional(inner, _)) => {
-                if self.has_dynamic_shape(dest_ty) {
+                // `value ?? fallback` over two kinds of value is a union, with
+                // the absences of the fallback: each side enters it as itself.
+                let dest_base =
+                    smelt_hir::type_normalize::peel_optional(&self.mir.types, dest_ty).0;
+                let joins = dest_base != *inner && self.concrete_union_members(dest_base).is_some();
+                if joins || self.has_dynamic_shape(dest_ty) {
                     let optional_text = self.operand_expr(optional)?;
                     let present_text = self.rendered_at_type(
                         &RustExpr::path("smelt_value"),
