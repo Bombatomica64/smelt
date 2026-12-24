@@ -851,6 +851,9 @@ fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltU
 
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
+// @smelt:end
 }
 impl SmeltFromUnknown for SmeltPyValue {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_value_from_erased(value) }

@@ -28,3 +28,10 @@ fn a_test_of_an_optional_type_parameter_asks_the_value() -> TestResult {
 fn a_returned_type_parameter_keeps_its_absence() -> TestResult {
     verify_node_parity("absent_type_parameter_results")
 }
+
+/// A list, a map and a record come back as themselves without being read, and a
+/// union asks the arm it holds.
+#[test]
+fn only_a_value_that_can_be_absent_is_asked() -> TestResult {
+    verify_node_parity("absent_type_parameter_values")
+}
