@@ -512,14 +512,22 @@ impl FunctionEmitter<'_> {
         if let (base, true, true) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, optional_ty)
             && !self.is_bare_absent(base)
-            && !self.has_dynamic_shape(base)
+            && (!self.has_dynamic_shape(base) || self.concrete_union_members(base).is_some())
         {
-            let present_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
-                base,
-                dest_ty,
-                &self.render_scope(),
-            )?;
+            // The present value is the operand itself, not a copy of it.
+            let present_text = if matches!(
+                self.mir.types.get(dest_ty),
+                Some(Type::Optional(inner, _)) if *inner == base
+            ) {
+                RustExpr::chain("Some(smelt_value)")
+            } else {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    base,
+                    dest_ty,
+                    &self.render_scope(),
+                )?
+            };
             let fallback_text = self.value_at_type(fallback, dest_ty)?;
             return Ok(RustExpr::atom(format!(
                 "match {optional}.flatten() {{ Some(smelt_value) => {present_text}, None => {fallback_text} }}",

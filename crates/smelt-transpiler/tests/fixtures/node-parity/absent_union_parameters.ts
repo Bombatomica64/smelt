@@ -67,7 +67,16 @@ function passedOn(p: A | B): string { return part(p) + "/" + narrowed(p); }
 function printed(p: A | B): void { console.log(p, typeof p); }
 // Two absences the source declares.
 function declared(p: A | Point | null | undefined): string {
-  return p instanceof Point ? "point " + p.x : "other " + (p?.secure ?? p);
+  return p instanceof Point ? "point " + p.x : "other " + p?.secure;
+}
+// `?.` and `??` on a parameter that declares no absence.
+function chained(p: A | Point): string {
+  return p?.secure + " " + (p ?? new Point()).secure;
+}
+// `??` gives the argument itself, so a write to it reaches the caller.
+function moved(p: A | Point): void {
+  const q = p ?? new Point();
+  if (q instanceof Point) q.x = 5;
 }
 class Reader {
   read(p: A | B): string {
@@ -130,6 +139,10 @@ console.log(part(a), narrowed(a), narrowed(b), switched(b), byIn(b), byIn(a), by
 console.log(inPlace({ a: 1 }), mixed(new Point()), optional(b), destructured(a), new Holder(a).read(b), arrow(b), passedOn(b));
 printed(b);
 console.log(declared(new Point()), declared(null), declared(undefined), declared(a));
+console.log(chained(none), chained(nothing), chained(a), chained(new Point()));
+const corner = new Point();
+moved(corner); moved(none); moved(nothing);
+console.log(corner.x);
 console.log(through(new Loud(), a), measure({ shape: "circle", radius: 2 }), measure({ shape: "square", side: 4 }));
 console.log(text("ab"), text(a), either("s"), either(a), truthy(0), truthy(7), compared("x"), listed(["q"]), listed(a));
 console.log(onlyChecked(b), onlyNull(null as any), onlyNull(a));
