@@ -30,8 +30,8 @@ pub use ops::{
     RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp,
     SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp, StringAffixOp, StringCaseOp,
     StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp, StringSearchOp,
-    StringSliceKind, StringTrimSide, TextDecoderOp, TextEncoderOp, UnboundRead, UriTranscodeOp,
-    UrlField, UrlOp, UrlSearchParamsOp, regex_replace_args_text,
+    StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnboundRead,
+    UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, regex_replace_args_text,
 };
 pub use py_collection_ops::{PyCollectionCtor, PyCollectionMethod};
 pub use types::{BinOp, UnaryOp, bin_op_text};

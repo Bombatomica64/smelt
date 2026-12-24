@@ -20,6 +20,7 @@ mod loops;
 mod method_arguments;
 mod operand_order;
 mod subclass_slots;
+mod text_appends;
 mod type_parameter_text;
 mod union_type_arguments;
 mod value_positions;

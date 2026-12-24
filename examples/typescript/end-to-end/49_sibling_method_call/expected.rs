@@ -781,13 +781,11 @@ impl Registry {
     return this;
     }
     fn stash(&self, value: JsString) -> () {
-    let _smelt_tmp_2: JsString = self.0.borrow().private_log.clone() + &value;
-    self.0.borrow_mut().private_log = _smelt_tmp_2;
+    self.0.borrow_mut().private_log.push_str(&value);
     return;
     }
     fn keep(&self, value: JsString) -> () {
-    let _smelt_tmp_2: JsString = self.0.borrow().public_log.clone() + &value;
-    self.0.borrow_mut().public_log = _smelt_tmp_2;
+    self.0.borrow_mut().public_log.push_str(&value);
     return;
     }
     fn add(&self, value: JsString) -> () {

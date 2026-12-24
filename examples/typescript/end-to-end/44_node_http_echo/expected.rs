@@ -6944,8 +6944,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_received = smelt_capture_received.clone();
     move |closure_arg_0: JsString| {
-    let _smelt_tmp_3: JsString = ((*smelt_capture_received.borrow())).clone() + &closure_arg_0;
-    (*smelt_capture_received.borrow_mut()) = _smelt_tmp_3;
+    smelt_capture_received.borrow_mut().push_str(&closure_arg_0);
     ()
     }
 });

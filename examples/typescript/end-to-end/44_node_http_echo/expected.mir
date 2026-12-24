@@ -127,8 +127,7 @@ closure ClosureId(1) -> None
     %2 temp: String
     %3 temp: String
   bb0:
-    %3 = copy %1 + move %0
-    %1 = move %3
+    %1 = copy %1 + move %0
     return undefined
 
 closure ClosureId(2) -> None
