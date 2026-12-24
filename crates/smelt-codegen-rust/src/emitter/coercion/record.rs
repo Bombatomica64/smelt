@@ -522,6 +522,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                     key,
                                     field.ty,
                                     presence,
+                                    None,
                                 );
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
                                     body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
@@ -601,6 +602,30 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
     }
 }
 
+/// Whether [`emit_function_field_origin_restore`] can fill a field of type
+/// `field_ty`. Origins are recorded only for typed `Rc` callables (the erasure
+/// in `emitter/coercion.rs`), so a field spelled any other way (an erased
+/// `SmeltErasedFunction`) has no origin to find and keeps its `Default`.
+pub(crate) fn function_field_restores(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    field_ty: TypeId,
+) -> bool {
+    let function_ty = match mir.types.get(field_ty) {
+        Some(Type::Optional(inner, _)) => *inner,
+        _ => field_ty,
+    };
+    is_callback_field(mir, field_ty)
+        && FunctionEmitter::rust_type_with_scoped_type_params(
+            mir,
+            context,
+            function_ty,
+            &TypeSubstitution::lexical(scoped_type_params),
+        )
+        .is_ok_and(|rendered| rendered.shape() == rust::RustShape::Callable)
+}
+
 /// Restores a function-typed record field from an erased object, by identity.
 ///
 /// A record that crosses an erased boundary and comes back (an options bag
@@ -621,6 +646,9 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
 /// `presence` says the field keeps its key presence
 /// (`crate::presence_storage`): a present key then stays present, whatever it
 /// holds.
+///
+/// `whole` names a `bool` of the generated body that is cleared when the object
+/// holds a value here that the field does not take.
 pub(crate) fn emit_function_field_origin_restore(
     body: &mut CodeWriter,
     mir: &Mir,
@@ -631,32 +659,23 @@ pub(crate) fn emit_function_field_origin_restore(
     key: &str,
     field_ty: TypeId,
     presence: bool,
+    whole: Option<&str>,
 ) {
     // `fn?: () => T` stores the same typed `Rc`, optionally.
-    let (function_ty, restored) = match mir.types.get(field_ty) {
-        Some(Type::Optional(inner, _)) if presence => {
-            (*inner, "SmeltPresence::Present(Some(smelt_origin))")
-        }
-        Some(Type::Optional(inner, _)) => (*inner, "Some(smelt_origin)"),
-        _ => (field_ty, "smelt_origin"),
+    let restored = match mir.types.get(field_ty) {
+        Some(Type::Optional(..)) if presence => "SmeltPresence::Present(Some(smelt_origin))",
+        Some(Type::Optional(..)) => "Some(smelt_origin)",
+        _ => "smelt_origin",
     };
-    let Ok(field_ty_rendered) = FunctionEmitter::rust_type_with_scoped_type_params(
-        mir,
-        context,
-        function_ty,
-        &TypeSubstitution::lexical(scoped_type_params),
-    ) else {
-        return;
-    };
-    // Origins are recorded only for typed `Rc` callables (the erasure in
-    // `emitter/coercion.rs`), so a field spelled any other way (an erased
-    // `SmeltErasedFunction`) has no origin to find and keeps its `Default`.
-    if field_ty_rendered.shape() != rust::RustShape::Callable {
+    if !function_field_restores(mir, context, scoped_type_params, field_ty) {
         return;
     }
     body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
         if presence {
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
+        }
+        if whole.is_some() {
+            assign.line("let smelt_absent = matches!(smelt_field, SmeltUnknown::Null | SmeltUnknown::Undefined);");
         }
         assign.line(
             "let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"__smelt_call\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };",
@@ -664,8 +683,11 @@ pub(crate) fn emit_function_field_origin_restore(
         // The storage place names the callable's type: a field inherited from a
         // generic base is stored at the base's ABI (`Fn(&f64)` for `Fn(&T)`),
         // not at the type this record declares it with.
+        let missed = whole.map_or_else(String::new, |whole| {
+            format!(" else if !smelt_absent {{ {whole} = false; }}")
+        });
         assign.line(format!(
-            "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) {{ {place} = {restored}; }}"
+            "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) {{ {place} = {restored}; }}{missed}"
         ));
     });
 }

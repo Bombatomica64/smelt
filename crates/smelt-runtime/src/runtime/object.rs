@@ -219,10 +219,13 @@ impl SmeltObject {
     //~ they share an identity, either side's writes are the other's, and the
     //~ record keeps this object's own key order and undeclared properties.
     //~ An object that already stands for a typed value (a record, a host
-    //~ value) or carries the runtime's own keys is left as it is.
+    //~ value) or carries the runtime's own keys is left as it is. Where it
+    //~ stands for a record of another type, `record` is a copy of it, and
+    //~ the copy has its key order and undeclared properties.
     #[allow(dead_code)]
     fn smelt_adopt<T: SmeltLiveObject + Clone + 'static>(&self, record: &T) {
-        if self.store.is_live() || self.store.origin().is_some() { return; }
+        if self.store.is_live() { smelt_live_shape(record, self.iter().collect()); return; }
+        if self.store.origin().is_some() { return; }
         let entries = { let store = self.store.borrow(); if store.has_internal_keys() { return; } store.entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>() };
         smelt_live_adopt(record, self.id, entries);
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(record.clone())));

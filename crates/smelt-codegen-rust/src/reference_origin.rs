@@ -113,6 +113,10 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     ))
 }
 
+/// The generated `bool` that says every function of an object came back as the
+/// typed function its record stores.
+const WHOLE: &str = "smelt_whole";
+
 /// The statement that keeps beside the cell of `record`, just built from the
 /// erased `object`, each value its own type cannot hold where that type is only an
 /// absence (`crate::absent_properties`); `None` when `class` has no such property.
@@ -210,13 +214,29 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     // A live record adopts the plain object it is rebuilt from (see
     // `emitter::live_view`), but only when every property was carried over:
     // a field left at its `Default` would otherwise replace, in every view of
-    // that object, the value the object still holds.
+    // that object, the value the object still holds. What a property typed only
+    // `null` or `undefined` cannot hold is carried beside the cell
+    // ([`kept_strays`]); a function is carried when its origin comes back, which
+    // only the running program knows ([`WHOLE`]).
     let adopts = live
         && fields.iter().all(|field| {
             !field.visibility.is_own_property()
+                || crate::emitter::record_coercion::function_field_restores(
+                    mir,
+                    context,
+                    scoped_type_params,
+                    field.ty,
+                )
                 || crate::emitter::record_coercion::field_recovers_from_unknown(
                     mir, context, field.ty,
                 )
+                || (context.strays().stores(class, field.name)
+                    && smelt_mir::stray_properties::only_absence(&mir.types, field.ty).is_some())
+        });
+    let asks_whole = adopts
+        && fields.iter().any(|field| {
+            field.visibility.is_own_property()
+                && crate::emitter::record_coercion::is_callback_field(mir, field.ty)
         });
     for field in fields {
         let presence = crate::presence_storage::is_presence_field(mir, class, field.name);
@@ -273,6 +293,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 key,
                 field.ty,
                 presence,
+                asks_whole.then_some(WHOLE),
             );
             assigns.extend(restore.finish().lines().map(str::to_owned));
             if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(
@@ -323,13 +344,18 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                     ));
                 }
                 fn_writer.line("let result = Self::default();");
+                if asks_whole {
+                    fn_writer.line(format!("let mut {WHOLE} = true;"));
+                }
                 for assign in &assigns {
                     fn_writer.line(assign);
                 }
                 if let Some(kept) = kept_strays(mir, context, class, "result", "&smelt_object") {
                     fn_writer.line(kept);
                 }
-                if adopts {
+                if adopts && asks_whole {
+                    fn_writer.line(format!("if {WHOLE} {{ smelt_object.smelt_adopt(&result); }}"));
+                } else if adopts {
                     fn_writer.line("smelt_object.smelt_adopt(&result);");
                 }
                 fn_writer.line("result");

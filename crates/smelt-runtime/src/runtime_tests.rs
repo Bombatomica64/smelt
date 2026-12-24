@@ -1959,6 +1959,19 @@ mod live_view_family {
         assert_eq!(other.0.borrow().x, 1.0);
     }
 
+    /// `const cut: Cut = late` where `late` is already a record of another type:
+    /// the copy lists what that object lists.
+    #[test]
+    fn a_copy_of_a_view_keeps_the_undeclared_properties() {
+        let erased = view(&point(1.0, "a"));
+        erased.insert("more", SmeltUnknown::Bool(true));
+        erased.remove("x");
+        erased.insert("x", SmeltUnknown::Number(1.0));
+        let copy = point(1.0, "a");
+        erased.smelt_adopt(&copy);
+        assert_eq!(json(&view(&copy)), Ok(r#"{"label":"a","more":true,"x":1}"#.to_owned()));
+    }
+
     /// `Record<string, number>` over a record: reads and writes convert at
     /// each access and reach the record.
     #[test]
