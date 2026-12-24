@@ -205,7 +205,16 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let mut arms = arm_values.into_iter().rev();
+        // An instance of a class is one of its base too: the class is asked first.
+        let mut ordered: Vec<(ArmGuard, smelt_hir::ExprId)> = Vec::new();
+        for (guard, value) in arm_values {
+            let place = ordered
+                .iter()
+                .position(|(earlier, _)| self.guard_covers(earlier, &guard))
+                .unwrap_or(ordered.len());
+            ordered.insert(place, (guard, value));
+        }
+        let mut arms = ordered.into_iter().rev();
         let (_, last) = arms.next()?;
         arms.try_fold(last, |else_expr, (guard, then_expr)| {
             let test = match guard {
@@ -235,6 +244,26 @@ impl ModuleBuilder<'_> {
                 span,
             }))
         })
+    }
+
+    /// Whether `wide` tests for a class that the class of `narrow` extends.
+    pub(in crate::lowering) fn guard_covers(&self, wide: &ArmGuard, narrow: &ArmGuard) -> bool {
+        let (ArmGuard::Class(ancestor), ArmGuard::Class(class)) = (wide, narrow) else {
+            return false;
+        };
+        let mut seen = Vec::new();
+        let mut current = *class;
+        while !seen.contains(&current) {
+            seen.push(current);
+            let Some(base) = self.class_by_symbol(current).and_then(|item| item.base) else {
+                return false;
+            };
+            if base == *ancestor {
+                return true;
+            }
+            current = base;
+        }
+        false
     }
 
     /// The text of `operand`, a member asserted to some arms of its union, spelled at

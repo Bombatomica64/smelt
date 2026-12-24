@@ -137,7 +137,7 @@ impl Uses<'_> {
     }
 
     /// Adds `operand` to `refused` unless a slot of type `slot` takes it at its
-    /// declared type.
+    /// declared type, and with it every read it uses to find its value.
     fn refuse_unless_slot(
         &self,
         operand: &Operand,
@@ -148,6 +148,15 @@ impl Uses<'_> {
             && slot != Some(declared)
         {
             refused.insert(local);
+        }
+        self.refuse_projection(operand, refused);
+    }
+
+    /// Adds to `refused` the reads `operand` goes through: the index `xs[t]`
+    /// reads is a number, whatever takes the element.
+    fn refuse_projection(&self, operand: &Operand, refused: &mut HashSet<LocalId>) {
+        if operand.local().is_none() {
+            self.refuse_all(|visit| operand.read_locals(visit), refused);
         }
     }
 
@@ -242,8 +251,13 @@ impl Uses<'_> {
             }
             Terminator::Call {
                 callee: Callee::Builtin(BuiltinFn::ConsoleLog { .. }),
+                args,
                 ..
-            } => {}
+            } => {
+                for argument in args {
+                    self.refuse_projection(argument, refused);
+                }
+            }
             Terminator::Call {
                 callee: Callee::Static(function, _),
                 args,
