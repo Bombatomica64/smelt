@@ -28,7 +28,7 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
+    %0 = copy %1[copy %2]!inb
     %5 = undefined
     goto bb5
   bb3:
@@ -160,7 +160,7 @@ fn nested_try (FuncId(2)) -> None
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
+    %0 = copy %1[copy %2]!inb
     %5 = undefined
     %6 = false
     goto bb5
@@ -292,7 +292,7 @@ fn break_from_catch (FuncId(4)) -> None throws
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
+    %0 = copy %1[copy %2]!inb
     %5 = undefined
     goto bb5
   bb3:
@@ -400,7 +400,7 @@ fn main (FuncId(7)) -> None throws
     %16 = copy %14 < move %15
     switch move %16 ? bb9 : bb11
   bb9:
-    %0 = copy %13[copy %14]
+    %0 = copy %13[copy %14]!inb
     %17 = call @console_log(move %0) -> bb12
   bb10:
     %14 = copy %14 + 1

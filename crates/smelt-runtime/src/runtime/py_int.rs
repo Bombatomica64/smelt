@@ -981,6 +981,42 @@ impl IntoSmeltUnknown for SmeltPyInt {
         // @smelt:end
         SmeltUnknown::Number(self.to_f64_lossy())
     }
+    //~ By its exact value: the erased number above rounds past 2^53.
+    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+}
+
+/// The set member or dict key a Python number is: `1`, `1.0` and `True` are one.
+//~ A whole float is its `int`, exactly, so an `int` past 2^53 never meets the
+//~ float it rounds to. Every NaN is one key: CPython finds a NaN by the identity
+//~ of its object, which a Rust `f64` does not have.
+#[derive(PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+enum SmeltPyNumberKey {
+    Int(SmeltPyInt),
+    Float(u64),
+}
+
+#[allow(dead_code)]
+trait SmeltPyNumeric {
+    fn number_key(&self) -> SmeltPyNumberKey;
+}
+impl SmeltPyNumeric for SmeltPyInt {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(self.clone()) }
+}
+impl SmeltPyNumeric for i64 {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(SmeltPyInt::from(*self)) }
+}
+impl SmeltPyNumeric for bool {
+    fn number_key(&self) -> SmeltPyNumberKey { SmeltPyNumberKey::Int(SmeltPyInt::from(*self)) }
+}
+impl SmeltPyNumeric for f64 {
+    fn number_key(&self) -> SmeltPyNumberKey {
+        match SmeltPyInt::from_f64(*self) {
+            Ok(int) if int.eq_f64(*self) => SmeltPyNumberKey::Int(int),
+            _ => SmeltPyNumberKey::Float(if self.is_nan() { Self::NAN.to_bits() } else { self.to_bits() }),
+        }
+    }
 }
 
 //~ Back out of the carrier, a number is the `int` of its whole part (the

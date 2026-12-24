@@ -185,7 +185,8 @@ fn union_methods<'mir>(
 }
 
 /// The type of the value `operand` reads in `body`.
-fn operand_ty(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
+#[must_use]
+pub fn operand_ty(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
     match operand {
         Operand::Const(Constant::Bool(_)) => mir.types.lookup(&Type::Bool),
         Operand::Const(_) => None,
@@ -215,9 +216,14 @@ fn place_ty(mir: &Mir, body: MirBody<'_>, place: &Place) -> Option<TypeId> {
     }
 }
 
-/// The declared type of `field` on the class or record type `record`.
+/// The declared type of `field` on the class or record type `record`. A record
+/// held as a dictionary (`{ f: F }`) has the dictionary's values in its fields.
 fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeId> {
-    let Some(Type::Class { name, .. }) = mir.types.get(record) else {
+    let held = mir.types.get(record)?;
+    if let Type::Dict(_, value) = held {
+        return Some(*value);
+    }
+    let Type::Class { name, .. } = held else {
         return None;
     };
     mir.class_mro(*name)

@@ -22,6 +22,7 @@ mod operand_order;
 mod subclass_slots;
 mod text_appends;
 mod text_walks;
+mod tuple_keys;
 mod type_parameter_text;
 mod union_type_arguments;
 mod value_positions;
