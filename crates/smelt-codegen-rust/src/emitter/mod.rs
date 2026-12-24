@@ -255,7 +255,6 @@ mod widened_view;
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
-pub(crate) use core::terminator_successors;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
 pub(crate) use literals::method_mutates_this;

@@ -1,6 +1,8 @@
 //! Local dataflow and mutability analysis: whether a MIR local needs a mutable Rust binding, its assignment/use ordering, and rvalue-level in-place mutation and mutable-borrow queries.
 
-use super::core::{flow_successors, terminator_successors};
+use smelt_mir::flow_graph::FlowGraph;
+
+use super::core::flow_successors;
 use super::*;
 use smelt_hir::FunctionType;
 
@@ -650,7 +652,7 @@ impl FunctionEmitter<'_> {
             .terminator
             .as_ref()
             .into_iter()
-            .flat_map(terminator_successors)
+            .flat_map(Terminator::successors)
             .any(|successor| {
                 self.block_may_assign_local_after_assignment(successor, local, assigned, seen)
             })
@@ -818,25 +820,12 @@ impl FunctionEmitter<'_> {
         // Blocks are revisited in reverse postorder, so each is stepped once
         // all its forward predecessors are, and only a loop's back edges
         // send the walk round again.
-        let mut order: Vec<smelt_mir::BlockId> = Vec::new();
-        let mut visited: HashSet<smelt_mir::BlockId> = HashSet::from([self.function.entry]);
-        let mut stack = vec![(self.function.entry, 0_usize)];
-        while let Some((block_id, next)) = stack.pop() {
-            let successors = self
-                .block(block_id)?
-                .terminator
-                .as_ref()
-                .map_or_default(terminator_successors);
-            let Some(successor) = successors.get(next).copied() else {
-                order.push(block_id);
-                continue;
-            };
-            stack.push((block_id, next.saturating_add(1)));
-            if visited.insert(successor) {
-                stack.push((successor, 0));
-            }
-        }
-        order.reverse();
+        let graph = FlowGraph::of_terminators(&self.function.blocks, self.function.entry.index());
+        let order: Vec<smelt_mir::BlockId> = graph
+            .reverse_post_order()
+            .into_iter()
+            .filter_map(|index| Some(self.function.blocks.get(index)?.id))
+            .collect();
         let position: HashMap<smelt_mir::BlockId, usize> = order
             .iter()
             .enumerate()
@@ -898,7 +887,7 @@ impl FunctionEmitter<'_> {
             if let Terminator::Call { dest, .. } = terminator {
                 assign(&mut state, *dest);
             }
-            for successor in terminator_successors(terminator) {
+            for successor in terminator.successors() {
                 let changed = if let Some(known) = states.get_mut(&successor) {
                     let mut grew = false;
                     for (word, incoming) in known.iter_mut().zip(&state) {
@@ -966,136 +955,22 @@ pub(super) struct LocalWriteIndex {
 
 /// The blocks of `function` that lie on a cycle, or are reachable from a block
 /// that does.
-///
-/// A block lies on a cycle when its strongly connected component has more
-/// than one block or it has an edge to itself. Components come from
-/// Kosaraju's algorithm (both passes iterative, so a long straight-line body
-/// cannot overflow the stack), and a forward sweep from every cyclic block
-/// adds what they reach. Linear in blocks plus edges.
 fn repeat_reachable_blocks(function: &MirFunction) -> HashSet<smelt_mir::BlockId> {
-    let position: HashMap<smelt_mir::BlockId, usize> = function
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(position, block)| (block.id, position))
-        .collect();
     // `flow_successors`: a `yield` inside a `try` resumes into its handler or
     // cleanup block, which the emitter inlines at the `yield`, so a handler
     // that continues an enclosing loop lies on that loop's cycle.
-    let successors: Vec<Vec<usize>> = function
-        .blocks
-        .iter()
-        .map(|block| {
-            flow_successors(block)
-                .into_iter()
-                .filter_map(|successor| position.get(&successor).copied())
-                .collect()
-        })
-        .collect();
-    let count = successors.len();
-    let mut predecessors = vec![Vec::new(); count];
-    for (from, targets) in successors.iter().enumerate() {
-        for &to in targets {
-            if let Some(list) = predecessors.get_mut(to) {
-                list.push(from);
-            }
-        }
-    }
-    // Pass 1: finishing order of a DFS over the forward graph.
-    let mut visited = vec![false; count];
-    let mut finished = Vec::with_capacity(count);
-    for root in 0..count {
-        if visited.get(root).copied().unwrap_or(true) {
-            continue;
-        }
-        let mut stack = vec![(root, 0_usize)];
-        if let Some(seen) = visited.get_mut(root) {
-            *seen = true;
-        }
-        while let Some((node, next)) = stack.pop() {
-            let targets = successors.get(node).map_or(&[][..], Vec::as_slice);
-            if let Some(&target) = targets.get(next) {
-                stack.push((node, next.saturating_add(1)));
-                if let Some(seen) = visited.get_mut(target)
-                    && !*seen
-                {
-                    *seen = true;
-                    stack.push((target, 0));
-                }
-            } else {
-                finished.push(node);
-            }
-        }
-    }
-    // Pass 2: components of the reverse graph, in reverse finishing order.
-    let mut component = vec![usize::MAX; count];
-    let mut component_sizes = Vec::new();
-    for &root in finished.iter().rev() {
-        if component.get(root).copied() != Some(usize::MAX) {
-            continue;
-        }
-        let id = component_sizes.len();
-        let mut size = 0_usize;
-        let mut stack = vec![root];
-        if let Some(slot) = component.get_mut(root) {
-            *slot = id;
-        }
-        while let Some(node) = stack.pop() {
-            size = size.saturating_add(1);
-            for &source in predecessors.get(node).map_or(&[][..], Vec::as_slice) {
-                if let Some(slot) = component.get_mut(source)
-                    && *slot == usize::MAX
-                {
-                    *slot = id;
-                    stack.push(source);
-                }
-            }
-        }
-        component_sizes.push(size);
-    }
-    let cyclic = |node: usize| {
-        component
-            .get(node)
-            .and_then(|id| component_sizes.get(*id))
-            .is_some_and(|size| *size > 1)
-            || successors
-                .get(node)
-                .is_some_and(|targets| targets.contains(&node))
+    let targets = |block| {
+        flow_successors(block)
+            .into_iter()
+            .map(smelt_mir::BlockId::index)
     };
-    // Forward sweep from every cyclic block.
-    let mut reached = vec![false; count];
-    let mut stack: Vec<usize> = (0..count).filter(|node| cyclic(*node)).collect();
-    for &node in &stack {
-        if let Some(seen) = reached.get_mut(node) {
-            *seen = true;
-        }
-    }
-    while let Some(node) = stack.pop() {
-        for &target in successors.get(node).map_or(&[][..], Vec::as_slice) {
-            if let Some(seen) = reached.get_mut(target)
-                && !*seen
-            {
-                *seen = true;
-                stack.push(target);
-            }
-        }
-    }
-    function
-        .blocks
-        .iter()
-        .zip(reached)
-        .filter_map(|(block, is_reached)| is_reached.then_some(block.id))
+    let successors = function.blocks.iter().map(|block| targets(block).collect());
+    let graph = FlowGraph::new(function.entry.index(), successors.collect());
+    let cyclic = graph.on_cycle().into_iter().enumerate();
+    let starts = cyclic.filter_map(|(block, is_cyclic)| is_cyclic.then_some(block));
+    graph
+        .post_order(starts)
+        .into_iter()
+        .filter_map(|index| Some(function.blocks.get(index)?.id))
         .collect()
-}
-
-/// Add one to `local`'s write count.
-fn bump_u32(counts: &mut HashMap<LocalId, u32>, local: LocalId) {
-    let count = counts.entry(local).or_default();
-    *count = count.saturating_add(1);
-}
-
-/// Add one to `local`'s assignment count.
-fn bump_usize(counts: &mut HashMap<LocalId, usize>, local: LocalId) {
-    let count = counts.entry(local).or_default();
-    *count = count.saturating_add(1);
 }

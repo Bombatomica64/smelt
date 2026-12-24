@@ -1071,7 +1071,7 @@ impl FunctionEmitter<'_> {
             .block(switch)
             .ok()
             .and_then(|block| block.terminator.as_ref())
-            .map_or_default(control_flow_successors);
+            .map_or_default(Terminator::successors);
         if successors.is_empty() {
             return None;
         }
@@ -1154,7 +1154,7 @@ impl FunctionEmitter<'_> {
                     .unwrap_or(exit)
             }
         };
-        let region_successors = region
+        let mut region_successors = region
             .iter()
             .map(|block_id| {
                 let mut next = successors_of(*block_id)
@@ -1165,9 +1165,10 @@ impl FunctionEmitter<'_> {
                 // through its own jump, as a neutral one does.
                 let raises = next.is_empty()
                     && self.block(*block_id).is_ok_and(|block| {
-                        block.terminator.as_ref().is_some_and(|terminator| {
-                            !control_flow_successors(terminator).is_empty()
-                        })
+                        block
+                            .terminator
+                            .as_ref()
+                            .is_some_and(|terminator| !terminator.successors().is_empty())
                     });
                 if next.is_empty() && !raises && !neutral.contains(block_id) {
                     next.push(exit);
@@ -1175,86 +1176,15 @@ impl FunctionEmitter<'_> {
                 next
             })
             .collect::<Vec<_>>();
-        // Iterative post-dominator sets over `region + exit`: a node's set is
-        // itself plus the intersection of its successors' sets.
-        let width = exit.saturating_add(1);
-        let mut post_dominators: Vec<Vec<bool>> = (0..width)
-            .map(|node| {
-                (0..width)
-                    .map(|member| node != exit || member == exit)
-                    .collect()
-            })
-            .collect();
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for (node, next_nodes) in region_successors.iter().enumerate().rev() {
-                let mut next = vec![true; width];
-                for successor in next_nodes {
-                    if let Some(successor_set) = post_dominators.get(*successor) {
-                        for (slot, member) in next.iter_mut().zip(successor_set) {
-                            *slot &= *member;
-                        }
-                    }
-                }
-                if let Some(own) = next.get_mut(node) {
-                    *own = true;
-                }
-                if let Some(current) = post_dominators.get_mut(node)
-                    && *current != next
-                {
-                    *current = next;
-                    changed = true;
-                }
-            }
-        }
-        // The post-dominators of a virtual node whose successors are the
-        // starts: the members every start's set has.
-        let mut start_set = vec![true; width];
-        for start in starts {
-            let set = post_dominators.get(node_of(*start))?;
-            for (slot, member) in start_set.iter_mut().zip(set) {
-                *slot &= *member;
-            }
-        }
-        // Every path from the starts ends in a neutral `return`/`throw` (or
-        // cycles): nothing rejoins, and the full set, which holds the exit
-        // too, would name an arbitrary block.
-        let mut reaches_exit = vec![false; width];
-        if let Some(slot) = reaches_exit.get_mut(exit) {
-            *slot = true;
-        }
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for (node, next_nodes) in region_successors.iter().enumerate() {
-                if !reaches_exit.get(node).copied().unwrap_or(true)
-                    && next_nodes
-                        .iter()
-                        .any(|next| reaches_exit.get(*next).copied().unwrap_or(false))
-                {
-                    if let Some(slot) = reaches_exit.get_mut(node) {
-                        *slot = true;
-                    }
-                    grew = true;
-                }
-            }
-        }
-        if !starts
+        region_successors.push(Vec::new());
+        let post_dominators = FlowGraph::new(exit, region_successors).post_dominators(exit);
+        // Without a start that leads to the exit, every path ends in a neutral
+        // `return`/`throw` (or cycles), and nothing rejoins.
+        let leading_out = starts
             .iter()
-            .any(|start| reaches_exit.get(node_of(*start)).copied().unwrap_or(false))
-        {
-            return None;
-        }
-        // The immediate post-dominator is the post-dominator that is itself
-        // post-dominated by all the others: the one with the most.
-        let join = region
-            .iter()
-            .zip(&post_dominators)
-            .enumerate()
-            .filter(|(node, _)| start_set.get(*node).copied().unwrap_or(false))
-            .max_by_key(|(_, (_, set))| set.iter().filter(|member| **member).count())
-            .map(|(_, (block_id, _))| *block_id)?;
+            .map(|start| node_of(*start))
+            .filter(|start| post_dominators.reached(*start));
+        let join = *region.get(post_dominators.closest_common(leading_out)?)?;
         // With neutral `return`/`throw` blocks a single continuing start
         // post-dominates the others: nothing would be emitted twice, so there
         // is nothing to rejoin.

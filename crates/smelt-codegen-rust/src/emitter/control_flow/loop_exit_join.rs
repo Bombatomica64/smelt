@@ -88,7 +88,7 @@ impl FunctionEmitter<'_> {
             else {
                 continue;
             };
-            for successor in control_flow_successors(terminator) {
+            for successor in terminator.successors() {
                 if enclosing.contains(&successor) {
                     continue;
                 }
@@ -436,7 +436,8 @@ impl FunctionEmitter<'_> {
                 );
             }
             pending.extend(
-                control_flow_successors(terminator)
+                terminator
+                    .successors()
                     .into_iter()
                     .filter(|successor| *successor == join || !boundaries.contains(successor)),
             );

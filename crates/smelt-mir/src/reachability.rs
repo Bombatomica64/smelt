@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::flow_graph::{blocks_into, successors_with_yields};
 use crate::{BasicBlock, BlockId, Constant, Mir, Operand, Rvalue, Terminator};
 
 /// Every block reachable from `entry`: through terminator edges and through
@@ -32,18 +33,7 @@ fn reachable_avoiding(
         let Some(block) = blocks.get(block_id.index()) else {
             continue;
         };
-        let mut targets: Vec<BlockId> = Vec::new();
-        for statement in &block.statements {
-            targets.extend(
-                crate::definite_assignment::yield_edges(statement)
-                    .into_iter()
-                    .map(|(target, _)| target),
-            );
-        }
-        if let Some(terminator) = &block.terminator {
-            targets.extend(terminator.successors());
-        }
-        for target in targets {
+        for target in successors_with_yields(block) {
             if Some(target) != avoided && seen.insert(target) {
                 stack.push(target);
             }
@@ -145,16 +135,9 @@ fn latches_of(blocks: &[BasicBlock], entry: BlockId, header: BlockId) -> HashSet
     } else {
         reachable_avoiding(blocks, entry, Some(header))
     };
-    blocks
-        .iter()
-        .filter(|block| reached.contains(&block.id) && !around.contains(&block.id))
-        .filter(|block| {
-            block
-                .terminator
-                .as_ref()
-                .is_some_and(|terminator| terminator.successors().contains(&header))
-        })
+    blocks_into(blocks, header)
         .map(|block| block.id)
+        .filter(|block| reached.contains(block) && !around.contains(block))
         .collect()
 }
 
