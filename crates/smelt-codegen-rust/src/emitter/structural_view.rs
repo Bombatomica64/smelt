@@ -416,7 +416,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether the property `field` of a record of type `base_ty` is reached by
     /// more than a borrow of its cell.
-    fn reads_through_place(&self, base_ty: TypeId, field: Symbol) -> bool {
+    pub(super) fn reads_through_place(&self, base_ty: TypeId, field: Symbol) -> bool {
         self.is_view_target_type(base_ty)
             || self.field_view_accessors(base_ty, field).is_some()
             || self.stray_field(base_ty, field).is_some()

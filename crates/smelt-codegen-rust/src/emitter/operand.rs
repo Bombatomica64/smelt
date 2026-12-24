@@ -169,6 +169,7 @@ impl FunctionEmitter<'_> {
     fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
+            || self.place_reads_named_field(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }
@@ -408,6 +409,12 @@ impl FunctionEmitter<'_> {
             && let Some(element) = self.list_element_ref_expr(place)?
         {
             return Ok(element);
+        }
+        // A field of a shared object is looked at in its cell (`held_borrow`).
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(field) = self.borrowed_field_expr(place)?
+        {
+            return Ok(field);
         }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),

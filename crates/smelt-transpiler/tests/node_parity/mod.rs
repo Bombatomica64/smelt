@@ -38,6 +38,7 @@ mod function_unions;
 mod generic_union_arguments;
 mod generic_union_containers;
 mod generic_value_text;
+mod held_borrows;
 mod in_bounds_reads;
 mod inline_object_types;
 mod instance_forms;

@@ -31,6 +31,8 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
+/// Which temporaries only name a field for the operation after them.
+pub mod borrow_region;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
