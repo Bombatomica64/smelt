@@ -4791,14 +4791,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -4947,6 +4956,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 /// Erase a concrete RegExp into a `SmeltUnknown` at a dynamic boundary.
 impl IntoSmeltUnknown for SmeltRegExp {
@@ -5155,7 +5173,7 @@ thread_local! {
     static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__4());
 }
 fn smelt_global_init__regexp__4() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^\\/a(?:\\/b()|\\/c())$"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^\\/a(?:\\/b()|\\/c())$", "");
     return _smelt_tmp_0;
 }
 
@@ -5173,11 +5191,11 @@ fn main() {
     let _smelt_tmp_7: JsString = digits(JsString::from("a1b22"));
     let _smelt_tmp_8: JsString = digits(JsString::from("ab"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_7, _smelt_tmp_8)); };
-    _smelt_tmp_10 = SmeltRegExp::new(JsString::from("([a-z])(\\d)?"), JsString::new());
+    _smelt_tmp_10 = smelt_regex!("([a-z])(\\d)?", "");
     let _smelt_tmp_11: JsString = first_two(JsString::from("a1"), _smelt_tmp_10);
-    _smelt_tmp_12 = SmeltRegExp::new(JsString::from("([a-z])(\\d)?"), JsString::new());
+    _smelt_tmp_12 = smelt_regex!("([a-z])(\\d)?", "");
     let _smelt_tmp_13: JsString = first_two(JsString::from("b"), _smelt_tmp_12);
-    _smelt_tmp_14 = SmeltRegExp::new(JsString::from("z"), JsString::new());
+    _smelt_tmp_14 = smelt_regex!("z", "");
     let _smelt_tmp_15: JsString = first_two(JsString::from("b"), _smelt_tmp_14);
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_11, _smelt_tmp_13, _smelt_tmp_15)); };
     return;
@@ -5250,7 +5268,7 @@ pub(crate) fn describe(text: JsString) -> () {
     let mut _smelt_tmp_39: f64;
     let mut _smelt_tmp_42: bool;
     let _smelt_tmp_44: SmeltMatch;
-    let _smelt_tmp_6: SmeltRegExp = SmeltRegExp::new(JsString::from("(\\d+)-(\\d+)?"), JsString::new());
+    let _smelt_tmp_6: SmeltRegExp = smelt_regex!("(\\d+)-(\\d+)?", "");
     let m: Option<SmeltMatch> = _smelt_tmp_6.match_string(&text);
     let _smelt_tmp_8: bool = !(m.clone().is_some());
     if _smelt_tmp_8 {
@@ -5323,7 +5341,7 @@ pub(crate) fn digits(text: JsString) -> JsString {
     let _smelt_tmp_25: JsString;
     let _smelt_tmp_26: JsString;
     let _smelt_tmp_27: JsString;
-    let _smelt_tmp_4: SmeltRegExp = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
+    let _smelt_tmp_4: SmeltRegExp = smelt_regex!("\\d", "g");
     let all: Option<SmeltList<JsString>> = _smelt_tmp_4.match_all_strings(&text.clone()).map(SmeltList::from);
     let _smelt_tmp_6: bool = !(all.is_none());
     let mut joined: JsString = JsString::new();
@@ -5333,7 +5351,7 @@ pub(crate) fn digits(text: JsString) -> JsString {
     } else {
     joined = JsString::from("none");
     }
-    _smelt_tmp_10 = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
+    _smelt_tmp_10 = smelt_regex!("\\d", "g");
     _smelt_tmp_11 = _smelt_tmp_10.match_all_strings(&text).map(SmeltList::from);
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(_smelt_tmp_11.unwrap_or(_smelt_tmp_12));

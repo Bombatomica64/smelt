@@ -5227,14 +5227,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -5383,6 +5392,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 /// Erase a concrete RegExp into a `SmeltUnknown` at a dynamic boundary.
 impl IntoSmeltUnknown for SmeltRegExp {
@@ -6086,14 +6104,14 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_31, _smelt_tmp_33)); };
     let _smelt_tmp_35: JsString = buckets();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
-    _smelt_tmp_37 = SmeltRegExp::new(JsString::from("^[0-9]+$"), JsString::new());
+    _smelt_tmp_37 = smelt_regex!("^[0-9]+$", "");
     let _smelt_tmp_38: bool = matches(SmeltUnion15::M1(_smelt_tmp_37), JsString::from("123"));
-    _smelt_tmp_39 = SmeltRegExp::new(JsString::from("^[0-9]+$"), JsString::new());
+    _smelt_tmp_39 = smelt_regex!("^[0-9]+$", "");
     let _smelt_tmp_40: bool = matches(SmeltUnion15::M1(_smelt_tmp_39), JsString::from("abc"));
     let _smelt_tmp_41: bool = matches(SmeltUnion15::M0(true), JsString::from("x"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_40, _smelt_tmp_41)); };
-    _smelt_tmp_43 = SmeltRegExp::new(JsString::from("^a(?=/next)"), JsString::new());
-    _smelt_tmp_44 = SmeltRegExp::new(JsString::from("x/y"), JsString::new());
+    _smelt_tmp_43 = smelt_regex!("^a(?=/next)", "");
+    _smelt_tmp_44 = smelt_regex!("x/y", "");
     _smelt_tmp_45 = JsString::from(format!("/{}/{}", _smelt_tmp_44.source, _smelt_tmp_44.flags));
     let _ = { smelt_console_log(format_args!("{} {}", JsString::from(&*_smelt_tmp_43.source).clone(), _smelt_tmp_45)); };
     return;
