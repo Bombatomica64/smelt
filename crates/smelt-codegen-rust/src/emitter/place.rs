@@ -76,7 +76,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 if self.union_projection(*base).is_some() {
                     return self.local_value(*base);
                 }
-                let read = self.field_place_expr(*base, *field)?;
+                let stored_read = self.field_place_expr(*base, *field)?;
+                let (read, _) =
+                    self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
                 match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
@@ -1871,9 +1873,9 @@ impl FunctionEmitter<'_> {
                 ))
                 .cloned_value());
         }
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
+        if matches!(self.mir.types.get(base_ty), Some(Type::Class { .. }))
             && let Some(method_text) =
-                self.class_method_reference_expr(&self.local_value(base)?, *name, field)?
+                self.class_method_reference_expr(&self.local_value(base)?, base_ty, field)?
         {
             return Ok(method_text);
         }

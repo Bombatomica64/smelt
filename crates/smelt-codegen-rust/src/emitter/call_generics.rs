@@ -512,16 +512,12 @@ impl FunctionEmitter<'_> {
     /// `None` for a type with an erased part. An erased part does not say that
     /// the source wrote `unknown` there (`any` is lowered to it too), and the
     /// arguments may know better. `None` for a union the program has no value
-    /// of, which has no generated enum. `None` too for a type holding a `T |
-    /// null`: a callee that turns its `T` into the erased value does it by the
-    /// Rust type, which says `Option<f64>` for `null` and `undefined` alike, so
-    /// the arguments still decide those calls.
+    /// of, which has no generated enum. A type holding a `T | null` is one like
+    /// any other: a callee that erases its `T` is told which absent value it
+    /// holds (`super::absence_policy`).
     fn instantiable(&self, stated: TypeId) -> Option<TypeId> {
         let ty = self.mir.types.settled(stated);
         let kind = self.mir.types.get(ty)?;
-        if self.mir.types.absent_is_null(ty) {
-            return None;
-        }
         if let Type::TypeParam { name } = kind {
             return self
                 .current_function_type_params()
@@ -946,7 +942,7 @@ impl FunctionEmitter<'_> {
                                 && !self.class_has_named_field(base_ty, *field) =>
                         {
                             let receiver = self.place_expr(&base_place)?;
-                            match self.class_method_reference_expr(&receiver, *name, *field)? {
+                            match self.class_method_reference_expr(&receiver, base_ty, *field)? {
                                 Some(method) => method,
                                 None => self.value_at_type(arg, arg_ty)?,
                             }
@@ -1049,6 +1045,51 @@ impl FunctionEmitter<'_> {
                 .map(|(name, ty)| (name, Some(ty)))
                 .collect(),
         }
+    }
+
+    /// The type an omitted argument of `call` is missing at: the parameter's
+    /// `declared` type with the type parameters the call decides replaced.
+    ///
+    /// `new Box<number>()` omits a `v?: T` that is a `v?: number` there. The
+    /// caller has no `T`, so the declared type would spell it erased.
+    pub(super) fn omitted_argument_type(
+        &self,
+        call: StaticCall<'_>,
+        pinned: Option<&CallMonomorphization>,
+        declared: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let own = self.own_generic_target(declared, pinned);
+        let bindings = match call.function.origin {
+            HirOrigin::ClassConstructor { .. } => {
+                let instance = self.built_instance(call);
+                let mut bindings = CalleeTypeParamBindings::all_erased(instance.keys().copied());
+                for (name, bound) in instance {
+                    if let Some(ty) = bound {
+                        bindings.state(name, ty);
+                    }
+                }
+                bindings
+            }
+            HirOrigin::ClassMethod { .. } => {
+                let Some(receiver) = call.args.first() else {
+                    return Ok(own);
+                };
+                let Some(instance) =
+                    self.declaring_class_instantiation(call.function, self.operand_ty(receiver)?)
+                else {
+                    return Ok(own);
+                };
+                let names = self.callee_class_type_param_names(call.function);
+                bind_class_type_params(self.mir, &names, instance, &|name| {
+                    self.is_union_arm_param(name)
+                })
+            }
+            _ => return Ok(own),
+        };
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)
+                .unwrap_or(own),
+        )
     }
 
     /// How `arg` crosses to a constructor parameter that is one of the class's

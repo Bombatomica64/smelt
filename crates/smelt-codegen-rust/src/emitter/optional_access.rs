@@ -115,7 +115,7 @@ impl FunctionEmitter<'_> {
             receiver_ty,
             field,
         )?;
-        Ok((read, self.field_access_type(receiver_ty, field)?))
+        self.settled_read(read, self.field_access_type(receiver_ty, field)?)
     }
 
     /// Emits an `Option<T>` for a *dynamically* read field whose static type is
