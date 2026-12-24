@@ -260,7 +260,9 @@ impl ModuleBuilder<'_> {
     /// type, or of one and a record literal's.
     fn are_records(&self, left: TypeId, right: TypeId) -> bool {
         let is_map = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)));
-        self.joins_as_record(left) && self.joins_as_record(right) && !(is_map(left) && is_map(right))
+        self.joins_as_record(left)
+            && self.joins_as_record(right)
+            && !(is_map(left) && is_map(right))
     }
 
     /// Whether every value of `ty` is an object of a declared type, or a
