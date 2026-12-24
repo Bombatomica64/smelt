@@ -147,10 +147,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     class_static_methods: HashMap<String, HashMap<String, ItemId>>,
     /// Class fields keyed by class name while a class body is being lowered.
     class_fields: HashMap<String, Vec<Field>>,
-    /// `(receiver, attribute)` for every attribute store in the module whose
-    /// receiver is a name (`cls` recorded as its class); see
+    /// The program's classes and the stores to their attributes; see
     /// `lowering/class_variables.rs`.
-    class_attribute_stores: HashSet<(String, String)>,
+    program_classes: std::rc::Rc<ProgramClasses>,
     /// Every name a class of this module lists as a base.
     subclassed_names: HashSet<String>,
     /// For each class of this module (by qualified name), the methods its own
@@ -499,7 +498,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             class_methods,
             class_static_methods,
             class_fields: HashMap::new(),
-            class_attribute_stores: HashSet::new(),
+            program_classes: std::rc::Rc::default(),
             subclassed_names: HashSet::new(),
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
@@ -796,6 +795,8 @@ include!("lowering/specialization.rs");
 include!("lowering/class.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");
+// The values a class body gives its instances.
+include!("lowering/class_defaults.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
 // Class initializer synthesis helpers.

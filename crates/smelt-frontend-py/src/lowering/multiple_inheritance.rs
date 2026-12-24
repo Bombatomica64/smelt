@@ -174,7 +174,7 @@ impl ModuleBuilder<'_> {
     /// The constructor of class `class_sym` in a multiple-inheritance
     /// hierarchy, where `__init__` is an ordinary method (`init`, the one the
     /// class's MRO resolves): the instance is allocated with every field at
-    /// its default (as every constructor does), then `self.__init__(..)` runs
+    /// the value its class gives it (as every constructor does), then `self.__init__(..)` runs
     /// with the constructor's own arguments, which are `init`'s.
     fn synthesize_method_init_constructor(
         &mut self,
@@ -188,6 +188,7 @@ impl ModuleBuilder<'_> {
         };
         let init_sym = self.intern_name("__init__");
         let none_ty = self.intern_type(Type::UNDEFINED);
+        let defaults = self.instance_defaults(class_sym);
         let (body, params) = self.with_fn_scope(FnKind::Sync, |this| {
             let mut body = Body::new(None, span);
             let self_local = body.push_local(LocalDecl {
@@ -218,6 +219,7 @@ impl ModuleBuilder<'_> {
                     span: inherited.span,
                 }));
             }
+            this.store_instance_defaults(&defaults, &mut body)?;
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
@@ -239,8 +241,8 @@ impl ModuleBuilder<'_> {
                 span,
             });
             body.blocks[usize::try_from(root.0).unwrap_or(0)].tail = Some(result);
-            (body, params)
-        });
+            Ok::<_, SmeltError>((body, params))
+        })?;
         let body_id = self.ctx.krate.push_body(body);
         Ok(self.ctx.krate.push_item(Item::Function(Function {
             name: init_sym,

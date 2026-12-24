@@ -623,7 +623,14 @@ impl ModuleBuilder<'_> {
 
         // Class variables are registered on the class item before any method
         // body is lowered, so `Class.NAME` / `self.NAME` in a method resolve.
-        let mut static_fields_out = self.class_variables(class, is_int_enum || is_enum, hir_module)?;
+        if !is_int_enum && !is_enum {
+            let descriptors = materialized.map_or_default(|definition| definition.descriptors.iter().map(|descriptor| descriptor.name.clone()).collect::<HashSet<_>>());
+            fields.extend(self.class_variables(class, class_item_id, &descriptors, hir_module)?);
+        }
+        let mut static_fields_out = match self.item_ref(class_item_id) {
+            Item::Class(item) => item.static_fields.clone(),
+            _ => Vec::new(),
+        };
         // An `Enum`'s members, fields, constructor and text methods
         // (`lowering/enums.rs`).
         if is_enum {
@@ -647,8 +654,16 @@ impl ModuleBuilder<'_> {
                         ));
                     };
                     let field_name_str = target_name.id.as_str();
-                    let field_ty = self.annotation_to_hir(&ann.annotation)?;
                     let field_sym = self.intern_name(field_name_str);
+                    let class_variable = static_fields_out.iter().find(|variable| variable.name == field_sym);
+                    // One the program stores through the class is no field.
+                    if class_variable.is_some_and(|variable| variable.mutable) {
+                        continue;
+                    }
+                    let field_ty = match class_variable {
+                        Some(variable) => variable.ty,
+                        None => self.annotation_to_hir(class_attribute_type(&ann.annotation).unwrap_or(&ann.annotation))?,
+                    };
                     // A Python data field is optional when its annotation lowers to
                     // `Optional[T]` / `T | None`. Those spellings already intern a
                     // `Type::Optional`, which is what Rust codegen turns into
@@ -667,10 +682,12 @@ impl ModuleBuilder<'_> {
                         optional: field_optional,
                         span: self.span(ann.range),
                     };
-                    self.class_fields
-                        .entry(class_name_str.to_owned())
-                        .or_default()
-                        .push(field.clone());
+                    if !self.declares_field_of(class_name_str, field_sym) {
+                        self.class_fields
+                            .entry(class_name_str.to_owned())
+                            .or_default()
+                            .push(field.clone());
+                    }
                     fields.push(field);
                 }
                 // Already lowered as the members (`lower_enum_parts`).
@@ -912,7 +929,7 @@ impl ModuleBuilder<'_> {
 
         let mut descriptors = std::mem::take(&mut lowered.property_descriptors);
         descriptors.extend(if let Some(manifest_class) = materialized {
-            self.merge_materialized_class_fields(class_name_str, manifest_class, fields, span);
+            self.merge_materialized_class_fields(class, class_name_str, manifest_class, fields, span);
             self.lower_materialized_descriptors(manifest_class, span)?
         } else {
             Vec::new()
@@ -959,7 +976,9 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let init_id = self.synthesize_dataclass_init(class, class_sym, class_ty, fields, span)?;
+            let class_only = lowered.static_fields_out.iter().map(|variable| variable.name).collect::<HashSet<_>>();
+            let own_fields = fields.iter().filter(|field| !class_only.contains(&field.name)).cloned().collect::<Vec<_>>();
+            let init_id = self.synthesize_dataclass_init(class, class_sym, class_ty, &own_fields, span)?;
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
             // The decorator also generates `__repr__` unless the class has one.
@@ -967,7 +986,7 @@ impl ModuleBuilder<'_> {
                 .class_methods
                 .get(class_name_str)
                 .is_some_and(|methods| methods.contains_key("__repr__"));
-            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr(class_sym, class_ty, fields, span)? {
+            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr(class_sym, class_ty, &own_fields, span)? {
                 method_ids.push(repr_id);
                 hir_module.items.push(repr_id);
                 self.class_methods
@@ -993,7 +1012,7 @@ impl ModuleBuilder<'_> {
                 });
             let init_id = match init {
                 Some(resolved_init) => self.synthesize_method_init_constructor(class_sym, class_ty, resolved_init, span)?,
-                None => self.synthesize_default_init(class_sym, class_ty, span),
+                None => self.synthesize_default_init(class_sym, class_ty, span)?,
             };
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
@@ -1011,7 +1030,7 @@ impl ModuleBuilder<'_> {
             }) {
                 self.synthesize_inherited_init(class_sym, class_ty, base_sym, span)?
             } else {
-                self.synthesize_default_init(class_sym, class_ty, span)
+                self.synthesize_default_init(class_sym, class_ty, span)?
             };
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
@@ -1560,38 +1579,6 @@ impl ModuleBuilder<'_> {
         func.decorator_list
             .iter()
             .any(|decorator| decorator_simple_name(decorator) == Some("staticmethod"))
-    }
-
-    /// Lower a class-level `NAME = <literal>` assignment to a static field.
-    ///
-    /// Returns `None` when the assignment is not a single `Name` target bound to
-    /// a concrete literal, so the caller can reject unsupported class-variable
-    /// forms. The static field is resolvable as `Class.NAME` and lowers to a
-    /// receiver-free associated accessor in Rust codegen.
-    fn class_var_static_field(
-        &mut self,
-        assign: &StmtAssign,
-    ) -> Result<Option<smelt_hir::StaticField>, SmeltError> {
-        let [target] = assign.targets.as_slice() else {
-            return Ok(None);
-        };
-        let Expr::Name(target_name) = target else {
-            return Ok(None);
-        };
-        let Some((value, ty)) = self.class_var_literal(assign.value.as_ref())? else {
-            return Ok(None);
-        };
-        let name = self.intern_name(target_name.id.as_str());
-        Ok(Some(smelt_hir::StaticField {
-            name,
-            ty,
-            visibility: Visibility::Public,
-            value: Some(value),
-            mutable: false,
-            storage: None,
-            span: self.span(assign.range),
-            inherited: None,
-        }))
     }
 
     /// Convert a class-variable initializer expression to a concrete literal and
@@ -2495,6 +2482,11 @@ impl ModuleBuilder<'_> {
             }
             for (pending_name, pending_local, pending_default, default_expr) in pending_defaults {
                 this.default_prologue(pending_name, pending_local, &pending_default, default_expr, &mut fn_body)?;
+            }
+            if is_init {
+                this.declare_class_value_params(class_sym, &mut params, &mut fn_body)?;
+                let defaults = this.defaults_before(class_sym, func);
+                this.store_instance_defaults(&defaults, &mut fn_body)?;
             }
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);

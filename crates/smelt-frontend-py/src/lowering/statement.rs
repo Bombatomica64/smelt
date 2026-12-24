@@ -688,6 +688,8 @@ impl ModuleBuilder<'_> {
             args.insert(0, current);
         }
 
+        self.pass_class_values(class_sym, base_sym, &mut args, span, body)?;
+
         let base_ty = self.intern_type(Type::Class {
             name: base_sym,
             args: vec![],
@@ -716,7 +718,8 @@ impl ModuleBuilder<'_> {
             },
         );
 
-        for field in self.inherited_base_fields(&base_name) {
+        let kept = self.fields_kept_from_base(class_sym, base_sym);
+        for field in self.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,

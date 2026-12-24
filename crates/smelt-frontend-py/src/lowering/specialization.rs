@@ -359,15 +359,27 @@ impl ModuleBuilder<'_> {
             })
     }
 
-    /// Merges metaclass/generated concrete fields into the source class shape.
+    /// Merges the concrete fields a metaclass or a decorator generated into the
+    /// source class shape. A field `class`'s body annotates itself has the type
+    /// written there, which the manifest may only have as text (`str | None`).
+    #[expect(clippy::too_many_arguments, reason = "the source class and its materialized one")]
     fn merge_materialized_class_fields(
         &mut self,
+        class: &StmtClassDef,
         class_name: &str,
         materialized: &smelt_specialize::ClassDefinition,
         fields: &mut Vec<Field>,
         span: Span,
     ) {
-        for field in materialized.fields.iter().filter(|field| !field.is_static) {
+        let annotated = class
+            .body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::AnnAssign(declaration) => expr_simple_name(&declaration.target),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        for field in materialized.fields.iter().filter(|field| !field.is_static && !annotated.contains(field.name.as_str())) {
             let name = self.intern_name(&field.name);
             let ty = self.materialized_static_type(&field.ty);
             // Keep the optional flag in sync with the interned type: a

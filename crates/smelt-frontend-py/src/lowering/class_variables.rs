@@ -31,9 +31,44 @@
 // attribute shadowing the inherited one), are refused with a diagnostic
 // rather than lowered to a write of the shared value.
 
+/// What the classes of a program and the stores to their attributes say, read
+/// off the source before any module is lowered: whether a class attribute has
+/// one value is a question about every module.
+#[derive(Debug, Default)]
+pub struct ProgramClasses {
+    /// `(receiver, attribute)` for every attribute store whose receiver is a
+    /// name; one through `cls` is under the enclosing class's name.
+    stores: HashSet<(String, String)>,
+    /// Each class, by qualified name (`Outer.Inner`), with what its source says.
+    sketches: std::collections::BTreeMap<String, ClassSketch>,
+}
+
+impl ProgramClasses {
+    /// Read the Python modules `sources`. One that does not parse is skipped:
+    /// its own lowering reports the error.
+    #[must_use]
+    pub fn read<'source>(sources: impl IntoIterator<Item = &'source str>) -> Self {
+        let mut program = Self::default();
+        for source in sources {
+            if let Ok(parsed) = ruff_python_parser::parse_module(source) {
+                program.add(ClassAttributeStores::of(parsed.syntax()));
+            }
+        }
+        program
+    }
+
+    /// Add what one module says.
+    fn add(&mut self, module: ClassAttributeStores) {
+        self.stores.extend(module.stores);
+        self.sketches.extend(module.sketches);
+    }
+}
+
 /// What one module stores to `<name>.<attr>`, collected before lowering.
 #[derive(Default)]
 struct ClassAttributeStores {
+    /// The names the module's imports give to others' (`import .. as`).
+    aliases: HashMap<String, String>,
     /// `(receiver, attribute)` for every attribute store target whose
     /// receiver is a bare name; a store through `cls` is recorded under the
     /// enclosing class's name.
@@ -43,11 +78,37 @@ struct ClassAttributeStores {
     /// Each class of the module, by name, with the names of its bases, in
     /// source order.
     class_bases: Vec<(String, Vec<String>)>,
+    /// Each class of the module, by qualified name, with what its source says.
+    sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The enclosing class names while walking, innermost last.
     classes: Vec<String>,
 }
 
 impl ClassAttributeStores {
+    /// Read `module`.
+    fn of(module: &ModModule) -> Self {
+        let mut stores = Self::default();
+        for stmt in &module.body {
+            ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
+        }
+        stores
+    }
+
+    /// The name of the class the base expression `base` denotes.
+    fn base_name(&self, base: &Expr) -> Option<String> {
+        match base {
+            Expr::Name(name) => Some(self.original_name(name.id.as_str())),
+            Expr::Attribute(attribute) => Some(attribute.attr.to_string()),
+            Expr::Subscript(subscript) => self.base_name(&subscript.value),
+            _ => None,
+        }
+    }
+
+    /// The class the module calls `name`, by the name its own module gives it.
+    fn original_name(&self, name: &str) -> String {
+        self.aliases.get(name).map_or_else(|| name.to_owned(), Clone::clone)
+    }
+
     /// Record the attribute stores in one assignment target.
     fn record_target(&mut self, target: &Expr) {
         match target {
@@ -55,11 +116,14 @@ impl ClassAttributeStores {
                 if let Expr::Name(receiver_name) = attribute.value.as_ref() {
                     let owner = match receiver_name.id.as_str() {
                         "cls" => self.classes.last().cloned(),
-                        name => Some(name.to_owned()),
+                        name => Some(self.original_name(name)),
                     };
                     if let Some(owner_name) = owner {
                         self.stores.insert((owner_name, attribute.attr.as_str().to_owned()));
                     }
+                } else if let Expr::Attribute(member) = attribute.value.as_ref() {
+                    // `settings.Config.debug = True`, or `self.a.b = 1`.
+                    self.stores.insert((member.attr.as_str().to_owned(), attribute.attr.as_str().to_owned()));
                 }
             }
             Expr::Tuple(tuple) => tuple.elts.iter().for_each(|elt| self.record_target(elt)),
@@ -82,10 +146,17 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
                     }
                 }
                 self.class_bases.push((class.name.as_str().to_owned(), named_bases));
+                let mut sketch = ClassSketch::of(class);
+                sketch.bases = class.bases().iter().filter_map(|base| self.base_name(base)).collect();
                 self.classes.push(class.name.as_str().to_owned());
+                self.sketches.insert(self.classes.join("."), sketch);
                 ruff_python_ast::visitor::walk_stmt(self, stmt);
                 self.classes.pop();
                 return;
+            }
+            Stmt::ImportFrom(import) => {
+                let renamed = import.names.iter().filter_map(|alias| Some((alias.asname.as_ref()?.to_string(), alias.name.to_string())));
+                self.aliases.extend(renamed);
             }
             Stmt::Assign(assign) => assign.targets.iter().for_each(|target| self.record_target(target)),
             Stmt::AugAssign(aug) => self.record_target(&aug.target),
@@ -118,65 +189,145 @@ impl ModuleBuilder<'_> {
     /// Scan `module` for the attribute stores that make a class variable live
     /// storage; see the file header.
     fn collect_class_attribute_stores(&mut self, module: &ModModule) {
-        let mut stores = ClassAttributeStores::default();
-        for stmt in &module.body {
-            ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
+        let mut stores = ClassAttributeStores::of(module);
+        self.subclassed_names = std::mem::take(&mut stores.bases);
+        self.module_class_bases = std::mem::take(&mut stores.class_bases);
+        self.program_classes = std::rc::Rc::clone(&self.ctx.program_classes);
+        // A module lowered by itself is the whole program.
+        if self.program_classes.sketches.is_empty() {
+            let mut program = ProgramClasses::default();
+            program.add(stores);
+            self.program_classes = std::rc::Rc::new(program);
         }
-        self.class_attribute_stores = stores.stores;
-        self.subclassed_names = stores.bases;
-        self.module_class_bases = stores.class_bases;
     }
 
-    /// Lower the class variables of `class`'s body (every `NAME = <literal>`
-    /// that is not enum or layout metadata), before any method is lowered.
+    /// Lower the class variables of `class`'s body (every attribute it gives a
+    /// value that is not enum or layout metadata, `descriptors` aside), before
+    /// any method is lowered, onto the class item in `slot`.
     ///
     /// A variable the module stores to gets its storage global here, pushed
-    /// onto `hir_module`. A class-body assignment of any other shape is
-    /// refused.
+    /// onto `hir_module`. One without an annotation that instances may hold
+    /// another value of (a subclass gives one, or the module stores it on an
+    /// instance) gets an instance field, returned; an annotated one is a field
+    /// already (`lowering/class_defaults.rs`).
     fn class_variables(
         &mut self,
         class: &StmtClassDef,
-        is_int_enum: bool,
+        slot: ItemId,
+        descriptors: &HashSet<String>,
         hir_module: &mut Module,
-    ) -> Result<Vec<smelt_hir::StaticField>, SmeltError> {
-        let class_name = class.name.as_str();
-        let mut fields = Vec::new();
+    ) -> Result<Vec<Field>, SmeltError> {
+        let class_name = self.class_text(slot);
+        let source_name = class.name.as_str();
+        let is_dataclass = self.class_is_dataclass(slot);
+        let mut statics: Vec<smelt_hir::StaticField> = Vec::new();
+        let mut instance_fields = Vec::new();
         for statement in &class.body {
-            let Stmt::Assign(assign) = statement else {
-                continue;
+            let (name, annotation, value, span) = match statement {
+                Stmt::Assign(assign) => {
+                    if is_class_metadata_assignment(assign) {
+                        continue;
+                    }
+                    let [Expr::Name(target)] = assign.targets.as_slice() else {
+                        return Err(SmeltError::unsupported(self.span(assign.range), format!("class '{class_name}': a class-level assignment must bind a single name")));
+                    };
+                    (target.id.as_str(), None, assign.value.as_ref(), self.span(assign.range))
+                }
+                Stmt::AnnAssign(StmtAnnAssign { target, annotation, value: Some(value), range, .. }) => {
+                    let Expr::Name(name) = target.as_ref() else {
+                        continue;
+                    };
+                    if is_dataclass && !is_class_only(annotation) {
+                        continue;
+                    }
+                    (name.id.as_str(), Some(annotation.as_ref()), value.as_ref(), self.span(*range))
+                }
+                _ => continue,
             };
-            if is_int_enum || is_class_metadata_assignment(assign) {
+            if descriptors.contains(name) {
                 continue;
             }
-            let Some(mut field) = self.class_var_static_field(assign)? else {
-                return Err(SmeltError::unsupported(
-                    self.span(assign.range),
-                    format!(
-                        "class '{class_name}': class-level assignment must be a single name bound to a literal"
-                    ),
-                ));
+            let name_sym = self.intern_name(name);
+            let inherited = self.class_symbol(slot).and_then(|class_sym| self.field_type_in_bases(class_sym, name_sym));
+            let declared = match annotation.and_then(class_attribute_type) {
+                Some(written) => Some(self.annotation_to_hir(written)?),
+                None => inherited,
             };
-            let field_name = self.ctx.krate.symbols.get(field.name).unwrap_or_default().to_owned();
-            if self
-                .class_attribute_stores
-                .contains(&(class_name.to_owned(), field_name.clone()))
-                && let Some(value) = field.value.clone()
-            {
-                let symbol = self.intern_synthesized_name(&format!("{class_name}_{field_name}"));
-                let storage = self.ctx.krate.push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                    name: symbol,
-                    ty: field.ty,
-                    init: smelt_hir::MutableGlobalInit::Literal(value),
-                    visibility: Visibility::Public,
-                    span: field.span,
-                }));
-                hir_module.items.push(storage);
+            let mut field = self.class_value(&class_name, name, declared, value, &statics, span)?;
+            let is_live = self.program_classes.stores.contains(&(source_name.to_owned(), name.to_owned()));
+            let varies = self.is_given_below(source_name, name) || self.is_stored_on_an_instance(name);
+            if is_live {
+                if annotation.is_some() && varies {
+                    return Err(SmeltError::unsupported(
+                        span,
+                        format!("`{class_name}.{name}` is stored through the class, and a subclass or an instance has its own value of it; that is not supported"),
+                    ));
+                }
+                let storage = match (field.storage, field.value.clone()) {
+                    (Some(storage), _) => storage,
+                    (None, literal) => {
+                        let symbol = self.intern_synthesized_name(&format!("{class_name}_{name}"));
+                        let item = self.ctx.krate.push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                            name: symbol,
+                            ty: field.ty,
+                            init: smelt_hir::MutableGlobalInit::Literal(literal.unwrap_or(Literal::None)),
+                            visibility: Visibility::Public,
+                            span,
+                        }));
+                        hir_module.items.push(item);
+                        item
+                    }
+                };
                 field.mutable = true;
                 field.storage = Some(storage);
+            } else if annotation.is_some() || (inherited.is_none() && varies && !self.declares_field_of(&class_name, name_sym)) {
+                // Known before any method is lowered: a constructor above the
+                // attribute stores it too.
+                let instance_field = Field {
+                    name: name_sym,
+                    ty: field.ty,
+                    visibility: Visibility::Public,
+                    optional: matches!(self.ctx.krate.types.get(field.ty), Some(Type::Optional(..))),
+                    span,
+                };
+                self.class_fields.entry(class_name.clone()).or_default().push(instance_field.clone());
+                if annotation.is_none() {
+                    instance_fields.push(instance_field);
+                }
             }
-            fields.push(field);
+            statics.push(field);
+            self.set_class_static_fields(slot, statics.clone());
         }
-        Ok(fields)
+        Ok(instance_fields)
+    }
+
+    /// Whether the class being lowered as `class_name` has the field `name`.
+    fn declares_field_of(&self, class_name: &str, name: Symbol) -> bool {
+        self.class_fields.get(class_name).is_some_and(|fields| fields.iter().any(|field| field.name == name))
+    }
+
+    /// The name of the class item in `slot`.
+    fn class_symbol(&self, slot: ItemId) -> Option<Symbol> {
+        match self.item_ref(slot) {
+            Item::Class(class) => Some(class.name),
+            _ => None,
+        }
+    }
+
+    /// The source name of the class item in `slot`, qualified.
+    fn class_text(&self, slot: ItemId) -> String {
+        self.class_symbol(slot).and_then(|name| self.ctx.krate.symbols.get(name)).unwrap_or_default().to_owned()
+    }
+
+    /// Whether the class item in `slot` is a dataclass.
+    fn class_is_dataclass(&self, slot: ItemId) -> bool {
+        matches!(self.item_ref(slot), Item::Class(class) if matches!(class.kind, ClassKind::DataclassLike { .. }))
+    }
+
+    /// The type of the instance field `name` a base of `class` declares.
+    fn field_type_in_bases(&self, class: Symbol, name: Symbol) -> Option<TypeId> {
+        let base = self.class_item_named(class)?.base;
+        base.and_then(|parent| self.field_type_on_class(parent, name))
     }
 
     /// Store `fields` as the static fields of the class item in `slot`.
@@ -224,8 +375,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class an attribute's receiver denotes as a class object: a class
-    /// name (bare or module-qualified), or the `cls` of a classmethod (bound
-    /// to its own class, as `cls(...)` is). The flag is whether it is `cls`.
+    /// name (bare, module-qualified or that of a nested class, `Outer.Inner`),
+    /// or the `cls` of a classmethod (bound to its own class, as `cls(...)`
+    /// is). The flag is whether it is `cls`.
     fn class_object_receiver(&self, attr: &ruff_python_ast::ExprAttribute, body: &Body) -> Option<(Symbol, bool)> {
         if let Expr::Name(name) = attr.value.as_ref()
             && name.id.as_str() == "cls"
@@ -234,7 +386,11 @@ impl ModuleBuilder<'_> {
         {
             return Some((*class_sym, true));
         }
-        let (class_name, _) = self.class_member_path(attr)?;
+        let nested = self.nested_class_path(&attr.value);
+        let class_name = match &nested {
+            Some(path) => path.as_str(),
+            None => self.class_member_path(attr)?.0,
+        };
         let item = self.items.get(class_name).copied()?;
         match self.item_ref(item) {
             Item::Class(class) => Some((class.name, false)),
@@ -271,15 +427,14 @@ impl ModuleBuilder<'_> {
     /// Lower `obj.NAME` read through an instance of a class with no instance
     /// attribute `NAME` but a class variable `NAME`: the class variable.
     ///
-    /// The receiver must be a name, whose evaluation has no effect to keep;
-    /// another receiver expression is refused.
+    /// `receiver` is `attr`'s receiver, lowered.
     fn instance_class_variable_read(
         &mut self,
         attr: &ruff_python_ast::ExprAttribute,
-        receiver_ty: TypeId,
+        receiver: smelt_hir::ExprId,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some(&Type::Class { name: class_sym, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+        let Some(&Type::Class { name: class_sym, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, receiver)) else {
             return Ok(None);
         };
         let member = attr.attr.as_str();
@@ -290,13 +445,17 @@ impl ModuleBuilder<'_> {
         let Some((field, _)) = self.class_variable(class_sym, member) else {
             return Ok(None);
         };
-        if !matches!(attr.value.as_ref(), Expr::Name(_)) {
-            return Err(SmeltError::unsupported(
-                self.span(attr.range),
-                format!("reading class variable `{member}` through a computed instance; bind the instance to a name first"),
-            ));
+        let span = self.span(attr.range);
+        if matches!(attr.value.as_ref(), Expr::Name(_)) {
+            return Ok(Self::class_variable_read(&field, span, body));
         }
-        Ok(Self::class_variable_read(&field, self.span(attr.range), body))
+        // The receiver runs for its effects, then the class answers.
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, HirStmt::Expr(receiver));
+        let Some(read) = Self::class_variable_read(&field, span, body) else {
+            return Ok(None);
+        };
+        Ok(Some(Self::block_result(Some(block), read, body)?))
     }
 
     /// Where a store to `attr` lands when it names a class variable: the
@@ -429,5 +588,33 @@ impl ModuleBuilder<'_> {
             Err(error) => return Some(Err(error)),
         };
         Some(self.global_aug_assign(store.item, store.ty, aug, "class variable", body, block))
+    }
+}
+
+/// Whether the annotation of a class attribute says it is the class's alone
+/// (`ClassVar[int]`), so a dataclass makes no field of it.
+fn is_class_only(annotation: &Expr) -> bool {
+    match annotation {
+        Expr::Name(name) => name.id.as_str() == "ClassVar",
+        Expr::Attribute(attribute) => attribute.attr.as_str() == "ClassVar",
+        Expr::Subscript(subscript) => is_class_only(&subscript.value),
+        Expr::StringLiteral(text) => ruff_python_parser::parse_expression(text.value.to_str()).is_ok_and(|parsed| is_class_only(parsed.expr())),
+        _ => false,
+    }
+}
+
+/// The type the annotation of a class attribute declares: `int` in
+/// `ClassVar[int]` and `Final[int]`; `None` when it names none and the type is
+/// the value's.
+fn class_attribute_type(annotation: &Expr) -> Option<&Expr> {
+    let is_qualifier = |expr: &Expr| match expr {
+        Expr::Name(name) => matches!(name.id.as_str(), "ClassVar" | "Final"),
+        Expr::Attribute(attribute) => matches!(attribute.attr.as_str(), "ClassVar" | "Final"),
+        _ => false,
+    };
+    match annotation {
+        Expr::Subscript(subscript) if is_qualifier(&subscript.value) => class_attribute_type(&subscript.slice),
+        _ if is_qualifier(annotation) => None,
+        _ => Some(annotation),
     }
 }
