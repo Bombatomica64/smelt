@@ -22,6 +22,7 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
+mod liveness;
 mod method_walk_bound;
 mod move_on_last_use;
 mod present_once;
@@ -29,7 +30,10 @@ mod proven_unwrap;
 mod rest_call_fusion;
 pub mod shared_locals;
 mod temp_copy_forwarding;
+#[cfg(test)]
+mod testing;
 mod unobserved_receiver_bind;
+mod unread_value;
 
 pub use append_in_place::AppendInPlace;
 pub use captured_operands::CapturedOperands;
@@ -51,6 +55,7 @@ pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use unobserved_receiver_bind::UnobservedReceiverBind;
+pub use unread_value::UnreadValue;
 
 /// A MIR optimization pass that transforms the MIR.
 ///
@@ -149,6 +154,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
         Box::<DictEntryUpdate>::default(),
         Box::<DictDefaultInsertElision>::default(),
         Box::<UnobservedReceiverBind>::default(),
+        // Last: the passes above leave the copies this one drops.
+        Box::<UnreadValue>::default(),
     ]
 }
 

@@ -2,26 +2,8 @@
 //! the same shapes against Node is pinned by the `decided_branches` parity
 //! fixture in `smelt-transpiler`.
 
-use smelt_frontend_ts::{HirCtx, to_hir};
-use smelt_hir::FileId;
-
-use crate::{Mir, MirBody, Terminator, format_compact, lower_hir, opt, validate};
-
-/// Fails the test with `message`.
-fn fail(message: String) -> ! {
-    std::panic::resume_unwind(Box::new(message))
-}
-
-/// Lowers and optimizes `source`, and asserts the result validates.
-fn optimized(source: &str) -> Mir {
-    let mut ctx = HirCtx::new();
-    let lowered = to_hir(source, FileId(0), &mut ctx);
-    assert!(lowered.is_ok(), "HIR: {lowered:?}");
-    let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
-    opt::optimize(&mut mir);
-    assert_eq!(validate(&mir), Vec::new());
-    mir
-}
+use super::super::testing::{fail, optimized};
+use crate::{MirBody, Terminator, format_compact};
 
 /// How many branches `body` has.
 fn branches(body: MirBody<'_>) -> usize {

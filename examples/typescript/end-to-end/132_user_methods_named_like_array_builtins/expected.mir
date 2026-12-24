@@ -494,10 +494,8 @@ fn main (FuncId(28)) -> None
     %54 = call fn26() -> bb33
   bb33:
     %1 = move %54
-    %55 = copy %1.field37
     %56 = call fn20(copy %1.field37, 20.0) -> bb34
   bb34:
-    %57 = copy %1.field37
     %58 = call fn22(copy %1.field37, 21.0) -> bb35
   bb35:
     %59 = call fn0() -> bb36

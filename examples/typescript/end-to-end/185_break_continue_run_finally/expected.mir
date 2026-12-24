@@ -162,7 +162,6 @@ fn nested_try (FuncId(2)) -> None
   bb2:
     %0 = copy %1[copy %2]
     %5 = undefined
-    %6 = false
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -173,7 +172,6 @@ fn nested_try (FuncId(2)) -> None
     return undefined
   bb5:
     %7 = undefined
-    %8 = false
     goto bb6
   bb6:
     %9 = copy %0 == 1.0
@@ -334,7 +332,6 @@ fn finally_throw_skips_own_catch (FuncId(5)) -> String
     goto bb1
   bb1:
     %1 = undefined
-    %2 = false
     goto bb3
   bb2:
     return "outer catch"
