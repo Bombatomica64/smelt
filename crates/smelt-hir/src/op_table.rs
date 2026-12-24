@@ -2135,8 +2135,11 @@ macro_rules! op_group_transcribed {
                 collection: one,
                 /// The position the walk is at.
                 after: opt,
+                /// Whether the loop is proven to leave the collection as it is.
+                /// Its places in the storage are then the positions.
+                unwritten: [bool],
             }
-                => (match after { Some(after) => format!("collection_next set={set} {collection} after {after}"), None => format!("collection_next set={set} {collection}") });
+                => (format!("collection_next set={set}{} {collection}{}", if *unwritten { " unwritten" } else { "" }, after.map_or_else(String::new, |after| format!(" after {after}"))));
             /// `CollectionNext` for a loop over a Python `dict` or `set`, which
             /// raises `RuntimeError` when the collection changed size since the
             /// loop began, or (a `dict`) offers more keys than it had then.
@@ -2167,8 +2170,10 @@ macro_rules! op_group_transcribed {
                 collection: one,
                 /// The position, one that holds an entry.
                 index: one,
+                /// Whether the position is one of an `unwritten` walk.
+                unwritten: [bool],
             }
-                => (format!("collection_at {op} set={set} {collection}[{index}]"));
+                => (format!("collection_at {op} set={set}{} {collection}[{index}]", if *unwritten { " unwritten" } else { "" }));
             /// A live, single-pass iterator over a `Map` or `Set`
             /// (`map.keys()`, `set.values()`, `map.entries()`), typed as a
             /// generator of the collection's keys, values or entries.

@@ -1464,19 +1464,23 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emit `Rvalue::CollectionNext`: the first position at or after the start,
-    /// or after `after`, that holds an entry; `usize::MAX` when none does.
+    /// or after `after`, that holds an entry; `usize::MAX` when none does. An
+    /// `unwritten` walk steps over the slots of the storage.
     pub(super) fn collection_next_expr(
         &self,
         collection: &Operand,
         after: Option<&Operand>,
+        unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
         let from = match after {
             Some(position) => format!("{} + 1", self.operand_expr(position)?.delimited()),
             None => "0".to_owned(),
         };
-        Ok(self
-            .operand_borrow_expr(collection)?
-            .postfix(format!(".smelt_next_position({from})")))
+        Ok(self.operand_borrow_expr(collection)?.postfix(if unwritten {
+            format!(".smelt_next_slot({from})")
+        } else {
+            format!(".smelt_next_position({from})")
+        }))
     }
 
     /// Emit `Rvalue::CheckedCollectionNext`: [`Self::collection_next_expr`],
@@ -1489,7 +1493,7 @@ impl FunctionEmitter<'_> {
         size: &Operand,
         seen: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let next = self.collection_next_expr(collection, Some(after))?;
+        let next = self.collection_next_expr(collection, Some(after), false)?;
         let source = self.operand_borrow_expr(collection)?;
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
@@ -1511,8 +1515,13 @@ impl FunctionEmitter<'_> {
         set: bool,
         collection: &Operand,
         index: &Operand,
+        unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = collection_accessor(op, set);
+        let accessor = if unwritten {
+            slot_accessor(op, set)
+        } else {
+            collection_accessor(op, set)
+        };
         let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
@@ -2179,5 +2188,15 @@ fn collection_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static s
         (true, _) => "smelt_member_at",
         (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
         (false, _) => "smelt_key_at",
+    }
+}
+
+/// [`collection_accessor`] for a walk over the slots of the storage.
+fn slot_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static str {
+    match (set, op) {
+        (_, smelt_hir::DictProjectionOp::Entries) => "smelt_entry_in",
+        (true, _) => "smelt_member_in",
+        (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_in",
+        (false, _) => "smelt_key_in",
     }
 }

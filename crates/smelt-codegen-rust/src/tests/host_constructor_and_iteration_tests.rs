@@ -46,6 +46,14 @@ export function total(m: Map<string, number>, s: Set<number>): number {
   for (const x of s) sum += x;
   return sum;
 }
+export function drain(m: Map<string, number>): number {
+  let sum = 0;
+  for (const [k, v] of m) {
+    sum += v;
+    m.delete(k);
+  }
+  return sum;
+}
 export function keysOf(m: Map<string, number>): Iterator<string> {
   return m.keys();
 }
@@ -53,8 +61,13 @@ export function keysOf(m: Map<string, number>): Iterator<string> {
     );
     let total = emitted_function_body(&source, "fn total");
     assert!(
-        total.contains("smelt_next_position(") && total.contains("smelt_entry_at("),
-        "a for...of over a collection reads it by position:\n{total}"
+        total.contains("smelt_next_slot(") && total.contains("smelt_entry_in("),
+        "a for...of that writes nothing steps over the storage:\n{total}"
+    );
+    let drain = emitted_function_body(&source, "fn drain");
+    assert!(
+        drain.contains("smelt_next_position(") && drain.contains("smelt_entry_at("),
+        "a for...of that deletes reads the collection by position:\n{drain}"
     );
     assert!(
         !total.contains("SmeltGenerator") && !total.contains("try_resume"),

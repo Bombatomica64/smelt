@@ -1084,8 +1084,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: no later pass reads the statement positions `facts` hold, which
     // this one shifts. Establishes: a step of a loop over a Python `dict` or
     // `set` can throw only when the loop may resize it -- so it runs before the
-    // throwing fixpoint.
-    passes::walk_checks::drop_settled_walk_checks(mir);
+    // throwing fixpoint -- and a loop that does not write its collection walks
+    // the storage.
+    passes::walk_checks::settle_unwritten_walks(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);
