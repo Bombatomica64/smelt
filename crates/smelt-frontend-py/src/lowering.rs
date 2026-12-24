@@ -126,6 +126,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Items synthesized while lowering the module body (global
     /// initializers), added to the module when it is done.
     pending_module_items: Vec<ItemId>,
+    /// The global of each shared default value, with where the default is
+    /// written ([`Self::default_touches`]).
+    shared_defaults: Vec<(TextRange, ItemId)>,
     /// Integer enum members keyed by class name, then member name.
     enum_members: HashMap<String, HashMap<String, i64>>,
     /// Instance-method items keyed by class name, then method name.
@@ -491,6 +494,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
+            shared_defaults: Vec::new(),
             enum_members,
             class_methods,
             class_static_methods,
@@ -636,10 +640,15 @@ impl<'ctx> ModuleBuilder<'ctx> {
                 // prints its own output). Any other declared statement is
                 // materialized, not run, so what it printed at definition time
                 // is replayed in its place.
+                let defaults = self.default_touches(stmt, module);
                 if let Some(touch) = self.module_global_touch(stmt, &mut body) {
                     body.push_stmt(HirStmt::Expr(touch));
-                } else {
+                } else if defaults.is_empty() {
                     self.replay_statement_output(stmt.range(), &mut body);
+                }
+                for item in defaults {
+                    let touch = self.global_touch(item, &mut body);
+                    body.push_stmt(HirStmt::Expr(touch));
                 }
                 continue;
             }

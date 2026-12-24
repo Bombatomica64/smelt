@@ -1058,7 +1058,7 @@ impl ModuleBuilder<'_> {
                                     } else {
                                         this.return_statement_value_hint()
                                     };
-                                    this.expression_with_hint(
+                                    this.expression_at_slot(
                                         return_expression,
                                         &mut closure_body,
                                         hint,

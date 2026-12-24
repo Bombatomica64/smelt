@@ -6,6 +6,7 @@
 
 mod absent_callees;
 mod absent_members;
+mod absent_object_parameters;
 mod absent_values;
 mod async_functions;
 mod bracket_keys;
@@ -21,6 +22,7 @@ mod function_unions;
 mod generic_union_containers;
 mod generic_value_text;
 mod instance_printing;
+mod json_records;
 mod keyof_records;
 mod list_identity;
 mod live_record_arguments;
@@ -30,6 +32,7 @@ mod narrowed_optionals;
 mod null_type_arguments;
 mod number_text;
 mod one_type_argument_per_call;
+mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;

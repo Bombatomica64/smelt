@@ -265,8 +265,6 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(_) | Type::Function(_))
         ) {
             None
-        } else if is_unit {
-            Some("()".to_owned())
         } else {
             Some(self.rendered_type(ty)?.into_string())
         };
