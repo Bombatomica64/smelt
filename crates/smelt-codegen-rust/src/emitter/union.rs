@@ -31,11 +31,6 @@ fn every_value_enters(entered: &[EnteredArm]) -> bool {
     entered.last().is_some_and(|arm| arm.fit.tests.is_empty())
 }
 
-/// [`every_value_enters`], each as the value it is.
-fn every_value_is_kept(entered: &[EnteredArm]) -> bool {
-    every_value_enters(entered) && entered.iter().all(|arm| arm.kept)
-}
-
 /// One union member's method, as a call on that member sees it.
 struct UnionMemberMethod {
     /// The types of its parameters, without the receiver.
@@ -1317,16 +1312,16 @@ impl FunctionEmitter<'_> {
             // is the same conversion: the caller does that. Decided before
             // those arms render, so a conversion never spelled records no
             // erasure. The same holds when the only other arms are ones that
-            // fit an arm of another type, unless each keeps its value.
+            // fit an arm of another type, unless every value enters one.
             let settled = arms
                 .len()
                 .saturating_sub(free_param_reads.len())
                 .saturating_sub(fitted.len());
-            let all_kept = fitted.len() == source_members.len()
+            let all_enter = fitted.len() == source_members.len()
                 && fitted
                     .iter()
-                    .all(|(_, _, _, entered)| every_value_is_kept(entered));
-            if settled == 0 && !all_kept {
+                    .all(|(_, _, _, entered)| every_value_enters(entered));
+            if settled == 0 && !all_enter {
                 return Ok(None);
             }
             let mut open = Vec::new();
@@ -1443,10 +1438,12 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .any(|(found, _, entered)| *found == index && every_value_enters(entered))
         };
-        let all_kept = fitted.len() == source_members.len()
+        // At `unknown`, which everything enters, the caller erases the union whole.
+        let all_enter = !matches!(self.mir.types.get(target), Some(Type::Unknown))
+            && fitted.len() == source_members.len()
             && fitted
                 .iter()
-                .all(|(_, _, entered)| every_value_is_kept(entered));
+                .all(|(_, _, entered)| every_value_enters(entered));
         // No arm is the target, and none holds the erased carrier
         // (`Self::call_arm_erased_ty`): the only arms that could convert are
         // free type parameters read by their value, so the caller erases the
@@ -1456,7 +1453,7 @@ impl FunctionEmitter<'_> {
         // spells it.
         if matching.is_empty()
             && upcasts.is_empty()
-            && !all_kept
+            && !all_enter
             && source_members
                 .iter()
                 .all(|member| self.call_arm_erased_ty(*member).is_none())

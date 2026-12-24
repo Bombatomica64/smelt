@@ -550,7 +550,7 @@ impl<V: Copy> ClassMemberMemo<V> {
 }
 
 /// The method names `class` answers, its own and inherited.
-fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
+pub(crate) fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
     effective_class_methods(mir, class)
         .into_iter()
         .filter_map(|method| mir.functions.get(usize::try_from(method.0).ok()?))

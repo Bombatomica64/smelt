@@ -207,6 +207,10 @@ function pageParam(x: Sized | Page): Sized { return x; }
 function greetSlot(on: boolean, a: Greets, b: Page): Greets { return on ? a : b; }
 function greetParam(x: Greets | Page): Greets { const y = x; return y; }
 const page = new Page("p");
+class Card { constructor(public title: string) {} hi(): string { return "card " + this.title; } }
+function greetEither(on: boolean, a: Page, b: Card): Greets { const g = on ? a : b; return g; }
+const either = (x: Page | Card): string => { const g: Greets = x; return `${g.title} ${g.hi()}`; };
+console.log("slot classes", greetEither(true, page, new Card("c")).hi(), greetEither(false, page, new Card("c")).hi(), either(page), either(new Card("d")));
 console.log("slot class", text(pageSlot(undefined, page)), text(pageParam(page)), greetSlot(false, page, page).hi(), greetParam(page).hi());
 
 // Neither arm is the slot's type, and a union slot.

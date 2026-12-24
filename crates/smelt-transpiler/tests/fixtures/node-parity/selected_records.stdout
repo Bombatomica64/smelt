@@ -35,6 +35,7 @@ slot json {"title":"n"} title
 slot name t:- s:1 t:- t:- s:1 t:-
 slot union t:- s:1 t:- t:-,s:1 t:- t:- t:- t:- t:- own:- {"title":"t"} undefined
 slot wider 8 true true {"title":"l","size":"big"}
+slot classes hi p card c p hi p d card d
 slot class p:4 p:4 hi p hi p
 slot others {"k":"star","title":"x"} {"k":"dot","title":"y"} star x dot y
 slot recursive {"v":1,"next":{"v":2,"next":{"v":3,"next":"end"}}}

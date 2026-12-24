@@ -93,6 +93,20 @@ type From = Bare | To;",
     assert_eq!(excluded(&text), 1, "`Bare` lacks `name`: {text}");
 }
 
+/// A class answers what an interface asks with a method or a getter, its own or
+/// inherited, as well as with a field.
+#[test]
+fn a_class_answers_with_its_methods() {
+    let text = conversion(
+        "
+class Base { hi(): string { return \"hi\"; } }
+class Page extends Base { title = \"p\"; get size(): number { return 1; } }
+interface To { title: string; size: number; hi(): string }
+type From = Page | To;",
+    );
+    assert_eq!(excluded(&text), 0, "`Page` is a `To`: {text}");
+}
+
 /// An arm is converted when the object stays itself: every property the target
 /// declares is the value's own.
 #[test]
