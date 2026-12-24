@@ -20,3 +20,12 @@ console.log(firstOr(mixed, "none"), firstOr<number[] | string | null>([large], n
 console.log(absent<string | number | null>([null]), absent<string | number | null>([]), absent<string | number | undefined>([undefined]), absent([large]));
 class Slot<T> { constructor(value: T) { this.value = value; } value: T; or(d: T): T { return this.value ?? d; } }
 console.log(new Slot<string | number | null>(null).or("slot"), new Slot<string | number | null>(1).or("slot"), new Slot(large).or([]) === large);
+// A union with an arm of a type parameter that can be absent.
+function mixedOr<T>(xs: (T | number)[], d: T | number): T | number { return firstOr<T | number>(xs, d); }
+function known<T>(x: T | number): T | number { return either<T | number>(x, 9); }
+console.log(mixedOr<string | null>([null], 1), mixedOr<string | null>(["s"], 1), mixedOr<string | undefined>([undefined], 2), mixedOr<string>([5], 1));
+console.log(known<string | null>(null), known<string | null>("k"), known<boolean | undefined>(undefined), known<boolean>(false));
+interface Held<T> { v: T | number }
+function openHeld<T>(held: Held<T>, d: T | number): T | number { return firstOr<T | number>([held.v], d); }
+const held: Held<string | null>[] = [{ v: null }, { v: "h" }, { v: 0 }];
+console.log(openHeld(held[0]!, 6), openHeld(held[1]!, 6), openHeld(held[2]!, 6));

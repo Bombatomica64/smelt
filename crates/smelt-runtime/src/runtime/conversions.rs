@@ -58,15 +58,7 @@ pub trait IntoSmeltUnknown {
 //~ rather than an owned value. Erasing a borrowed value clones it, which the
 //~ erasure would have done anyway when it built the `SmeltArray`; the saving
 //~ is on the ARGUMENT, which does not deep-copy the list per element.
-impl IntoSmeltUnknown for &SmeltUnknown {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }
-// @smelt:if nullish_test
-    fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }
-// @smelt:end
-// @smelt:if nested_absence
-    fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }
-// @smelt:end
-}
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
 
 impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
