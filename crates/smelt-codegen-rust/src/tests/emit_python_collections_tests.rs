@@ -20,7 +20,7 @@ def run() -> None:
         rust_fn(&source, "run"),
         r"fn run() -> () {
 let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items });
-let copied: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from(values.into_owned_vec()));
+let copied: SmeltList<SmeltPyInt> = SmeltList::from(values.into_owned_vec());
 return;
 }"
     );
@@ -56,7 +56,7 @@ def run() -> None:
         rust_fn(&source, "run"),
         r#"fn run() -> () {
 let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items });
-let copied_values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(values.clone().fresh_copy());
+let copied_values: SmeltList<SmeltPyInt> = values.clone().fresh_copy();
 let value_tuple: (SmeltPyInt, SmeltPyInt) = { let smelt_tuple_items = values.clone(); if smelt_tuple_items.len() != 2 { panic!("tuple() length mismatch"); } (smelt_tuple_items.borrow()[0].clone(), smelt_tuple_items.borrow()[1].clone()) };
 let empty_values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![]; smelt_list_items });
 let value_set: SmeltPrimSet<SmeltPyInt> = values.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
