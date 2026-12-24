@@ -16,12 +16,12 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     #3: Float = 0.0
     #4: String | Future<String> = #2[#3]
     #5: String = "-tail"
-    #6: String | Future<String> = Add #4, #5
+    #6: String = Add #4, #5
     #7: List<String | Future<String>> = %0
     #8: Float = 0.0
     #9: String | Future<String> = #7[#8]
     #10: String = "!"
-    #11: String | Future<String> = Add #9, #10
+    #11: String = Add #9, #10
     #12: List<String | Future<String>> = %0
     #13: Float = 0.0
     #14: String | Future<String> = #12[#13]
@@ -57,39 +57,43 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     #44: String = "n="
     #45: String | Float = %3
     #46: String = "1"
-    #47: String | Float = Add #45, #46
-    #48: String | Float = %3
-    #49: Float = 2.0
-    #50: String | Float = Add #48, #49
-    #51: String | Float = %3
-    #52: Float = 3.5
-    #53: String | Float = Add #51, #52
-    #54: String | Float = %3
-    #55: None = @10(console_log)
-    #56: None = call #55(#54)
-    #57: Float = 10.0
-    #58: String | Float = %4
-    #59: String | Float = %4
-    #60: String = "x"
-    #61: String = Add #59, #60
-    #62: String = %4
-    #63: String = unknown_cast #62 as String
-    #64: None = @11(console_log)
-    #65: None = call #64(#63)
-    #66: List<String | Future<String>> = %0
-    #67: Float = 0.0
-    #68: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #69: String = call #68(#66, #67)
-    #70: None = @12(console_log)
-    #71: None = call #70(#69)
-    #72: List<String | Future<String>> = %2
-    #73: Float = 0.0
-    #74: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #75: String = call #74(#72, #73)
-    #76: None = @13(console_log)
-    #77: None = call #76(#75)
-    #78: Future<None> = async_exit_drain()
-    #79: None = await #78
+    #47: String = assert_type #45
+    #48: String = Add #47, #46
+    #49: String = %3
+    #50: String = unknown_cast #49 as String
+    #51: Float = 2.0
+    #52: String = Add #50, #51
+    #53: String = %3
+    #54: String = unknown_cast #53 as String
+    #55: Float = 3.5
+    #56: String = Add #54, #55
+    #57: String = %3
+    #58: String = unknown_cast #57 as String
+    #59: None = @10(console_log)
+    #60: None = call #59(#58)
+    #61: Float = 10.0
+    #62: String | Float = %4
+    #63: String | Float = %4
+    #64: String = "x"
+    #65: String = Add #63, #64
+    #66: String = %4
+    #67: String = unknown_cast #66 as String
+    #68: None = @11(console_log)
+    #69: None = call #68(#67)
+    #70: List<String | Future<String>> = %0
+    #71: Float = 0.0
+    #72: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #73: String = call #72(#70, #71)
+    #74: None = @12(console_log)
+    #75: None = call #74(#73)
+    #76: List<String | Future<String>> = %2
+    #77: Float = 0.0
+    #78: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #79: String = call #78(#76, #77)
+    #80: None = @13(console_log)
+    #81: None = call #80(#79)
+    #82: Future<None> = async_exit_drain()
+    #83: None = await #82
   stmts
     s0: let %0: List<String | Future<String>> = #1
     s1: #4 = #6
@@ -101,19 +105,19 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     s7: let %2: List<String | Future<String>> = #36
     s8: #43
     s9: let %3: String | Float = #44
-    s10: #45 = #47
-    s11: #48 = #50
-    s12: #51 = #53
-    s13: #56
-    s14: let %4: String | Float = #57
-    s15: #58 = #61
-    s16: #65
-    s17: #71
-    s18: #77
-    s19: #79
+    s10: #45 = #48
+    s11: #50 = #52
+    s12: #54 = #56
+    s13: #60
+    s14: let %4: String | Float = #61
+    s15: #62 = #65
+    s16: #69
+    s17: #75
+    s18: #81
+    s19: #83
   async state machine
     states [state0, state1]
-    suspend #79 on #78 -> state80
+    suspend #83 on #82 -> state84
 
 interned types
   t0 = String

@@ -17,8 +17,8 @@ async fn main (FuncId(1)) -> None throws
     %3 user acc: String | Float
     %4 user mixed: String | Float
     %5 temp: List<String | Future<String>>
-    %6 temp: String | Future<String>
-    %7 temp: String | Future<String>
+    %6 temp: String
+    %7 temp: String
     %8 temp: None
     %9 temp: String
     %10 temp: None
@@ -28,19 +28,23 @@ async fn main (FuncId(1)) -> None throws
     %14 temp: List<String | Future<String>>
     %15 temp: String
     %16 temp: None
-    %17 temp: String | Float
-    %18 temp: String | Float
-    %19 temp: String | Float
-    %20 temp: None
+    %17 temp: String
+    %18 temp: String
+    %19 temp: String
+    %20 temp: String
     %21 temp: String
     %22 temp: String
-    %23 temp: None
-    %24 temp: String
-    %25 temp: None
+    %23 temp: String
+    %24 temp: None
+    %25 temp: String
     %26 temp: String
     %27 temp: None
-    %28 temp: Future<None>
+    %28 temp: String
     %29 temp: None
+    %30 temp: String
+    %31 temp: None
+    %32 temp: Future<None>
+    %33 temp: None
   bb0:
     %0 = ["head"]
     %6 = copy %0[0.0] + "-tail"
@@ -61,26 +65,33 @@ async fn main (FuncId(1)) -> None throws
     %16 = call @console_log(move %15) -> bb4
   bb4:
     %3 = "n="
-    %3 = move %3 + "1"
-    %3 = move %3 + 2.0
-    %3 = move %3 + 3.5
-    %20 = call @console_log(move %3) -> bb5
+    %17 = move %3
+    %18 = move %17 + "1"
+    %3 = move %18
+    %19 = unknown_cast move %3 as t0
+    %20 = move %19 + 2.0
+    %3 = move %20
+    %21 = unknown_cast move %3 as t0
+    %22 = move %21 + 3.5
+    %3 = move %22
+    %23 = unknown_cast move %3 as t0
+    %24 = call @console_log(move %23) -> bb5
   bb5:
     %4 = 10.0
-    %21 = move %4 + "x"
-    %4 = move %21
-    %22 = unknown_cast move %4 as t0
-    %23 = call @console_log(move %22) -> bb6
+    %25 = move %4 + "x"
+    %4 = move %25
+    %26 = unknown_cast move %4 as t0
+    %27 = call @console_log(move %26) -> bb6
   bb6:
-    %24 = call fn0(move %0, 0.0) -> bb7
+    %28 = call fn0(move %0, 0.0) -> bb7
   bb7:
-    %25 = call @console_log(move %24) -> bb8
+    %29 = call @console_log(move %28) -> bb8
   bb8:
-    %26 = call fn0(move %2, 0.0) -> bb9
+    %30 = call fn0(move %2, 0.0) -> bb9
   bb9:
-    %27 = call @console_log(move %26) -> bb10
+    %31 = call @console_log(move %30) -> bb10
   bb10:
-    %28 = async_exit_drain()
-    %29 = await move %28
+    %32 = async_exit_drain()
+    %33 = await move %32
     return undefined
 
