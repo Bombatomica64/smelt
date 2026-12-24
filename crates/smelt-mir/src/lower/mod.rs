@@ -811,9 +811,7 @@ fn lower_interface_table_entry(
             .collect(),
         methods: interface.methods.clone(),
         decode_facts: generics::lower_effective_interface_decode_facts(
-            krate,
-            interface,
-            &mut HashSet::new(),
+            krate, interface, flattening,
         ),
     });
 }
