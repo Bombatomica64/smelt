@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod absent_callees;
+mod absent_class_parameters;
 mod absent_instances;
 mod absent_members;
 mod absent_object_parameters;
@@ -43,6 +44,7 @@ mod instance_printing;
 mod int32_slots;
 mod json_records;
 mod keyof_records;
+mod list_arguments;
 mod list_identity;
 mod live_record_arguments;
 mod loops;

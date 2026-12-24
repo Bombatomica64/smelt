@@ -703,6 +703,17 @@ impl ModuleBuilder<'_> {
             // A property-key record's key takes any key: every key a record
             // stores went through `ToPropertyKey`.
             (Some(Type::PropKey), _) => true,
+            // `x?: T` takes `undefined` off the argument's type and no other
+            // absent value: a `number | null` makes `T` that type.
+            (Some(Type::Optional(inner, absent)), Some(Type::Optional(_, other)))
+                if absent != other
+                    && matches!(
+                        self.ctx.krate.types.get(inner),
+                        Some(Type::TypeParam { .. })
+                    ) =>
+            {
+                self.infer_overload_type(inner, actual, substitutions)
+            }
             (Some(Type::Optional(expected_inner, _)), Some(Type::Optional(actual_inner, _))) => {
                 (self.function_member_type(expected_inner).is_some()
                     && self.function_member_type(actual_inner).is_some())

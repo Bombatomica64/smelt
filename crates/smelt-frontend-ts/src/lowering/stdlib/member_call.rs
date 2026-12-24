@@ -135,6 +135,8 @@ impl ModuleBuilder<'_> {
             args =
                 self.pack_rest_arguments(args, &spread_positions, rest_index, &params, span, body);
         }
+        let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&slots, &args, span, body);
         // A generic method's own type parameters are bound per call the way
         // a generic free function's are (from the arguments and the
         // checker's answer, `instantiated_call_return`): the method is
@@ -965,6 +967,7 @@ impl ModuleBuilder<'_> {
             args =
                 self.pack_rest_arguments(args, &spread_positions, rest_index, &params, span, body);
         }
+        self.settle_list_arguments(&params, &args, span, body);
         let return_ty = if rest.is_none() && !method_type_params.is_empty() {
             self.instantiated_call_return(
                 &method_type_params,

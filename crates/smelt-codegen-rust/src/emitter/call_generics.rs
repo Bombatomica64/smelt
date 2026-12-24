@@ -9,6 +9,7 @@ use crate::generic_bindings::{
     substituted_type_id, substitution_matches, type_param_occurs,
 };
 use crate::rust::RustExpr;
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{TypeArgumentValue, TypeInterner};
 
 impl FunctionEmitter<'_> {
@@ -133,7 +134,7 @@ impl FunctionEmitter<'_> {
         &self,
         function: &MirFunction,
         receiver: &Operand,
-        target_ty: TypeId,
+        (source_ty, target_ty): (TypeId, TypeId),
     ) -> Result<Option<StaticArgumentKind>, EmitError> {
         let HirOrigin::ClassMethod { class, .. } = function.origin else {
             return Ok(None);
@@ -156,6 +157,16 @@ impl FunctionEmitter<'_> {
         };
         let Some(position) = bare else {
             let bindings = bind_class_type_params(self.mir, &ordered, instance, self);
+            // The class's own union is one generic enum, at the receiver's
+            // arguments; the argument is one already or enters an arm of it.
+            let holds_union = self.is_generic_union(peel_optional(&self.mir.types, target_ty).0)
+                || self.returns_generic_union(target_ty);
+            if holds_union
+                && bindings.all_concrete()
+                && let Some(kind) = self.class_union_kind(target_ty, source_ty, &bindings)
+            {
+                return Ok(Some(kind));
+            }
             let bound = if bindings.all_concrete() {
                 substituted_type_id(self.mir, target_ty, &bindings)
             } else {
@@ -949,23 +960,38 @@ impl FunctionEmitter<'_> {
                 return Ok(StaticArgumentKind::AtType(substituted));
             }
             // A union of the class's parameters is a generic enum, which only
-            // the bindings name. The argument is one already, or enters it.
+            // the bindings name.
             let source_ty = self.operand_ty(arg)?;
-            if source_ty != target_ty && self.type_mentions_any(target_ty, class_type_params) {
-                if let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, &bindings) {
-                    return Ok(StaticArgumentKind::MonomorphizingPassthrough {
-                        source_ty: passed_ty,
-                    });
-                }
-                if self.enters_generic_union(target_ty, source_ty, &bindings) {
-                    return Ok(StaticArgumentKind::GenericUnion {
-                        declared_ty: target_ty,
-                        bindings: Some(bindings),
-                    });
-                }
+            if source_ty != target_ty
+                && self.type_mentions_any(target_ty, class_type_params)
+                && let Some(kind) = self.class_union_kind(target_ty, source_ty, &bindings)
+            {
+                return Ok(kind);
             }
         }
         Ok(StaticArgumentKind::AtType(target_ty))
+    }
+
+    /// How an argument of type `source_ty` crosses to a parameter that holds a
+    /// generic union of the callee's class: as it is, when that enum at
+    /// `bindings` stores it already, or in the arm it enters. `None` when it
+    /// does neither.
+    fn class_union_kind(
+        &self,
+        target_ty: TypeId,
+        source_ty: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> Option<StaticArgumentKind> {
+        if let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, bindings) {
+            return Some(StaticArgumentKind::MonomorphizingPassthrough {
+                source_ty: passed_ty,
+            });
+        }
+        self.enters_generic_union(target_ty, source_ty, bindings)
+            .then(|| StaticArgumentKind::GenericUnion {
+                declared_ty: target_ty,
+                bindings: Some(bindings.clone()),
+            })
     }
 
     /// A callback argument whose parameter `target_ty` spells class type
@@ -1303,7 +1329,8 @@ impl FunctionEmitter<'_> {
                 }
             });
         }
-        match self.receiver_bound_class_param_kind(function, receiver, target_ty)? {
+        let source_ty = self.operand_ty(arg)?;
+        match self.receiver_bound_class_param_kind(function, receiver, (source_ty, target_ty))? {
             Some(kind) => Ok(kind),
             None => self.class_argument_kind(arg, target_ty, &class_type_params),
         }

@@ -1145,14 +1145,20 @@ pub(crate) fn type_param_refusal(
 /// through its `SmeltToPropKey` bound. The record such a key indexes
 /// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
 /// sees a carrier touch in every such body.
+///
+/// A parameter in `lifted` whose bound names members reads them through the
+/// bound's generated trait and nothing else (`bounded_type_param_liftable`), so
+/// a body that erases some other value (a caught error) says nothing about it.
 pub(crate) fn type_params_stay_opaque(
     mir: &Mir,
     function: &MirFunction,
+    lifted: &HashSet<Symbol>,
     facts: &LiftingFacts,
 ) -> bool {
     !function.type_params.is_empty()
         && function.type_params.iter().all(|type_param| {
-            crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
+            (lifted.contains(&type_param.name)
+                || crate::bound_traits::constraint_names_no_member(mir, type_param.constraint))
                 && type_param_only_moved(mir, function, type_param.name, facts)
                 && !type_param_used_as_map_key(mir, function, type_param.name)
         })

@@ -160,6 +160,8 @@ impl ModuleBuilder<'_> {
             let span = self.span(call.span.start, call.span.end);
             args.push(self.rest_argument_list(rest_items, rest_ty, span, body));
         }
+        let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&params, &args, span, body);
         // `_.iterate(..)` is `iterate(..)`: the same rule instantiates its generics.
         let type_params = match self.item_ref(item) {
             Item::Function(function) => function.type_params.clone(),

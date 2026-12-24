@@ -30,15 +30,24 @@
 //! requirement: the literal keeps the type its elements prove, so argument
 //! inference binds the callee's parameter to the caller's concrete type.
 //!
+//! An array literal that is an argument, and the list of a call's rest arguments,
+//! belong to one call. The type arguments the checker states for it come before
+//! the elements, where each element is of the resolved type as it is
+//! ([`ModuleBuilder::settle_list_arguments`]).
+//!
 //! A type parameter in scope where the literal is written fills a position as a
 //! concrete type does: `fill([a])` with `a: T` of the caller instantiates the
 //! callee at the caller's `T`, which is another parameter than its own. In a
 //! hint that spells the caller's `T` itself the fill is the identity, since
 //! `tsc` rejects a concrete element there (`const xs: T[] = [1]`).
 
+use std::collections::HashMap;
+
 use smelt_hir::{Body, Expr, ExprId, ExprKind, Span, Type, TypeId};
 
 use super::ModuleBuilder;
+use super::body_arena::BodyArena;
+use super::support::source_spelling;
 
 /// Nesting depth beyond which the type walks below answer conservatively.
 const MAX_DEPTH: usize = 16;
@@ -113,8 +122,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The list a rest parameter of type `rest_ty` receives `items` as: a
-    /// literal at the parameter's type, whose open positions the items fill.
+    /// The list a rest parameter of type `rest_ty` receives `items` as, in the
+    /// call at `span`: a literal at the parameter's type, whose open positions
+    /// the items fill, or the call does ([`Self::settle_list_arguments`]).
     pub(in crate::lowering) fn rest_argument_list(
         &mut self,
         items: Vec<ExprId>,
@@ -123,11 +133,132 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> ExprId {
         let ty = self.fill_open_array_hint(rest_ty, &items, body);
-        body.push_expr(Expr {
+        let list = body.push_expr(Expr {
             kind: ExprKind::ListLit(items),
             ty,
             span,
-        })
+        });
+        self.settle_list_arguments(&[rest_ty], &[list], span, body);
+        list
+    }
+
+    /// Type each array literal among `args` as the call at `span` resolves its
+    /// parameter in `params`.
+    ///
+    /// `fill(s, [1, 2])` on a `Stack<number | null>` passes a `(number |
+    /// null)[]`: the elements alone say `number[]`, and an empty literal says
+    /// nothing. A literal is a new list, so its type is the call's to choose
+    /// wherever each element is of that type as it is.
+    pub(in crate::lowering) fn settle_list_arguments(
+        &mut self,
+        params: &[TypeId],
+        args: &[ExprId],
+        span: Span,
+        body: &mut Body,
+    ) {
+        for (param, arg) in params.iter().zip(args) {
+            if body
+                .expr_at(*arg)
+                .is_some_and(|value| matches!(value.kind, ExprKind::ListLit(_)))
+                && let Some(resolved) = self.resolved_at_call(*param, span)
+                && self.literal_enters(*arg, resolved, body)
+            {
+                self.retype_literal(*arg, resolved, body);
+            }
+        }
+    }
+
+    /// `declared`, a parameter type of the callee, with the callee's type
+    /// parameters replaced by the checker's type arguments of the call at
+    /// `span`. `None` where one is not known, or `declared` spells none.
+    fn resolved_at_call(&mut self, declared: TypeId, span: Span) -> Option<TypeId> {
+        let mut open = Vec::new();
+        self.collect_type_params(declared, &mut open);
+        let instantiation = self
+            .ts_facts?
+            .instantiation(&self.path, span.start, span.end)
+            .filter(|found| !found.overload)?;
+        let mut resolved = HashMap::new();
+        for param in open {
+            let ty = self.ctx.krate.types.intern(Type::TypeParam { name: param });
+            if !self.type_param_is_out_of_scope(ty) {
+                continue;
+            }
+            let spelling = source_spelling(&self.ctx.krate, param)?;
+            let (_, argument) = instantiation
+                .arguments
+                .iter()
+                .find(|(name, _)| name == spelling)?;
+            let bound = self.checker_type_spelled(*argument)?;
+            if !self.fills_open_slot(bound) {
+                return None;
+            }
+            resolved.insert(param, bound);
+        }
+        (!resolved.is_empty()).then(|| self.substitute_type_params(declared, &resolved))
+    }
+
+    /// Whether `expr` can be built at `target`: an array literal whose every
+    /// element can, or a value that is of that type as it is.
+    fn literal_enters(&self, expr: ExprId, target: TypeId, body: &Body) -> bool {
+        let Some(value) = body.expr_at(expr) else {
+            return false;
+        };
+        if let ExprKind::ListLit(items) = &value.kind
+            && let Some(Type::List(slot)) = self.ctx.krate.types.get(target)
+        {
+            return items
+                .iter()
+                .all(|item| self.literal_enters(*item, *slot, body));
+        }
+        self.enters_unchanged(value.ty, target)
+    }
+
+    /// Give the array literal `expr` the type `target`, and the literals in it
+    /// theirs ([`Self::literal_enters`]).
+    fn retype_literal(&self, expr: ExprId, target: TypeId, body: &mut Body) {
+        let Some(&Type::List(slot)) = self.ctx.krate.types.get(target) else {
+            return;
+        };
+        let Some(value) = body.expr_at_mut(expr) else {
+            return;
+        };
+        let ExprKind::ListLit(items) = &value.kind else {
+            return;
+        };
+        let elements = items.clone();
+        value.ty = target;
+        for element in elements {
+            self.retype_literal(element, slot, body);
+        }
+    }
+
+    /// Whether a value of type `source` is one of `target` as it is: they are
+    /// one type, or `target` is a union or an optional with `source` in it.
+    fn enters_unchanged(&self, source: TypeId, target: TypeId) -> bool {
+        if source == target {
+            return true;
+        }
+        match (
+            self.ctx.krate.types.get(source),
+            self.ctx.krate.types.get(target),
+        ) {
+            (Some(Type::None(absent)), Some(Type::Optional(present, absence))) => {
+                absent == absence || self.enters_unchanged(source, *present)
+            }
+            (Some(Type::Optional(held, absent)), Some(Type::Optional(present, absence))) => {
+                absent == absence && self.enters_unchanged(*held, *present)
+                    || self.enters_unchanged(source, *present)
+            }
+            (_, Some(Type::Optional(present, _))) => self.enters_unchanged(source, *present),
+            (Some(Type::Union(held)), Some(Type::Union(_))) => {
+                held.iter().all(|arm| self.enters_unchanged(*arm, target))
+            }
+            (_, Some(Type::Union(arms))) => {
+                arms.iter().any(|arm| self.enters_unchanged(source, *arm))
+            }
+            _ => false,
+        }
     }
 
     /// Whether an element's lowered type is evidence for an open hint slot:

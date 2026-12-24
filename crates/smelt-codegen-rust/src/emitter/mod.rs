@@ -1290,6 +1290,7 @@ impl EmitContext {
                         } else if !crate::generic_lifting::type_params_stay_opaque(
                             mir,
                             function,
+                            &self.liftable_type_params(mir, function),
                             &self.lifting_facts,
                         ) {
                             Some("a type parameter is inspected or constrained (MIR)")

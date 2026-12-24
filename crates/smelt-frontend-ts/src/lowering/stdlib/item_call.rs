@@ -175,6 +175,7 @@ impl ModuleBuilder<'_> {
         // The arguments past the parameters run after the kept ones; with
         // none kept, before the call itself.
         let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&callee.params, &args, span, body);
         let dropped_before_call = if let Some(last) = args.last_mut() {
             *last = self.evaluate_dropped_arguments(*last, dropped, span, body)?;
             Vec::new()
