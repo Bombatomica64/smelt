@@ -77,6 +77,32 @@ function generic(): void {
   console.log(put(w.held), put(w.label), w.held);
 }
 
+// The method called on a field stores into the object that holds it.
+let hook: () => void = () => {};
+class Part {
+  n: number;
+  constructor(n: number) { this.n = n; }
+  toString(): string { hook(); return 'p' + this.n; }
+  add(by: number): number { hook(); this.n += by; return this.n; }
+}
+interface Whole { part: Part; count: number }
+class Owner {
+  count = 0;
+  part = new Part(1);
+  text(): string { return `${this.part}` + String(this.part); }
+}
+
+function receivers(): void {
+  const w: Whole = { part: new Part(1), count: 0 };
+  const first = w.part;
+  hook = () => { w.count += 1; w.part = new Part(w.part.n + 10); };
+  console.log(String(w.part), `<${w.part}>`, '' + w.part, w.count);
+  console.log(w.part.add(w.part.n), w.part.n, w.part.toString().length + w.count, first.n);
+  const owner = new Owner();
+  hook = () => { owner.count += 1; owner.part = new Part(owner.count + 1); };
+  console.log(owner.text(), owner.count);
+}
+
 // Different objects of one type stay apart.
 function apart(): void {
   const v = one();
@@ -93,4 +119,5 @@ wider();
 fields();
 classes();
 generic();
+receivers();
 apart();
