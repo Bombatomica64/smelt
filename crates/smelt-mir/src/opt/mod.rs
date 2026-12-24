@@ -141,8 +141,10 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
-/// the source wrote them, the fixpoint passes until a round changes nothing, then
+/// Optimizes the MIR.
+///
+/// [`ProvenUnwrap`] and [`PresentOnce`] run once, on the reads as the source
+/// wrote them, then the fixpoint passes until a round changes nothing, then
 /// [`IntegerRange`] once, and [`InBoundsReads`] once on the integers it found.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
