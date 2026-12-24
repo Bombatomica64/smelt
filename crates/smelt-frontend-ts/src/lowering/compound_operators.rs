@@ -332,6 +332,16 @@ impl ModuleBuilder<'_> {
             }
             values.push((ArmGuard::None, answer));
         } else if !(complete && untested.is_empty() && refused_guards.is_empty()) {
+            // A refused class is an instance of its base too, which may have a rule.
+            for guard in refused_guards {
+                if values
+                    .iter()
+                    .any(|(ruled, _)| self.guard_covers(ruled, &guard))
+                {
+                    let refused = self.refused_arm(place, held, expected, operation, body);
+                    values.push((guard, refused));
+                }
+            }
             let refused = self.refused_arm(place, held, expected, operation, body);
             values.push((ArmGuard::None, refused));
         }
@@ -432,8 +442,8 @@ impl ModuleBuilder<'_> {
                 let number = self.numeric_arm(value, place.span, body)?;
                 self.step(op, number, place.span, body)
             }
-            // Read, not stored: any number will do.
-            ArmOperation::Numeric => return self.numeric_arm(value, place.span, body),
+            // The write that follows stores a number of this type, one step on.
+            ArmOperation::Numeric => self.numeric_arm(value, place.span, body)?,
         };
         self.place_takes(place, Self::expr_ty(body, result))
             .then_some(result)

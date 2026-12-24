@@ -2,7 +2,7 @@
 //! print reads there.
 
 use crate::common::{TestResult, ensure, generated_fn};
-use crate::{verified_program, verify_node_parity};
+use crate::{verified_program, verify_decided_difference, verify_node_parity};
 
 /// `o.v += 1`, `o.v++` and the other compound writes read the place at the type
 /// the tests around it leave, for a property, an element, an entry, a private and
@@ -33,6 +33,19 @@ fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
     verify_node_parity("reassigned_object_reads")
 }
 
+/// `xs[o.v]` after `o.v = 1`: whatever takes the element, the index is a number.
+///
+/// Type preservation, on the same source: nothing is erased to find an element.
+#[test]
+fn a_reassigned_place_finds_an_element() -> TestResult {
+    let program = verified_program("narrowed_read_indexes", &[])?;
+    let function = generated_fn(&program, "logged")?;
+    ensure(
+        function.contains(": f64 = match") && !function.contains("SmeltUnknown"),
+        format!("the index is read as a number:\n{function}"),
+    )
+}
+
 /// `o.v += 1` after a test that found a number, where another name put a text
 /// there since: every operator is the one of the member the place holds, as in
 /// JavaScript (`"4" + 1` is `"41"`, `"4" - 1` is `3`).
@@ -40,6 +53,23 @@ fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
 fn a_compound_write_uses_the_member_the_place_holds() -> TestResult {
     verify_node_parity("narrowed_compound_operators")?;
     verify_node_parity("narrowed_object_appends")
+}
+
+/// `Base | Derived` in a compound write and in text: a `Derived` has the rule of
+/// `Derived`, whichever of the two the union names first.
+#[test]
+fn a_subclass_arm_uses_its_own_conversions() -> TestResult {
+    verify_node_parity("subclass_union_arms")
+}
+
+/// `o.v++` on a `bigint` where another name stored a number adds to that number.
+/// Where it stored text, the step gives a number that `bigint | string` has no
+/// arm for: a `TypeError`, as for every write of a value outside the declared
+/// type. It did not compile.
+#[test]
+fn a_bigint_step_uses_the_member_the_place_holds() -> TestResult {
+    verify_node_parity("bigint_steps")?;
+    verify_decided_difference("bigint_text_step")
 }
 
 /// `static size: number | string = 1` has storage of its declared type: it had
