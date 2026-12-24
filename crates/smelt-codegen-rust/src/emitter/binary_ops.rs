@@ -2225,8 +2225,24 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
         }
-        let lhs_text = self.string_like_operand_expr(lhs, "string addition")?;
-        let rhs_borrow = self.appended_text_borrow(rhs)?;
+        // `+` converts an object under its own hint. A concatenation whose
+        // result is text says so by a conversion of the operand.
+        let own_text = |operand: &Operand| -> Result<Option<RustExpr>, EmitError> {
+            if dest_is_string || !self.may_convert_itself(self.operand_ty(operand)?) {
+                return Ok(None);
+            }
+            let string_ty = self.type_id(Type::String)?;
+            self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToPrimitive, operand, string_ty)
+                .map(Some)
+        };
+        let lhs_text = match own_text(lhs)? {
+            Some(text) => text,
+            None => self.string_like_operand_expr(lhs, "string addition")?,
+        };
+        let rhs_borrow = match own_text(rhs)? {
+            Some(text) => RustExpr::loose(format!("&{}", text.tight())),
+            None => self.appended_text_borrow(rhs)?,
+        };
         let text = RustExpr::loose(format!(
             "{lhs_text} + {rhs_borrow}",
             lhs_text = lhs_text.as_binary_operand(),
@@ -2849,12 +2865,12 @@ impl FunctionEmitter<'_> {
                 ) {
                     let float_ty = self.type_id(Type::Float)?;
                     // `-x` is the number of `x` negated.
-                    let op = if self.may_convert_itself(operand_ty) {
+                    let cast = if self.may_convert_itself(operand_ty) {
                         smelt_hir::PrimitiveCastOp::ToJsNumber
                     } else {
                         smelt_hir::PrimitiveCastOp::ToFloat
                     };
-                    self.primitive_cast_expr(op, operand, float_ty)?
+                    self.primitive_cast_expr(cast, operand, float_ty)?
                 } else {
                     self.operand_expr(operand)?
                 };

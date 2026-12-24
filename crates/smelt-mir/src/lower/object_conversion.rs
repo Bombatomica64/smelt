@@ -2,8 +2,7 @@
 //! has an object it matters for.
 
 use smelt_hir::{
-    Crate, Expr, ExprId, ExprKind, Item, Literal, PrimitiveCastOp, Stmt, Symbol, Type, TypeId,
-    TypeInterner,
+    Crate, Expr, ExprId, ExprKind, Item, Literal, PrimitiveCastOp, Stmt, Symbol, Type,
 };
 
 use super::LowerError;
@@ -58,17 +57,6 @@ pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
         })
 }
 
-/// Whether the operator `op`, whose result has type `result`, asks an erased
-/// operand for its primitive itself. A `+` that only concatenates does not: the
-/// text of its operand depends on the hint, which its conversion says.
-pub(super) fn operator_converts_objects(
-    types: &TypeInterner,
-    op: smelt_hir::BinOp,
-    result: TypeId,
-) -> bool {
-    op != smelt_hir::BinOp::Add || types.get(result) == Some(&Type::Unknown)
-}
-
 /// An operand of a binary operator before its object conversion runs.
 struct PendingOperand {
     /// The value the operator evaluates.
@@ -81,22 +69,18 @@ impl LoweringCtx<'_> {
     /// Lower both operands of a binary operator.
     ///
     /// JavaScript evaluates the right operand before it converts either one to
-    /// a primitive, so an object conversion on an operand runs after both. An
-    /// operator that converts its operands itself (`operator_converts`) takes
-    /// the values as they are.
+    /// a primitive, so a conversion that answers the text of an object runs
+    /// after both. Any other conversion is the operator's own: it takes the
+    /// value as it is.
     pub(super) fn lower_converted_pair(
         &mut self,
         operands: [ExprId; 2],
-        operator_converts: bool,
     ) -> Result<[Operand; 2], LowerError> {
         let [lhs, rhs] = operands;
         let left = self.pending_operand(lhs)?;
         let right = self.pending_operand(rhs)?;
         let lhs_value = self.lower_expr(left.value)?;
         let rhs_value = self.lower_expr(right.value)?;
-        if operator_converts {
-            return Ok([lhs_value, rhs_value]);
-        }
         Ok([
             self.apply_conversion(lhs_value, left.conversion)?,
             self.apply_conversion(rhs_value, right.conversion)?,
@@ -115,8 +99,7 @@ impl LoweringCtx<'_> {
         expr: &Expr,
     ) -> Result<Operand, LowerError> {
         let value = self.lower_expr(operand)?;
-        let answers_text = self.krate.types.get(expr.ty) == Some(&Type::String);
-        let op = match (self.objects_convert_themselves, answers_text) {
+        let cast = match (self.objects_convert_themselves, self.answers_text(expr)) {
             (true, _) => op,
             (false, true) => PrimitiveCastOp::ToString,
             (false, false) => return Ok(value),
@@ -124,17 +107,28 @@ impl LoweringCtx<'_> {
         self.assign_temp(
             expr.ty,
             expr.span,
-            Rvalue::PrimitiveCast { op, operand: value },
+            Rvalue::PrimitiveCast {
+                op: cast,
+                operand: value,
+            },
         )
+    }
+
+    /// Whether the conversion `node` answers the text of the primitive, which
+    /// is all a concatenation reads of it.
+    fn answers_text(&self, node: &Expr) -> bool {
+        self.krate.types.get(node.ty) == Some(&Type::String)
     }
 
     /// The value `Number(operand)` reads: the number conversion asks an erased
     /// object for its primitive itself.
     pub(super) fn number_conversion_operand(&self, operand: ExprId) -> Result<ExprId, LowerError> {
-        Ok(match self.hir_expr(operand)?.kind {
-            ExprKind::PrimitiveCast { op, operand: value } if op.converts_objects() => value,
-            _ => operand,
-        })
+        if let ExprKind::PrimitiveCast { op, operand: value } = self.hir_expr(operand)?.kind
+            && op.converts_objects()
+        {
+            return Ok(value);
+        }
+        Ok(operand)
     }
 
     /// The value `expr` converts, and the conversion when the program can
@@ -146,7 +140,8 @@ impl LoweringCtx<'_> {
         {
             return Ok(PendingOperand {
                 value: operand,
-                conversion: self.objects_convert_themselves.then(|| (op, node.clone())),
+                conversion: (self.objects_convert_themselves && self.answers_text(node))
+                    .then(|| (op, node.clone())),
             });
         }
         Ok(PendingOperand {

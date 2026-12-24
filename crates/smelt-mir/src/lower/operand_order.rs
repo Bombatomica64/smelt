@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt, Type, TypeInterner};
 
 use super::volatile_locals::assigned_local;
 
@@ -24,8 +24,10 @@ pub(super) type OperandGroups = Vec<Vec<ExprId>>;
 
 /// The operands of every expression and assignment of `body`, each in the order
 /// they are evaluated. `language` names the language of the file a span is in,
+/// `types` holds their types,
 /// and `converting` is [`crate::Mir::objects_convert_themselves`].
 pub(super) fn operand_groups(
+    types: &TypeInterner,
     body: &Body,
     language: impl Fn(Span) -> Language,
     converting: bool,
@@ -33,7 +35,7 @@ pub(super) fn operand_groups(
     let of_expressions = body
         .exprs
         .iter()
-        .map(|expr| expression_operands(body, &expr.kind, converting));
+        .flat_map(|expr| expression_operands(types, body, &expr.kind, converting));
     let of_assignments = body.stmts.iter().filter_map(|stmt| {
         let (Stmt::Assign { target, value }
         | Stmt::WhileUpdate {
@@ -60,28 +62,65 @@ pub(super) fn operand_groups(
         .collect()
 }
 
-/// The operands of the expression `kind`. A binary operator evaluates both of
-/// its operands before it converts an object among them to a primitive, so the
-/// conversions, which may call a method of the program, follow the values.
-fn expression_operands(body: &Body, kind: &ExprKind, converting: bool) -> Vec<ExprId> {
-    let mut operands = kind.child_exprs();
-    if !matches!(kind, ExprKind::BinOp { .. }) {
-        return operands;
+/// The operands of the expression `kind`, in groups whose later members run
+/// after its earlier ones are read.
+///
+/// A binary operator evaluates both of its operands before it converts either
+/// to a primitive, the left one first. A conversion may call a method of the
+/// program, so a value the operator reads after it, or whose storage is still
+/// borrowed while it runs, is the earlier member of a group it ends.
+fn expression_operands(
+    types: &TypeInterner,
+    body: &Body,
+    kind: &ExprKind,
+    converting: bool,
+) -> OperandGroups {
+    let ExprKind::BinOp { lhs, rhs, .. } = kind else {
+        return vec![kind.child_exprs()];
+    };
+    let (left, left_conversion) = converted_value(body, *lhs);
+    let (right, right_conversion) = converted_value(body, *rhs);
+    let mut groups = vec![vec![left, right]];
+    if !converting {
+        return groups;
     }
-    let mut conversions = Vec::new();
-    for operand in &mut operands {
-        if let Some(ExprKind::PrimitiveCast { op, operand: value }) =
-            expr_at(body, *operand).map(|found| &found.kind)
-            && op.converts_objects()
-        {
-            conversions.push(*operand);
-            *operand = *value;
-        }
+    let mut runs_after = |value: ExprId, conversion: Option<ExprId>| {
+        groups.extend(conversion.map(|run| vec![value, run]));
+    };
+    runs_after(right, left_conversion);
+    // An operand is handed to its own conversion, and the left one is used
+    // before the right one converts, so only a borrow can outlive the read.
+    if !answers_an_owned_value(types, body, left) {
+        runs_after(left, left_conversion);
+        runs_after(left, right_conversion);
     }
-    if converting {
-        operands.append(&mut conversions);
+    if !answers_an_owned_value(types, body, right) {
+        runs_after(right, right_conversion);
     }
-    operands
+    groups
+}
+
+/// The value `operand` converts and the conversion, when it is an object
+/// conversion; the operand itself otherwise.
+fn converted_value(body: &Body, operand: ExprId) -> (ExprId, Option<ExprId>) {
+    if let Some(ExprKind::PrimitiveCast { op, operand: value }) =
+        expr_at(body, operand).map(|found| &found.kind)
+        && op.converts_objects()
+    {
+        return (*value, Some(operand));
+    }
+    (operand, None)
+}
+
+/// Whether the read `expr` answers a value of its own and leaves no storage
+/// borrowed: a member of an erased value, which the runtime copies out.
+fn answers_an_owned_value(types: &TypeInterner, body: &Body, expr: ExprId) -> bool {
+    let Some(ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) =
+        expr_at(body, expr).map(|found| &found.kind)
+    else {
+        return false;
+    };
+    expr_at(body, *receiver).is_some_and(|found| types.get(found.ty) == Some(&Type::Unknown))
 }
 
 /// Whether `target = value` stores what it computed from the target itself

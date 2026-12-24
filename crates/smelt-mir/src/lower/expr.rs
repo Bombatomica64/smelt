@@ -18,7 +18,6 @@ use crate::{
 
 use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
-use super::object_conversion::operator_converts_objects;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, ReadConversion, lower_literal,
@@ -107,9 +106,7 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let converts = operator_converts_objects(&self.krate.types, *op, expr.ty);
-                let [lhs_operand, rhs_operand] =
-                    self.lower_converted_pair([*lhs, *rhs], converts)?;
+                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,

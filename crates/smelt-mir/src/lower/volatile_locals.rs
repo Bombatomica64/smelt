@@ -123,7 +123,12 @@ impl VolatileLocals {
         let groups: HashMap<BodyId, OperandGroups> = krate
             .bodies
             .iter()
-            .map(|body| (body.id, operand_groups(body, &language, converting)))
+            .map(|body| {
+                (
+                    body.id,
+                    operand_groups(&krate.types, body, &language, converting),
+                )
+            })
             .collect();
         let no_groups = OperandGroups::new();
         let groups_of = |body: &Body| groups.get(&body.id).unwrap_or(&no_groups);
