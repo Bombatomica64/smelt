@@ -575,6 +575,15 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| catch_entries(self.function))
     }
 
+    /// Whether `block` is a `catch` block an unwind edge enters with the caught
+    /// value bound: outside a labelled `catch` it can only be written in the
+    /// arm that binds the value, never at a place a jump leads to.
+    pub(super) fn takes_caught_value(&self, block: smelt_mir::BlockId) -> bool {
+        self.catch_entry_table()
+            .iter()
+            .any(|entry| entry.handler == block && entry.exception_local.is_some())
+    }
+
     /// The `catch` entries whose region opens at `block`, in table order.
     fn entries_rooted_at(&self, block: smelt_mir::BlockId) -> Vec<CatchEntry> {
         let table = self.catch_entry_table();
@@ -649,6 +658,27 @@ impl FunctionEmitter<'_> {
                 usize::try_from(self.function.entry.0).unwrap_or(usize::MAX),
             )
         })
+    }
+
+    /// Whether an edge enters `block` from a block it dominates, itself
+    /// included: a back edge, which makes `block` the header of a natural loop.
+    pub(super) fn dominates_a_predecessor(&self, block: smelt_mir::BlockId) -> bool {
+        usize::try_from(block.0)
+            .ok()
+            .and_then(|index| self.predecessors().get(index))
+            .is_some_and(|sources| sources.iter().any(|source| self.dominates(block, *source)))
+    }
+
+    /// Whether every path from the entry to `block` passes `dominator` (a block
+    /// dominates itself).
+    pub(super) fn dominates(
+        &self,
+        dominator: smelt_mir::BlockId,
+        block: smelt_mir::BlockId,
+    ) -> bool {
+        let position = |id: smelt_mir::BlockId| usize::try_from(id.0).unwrap_or(usize::MAX);
+        self.dominator_tree()
+            .dominates(position(dominator), position(block))
     }
 
     /// The successors of `block`.
