@@ -53,7 +53,6 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
-use crate::lowering::support::source_spelling;
 use smelt_hir::{
     Body, Expr, ExprKind, Literal, PrimitiveCastOp, ResponseOp, Symbol, Type, TypeId, UnknownKind,
 };

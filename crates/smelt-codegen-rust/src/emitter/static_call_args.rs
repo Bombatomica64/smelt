@@ -409,7 +409,7 @@ impl FunctionEmitter<'_> {
         }
         // Rung 6b: a record of the callee's own type parameters, which it erases:
         // the caller's record has the types its object was made with.
-        if self.is_record_at_other_arguments(source_ty, target_ty)
+        if self.is_one_type_at_other_arguments(source_ty, target_ty)
             && self.mentions_own_type_params(function, target_ty)
             && !self.type_mentions_any(target_ty, free_function_type_params)
             && let Some(erased) = crate::generic_bindings::substituted_type_id_interning(
@@ -431,7 +431,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether `source` and `target` are one generic record or class, optional or
     /// not, at different type arguments.
-    fn is_record_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
+    fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
         let named = |ty| match self.mir.types.get(self.flatten_optional_inner(ty)) {
             Some(Type::Class { name, args }) => Some((*name, args.as_slice())),
             _ => None,

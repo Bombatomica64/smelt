@@ -369,7 +369,7 @@ impl ModuleBuilder<'_> {
                 }],
                 body: inner,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: ClosureThis::Forwarded,
                 span,
