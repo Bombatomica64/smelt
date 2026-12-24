@@ -49,7 +49,7 @@ fn shared_list_views() -> TestResult {
 
 /// A documented Smelt divergence, not Node parity: TypeScript lets an `Animal`
 /// into a `Dog[]` through `Animal[]`, and Node reads it back as a `Dog` with a
-/// property missing. Smelt's list of `Dog`s has no such value to give, so the
+/// property missing; a record with a fraction gets into a list of `int32`s so too. Smelt's list of `Dog`s has no such value to give, so the
 /// read that meets it throws the `TypeError` an erased foreign value does
 /// (`erased_generic_list_foreign_value_throws`), inside a `try` as well. The
 /// length and every other element are as in Node, and what `pop` took out has
@@ -70,6 +70,7 @@ fn shared_list_foreign_reads() -> TestResult {
              pop {animal}\n\
              interface true Smelt list cast: expected Wide, got Named\n\
              closure {animal}\n\
+             narrower number true Smelt list cast: expected Cursor, got Loose\n\
              drain b,caught,a\n"
         ),
     )

@@ -1,4 +1,5 @@
 // Reads that meet a value the list's element type cannot hold.
+import type { int32 } from "bun";
 class Animal {
   name: string;
   constructor(name: string) {
@@ -14,6 +15,12 @@ interface Named {
 interface Wide {
   a: number;
   b?: number;
+}
+interface Cursor {
+  column: int32;
+}
+interface Loose {
+  column: number;
 }
 function add(xs: Animal[]): void {
   xs.push(new Animal("cat"));
@@ -49,6 +56,12 @@ report("closure", () => {
   };
   later();
   return `${own.length} ${own[0].name}`;
+});
+report("narrower number", () => {
+  const cursors: Cursor[] = [{ column: 1 }];
+  const loose: Loose[] = cursors;
+  loose[0] = { column: 1.5 };
+  return `${loose[0].column} ${cursors[0].column}`;
 });
 
 // In the `try` the read stands in. What `pop` took out has left the list, so

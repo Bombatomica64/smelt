@@ -42,12 +42,6 @@ function source(): void {
   cs.push({ column: 9 });
   console.log("source", ls.length);
 }
-function index(): void {
-  const cs: Cursor[] = [{ column: 1 }, { column: 2 }];
-  function f(ps: Loose[]): void { ps[0] = { column: 1.5 }; }
-  f(cs);
-  console.log("index", cs[0].column / 2);
-}
 function pop(): void {
   const cs: Cursor[] = [{ column: 1 }, { column: 2 }];
   function f(ps: Loose[]): void { ps.pop(); }
@@ -90,7 +84,6 @@ alias();
 passedOn();
 field();
 source();
-index();
 pop();
 splice();
 length();
