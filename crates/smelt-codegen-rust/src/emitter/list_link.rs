@@ -158,7 +158,7 @@ impl FunctionEmitter<'_> {
         list: &Operand,
     ) -> Result<(call::RenderedCall, TypeId), EmitError> {
         // A check of one element names it: `xs[i]`.
-        let (list, element) = match list.place() {
+        let (checked, element) = match list.place() {
             Some(Place::Index {
                 base,
                 index,
@@ -170,9 +170,9 @@ impl FunctionEmitter<'_> {
             ),
             _ => (list, None),
         };
-        let place = self.operand_borrow_expr(list)?;
-        let ty = self.operand_ty(list)?;
-        let linked = !list
+        let place = self.operand_borrow_expr(checked)?;
+        let ty = self.operand_ty(checked)?;
+        let linked = !checked
             .local()
             .is_some_and(|local| self.local_is_vec_list(local))
             && match self
@@ -298,8 +298,8 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .flat_map(|block| &block.statements)
         };
-        let spliced = statements().find_map(|statement| match statement {
-            Statement::Assign {
+        let spliced = statements().find_map(|statement| {
+            if let Statement::Assign {
                 dest,
                 value:
                     Rvalue::ListSplice {
@@ -309,8 +309,13 @@ impl FunctionEmitter<'_> {
                         items,
                         mutate: true,
                     },
-            } if *dest == local => Some((list, start, delete_count.as_ref(), items)),
-            _ => None,
+            } = statement
+                && *dest == local
+            {
+                Some((list, start, delete_count.as_ref(), items))
+            } else {
+                None
+            }
         });
         if let Some((list, start, delete_count, items)) = spliced {
             let list_ty = self.operand_ty(list)?;
@@ -324,26 +329,22 @@ impl FunctionEmitter<'_> {
             let text = self.list_splice_expr(list, start, delete_count, items, answer, list_ty)?;
             return Ok(Some(format!("{};", text.delimited())));
         }
-        let taken = self
-            .function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .find_map(|statement| match statement {
-                Statement::Assign {
-                    dest,
-                    value:
-                        Rvalue::ListPop {
-                            list,
-                            raises_when_empty: false,
-                        },
-                } if *dest == local => Some((list, true)),
-                Statement::Assign {
-                    dest,
-                    value: Rvalue::ListShift { list },
-                } if *dest == local => Some((list, false)),
-                _ => None,
-            });
+        let taken = statements().find_map(|statement| {
+            if statement.defs() != Some(local) {
+                return None;
+            }
+            if let Some(Rvalue::ListPop {
+                list,
+                raises_when_empty: false,
+            }) = statement.value()
+            {
+                Some((list, true))
+            } else if let Some(Rvalue::ListShift { list }) = statement.value() {
+                Some((list, false))
+            } else {
+                None
+            }
+        });
         let Some((list, at_end)) = taken else {
             return Ok(None);
         };

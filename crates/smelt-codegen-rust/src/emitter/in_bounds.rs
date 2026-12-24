@@ -34,10 +34,6 @@ impl FunctionEmitter<'_> {
         let Some(&Type::List(element)) = self.mir.types.get(self.local_decl(base)?.ty) else {
             return Ok(None);
         };
-        // The group finds the element (`list_item_read`).
-        if self.uses_list_group(element)? && !self.local_is_vec_list(base) {
-            return Ok(None);
-        }
         // `f64`, `bool` and the integers are `Copy`: the read is already a value.
         let copied = matches!(
             self.mir.types.get(element),
@@ -57,6 +53,13 @@ impl FunctionEmitter<'_> {
             _ => return Ok(None),
         };
         let base_text = self.local_value(base)?;
+        // The group finds the element (`list_item_read`), and the fact says that
+        // there is one.
+        if self.uses_list_group(element)? && !self.local_is_vec_list(base) {
+            return Ok(Some(base_text.postfix(format!(
+                ".get_index({index_text}).expect(\"the index is in the list\")"
+            ))));
+        }
         Ok(Some(
             list_read_expr(&base_text).postfix(format!("[{index_text}]{clone}")),
         ))

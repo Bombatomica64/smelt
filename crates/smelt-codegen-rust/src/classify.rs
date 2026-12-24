@@ -1164,9 +1164,8 @@ pub(crate) fn for_each_record_flow(mir: &Mir, mut flow: impl FnMut(Symbol, smelt
 /// [`for_each_record_flow`], which is this restricted to record values.
 pub(crate) fn for_each_value_flow(
     mir: &Mir,
-    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    let mut flow = flow;
     for_each_typed_flow(mir, false, |_, _, source, slot| flow(source, slot));
 }
 
@@ -1180,9 +1179,8 @@ pub(crate) fn for_each_value_flow(
 /// sides; the narrower scan keeps deciding what the erased-slot trigger lifts.
 pub(crate) fn for_each_value_flow_into_parts(
     mir: &Mir,
-    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    let mut flow = flow;
     for_each_typed_flow(mir, true, |_, _, source, slot| flow(source, slot));
 }
 

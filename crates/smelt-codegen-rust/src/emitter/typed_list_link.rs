@@ -41,15 +41,10 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let target_item = self.list_element_ty(target)?;
-        let (crossing, back) = self.list_crossing(operand, source_item, target, scope)?;
+        let (crossing, way_back) = self.list_crossing(operand, source_item, target, scope)?;
         let from = self.rust_type(source_item, false, &self.render_scope().substitution())?;
         let to = self.rust_type(target_item, false, &scope.substitution())?;
-        EmitContext::note_list_crossing(
-            self.mir.symbols.get(self.function.name).unwrap_or_default(),
-            (from.as_str(), to.as_str()),
-            crossing,
-        );
-        Ok(match (crossing, back) {
+        Ok(match (crossing, way_back) {
             (Crossing::SameType, _) => RustExpr::atom(format!(
                 "Into::<SmeltList<_>>::into({list})",
                 list = list.delimited()
@@ -537,7 +532,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let total = present.total && (!from_undefined || to_undefined) && (!from_null || to_null);
-        let present = match (to_undefined, to_null) {
+        let held_present = match (to_undefined, to_null) {
             (false, false) => present.text,
             (true, true) => present
                 .text
@@ -558,17 +553,17 @@ impl FunctionEmitter<'_> {
         let undefined = absent(Absence::Undefined, to_undefined)?;
         let null = absent(Absence::Null, to_null)?;
         let held = value.delimited().to_owned();
-        let present = present.delimited().to_owned();
+        let some = held_present.delimited().to_owned();
         let text = match (from_undefined, from_null) {
-            (false, false) => RustExpr::atom(present),
+            (false, false) => RustExpr::atom(some),
             (true, false) => RustExpr::atom(format!(
-                "match {held} {{ None => {undefined}, Some(smelt_value) => {present} }}"
+                "match {held} {{ None => {undefined}, Some(smelt_value) => {some} }}"
             )),
             (false, true) => RustExpr::atom(format!(
-                "match {held} {{ None => {null}, Some(smelt_value) => {present} }}"
+                "match {held} {{ None => {null}, Some(smelt_value) => {some} }}"
             )),
             (true, true) => RustExpr::atom(format!(
-                "match {held} {{ None => {undefined}, Some(None) => {null}, Some(Some(smelt_value)) => {present} }}"
+                "match {held} {{ None => {undefined}, Some(None) => {null}, Some(Some(smelt_value)) => {some} }}"
             )),
         };
         Ok(Some(Way { text, total }))

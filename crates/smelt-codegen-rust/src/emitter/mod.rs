@@ -927,19 +927,6 @@ impl EmitContext {
         )
     }
 
-    /// Print one place a list takes to a slot of another element type, on
-    /// stderr, when `SMELT_LIST_LINK_TRACE` is set. A body may be rendered more
-    /// than once, so count distinct lines.
-    pub(crate) fn note_list_crossing(
-        place: impl std::fmt::Display,
-        (from, to): (&str, &str),
-        crossing: crate::list_links::Crossing,
-    ) {
-        if std::env::var_os("SMELT_LIST_LINK_TRACE").is_some() {
-            eprintln!("list crossing {crossing:?}: {from} -> {to} in {place}");
-        }
-    }
-
     /// The scan's demand with every need the written program recorded
     /// ([`Self::note_emitted_need`]): what the runtime prelude carries.
     pub(crate) fn settled_demand(&self) -> RuntimeDemand {

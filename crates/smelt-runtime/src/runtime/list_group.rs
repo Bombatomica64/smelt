@@ -518,7 +518,7 @@ fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, t
 /// read (`smelt_list_edge`).
 fn smelt_list_link_adopting<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static, adopt: impl Fn(&[S], &::std::cell::RefCell<Vec<T>>, usize, usize) + 'static) -> SmeltList<T> {
     let id = list.id();
-    let own = ::std::rc::Rc::clone(&list.values);
+    let own = list.values;
     let address = smelt_list_address(&own);
     if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
     // A list left behind by a value it cannot hold gives what it has, and its
@@ -692,15 +692,15 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
 // @smelt:item smelt_list_check when list_groups & list_check
 /// The `TypeError` the next use of all of `list` would throw, answered instead,
 /// so the `try` that use stands in catches it.
-fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(smelt_list_address(&list.values), false).map_err(smelt_list_thrown) }
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(smelt_list_address(&list.values), false).map_err(|error| smelt_list_thrown(&error)) }
 
 /// [`smelt_list_check`] for a use of the one element at `index`.
-fn smelt_list_check_item<T: Clone + 'static>(list: &SmeltList<T>, index: usize) -> Result<(), Box<dyn ::std::error::Error>> { if smelt_list_refusing(&list.values).is_none() { return Ok(()); } smelt_list_try_item(&list.values, index).map(drop).map_err(smelt_list_thrown) }
+fn smelt_list_check_item<T: Clone + 'static>(list: &SmeltList<T>, index: usize) -> Result<(), Box<dyn ::std::error::Error>> { if smelt_list_refusing(&list.values).is_none() { return Ok(()); } smelt_list_try_item(&list.values, index).map(drop).map_err(|error| smelt_list_thrown(&error)) }
 
 /// `error` as a throw.
 #[allow(unused_mut, unused_assignments)]
-fn smelt_list_thrown(error: SmeltPanic) -> Box<dyn ::std::error::Error> {
+fn smelt_list_thrown(error: &SmeltPanic) -> Box<dyn ::std::error::Error> {
     let mut thrown: Box<dyn ::std::error::Error> = error.to_string().into();
-    /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); thrown = smelt_throw(smelt_panic_error_value(&error)); /*@end*/thrown
+    /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); thrown = smelt_throw(smelt_panic_error_value(error)); /*@end*/thrown
 }
 // @smelt:item-end

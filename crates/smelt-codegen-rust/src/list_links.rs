@@ -344,8 +344,8 @@ fn typed_pairs(
 ) -> Result<HashSet<(TypeId, TypeId)>, EmitError> {
     let mut failed = None;
     let mut pairs = smelt_mir::value_flow::ListElementPairs::default();
-    crate::classify::for_each_typed_flow(mir, true, |body, operand, source, slot| {
-        let (source, slot) = (present(mir, source), present(mir, slot));
+    crate::classify::for_each_typed_flow(mir, true, |body, operand, held, taken| {
+        let (source, slot) = (present(mir, held), present(mir, taken));
         // A converted list needs no link, and the lists inside it still do.
         let pair = match (mir.types.get(source), mir.types.get(slot)) {
             (Some(Type::List(from)), Some(Type::List(to))) => {
@@ -434,16 +434,16 @@ pub(crate) fn narrowed_list_expr(
     element: &RustExpr,
     erase: Option<&RustExpr>,
 ) -> RustExpr {
-    let list = list.delimited();
-    let expected = expected.escape_default();
-    let element = element.delimited();
+    let from = list.delimited();
+    let kind = expected.escape_default();
+    let narrowed = element.delimited();
     RustExpr::atom(match erase {
         None => {
-            format!("smelt_list_narrowed({list}, \"{expected}\", |smelt_value| {element})")
+            format!("smelt_list_narrowed({from}, \"{kind}\", |smelt_value| {narrowed})")
         }
-        Some(erase) => format!(
-            "smelt_list_narrowed_with({list}, \"{expected}\", |smelt_value| {element}, |smelt_value| {erase})",
-            erase = erase.delimited()
+        Some(back) => format!(
+            "smelt_list_narrowed_with({from}, \"{kind}\", |smelt_value| {narrowed}, |smelt_value| {back})",
+            back = back.delimited()
         ),
     })
 }

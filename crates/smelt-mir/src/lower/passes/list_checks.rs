@@ -627,7 +627,7 @@ impl ListUses<'_> {
         let needle = match item.place() {
             None => return true,
             Some(Place::Index { base, .. }) => element_of(ListPlace::Local(*base)),
-            Some(place) => ListPlace::of(place).and_then(|place| self.place_ty(place)),
+            Some(place) => ListPlace::of(place).and_then(|whole| self.place_ty(whole)),
         };
         std::ptr::eq(searched, list)
             && needle.is_some()

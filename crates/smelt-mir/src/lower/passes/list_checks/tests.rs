@@ -249,8 +249,9 @@ fn a_use_that_looks_at_no_element_is_not_checked() {
         "try { put(xs); xs.push(1); xs[0] = 2; xs.length = 1; xs.pop(); return xs.length } catch { return 0 }",
     );
     assert_eq!(checks(&dump), 0, "{dump}");
-    let guarded = |dump: &str| {
-        dump.lines()
+    let guarded = |lowering: &str| {
+        lowering
+            .lines()
             .any(|line| line.contains("@callback_op") && line.contains(" unwind "))
     };
     assert!(!guarded(&dump), "nobody reads what `pop` answers:\n{dump}");

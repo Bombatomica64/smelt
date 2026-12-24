@@ -178,6 +178,7 @@ pub fn for_each_operand_flow(
         }
         match &block.terminator {
             Some(Terminator::Call { callee, args, .. }) => {
+                let args: &[Operand] = args;
                 let static_params = |function: &FuncId| -> Vec<TypeId> {
                     usize::try_from(function.0)
                         .ok()
@@ -193,7 +194,6 @@ pub fn for_each_operand_flow(
                 // `(arguments, parameter types)`: a base initializer's
                 // first argument is the derived receiver, and the rest are
                 // the base constructor's own arguments (`super(record)`).
-                let args = args.as_slice();
                 let (handed, params) = match callee {
                     Callee::Static(function, _) => (args, static_params(function)),
                     Callee::BaseInit(function) => {

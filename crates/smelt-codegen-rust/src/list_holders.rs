@@ -17,6 +17,11 @@
 //! Everything else is [`Holders::Shared`], and so is a use this module does not
 //! see: a wrong `Shared` costs a link, a wrong one of the others loses a write.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "list planning is shared by the representation plan and the function emitter"
+)]
+
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::TypeId;
@@ -28,7 +33,7 @@ use crate::emitter::EmitContext;
 
 /// Who holds a list at the place that takes it at another element type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Holders {
+pub(crate) enum Holders {
     /// The callee, which only reads it, while the call runs.
     ReadOnly,
     /// The place it is moved to, and nobody else.
@@ -42,7 +47,7 @@ pub enum Holders {
 /// that holds the list and the type of the slot. Part of the representation
 /// plan (`emitter::plan`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ListHolders(HashMap<(BodyKey, LocalId, TypeId), Holders>);
+pub(crate) struct ListHolders(HashMap<(BodyKey, LocalId, TypeId), Holders>);
 
 impl ListHolders {
     /// Read them off every body of `mir`.
@@ -103,8 +108,8 @@ impl ListHolders {
                     } else {
                         Holders::Shared
                     };
-                    let slot = crate::classify::strip_optionals(mir, slot);
-                    found.note(key, local, slot, holders);
+                    let list_slot = crate::classify::strip_optionals(mir, slot);
+                    found.note(key, local, list_slot, holders);
                 },
             );
         }
@@ -126,7 +131,7 @@ impl ListHolders {
     /// The holders of the list `operand` of `body` at a slot of type `slot`.
     pub(crate) fn at(&self, body: Option<BodyKey>, operand: &Operand, slot: TypeId) -> Holders {
         body.zip(operand.local())
-            .and_then(|(body, local)| self.0.get(&(body, local, slot)))
+            .and_then(|(key, local)| self.0.get(&(key, local, slot)))
             .copied()
             .unwrap_or_default()
     }

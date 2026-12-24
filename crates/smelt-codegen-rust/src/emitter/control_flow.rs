@@ -466,9 +466,9 @@ impl FunctionEmitter<'_> {
                 if matches!(
                     value,
                     Rvalue::ListPop { .. } | Rvalue::ListShift { .. } | Rvalue::ListSplice { .. }
-                ) && let Some(statement) = self.discarded_list_item(*dest)?
+                ) && let Some(discarding) = self.discarded_list_item(*dest)?
                 {
-                    out.push_str(&format!("    {statement}\n"));
+                    out.push_str(&format!("    {discarding}\n"));
                     return Ok(());
                 }
                 // An append to a module variable, and the store in front of one,

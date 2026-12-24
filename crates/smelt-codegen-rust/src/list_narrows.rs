@@ -18,6 +18,11 @@
 //! elements (`FunctionEmitter::substitute_record_field_type_params`), so a read
 //! of it at `(string | number)[]` is one of these too.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "list planning is shared by the representation plan and the function emitter"
+)]
+
 use std::collections::HashSet;
 
 use smelt_hir::{Type, TypeId};
@@ -29,7 +34,7 @@ use crate::emitter::EmitContext;
 
 /// The element types of the lists read out of an erased value whose writes the
 /// erased value must see (see the module comment).
-pub fn written_elements(mir: &Mir, context: &EmitContext) -> HashSet<TypeId> {
+pub(crate) fn written_elements(mir: &Mir, context: &EmitContext) -> HashSet<TypeId> {
     let written = elements_written(mir, context);
     if written.is_empty() {
         return written;
@@ -142,11 +147,11 @@ fn collect_elements(
     found: &mut HashSet<TypeId>,
 ) {
     let mut work = vec![ty];
-    while let Some(ty) = work.pop() {
-        if !seen.insert(ty) {
+    while let Some(held) = work.pop() {
+        if !seen.insert(held) {
             continue;
         }
-        match mir.types.get(ty) {
+        match mir.types.get(held) {
             Some(Type::List(item)) => {
                 found.insert(*item);
                 work.push(*item);
@@ -157,7 +162,7 @@ fn collect_elements(
                     DeclaredRecords(mir)
                         .fields(*name)
                         .into_iter()
-                        .map(|(_, ty)| ty),
+                        .map(|(_, field)| field),
                 );
             }
             Some(Type::Function(_)) | None => {}
