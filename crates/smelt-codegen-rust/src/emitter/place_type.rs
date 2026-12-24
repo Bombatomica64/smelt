@@ -191,11 +191,9 @@ impl FunctionEmitter<'_> {
             return Ok(field_ty);
         }
         if let Some((_, descriptor)) = self.descriptor_for_field(base_ty, field) {
-            let getter = descriptor
-                .getter
-                .and_then(|getter| self.mir.function(getter));
-            return Ok(getter.map_or(descriptor.read_ty, |getter| {
-                self.source_method_return_ty(base_ty, getter)
+            let getter = descriptor.getter.and_then(|id| self.mir.function(id));
+            return Ok(getter.map_or(descriptor.read_ty, |function| {
+                self.source_method_return_ty(base_ty, function)
             }));
         }
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)

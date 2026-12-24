@@ -130,7 +130,7 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             });
         out.push_str(&format!("impl {} for {type_name} {{\n", planned.trait_name));
         for (member, how) in planned.members.iter().zip(&implementor.members) {
-            let body = member_body(member, how, reference, view_getters.as_ref())?;
+            let own_body = member_body(member, how, reference, view_getters.as_ref())?;
             let body = match (how, &member.kind) {
                 (
                     MemberImpl::Method {
@@ -138,8 +138,8 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
                         ..
                     },
                     BoundMemberKind::Method { ret, throws, .. },
-                ) => at_the_bound(mir, context, implementor.name, *ret, (&body, *throws))?,
-                _ => body,
+                ) => at_the_bound(mir, context, implementor.name, *ret, (&own_body, *throws))?,
+                _ => own_body,
             };
             out.push_str(&format!(
                 "    {} {{ {body} }}\n",
@@ -172,8 +172,8 @@ fn at_the_bound(
     let emitter =
         FunctionEmitter::for_generated_item(mir, context, host, std::collections::HashSet::new())?;
     let answered = RustExpr::path("smelt_answered");
-    let held = emitter.rendered_at_type(&answered, own, ret, &emitter.render_scope())?;
-    let held = held.delimited();
+    let at_ret = emitter.rendered_at_type(&answered, own, ret, &emitter.render_scope())?;
+    let held = at_ret.delimited();
     Ok(if throws {
         format!("({text}).map(|smelt_answered| {held})")
     } else {
