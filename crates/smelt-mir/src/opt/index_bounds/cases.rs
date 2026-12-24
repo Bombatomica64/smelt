@@ -231,21 +231,21 @@ proptest! {
     ) {
         let mut zone = Zone::anything(4);
         for known in [
-            fact(1, 2, Some(left - right + slack[0])),
-            fact(2, 1, Some(right - left + slack[1])),
-            fact(ZERO, 1, Some(slack[2] - left)),
-            fact(ZERO, 2, Some(slack[3] - right)),
+            fact(1, 2, Some(left.saturating_sub(right).saturating_add(slack[0]))),
+            fact(2, 1, Some(right.saturating_sub(left).saturating_add(slack[1]))),
+            fact(ZERO, 1, Some(slack[2].saturating_sub(left))),
+            fact(ZERO, 2, Some(slack[3].saturating_sub(right))),
         ] {
             prop_assert!(zone.assume(known).is_ok());
         }
-        let sum = left + above + right + below;
+        let sum: i64 = [left, above, right, below].iter().sum();
         for (operation, half) in [
             (Operation::Shift, sum.div_euclid(2)),
-            (Operation::Quotient, sum / 2),
+            (Operation::Quotient, sum.saturating_div(2)),
         ] {
             let values = [0, left, right, half];
             for known in middle(&zone, 3, operation, (1, above), (2, below)) {
-                let distance = values[known.left] - values[known.right];
+                let distance = values[known.left].saturating_sub(values[known.right]);
                 prop_assert!(known.bound.is_none_or(|most| distance <= most), "{known:?}");
             }
         }

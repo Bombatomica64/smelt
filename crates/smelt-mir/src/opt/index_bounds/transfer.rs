@@ -486,8 +486,9 @@ impl Vars {
 
     /// The bounds of `-local` and of `local`.
     pub(super) fn ends(&self, facts: &Facts, local: LocalId) -> (Bound, Bound) {
-        let at = self.columns.get(&local);
-        at.and_then(|at| Some((facts.zones.get(at.group)?, at.var)))
+        self.columns
+            .get(&local)
+            .and_then(|at| Some((facts.zones.get(at.group)?, at.var)))
             .map_or((None, None), |(zone, var)| {
                 (zone.bound(ZERO, var), zone.bound(var, ZERO))
             })
@@ -1048,8 +1049,8 @@ impl Vars {
                 Rvalue::Binary { op, lhs, rhs } if op.is_comparison() => {
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    let tested = if sense { Some(*op) } else { op.negated() };
-                    if let Some(tested) = tested
+                    let holds = if sense { Some(*op) } else { op.negated() };
+                    if let Some(tested) = holds
                         && !redefined(position.saturating_add(1), &compared)
                     {
                         tests.push((tested, lhs.clone(), rhs.clone()));
