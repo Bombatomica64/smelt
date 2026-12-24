@@ -341,7 +341,7 @@ impl FunctionEmitter<'_> {
     )]
     pub(in crate::emitter) fn static_typeof_text(&self, ty: TypeId) -> Option<&'static str> {
         match self.mir.types.get(ty)? {
-            Type::Float | Type::Int => Some("number"),
+            Type::Float | Type::Int | Type::FixedInt(_) => Some("number"),
             Type::String => Some("string"),
             Type::Bool => Some("boolean"),
             Type::BigInt => Some("bigint"),

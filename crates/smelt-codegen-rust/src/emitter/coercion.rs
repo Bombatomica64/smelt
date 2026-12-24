@@ -892,7 +892,15 @@ impl FunctionEmitter<'_> {
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr)
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::PyInt
+                    | Type::FixedInt(_)
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+            )
         );
         let source_inner_is_erased = matches!(
             self.mir.types.get(source_ty),

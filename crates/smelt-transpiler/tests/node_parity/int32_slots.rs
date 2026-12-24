@@ -87,6 +87,15 @@ fn int32_arm_arguments() -> TestResult {
     verify_node_parity("int32_arm_arguments")
 }
 
+/// Behaviour, against Node: an `int32` prints, converts to text, compares, sorts,
+/// joins, serializes and is copied as the number it is, bare and in an optional,
+/// a union, a list (right-aligned in a long one), a tuple, a map, a set, a
+/// record, a class and a generic of it.
+#[test]
+fn int32_printed() -> TestResult {
+    verify_node_parity("int32_printed")
+}
+
 /// On purpose not what Node prints. After `1.5` is written through a name that
 /// says `number`, a read at the `int32` type throws a catchable `TypeError`,
 /// where JavaScript hands `1.5` on as the `int32` it is not. The wider name
