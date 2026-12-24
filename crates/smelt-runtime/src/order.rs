@@ -21,6 +21,7 @@ pub enum Entry {
 /// Every runtime item, in emission order.
 pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_number_to_string"),
+    Entry::Item("smelt_shortest_digits"),
     Entry::Item("smelt_number_format_checked"),
     Entry::Item("smelt_number_format"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltAccessor_T"),
@@ -262,6 +263,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltMatch"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltMatch"),
     Entry::Item("smelt_erased_regexp_method"),
+    Entry::Item("smelt_held_regexp"),
     Entry::Item("smelt_erased_pattern_call"),
     Entry::Item("SmeltHeaders"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltHeaders"),

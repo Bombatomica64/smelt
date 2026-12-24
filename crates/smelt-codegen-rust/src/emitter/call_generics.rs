@@ -239,7 +239,7 @@ impl FunctionEmitter<'_> {
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
-    ///    is E0282/E0283, so the site demotes instead. No `T | null` of the
+    ///    is E0282/E0283, so the site demotes instead. No `T | null` inside the
     ///    signature is bound to a type that has `undefined` outside
     ///    ([`crate::generic_bindings::moves_absence`]);
     /// 5. every parameter position mentioning a type parameter is its argument's
@@ -655,13 +655,19 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         // (4b) — the instantiated signature keeps each absent value in the
-        // layer its type says.
+        // layer its type says. A `T | null` the call answers moves its layers
+        // where it is stored (`settled_type_argument_layers`).
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
+        let answers_own_null = matches!(
+            self.mir.types.get(declared_return),
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
+        );
         if declared
             .iter()
-            .chain([&declared_return])
+            .chain((!answers_own_null).then_some(&declared_return))
             .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
         {
             return Ok(None);
@@ -1263,7 +1269,23 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
-        Ok(substituted_type_id(self.mir, function.return_ty, &bindings))
+        let own_params = function
+            .type_params
+            .iter()
+            .map(|type_param| type_param.name)
+            .filter(|name| !class_params.contains(name))
+            .collect::<HashSet<_>>();
+        // The receiver says nothing about a parameter of the method's own.
+        if self.type_mentions_any(function.return_ty, &own_params) {
+            return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
+        }
+        // `T | null` at `T = string | undefined` is a type the program may not
+        // spell anywhere.
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir,
+            function.return_ty,
+            &bindings,
+        ))
     }
 
     /// The receiver of a class method call, seen as an instance of the

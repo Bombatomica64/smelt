@@ -4,6 +4,17 @@
 use super::*;
 use crate::rust::RustExpr;
 
+/// The `char` of the `f64` code point `smelt_code`: the spec's `RangeError` for
+/// a value that is no code point becomes U+FFFD here.
+const CODE_POINT_CHAR: &str = "if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) { char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) } else { char::REPLACEMENT_CHARACTER }";
+
+/// The code unit `code` names when it is one exactly, with nothing to truncate
+/// or wrap.
+fn exact_code_unit(code: f64) -> Option<u16> {
+    // A whole `f64` displays without a fraction.
+    code.to_string().parse().ok()
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a primitive source-language cast operation to Rust text.
     /// `String.fromCharCode` / `String.fromCodePoint` over rendered list text
@@ -39,12 +50,75 @@ impl FunctionEmitter<'_> {
             smelt_hir::PrimitiveCastOp::FromCodePoints => Ok(RustExpr::atom_on(
                 &list_text,
                 format!(
-                    "{list_text}.borrow().iter().map(|smelt_code| {{ let smelt_code = *smelt_code; if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) {{ char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) }} else {{ char::REPLACEMENT_CHARACTER }} }}).collect::<String>()",
+                    "{list_text}.borrow().iter().map(|smelt_code| {{ let smelt_code = *smelt_code; {CODE_POINT_CHAR} }}).collect::<String>()",
                     list_text = list_text.tight()
                 ),
             )),
             _ => Err(EmitError::new("not a code-list conversion")),
         }
+    }
+
+    /// The string of the numbers `codes`, without a list in between:
+    /// `JsString::from_units(&[(code % 65536.0) as i64 as u16])`.
+    pub(super) fn string_from_codes_expr(
+        &self,
+        kind: smelt_hir::TextCodeKind,
+        codes: &[Operand],
+    ) -> Result<RustExpr, EmitError> {
+        let utf16 = self.indexes_utf16();
+        if codes.is_empty() {
+            return Ok(RustExpr::chain(if utf16 {
+                "JsString::new()"
+            } else {
+                "String::new()"
+            }));
+        }
+        if kind == smelt_hir::TextCodeKind::CodeUnit {
+            let units = self.code_units_expr(codes)?;
+            return Ok(RustExpr::atom(if utf16 {
+                format!("JsString::from_units(&{units})", units = units.tight())
+            } else {
+                format!("String::from_utf16_lossy(&{units})", units = units.tight())
+            }));
+        }
+        let float = self.type_id(Type::Float)?;
+        let points = codes
+            .iter()
+            .map(|code| Ok(self.value_at_type(code, float)?.into_string()))
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        let text = format!(
+            "[{points}].into_iter().map(|smelt_code: f64| {CODE_POINT_CHAR}).collect::<String>()"
+        );
+        Ok(RustExpr::atom(if utf16 {
+            format!("JsString::from({text})")
+        } else {
+            text
+        }))
+    }
+
+    /// The array of the code units `codes`: `[(code % 65536.0) as i64 as u16]`.
+    ///
+    /// A code unit is ECMAScript `ToUint16`: the remainder keeps the value
+    /// modulo 2^16 and in range of the integer conversion, which truncates
+    /// toward zero and answers 0 for `NaN` (what an infinite code leaves); the
+    /// last cast wraps a negative one.
+    pub(super) fn code_units_expr(&self, codes: &[Operand]) -> Result<RustExpr, EmitError> {
+        let float = self.type_id(Type::Float)?;
+        let mut units = Vec::with_capacity(codes.len());
+        for code in codes {
+            units.push(
+                if let Operand::Const(Constant::Float(constant)) = code
+                    && let Some(unit) = exact_code_unit(*constant)
+                {
+                    unit.to_string()
+                } else {
+                    let value = self.value_at_type(code, float)?;
+                    format!("({} % 65536.0) as i64 as u16", value.as_binary_operand())
+                },
+            );
+        }
+        Ok(RustExpr::atom(format!("[{}]", units.join(", "))))
     }
 
     /// Converts a primitive cast to Rust text.

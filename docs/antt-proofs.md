@@ -45,6 +45,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
+| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 
@@ -83,6 +84,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it;
+- for `Calls`: which operation writes a list, which names are the same list, and that a call the
+  analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - the control-flow graph, and that the facts are asked for at the right place;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
@@ -148,6 +151,23 @@ Bounds reach the ends of `i64`. A sum that does not fit has to give no fact.
 An interval is `[lo, hi]`, and `null` is no bound on that side. `widen` widens `left` by `right`, and
 has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 
+### `calls.json`
+
+```json
+{"name": "arguments_swapped", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 0, "answer": "keeps"}
+```
+
+Function 0 is asked about. Every function takes the same number of lists, two in all of these.
+
+- `{"write": k}` changes the list at position `k`; `{"call": [g, [a, b]]}` calls function `g` with the
+  lists at `a` and `b`; `"closure"` runs a closure.
+- `ask` is a position, or `"closure"`.
+- `answer`: `"writes"` if some run does it, `"keeps"` if none does. On `"keeps"` codegen holds a borrow of
+  the list, or of a captured variable for `"closure"`, across the call. So `"keeps"` where the file says
+  `"writes"` is a panic in the program.
+
+`list_borrow/call_cases.rs` turns each case into a TypeScript program and asks the analysis.
+
 ### `int32.json`
 
 The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are three kinds of case.
@@ -205,8 +225,9 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+| `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 
-In `Int32` (the same day). "Cases" is how many shared cases fail as well.
+In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 
 | Planted | Refused at | Cases |
 | --- | --- | --- |

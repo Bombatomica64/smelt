@@ -16,10 +16,6 @@
       "description": "Output target configuration.",
       "$ref": "#/$defs/Output"
     },
-    "runtime": {
-      "description": "Runtime options.",
-      "$ref": "#/$defs/Runtime"
-    },
     "rust": {
       "description": "Generated-Rust options.",
       "$ref": "#/$defs/Rust"
@@ -181,20 +177,6 @@
           "const": "library"
         }
       ]
-    },
-    "Runtime": {
-      "description": "Runtime configuration from the [runtime] section.",
-      "type": "object",
-      "properties": {
-        "clone-strategy": {
-          "description": "Cloning strategy for generated code; v1.0 supports only `\"aggressive\"`,\nwhich is also the default.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false
     },
     "Rust": {
       "description": "Generated-Rust configuration from the [rust] section.",

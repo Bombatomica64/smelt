@@ -1389,6 +1389,7 @@ impl ModuleBuilder<'_> {
                 pat,
                 iter,
                 body: inner,
+                walk: _,
             } => {
                 self.walk_int32_expr(body, iter, walk)?;
                 if let Some((name, span)) = body.pattern_locals(pat).into_iter().find_map(|local| {

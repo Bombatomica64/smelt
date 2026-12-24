@@ -40,8 +40,11 @@ BUILD_PROFILE = {
     "CARGO_INCREMENTAL": "0",
 }
 
+# The files of proofs/cases, in the order `render` takes them.
+CASE_FILES = ("zones", "intervals", "calls", "int32")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+CALL_ANSWERS = ("writes", "keeps")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
 INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and", "larger", "smaller")
@@ -167,6 +170,48 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def positions(entry):
+    """How many lists the functions of a case take: every call names all of them."""
+    named = [entry["ask"]] if entry["ask"] != "closure" else []
+    for body in entry["functions"]:
+        for step in body:
+            if step != "closure":
+                (kind, value), = step.items()
+                named += [value] if kind == "write" else value[1]
+    return max(named, default=0) + 1
+
+
+def call_step(step, functions, lists):
+    """One step of a body. Position 0 is "runs a closure", and every call passes it on."""
+    if step == "closure":
+        return "write 0"
+    (kind, value), = step.items()
+    if kind == "write":
+        return f"write {value + 1}"
+    if kind != "call":
+        raise CaseError(f"unknown step `{kind}`")
+    callee, passed = value
+    if callee not in range(functions) or len(passed) != lists:
+        raise CaseError(f"{value} names no function, or not {lists} lists")
+    return f"call {callee} [ {', '.join(str(place) for place in [0, *(at + 1 for at in passed)])} ]"
+
+
+def render_calls(case):
+    """The AnTT type of one case of calls.json, which asks about function 0."""
+    only_keys(case, ("name", "functions", "ask", "answer"))
+    if case["answer"] not in CALL_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    functions, lists = len(case["functions"]), positions(case)
+    bodies = []
+    for body in case["functions"]:
+        steps = [call_step(step, functions, lists) for step in body]
+        bodies.append(f"[ {', '.join(steps)} ]" if steps else "[]")
+    asked = 0 if case["ask"] == "closure" else case["ask"] + 1
+    # Each round but the last adds one of the answers, so this many always suffice.
+    rounds = functions * (lists + 1) + 1
+    return f"may_write {rounds} [ {', '.join(bodies)} ] 0 {asked} ≡ {case['answer']}"
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -259,6 +304,8 @@ HEADER = """\
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Calls use call, keeps, may_write, write, writes
+use smelt.Calls
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
@@ -272,15 +319,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Int32.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Int32.runs Interval.runs
 """
 
 
-def render(zones, intervals, int32s):
+def render(zones, intervals, calls, int32s):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("int32", int32s, render_int32))
+    kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
+             ("int32", int32s, render_int32))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -347,7 +395,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(*(load_cases(name) for name in ("zones", "intervals", "int32")))
+    cases = render(*(load_cases(name) for name in CASE_FILES))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)

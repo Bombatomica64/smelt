@@ -1,6 +1,6 @@
 //! How each path leaves a body whose continuation is written once.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: a `try` body that ends by starting the enclosing
@@ -41,4 +41,54 @@ fn loop_counter_with_catch() -> TestResult {
         program.contains("let mut i: usize = 0;") && !program.contains("let mut i: f64"),
         format!("a loop index is a float:\n{program}"),
     )
+}
+
+/// Behaviour, against Node: a loop in each arm of a branch, conditions with
+/// `&&`, `||` and `!` whose operands call, `break`, `continue`, `return` and
+/// `throw` out of several levels, `switch` and `try` in loops and loops in
+/// them, in a function, a closure, a method and an async function.
+///
+/// Layout, on the same source: a loop is a Rust loop, never a dispatch on a
+/// state variable. Planted defect: without `heads_natural_loop` the program is
+/// refused ("could not be structured").
+#[test]
+fn loops_in_every_position() -> TestResult {
+    let program = verified_program("loops_in_every_position", &[])?;
+    let tokens = generated_fn(&program, "tokens")?;
+    let loops = tokens.matches("loop {").count() + tokens.matches("while ").count();
+    ensure(
+        loops == 3,
+        format!("`tokens` has three loops in the source, {loops} here:\n{tokens}"),
+    )
+}
+
+/// Behaviour, against Node: a branch whose test has one answer goes, and the
+/// live one that looks like it stays: a number read past the end of a list, a
+/// NaN, a missing row, `null` behind an assertion or an `any`, one test for
+/// both absences, a getter and a call in a test, and the exit test of an
+/// infinite loop.
+///
+/// Layout, on the same source: the settled guards leave no trace, and one that
+/// only threw no longer makes its function fallible.
+#[test]
+fn decided_branches() -> TestResult {
+    let program = verified_program("decided_branches", &[])?;
+    for gone in [
+        "callback refused",
+        "no length",
+        "undefined length",
+        "skipped body",
+    ] {
+        ensure(
+            !program.contains(gone),
+            format!("the branch with `{gone}` never runs:\n{program}"),
+        )?;
+    }
+    for kept in ["falsy head", "\"hole\"", "\"no row\"", "\"nullish\""] {
+        ensure(
+            program.contains(kept),
+            format!("the branch with `{kept}` can run:\n{program}"),
+        )?;
+    }
+    Ok(())
 }

@@ -1,0 +1,22 @@
+number 1,5
+string aa,aa
+twice 2,5
+handed on 2,2
+operand 11,5
+object ab
+field ab
+field written ac
+list 2,9
+element 2,9
+map 2,2
+set 0,0
+record 0,0
+method ab
+method argument a15
+getter a!b
+called firstsecond
+optional 1undefined
+nested 123
+getter a!b
+getter operands 0/1 2/2 2/3 11 false 4
+async 1,4
