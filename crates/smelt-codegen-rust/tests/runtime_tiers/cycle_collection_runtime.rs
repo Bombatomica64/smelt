@@ -271,14 +271,16 @@ mod smelt_cycle_collection_probe {
     }
 
     /// `run` at 4N iterations peaks no higher than at N plus a fixed slack
-    /// (a leak of 4N cycles grows by at least 3N of them).
+    /// (a leak of 4N cycles grows by at least 3N of them). N is large enough for
+    /// every shape to reach the collector's threshold: pairs tied by
+    /// `Object.assign` peak at 1.1 MB at 5,000 and at 2.3 MB from 20,000 on.
     fn stays_flat(name: &str, run: &dyn Fn(f64) -> f64) {
         let _ = run(2_000.0);
-        let small = peak_growth(run, 5_000.0);
-        let large = peak_growth(run, 20_000.0);
+        let small = peak_growth(run, 20_000.0);
+        let large = peak_growth(run, 80_000.0);
         assert!(
             large <= small + small / 2 + 256 * 1024,
-            "{name} grows with its iteration count: peak {small} bytes at 5,000, {large} at 20,000"
+            "{name} grows with its iteration count: peak {small} bytes at 20,000, {large} at 80,000"
         );
     }
 
