@@ -10,6 +10,7 @@ mod class_attribute_defaults;
 mod container_text;
 mod control_flow;
 mod dynamic_values;
+mod early_references;
 mod float_text;
 mod function_identity;
 mod generic_callables;

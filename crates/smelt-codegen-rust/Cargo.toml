@@ -49,6 +49,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 insta = "1.49"
+# The shared cases of the cycle collector's proof (`proofs/cases/cycles.json`).
+serde_json = { workspace = true }
 smelt-frontend-py = { path = "../smelt-frontend-py" }
 smelt-frontend-ts = { path = "../smelt-frontend-ts" }
 smelt-specialize = { path = "../smelt-specialize" }
