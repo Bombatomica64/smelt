@@ -352,25 +352,41 @@ impl Analysis<'_> {
         candidate: &Candidate,
         effects: &mut HashMap<Site, Effect>,
     ) -> Result<Vec<ReqKey>, RangeHazard> {
+        // The definition's own block resumes right after it.
+        let (def_block, def_statement) = candidate.site;
+        let from = (def_block, def_statement.saturating_add(1));
+        self.writes_between(body, candidate.list, from, candidate.site, effects)
+    }
+
+    /// The caller requirements under which no statement that runs after
+    /// entering `body` at `from`, before `until` is reached at its block's
+    /// top, writes or rebinds `list`; or why one may.
+    pub(super) fn writes_between(
+        &self,
+        body: &BodyFacts<'_>,
+        list: LocalId,
+        from: Site,
+        until: Site,
+        effects: &mut HashMap<Site, Effect>,
+    ) -> Result<Vec<ReqKey>, RangeHazard> {
         let positions: HashMap<crate::BlockId, usize> = body
             .blocks
             .iter()
             .enumerate()
             .map(|(position, block)| (block.id, position))
             .collect();
-        let (def_block, def_statement) = candidate.site;
+        let (until_block, until_statement) = until;
         let mut walk = RangeWalk {
-            list: candidate.list,
+            list,
             effects,
             requirements: HashSet::new(),
         };
         let mut visited = vec![false; body.blocks.len()];
-        // (block, first statement): the definition's own block resumes right
-        // after it; every other block is entered at its top, and entering the
-        // definition's block at its top reaches the definition again, where
-        // the range ends.
+        // (block, first statement): every block but the first is entered at
+        // its top, and entering `until`'s block there reaches the end of the
+        // range.
         let mut queue: VecDeque<(u32, u32)> = VecDeque::new();
-        queue.push_back((def_block, def_statement.saturating_add(1)));
+        queue.push_back(from);
         while let Some((block_index, first)) = queue.pop_front() {
             let Some(block) = usize::try_from(block_index)
                 .ok()
@@ -378,13 +394,13 @@ impl Analysis<'_> {
             else {
                 return Err(RangeHazard::Write(HazardRoute::Dynamic));
             };
-            let reenters = block_index == def_block && first <= def_statement;
+            let ends = block_index == until_block && first <= until_statement;
             let count = u32::try_from(block.statements.len()).unwrap_or(u32::MAX);
-            let last = if reenters { def_statement } else { count };
+            let last = if ends { until_statement } else { count };
             for statement_index in first..last {
                 self.check_range_site(body, (block_index, statement_index), &mut walk)?;
             }
-            if reenters || block.terminator.is_none() {
+            if ends || block.terminator.is_none() {
                 continue;
             }
             self.check_range_site(body, (block_index, u32::MAX), &mut walk)?;

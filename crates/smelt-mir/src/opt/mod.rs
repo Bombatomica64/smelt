@@ -19,6 +19,7 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
+mod method_walk_bound;
 mod move_on_last_use;
 mod present_once;
 mod proven_unwrap;
@@ -37,6 +38,7 @@ pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
+pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
@@ -143,8 +145,9 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
-/// the source wrote them, the fixpoint passes until a round changes nothing, then
+/// Optimizes the MIR: [`MethodWalkBound`] once, on the loops as lowering
+/// builds them, [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the
+/// source wrote them, the fixpoint passes until a round changes nothing, then
 /// [`IntegerRange`] once.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
@@ -170,6 +173,10 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     if crate::int_bools::settle(mir) {
         after_pass(mir);
         check_after(mir, "int_bools")?;
+    }
+    if MethodWalkBound.run(mir) {
+        after_pass(mir);
+        check_after(mir, MethodWalkBound.name())?;
     }
     if ProvenUnwrap.run(mir) {
         after_pass(mir);

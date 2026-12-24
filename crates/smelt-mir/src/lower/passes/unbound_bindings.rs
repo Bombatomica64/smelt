@@ -333,6 +333,7 @@ impl BodyParts<'_> {
             id,
             statements: Vec::new(),
             terminator: None,
+            method_walk: false,
             span,
         });
         Ok(id)

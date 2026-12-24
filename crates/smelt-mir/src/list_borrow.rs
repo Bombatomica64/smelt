@@ -84,8 +84,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 mod element_local;
+mod method_walk;
 
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
+pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use smelt_hir::{Symbol, Type, TypeId};
 

@@ -306,7 +306,12 @@ impl LoweringCtx<'_> {
             HirStmt::WhileUpdateBlock { cond, body, update } => {
                 self.lower_while_update_block(*cond, *body, *update)
             }
-            HirStmt::For { pat, iter, body } => self.lower_for(*pat, *iter, *body),
+            HirStmt::For {
+                pat,
+                iter,
+                body,
+                walk,
+            } => self.lower_for(*pat, *iter, *body, *walk),
             HirStmt::Throw(expr) => {
                 let lowered_operand = self.lower_expr(*expr)?;
                 self.lower_throw(lowered_operand)
@@ -784,6 +789,7 @@ impl LoweringCtx<'_> {
         pat: smelt_hir::PatternId,
         iter: ExprId,
         body_hir: smelt_hir::BlockId,
+        walk: smelt_hir::ListWalk,
     ) -> Result<(), LowerError> {
         let iter_expr = self.hir_expr(iter)?;
         let iter_span = iter_expr.span;
@@ -866,6 +872,7 @@ impl LoweringCtx<'_> {
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
+        self.block_mut()?.method_walk = walk == smelt_hir::ListWalk::Method;
         let len = self.push_temp(counter_ty, self.block()?.span);
         self.block_mut()?.statements.push(Statement::Assign {
             dest: len,
