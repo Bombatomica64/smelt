@@ -60,6 +60,7 @@ fn block(id: u32, statements: Vec<Statement>, terminator: Terminator) -> BasicBl
         id: BlockId(id),
         statements,
         terminator: Some(terminator),
+        method_walk: false,
         span: span(),
     }
 }
@@ -135,6 +136,7 @@ fn a_closure_body_is_validated_like_a_function_body() {
         id: BlockId(1),
         statements: Vec::new(),
         terminator: None,
+        method_walk: false,
         span: span(),
     });
     mir.push_closure(bad);

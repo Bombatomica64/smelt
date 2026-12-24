@@ -185,11 +185,8 @@ function copy<T>(value: T): unknown[] {
 ",
     );
 
-    assert!(
-        source
-            .contains("SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate()"),
-        "{source}"
-    );
+    // The pairs are made as the loop goes on, from the array itself.
+    assert!(source.contains("smelt_index_number(&value, "), "{source}");
     assert!(
         !source.contains("Vec<(i64, SmeltUnknown)> = Default::default()"),
         "{source}"
