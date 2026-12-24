@@ -30,6 +30,7 @@ mod instance_printing;
 mod int32_slots;
 mod json_records;
 mod keyof_records;
+mod list_copies;
 mod list_identity;
 mod live_record_arguments;
 mod loops;

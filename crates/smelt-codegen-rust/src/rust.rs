@@ -103,6 +103,9 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
+    /// A value whose Rust type is `SmeltList<_>`, see
+    /// [`RustExpr::smelt_list`].
+    SmeltList,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -348,7 +351,23 @@ impl RustExpr {
     /// which it consumes.
     #[must_use]
     pub fn vec_into_smelt_list(&self) -> Self {
-        Self::atom(format!("SmeltList::from({})", self.text))
+        Self::atom(format!("SmeltList::from({})", self.text)).smelt_list()
+    }
+
+    /// This expression, recorded as having the Rust type `SmeltList<_>`. A
+    /// list operation may also build a bare `Vec<_>`, which a list-typed slot
+    /// has to wrap; an expression with this fact goes in as it is. Like every
+    /// fact, a postfix builds a new expression without it.
+    #[must_use]
+    pub fn smelt_list(mut self) -> Self {
+        self.fact = ExprFact::SmeltList;
+        self
+    }
+
+    /// Whether this expression is known to have the type `SmeltList<_>`.
+    #[must_use]
+    pub fn is_smelt_list(&self) -> bool {
+        self.fact == ExprFact::SmeltList
     }
 
     /// The elements of this freshly built list (a `Vec<T>` or a uniquely held
@@ -415,7 +434,8 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
-            | ExprFact::PlainVec => None,
+            | ExprFact::PlainVec
+            | ExprFact::SmeltList => None,
         }
     }
 

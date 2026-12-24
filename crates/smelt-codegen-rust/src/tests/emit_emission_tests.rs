@@ -776,7 +776,7 @@ function choose(flag: boolean): unknown[] {
         rust_items(&source, &["fn choose"]),
         r#"fn choose(flag: bool) -> SmeltList<SmeltUnknown> {
 let mut values: SmeltList<SmeltUnknown>;
-let values: SmeltList<SmeltUnknown> = if flag { Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items })) } else { Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items })) };
+let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
 return values;
 }"#
     );

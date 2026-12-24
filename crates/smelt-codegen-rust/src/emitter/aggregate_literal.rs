@@ -234,7 +234,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
                 items_text = items_text.delimited()
-            )));
+            ))
+            .smelt_list());
         }
         let items_text = RustExpr::from(
             items

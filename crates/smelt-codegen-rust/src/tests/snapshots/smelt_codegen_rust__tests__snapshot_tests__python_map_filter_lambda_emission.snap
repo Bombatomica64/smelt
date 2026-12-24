@@ -8,7 +8,7 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn run() -> () {
-    let values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2), SmeltPyInt::Small(3)]; smelt_list_items }));
+    let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2), SmeltPyInt::Small(3)]; smelt_list_items });
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: SmeltPyInt| {
     let _smelt_tmp_1: SmeltPyInt = (&closure_arg_0) * (&SmeltPyInt::Small(2));
     _smelt_tmp_1

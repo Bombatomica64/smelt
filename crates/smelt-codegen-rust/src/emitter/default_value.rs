@@ -83,7 +83,8 @@ impl FunctionEmitter<'_> {
             Type::List(item) => Ok(RustExpr::atom(format!(
                 "SmeltList::new(Vec::<{}>::new())",
                 self.rendered_type(*item)?
-            ))),
+            ))
+            .smelt_list()),
             Type::Set(item) => Ok({
                 let receiver = self.set_container_name(*item);
                 RustExpr::atom_on(&receiver, format!("{receiver}::new()"))
@@ -373,7 +374,8 @@ impl FunctionEmitter<'_> {
             Type::List(item) => Ok(RustExpr::atom(format!(
                 "SmeltList::new(Vec::<{}>::new())",
                 self.rust_type(*item, false, substitution)?
-            ))),
+            ))
+            .smelt_list()),
             Type::Function(function) => {
                 // An erased-unknown-rest function type renders as the concrete
                 // `SmeltErasedFunction` struct (see `rust_type`),
