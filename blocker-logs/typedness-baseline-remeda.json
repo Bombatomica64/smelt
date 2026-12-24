@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14903,
+      "concrete": 14904,
       "generic": 521,
-      "erased": 6402
+      "erased": 6400
     },
     "reads": {
       "concrete": 335,
@@ -1369,9 +1369,9 @@
     },
     "packages/remeda/src/flat.ts": {
       "values": {
-        "concrete": 18,
+        "concrete": 19,
         "generic": 0,
-        "erased": 30
+        "erased": 28
       },
       "reads": {
         "concrete": 0,
