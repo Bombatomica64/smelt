@@ -495,7 +495,7 @@ impl Dependencies {
     fn rounds(&self, is_later: impl Fn(&(ModuleKey, u32), &(ModuleKey, u32)) -> bool) -> Rounds {
         let mut order: Vec<usize> = (0..self.needs.len()).collect();
         order.sort_by_key(|node| self.components.get(*node));
-        let declaration = |node: usize| self.declarations.get(node / 2);
+        let declaration = |node: usize| self.declarations.get(node.div_euclid(2));
         let mut settled: HashMap<usize, usize> = HashMap::new();
         for group in order.chunk_by(|a, b| self.components.get(*a) == self.components.get(*b)) {
             let Some(own) = group.first().and_then(|node| self.components.get(*node)) else {
@@ -632,12 +632,12 @@ impl RecursiveAliases {
                 .flatten()
                 .filter(move |(target, _)| component.get(*target) == own)
         };
-        let growing: HashSet<usize> = (0..graph.len())
+        let growing_components: HashSet<usize> = (0..graph.len())
             .filter(|node| inside_node(*node).any(|(_, reference)| reference.grows))
             .filter_map(|node| component.get(node).copied())
             .collect();
         // The references of a declaration that lie on a cycle, in either view.
-        let growing = &growing;
+        let growing = &growing_components;
         let inside = move |index: usize| {
             View::ALL
                 .into_iter()

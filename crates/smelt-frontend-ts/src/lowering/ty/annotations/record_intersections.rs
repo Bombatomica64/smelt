@@ -178,7 +178,7 @@ impl ModuleBuilder<'_> {
         let args = self
             .type_params_of(records)
             .into_iter()
-            .map(|name| self.ctx.krate.types.intern(Type::TypeParam { name }))
+            .map(|param| self.ctx.krate.types.intern(Type::TypeParam { name: param }))
             .collect();
         let ty = self.ctx.krate.types.intern(Type::Class { name, args });
         self.open_intersections.push(OpenIntersection {
@@ -300,7 +300,7 @@ impl ModuleBuilder<'_> {
                 let (_, may_be_absent, admits_null) = self.absences(shared.ty);
                 members
                     .decode_facts
-                    .retain(|facts| facts.name != field.name);
+                    .retain(|known_facts| known_facts.name != field.name);
                 members.decode_facts.push(FieldDecodeFacts {
                     name: field.name,
                     may_be_absent,
@@ -373,14 +373,14 @@ impl ModuleBuilder<'_> {
         let has_literals = !left_literals.is_empty() || !right_literals.is_empty();
         let literals: Vec<Literal> = match (left_literals, right_literals) {
             ([], one) | (one, []) => one.to_vec(),
-            (left, right) => left
+            (some, others) => some
                 .iter()
-                .filter(|literal| right.contains(literal))
+                .filter(|literal| others.contains(literal))
                 .cloned()
                 .collect(),
         }
         .into_iter()
-        .filter(|literal| value.is_some_and(|ty| self.type_holds_literal(ty, literal)))
+        .filter(|literal| value.is_some_and(|held| self.type_holds_literal(held, literal)))
         .collect();
         if has_literals && literals.is_empty() {
             value = None;
@@ -400,9 +400,9 @@ impl ModuleBuilder<'_> {
         };
         // `null`, `undefined` and `boolean` are unions of literals too.
         let is_literal = |side: Option<TypeId>| {
-            side.is_none_or(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Bool)))
+            side.is_none_or(|held| matches!(self.ctx.krate.types.get(held), Some(Type::Bool)))
         };
-        let is_never = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Never));
+        let is_never = |held: TypeId| matches!(self.ctx.krate.types.get(held), Some(Type::Never));
         Ok(SharedProperty {
             ty,
             is_impossible: is_never(ty)

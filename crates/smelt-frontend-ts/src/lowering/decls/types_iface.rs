@@ -336,6 +336,7 @@ impl ModuleBuilder<'_> {
         item
     }
 
+    /// Adds the interface `name`, or completes it when it was predeclared.
     fn push_lowered_interface(
         &mut self,
         name: smelt_hir::Symbol,
