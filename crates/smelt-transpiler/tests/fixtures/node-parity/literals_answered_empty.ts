@@ -12,3 +12,11 @@ console.log(blank(s), s);
 const e = make(s);
 e.a = 4;
 console.log(e, e.a + 1, s);
+// The constructor of an array, and of an object given one.
+const remake = (value: unknown, ...args: unknown[]): unknown => {
+  const Ctor = (value as object).constructor as new (...args: unknown[]) => unknown;
+  return new Ctor(...args);
+};
+const listed = remake([1, 2], 7, 8) as number[];
+console.log(JSON.stringify(listed), Array.isArray(listed), (remake([1], 3) as unknown[]).length);
+console.log(remake(s, listed) === listed, JSON.stringify(remake(s)));
