@@ -56,6 +56,7 @@ mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod record_intersections;
 mod record_key_spelling;
 mod recursive_aliases;
 mod refused_writes;

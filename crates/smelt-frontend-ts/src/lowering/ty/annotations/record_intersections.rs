@@ -527,7 +527,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` is a record, or a union with a record of records and absent
     /// values.
-    fn is_record_or_union(&mut self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn is_record_or_union(&mut self, ty: TypeId) -> bool {
         let arms = self.flatten_union_member_types(ty);
         arms.iter().any(|arm| self.is_record(*arm))
             && arms

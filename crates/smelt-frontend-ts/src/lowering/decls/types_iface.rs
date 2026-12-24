@@ -161,11 +161,14 @@ impl ModuleBuilder<'_> {
             self.types.mark_callable_object_alias(name);
             self.ctx.callable_object_aliases.write().insert(name);
         }
-        // An alias of an intersection of records names the struct that is.
-        let names_record_intersection = matches!(
-            alias.type_annotation.without_parenthesized(),
-            oxc::ast::ast::TSType::TSIntersectionType(_)
-        ) && self.is_record(ty);
+        // An alias of an intersection of records names what that is: a struct,
+        // a union of structs, or `never`.
+        let names_record_intersection =
+            matches!(
+                alias.type_annotation.without_parenthesized(),
+                oxc::ast::ast::TSType::TSIntersectionType(_)
+            ) && (matches!(self.ctx.krate.types.get(ty), Some(Type::Never))
+                || self.is_record_or_union(ty));
         // An alias that NAMES a nominal type (`type IdContext = Context<Env,
         // '/:id'>`, `type A = SomeInterface`) is that type: a reference to the
         // alias must lower to the class or interface it names. Recording the
