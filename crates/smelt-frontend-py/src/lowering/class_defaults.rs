@@ -314,7 +314,7 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let own = self.beside_absence_value(fallback, passed_ty, body);
-            let value = body.push_expr(HirExpr { kind: ExprKind::OptionalCoalesce { optional, fallback: own }, ty: passed_ty, span });
+            let value = body.push_expr(HirExpr { kind: self.argument_or_default(optional, own, passed_ty), ty: passed_ty, span });
             let given = body.push_local(LocalDecl { name: Some(param_sym), ty: default.value.ty, mutable: false, span });
             let binding = body.push_pattern(HirPattern::Binding(given));
             let pat = if passed_ty == default.value.ty { binding } else { body.push_pattern(HirPattern::Tuple(vec![binding])) };

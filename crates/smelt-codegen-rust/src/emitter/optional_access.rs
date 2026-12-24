@@ -466,7 +466,7 @@ impl FunctionEmitter<'_> {
         let fallback_text = self.value_at_type(fallback, *inner)?;
         // `Some` of an erased value can hold `undefined` itself: an argument
         // that was passed, but erased.
-        let selected = if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) {
+        let selected = if self.holds_erased(*inner) {
             optional_text.postfix(format!(
                 ".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value)).unwrap_or_else(|| {fallback_text})",
                 fallback_text = fallback_text.delimited()

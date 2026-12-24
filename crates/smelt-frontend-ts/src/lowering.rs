@@ -1421,8 +1421,6 @@ struct ModuleBuilder<'ctx> {
     current_class: Option<String>,
     /// What `this` names in a type annotation, inside a class ([`this_types`]).
     this_type: Option<this_types::ThisType>,
-    /// Whether a `this` annotation has been lowered since this was last cleared.
-    this_type_read: bool,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the
