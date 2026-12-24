@@ -332,7 +332,7 @@ fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep 
     smelt_panic_catch_enter();
     let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
     smelt_panic_catch_leave();
-    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
+    stepped.unwrap_or_else(|thrown| { /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
 }
 
 /// Bring `target` to `source`'s length and copy `source[index]` across, each
@@ -502,6 +502,10 @@ fn smelt_list_adopt_slots<T: Clone + 'static>(typed: &[T], erased: &::std::cell:
         if let (Some(value), Some(slot)) = (typed.get(at), slots.get_mut(at)) && matches!(slot, SmeltUnknown::Array(_)) && let view @ SmeltUnknown::Array(_) = erase(value.clone()) && matches!(&view, SmeltUnknown::Array(array) if smelt_array_is_view(array)) { *slot = view; }
     }
 }
+
+/// `held`, read out of the erased element `whole`, or the error of one it does
+/// not hold unchanged.
+fn smelt_list_same_element<T: Clone + IntoSmeltUnknown>(held: T, whole: &SmeltUnknown, expected: &str) -> Result<T, SmeltPanic> { if smelt_live_same_content(&held.clone().into_smelt_unknown(), whole, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, whole.list_item_kind())) } }
 
 impl SmeltList<SmeltUnknown> {
     //~ This list as an element of an erased list: the same array, never a copy.

@@ -160,6 +160,17 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// Whether a list of type `source` is the same array at the list type
+    /// `target`, whoever else holds it.
+    pub(super) fn list_fits(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
+        let (Some(&Type::List(from)), Some(&Type::List(to))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(false);
+        };
+        Ok(self.linked_way_back(from, to)?.is_some())
+    }
+
     /// How a list of `source_item`s reaches `target`, and an element's way back
     /// where it is linked.
     fn list_crossing(
@@ -363,9 +374,72 @@ impl FunctionEmitter<'_> {
                 if injected || inside(&to_members, &from_members) {
                     return converted(injected);
                 }
-                Ok(None)
+                self.erased_arm_way(value, (from, &from_members), (to, &to_members))
             }
         }
+    }
+
+    /// Whether one of a union's `members` is a type parameter held erased here.
+    fn erases_an_arm(&self, members: &[TypeId]) -> Result<bool, EmitError> {
+        for member in members {
+            if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. }))
+                && self.renders_erased(*member)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a link of lists of `item`s reads an erased arm back
+    /// ([`Self::erased_arm_way`]), which the erased link's runtime does.
+    pub(crate) fn reads_erased_arm(&self, item: TypeId) -> Result<bool, EmitError> {
+        let base = peel_optional(&self.mir.types, item).0;
+        self.concrete_union_members(base)
+            .map_or(Ok(false), |members| self.erases_an_arm(members))
+    }
+
+    /// [`Self::way_across`] between a callee's own union whose type-parameter
+    /// arm this call erases (`(T | number)[]` as `SmeltUnionN<SmeltUnknown>`)
+    /// and the caller's: that arm takes any value, and gives one back that the
+    /// other side's arms may not hold.
+    fn erased_arm_way(
+        &self,
+        value: &RustExpr,
+        (from, from_members): (TypeId, &[TypeId]),
+        (to, to_members): (TypeId, &[TypeId]),
+    ) -> Result<Option<Way>, EmitError> {
+        let own = self.render_scope();
+        if self.erases_an_arm(to_members)? {
+            return Ok(Some(Way::total(format!(
+                "Ok({})",
+                self.rendered_at_type(value, from, to, &own)?.delimited()
+            ))));
+        }
+        let known = |member: &TypeId| {
+            to_members.contains(member)
+                || matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. }))
+        };
+        if !self.erases_an_arm(from_members)? || !from_members.iter().all(known) {
+            return Ok(None);
+        }
+        let mut params = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, from, &mut params);
+        let outer = self.context.union_return.replace(Some(UnionReturn {
+            declared: from,
+            bindings: CalleeTypeParamBindings::all_erased(params),
+        }));
+        let read = self.rendered_at_type(value, from, to, &own);
+        self.context.union_return.replace(outer);
+        Ok(Some(Way {
+            text: RustExpr::atom(format!(
+                "{{ let smelt_whole = {held}.clone().into_smelt_unknown(); smelt_list_same_element({read}, &smelt_whole, {expected:?}) }}",
+                held = value.tight(),
+                read = read?.delimited(),
+                expected = self.js_type_name(to),
+            )),
+            total: false,
+        }))
     }
 
     /// The checked downcast of `smelt_struct_value` from the class `from` to

@@ -230,7 +230,8 @@ pub(crate) enum Crossing {
 /// representation plan (`emitter::plan`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SettledLinks {
-    /// Whether some list at an erased-element slot is linked.
+    /// Whether some list at an erased-element slot is linked, or one of a
+    /// callee's union whose type-parameter arm a call erases.
     pub(crate) links: bool,
     /// The function types inside the linked elements. A function's erasure
     /// records the typed callable it wraps, so each converts back to the same
@@ -287,6 +288,7 @@ pub(crate) fn settle(
     let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     for (from, to) in typed_pairs(mir, &settled.holders) {
         if let Some(types) = emitter.linked_element_types(from, to)? {
+            settled.links |= emitter.reads_erased_arm(from)? || emitter.reads_erased_arm(to)?;
             settled.elements.extend(types);
             settled.typed.insert(if from.0 < to.0 { (from, to) } else { (to, from) });
         }

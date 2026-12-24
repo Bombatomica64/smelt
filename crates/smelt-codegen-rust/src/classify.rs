@@ -1339,6 +1339,20 @@ pub(crate) fn for_each_operand_flow(
                         hand(value, slot.ty, SlotOwner::Declaration);
                     }
                 }
+                Statement::Assign {
+                    value: Rvalue::ClosureCall { callee, args },
+                    ..
+                } => {
+                    if let Some(Type::Function(function)) = callee
+                        .local()
+                        .and_then(|local| local_ty(locals, local))
+                        .and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        for (operand, slot) in args.iter().zip(&function.params) {
+                            hand(operand, *slot, SlotOwner::Declaration);
+                        }
+                    }
+                }
                 Statement::AssignPlace {
                     place: Place::Field { base, field },
                     value: Rvalue::Use(operand),
