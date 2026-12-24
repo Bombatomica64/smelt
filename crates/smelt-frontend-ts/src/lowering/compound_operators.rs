@@ -301,6 +301,10 @@ impl ModuleBuilder<'_> {
             beyond_test |= value.is_some() && !kept.contains(arm);
             match (self.union_arm_guard(*arm), value) {
                 (ArmGuard::None, answer) => untested.push(answer),
+                // Two arms with one test (a list and a tuple) have none.
+                (guard, answer) if self.is_shared_guard(&guard, &place.arms) => {
+                    untested.push(answer);
+                }
                 (guard, Some(answer)) => values.push((guard, answer)),
                 (guard, None) => refused_guards.push(guard),
             }
@@ -315,12 +319,66 @@ impl ModuleBuilder<'_> {
                 values.push((guard, refused));
             }
             values.push((ArmGuard::None, answer));
+        } else if let Some(joined) = self.untested_text(place, held, &untested, operation, body) {
+            values.push((ArmGuard::None, joined));
         } else if !(complete && untested.is_empty() && refused_guards.is_empty()) {
             let refused = self.refused_arm(place, held, operation, body);
             values.push((ArmGuard::None, refused));
         }
         let result = self.joined_type(place, &values, body)?;
         self.union_arm_chain(held, values, result, at, body)
+    }
+
+    /// Whether `guard` holds for more than one of `arms`: a list and a tuple are
+    /// both arrays, and `typeof` says `function` for every function type.
+    fn is_shared_guard(&self, guard: &ArmGuard, arms: &[TypeId]) -> bool {
+        let same = arms.iter().filter(|arm| {
+            matches!(
+                (guard, self.union_arm_guard(**arm)),
+                (
+                    ArmGuard::Kind(UnknownKind::Array),
+                    ArmGuard::Kind(UnknownKind::Array)
+                ) | (
+                    ArmGuard::Kind(UnknownKind::Function),
+                    ArmGuard::Kind(UnknownKind::Function)
+                )
+            )
+        });
+        same.count() > 1
+    }
+
+    /// `+` on the arms no test tells apart, when it joins text for each of them:
+    /// the text of the union, whichever arm it holds. `None` when one of
+    /// `answers`, the values of those arms, is missing or no text.
+    fn untested_text(
+        &mut self,
+        place: &UnionPlace,
+        held: ExprId,
+        answers: &[Option<ExprId>],
+        operation: ArmOperation,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let ArmOperation::Compound(op, right) = operation else {
+            return None;
+        };
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let joins_text = answers.len() > 1
+            && answers
+                .iter()
+                .all(|answer| answer.is_some_and(|value| Self::expr_ty(body, value) == string_ty));
+        if !joins_text {
+            return None;
+        }
+        let tail = self.text_arm(right, place.span, body)?;
+        let head = body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToString,
+                operand: held,
+            },
+            ty: string_ty,
+            span: self.span(place.span.start, place.span.end),
+        });
+        Some(self.operator_value(op, (head, tail), None, place.span, body))
     }
 
     /// `operation` on an arm that has no rule: it throws, as the narrowed read
