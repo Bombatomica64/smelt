@@ -11,6 +11,9 @@ function chain(a?: Cursor, b?: Cursor | null): Loose { return a ?? b ?? { column
 function grouped(a?: Cursor | null, b?: Cursor): Loose { return a ?? (b ?? { column: 5.5 }); }
 function mixed(a?: Loose, b?: Cursor): Loose { return a ?? b ?? { column: 6.5 }; }
 function maybe(c?: Cursor | null): Loose | undefined { return c ?? undefined; }
+function either_of(a?: Cursor, b?: Cursor | null): Loose | null | undefined { return a ?? b; }
+function wider(a?: Loose, b?: Cursor): Loose | undefined { const r = a ?? b; return r; }
+function item(list: Cursor[], at: number): Loose { return list[at] ?? { column: 8.5 }; }
 function entry(m: Map<string, Cursor>, key: string): Loose { return m.get(key) ?? { column: 7.5 }; }
 
 // What the result says, and the record after a write through the result.
@@ -28,6 +31,9 @@ console.log(grouped().column, grouped(null).column, through(grouped(c, d), c, 10
 console.log(mixed().column, mixed({ column: 0.5 }).column, through(mixed(undefined, d), d, 12));
 console.log(maybe()?.column, maybe(null)?.column, through(maybe(c)!, c, 13));
 console.log(entry(new Map(), "a").column, through(entry(new Map([["a", c]]), "a"), c, 14));
+console.log(either_of(), either_of(undefined, null), through(either_of(c, d)!, c, 15), through(either_of(undefined, d)!, d, 16));
+console.log(wider()?.column, wider({ column: 0.5 })?.column, through(wider(undefined, d)!, d, 17));
+console.log(item([], 0).column, item([c], 1).column, through(item([c], 0), c, 18));
 const spare = either(null);
 spare.column = 0.25;
 console.log(spare.column, either(null).column, c.column, d.column);

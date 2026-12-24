@@ -5,4 +5,7 @@
 6.5 0.5 11>6
 undefined undefined 10>6.5
 7.5 13>7
-0.25 2.5 14 12
+undefined null 14>7.5 12>8
+undefined 0.5 16>8.5
+8.5 8.5 15>9
+0.25 2.5 18 17

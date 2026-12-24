@@ -155,8 +155,14 @@ impl ModuleBuilder<'_> {
         });
         let else_expr = else_expr?;
         let else_ty = Self::expr_ty(body, else_expr);
-        let whole_view = number_view
-            .or_else(|| type_hint.filter(|hint| self.int32_narrower_than(else_ty, *hint)));
+        // Only where that can hold what the other arm gives. Otherwise the arms
+        // join as any others do, and the int32 record enters as itself.
+        let whole_view = match number_view {
+            Some(view) => self.view_holding(view, else_ty),
+            None => type_hint
+                .filter(|hint| self.int32_narrower_than(else_ty, *hint))
+                .and_then(|view| self.view_holding(view, then_ty)),
+        };
         let ty = match whole_view {
             Some(view) => view,
             None => self.ternary_branch_type(

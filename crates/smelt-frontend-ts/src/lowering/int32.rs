@@ -64,10 +64,11 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{TSType, TSTypeName, TSTypeReference};
+use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
-    BinOp, BlockId, Body, BodyId, Expr, ExprId, ExprKind, IntWidth, Item, ItemId, Literal, LocalId,
-    NumericExtremaOp, Pattern, PrimitiveCastOp, Span, Stmt, StmtId, StringSearchOp, Symbol, Type,
-    TypeId, UnaryOp,
+    Absence, BinOp, BlockId, Body, BodyId, Expr, ExprId, ExprKind, IntWidth, Item, ItemId, Literal,
+    LocalId, NumericExtremaOp, Pattern, PrimitiveCastOp, Span, Stmt, StmtId, StringSearchOp,
+    Symbol, Type, TypeId, UnaryOp,
 };
 use smelt_stdlib::DiagnosticCategory;
 
@@ -1001,6 +1002,49 @@ impl ModuleBuilder<'_> {
             && Records::of(&self.ctx.krate)
                 .agree(types, wanted, narrower, Extent::Seen)
                 .is_err_and(|differs| differs.value.is_some())
+    }
+
+    /// Whether a value of type `ty` can reach an int32 member of a record.
+    pub(in crate::lowering) fn reaches_int32(&self, ty: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        types.all().contains(&Type::FixedInt(IntWidth::I32))
+            && Records::of(&self.ctx.krate).holds(types, ty)
+    }
+
+    /// The type of an expression that answers a record seen as `view`
+    /// ([`Self::int32_narrower_than`]) or a value of type `other`: `view` with
+    /// the absences of `other` added.
+    ///
+    /// `None` where `view` cannot hold every present value of `other` as it is
+    /// (`up ? cursor : "text"` where a `{ x: number }` is asked for).
+    pub(in crate::lowering) fn view_holding(
+        &mut self,
+        view: TypeId,
+        other: TypeId,
+    ) -> Option<TypeId> {
+        let types = &self.ctx.krate.types;
+        let (view_base, view_undefined, view_null) = peel_optional(types, view);
+        let (base, undefined, null) = peel_optional(types, other);
+        let (undefined, null) = match types.get(base) {
+            Some(Type::None(Absence::Undefined)) => (true, null),
+            Some(Type::None(Absence::Null)) => (undefined, true),
+            _ if Records::of(&self.ctx.krate).holds_as_is(
+                types,
+                view_base,
+                base,
+                &mut HashSet::new(),
+            ) =>
+            {
+                (undefined, null)
+            }
+            _ => return None,
+        };
+        Some(rebuild_optional(
+            &mut self.ctx.krate.types,
+            view_base,
+            view_undefined || undefined,
+            view_null || null,
+        ))
     }
 
     /// Every body's declared result type and display name.

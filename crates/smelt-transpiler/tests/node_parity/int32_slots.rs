@@ -72,6 +72,14 @@ fn int32_absent() -> TestResult {
     verify_node_parity("int32_absent")
 }
 
+/// Behaviour, against Node: `c ? a : b` and `a ?? b` with an int32 record on one
+/// side, where the context asks for a record with a `number`. The other side may
+/// be absent, a record with more members, or an `any` that holds a number.
+#[test]
+fn int32_arms() -> TestResult {
+    verify_node_parity("int32_arms")
+}
+
 /// On purpose not what Node prints. After `1.5` is written through a name that
 /// says `number`, a read at the `int32` type throws a catchable `TypeError`,
 /// where JavaScript hands `1.5` on as the `int32` it is not. The wider name

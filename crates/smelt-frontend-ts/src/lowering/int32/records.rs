@@ -446,6 +446,88 @@ impl Records {
         }
     }
 
+    /// Whether a `slot` can hold every value of type `value` as the value it is:
+    /// a record with the members of the slot, an int32 or a number as a number.
+    /// An erased value can be anything, so only an erased slot holds it. `seen`
+    /// holds the pairs being compared.
+    pub(super) fn holds_as_is(
+        &self,
+        types: &TypeInterner,
+        slot: TypeId,
+        value: TypeId,
+        seen: &mut HashSet<(TypeId, TypeId)>,
+    ) -> bool {
+        if value == slot || !seen.insert((slot, value)) {
+            return true;
+        }
+        let (Some(from), Some(to)) = (types.get(value), types.get(slot)) else {
+            return false;
+        };
+        match (from, to) {
+            (Type::Never, _) | (_, Type::Unknown) => true,
+            (Type::Union(arms), _) => arms
+                .iter()
+                .all(|arm| self.holds_as_is(types, slot, *arm, seen)),
+            (_, Type::Union(arms)) => arms
+                .iter()
+                .any(|arm| self.holds_as_is(types, *arm, value, &mut seen.clone())),
+            (Type::Optional(inner, absence), Type::Optional(held, other)) => {
+                absence == other && self.holds_as_is(types, *held, *inner, seen)
+            }
+            (Type::None(absence), Type::Optional(held, other)) => {
+                absence == other || self.holds_as_is(types, *held, value, seen)
+            }
+            (_, Type::Optional(held, _)) => self.holds_as_is(types, *held, value, seen),
+            (Type::Int | Type::FixedInt(_), Type::Float) => true,
+            (
+                Type::Class { name, args },
+                Type::Class {
+                    name: other,
+                    args: held,
+                },
+            ) => {
+                if name == other {
+                    return args.len() == held.len()
+                        && args
+                            .iter()
+                            .zip(held)
+                            .all(|(arg, place)| self.holds_as_is(types, *place, *arg, seen));
+                }
+                let members = self.members(*other);
+                !members.is_empty()
+                    && members.iter().all(|(member, place)| {
+                        match (self.member(*name, *member), place) {
+                            (Some(Member::Field(own)), Member::Field(ty)) => {
+                                self.holds_as_is(types, *ty, *own, seen)
+                            }
+                            (Some(Member::Method { .. }), Member::Method { .. }) => true,
+                            (None, Member::Field(ty)) => {
+                                matches!(types.get(*ty), Some(Type::Optional(..)))
+                            }
+                            _ => false,
+                        }
+                    })
+            }
+            (
+                Type::List(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Tuple(_)
+                | Type::Future(_),
+                _,
+            ) => {
+                std::mem::discriminant(from) == std::mem::discriminant(to)
+                    && from.children().count() == to.children().count()
+                    && from
+                        .children()
+                        .zip(to.children())
+                        .all(|(part, place)| self.holds_as_is(types, place, part, seen))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether `value` declares every int32 field of `slot`, which has one.
     fn has_int32_fields(&self, types: &TypeInterner, value: Symbol, slot: Symbol) -> bool {
         let fields = self.int32_fields(types, slot);

@@ -1038,16 +1038,33 @@ impl ModuleBuilder<'_> {
                 }
             };
         let fallback_ty = Self::expr_ty(body, fallback);
-        let ty = if let Some(view) = number_view {
-            // The left side is seen as the wider type before the fallback joins
-            // it: the generated code gives a fallback the left side's type.
-            let seen = self.non_nullish_type(view).unwrap_or(view);
-            optional = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: optional },
-                ty: smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, seen),
-                span: self.span(logical.left.span().start, logical.left.span().end),
-            });
-            view
+        let joined = number_view
+            .and_then(|view| {
+                let present = self.non_nullish_type(view).unwrap_or(view);
+                self.view_holding(present, fallback_ty)
+            })
+            .or_else(|| self.absent_fallback_join(ty, fallback_ty));
+        let ty = if let Some(joined) = joined {
+            // Both sides are seen at the joined type first: the generated code
+            // gives a fallback the left side's type, which may be an int32 record
+            // or have no room for an absence the left side does not have.
+            let left = if self.is_nullable_value_type(joined) {
+                joined
+            } else {
+                smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, joined)
+            };
+            let left_span = self.span(logical.left.span().start, logical.left.span().end);
+            let right_span = self.span(logical.right.span().start, logical.right.span().end);
+            optional = self.optional_seen_as(optional, left, left_span, body);
+            fallback = self.optional_seen_as(fallback, joined, right_span, body);
+            joined
+        } else if self.ctx.krate.types.get(fallback_ty) == Some(&Type::Unknown)
+            && self.reaches_int32(ty)
+        {
+            // `cursor ?? anything`: an erased value may be any number where the
+            // left side says int32, so the result stays erased, as TypeScript
+            // says, and the left side enters it.
+            fallback_ty
         } else if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
             ty
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown) {
@@ -1204,6 +1221,55 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(logical.span.start, logical.span.end),
         }))
+    }
+
+    /// The type of `value ?? fallback` where `value`, once present, is a `ty` and
+    /// the fallback is the same kind of value but may itself be absent: `ty` with
+    /// the absences of the fallback, as TypeScript types it (`a ?? b` over `T` and
+    /// `T | null | undefined` is `T | null | undefined`).
+    ///
+    /// `None` where the fallback is never absent, where the two are different
+    /// kinds of value, or where `ty` has no concrete type of its own.
+    fn absent_fallback_join(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        fallback_ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let (base, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
+        let concrete = |arm| self.declared_class_type(arm) || !self.erased_or_union_surface(arm);
+        let same_kind = base == ty
+            || self.numeric_type_compatible(ty, base)
+            || (self.declared_class_type(ty) && self.declared_class_type(base));
+        if !(undefined || null) || !same_kind || !concrete(ty) || !concrete(base) {
+            return None;
+        }
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            ty,
+            undefined,
+            null,
+        ))
+    }
+
+    /// `value` seen as `wanted`, where it has an absence of its own to carry over.
+    /// A read that may miss (`list[i]`) stays as it is: `??` tests the read.
+    fn optional_seen_as(
+        &self,
+        value: smelt_hir::ExprId,
+        wanted: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        if ty == wanted || !matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
+            return value;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: wanted,
+            span,
+        })
     }
 
     /// Return whether a `??` fallback is covered by one member of the non-null union.
