@@ -1897,7 +1897,8 @@ impl FunctionEmitter<'_> {
     ///
     /// `null instanceof File` is `false` in JavaScript, so an absent value is
     /// simply not one of the accepted patterns: the check is the arm patterns
-    /// wrapped in `Some(..)`, which answers `false` for `None` by construction.
+    /// wrapped in `Some(..)`, once per absence the type tells apart, which
+    /// answers `false` for `None` by construction.
     ///
     /// Its own method rather than a flag on the check above, because the
     /// patterns are the same and only their context differs — and because this
@@ -1911,12 +1912,18 @@ impl FunctionEmitter<'_> {
         optional_ty: TypeId,
         class: Symbol,
     ) -> Option<String> {
-        let Some(&Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
+        let mut payload = optional_ty;
+        let mut layers = 0;
+        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(payload) {
+            payload = inner;
+            layers += 1;
+        }
+        if layers == 0 {
             return None;
-        };
-        let arms = self.concrete_union_class_arms(inner, class)?;
+        }
+        let arms = self.concrete_union_class_arms(payload, class)?;
         Some(class_arms_check(value_text, &arms, |pattern| {
-            format!("Some({pattern})")
+            (0..layers).fold(pattern, |inner, _| format!("Some({inner})"))
         }))
     }
 
