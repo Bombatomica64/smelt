@@ -47,6 +47,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.assertion_view_guard(logical, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.selection_from_narrowed_place(logical, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.logical_or_fallback_expression(logical, body)? {
             return Ok(expr);
         }
@@ -78,6 +81,97 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// `o.v || other`, `o.v && other` and `o.v ?? other`, where flow analysis
+    /// narrowed the place `o.v`; `None` for any other left operand.
+    ///
+    /// The operator chooses by the value the place holds now, which a second name
+    /// may have changed since the test, so it reads the declared type. The
+    /// expression still has the type TypeScript gives it: that is a flow
+    /// narrowing of the choice, as the left operand's was of the place.
+    pub(in crate::lowering) fn selection_from_narrowed_place(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if !self.checker_narrows_member(&logical.left) {
+            return Ok(None);
+        }
+        let mark = self.speculation_mark(body);
+        let left = self.expression(&logical.left, body)?;
+        let Some(place) = body.flow_narrowed(left) else {
+            self.roll_back_to(mark, body);
+            return Ok(None);
+        };
+        // The item or entry a test found may be gone since: then it is `undefined`.
+        let place = self.optionalize_index_receiver(place, body);
+        let left_ty = Self::expr_ty(body, left);
+        let place_ty = Self::expr_ty(body, place);
+        let present =
+            |this: &Self, ty| smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, ty).0;
+        let is_coalesce = logical.operator == LogicalOperator::Coalesce;
+        if is_coalesce && !self.is_nullishable_type(place_ty) {
+            return Ok(Some(left));
+        }
+        let hint = present(self, left_ty);
+        let right = self.expression_with_hint(&logical.right, body, Some(hint))?;
+        let right_ty = Self::expr_ty(body, right);
+        let span = self.span(logical.span.start, logical.span.end);
+        let chosen = if is_coalesce {
+            let place_arm = present(self, place_ty);
+            let ty = self.union_of_member_types(&[place_arm, right_ty]);
+            body.push_expr(Expr {
+                kind: ExprKind::OptionalCoalesce {
+                    optional: place,
+                    fallback: right,
+                },
+                ty,
+                span,
+            })
+        } else {
+            let Some(chosen) =
+                self.logical_operand_value_expression(logical, body, place, right)?
+            else {
+                self.roll_back_to(mark, body);
+                return Ok(None);
+            };
+            self.choice_with_absence(logical.operator, chosen, place_ty, right_ty, body)
+        };
+        let left_arm = if is_coalesce { hint } else { left_ty };
+        let ty = self.union_of_member_types(&[left_arm, right_ty]);
+        Ok(Some(if ty == Self::expr_ty(body, chosen) {
+            chosen
+        } else {
+            body.push_flow_narrowing(chosen, ty, span)
+        }))
+    }
+
+    /// `chosen`, which is `left || right` or `left && right` over an optional
+    /// `left`, typed with the absences it can have as absences, not as arms of a
+    /// union: `||` answers `left` only where that is present.
+    fn choice_with_absence(
+        &mut self,
+        operator: LogicalOperator,
+        chosen: smelt_hir::ExprId,
+        left: smelt_hir::TypeId,
+        right: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let left_arm = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, left).0;
+        if left_arm == left {
+            return chosen;
+        }
+        let left_arm = if operator == LogicalOperator::Or {
+            left_arm
+        } else {
+            left
+        };
+        let ty = self.union_of_member_types(&[left_arm, right]);
+        let Some(Expr { kind, span, .. }) = body.expr_at(chosen).cloned() else {
+            return chosen;
+        };
+        body.push_expr(Expr { kind, ty, span })
     }
 
     /// Fold `<statically decided guard> && <dead operand>` (and the `||` mirror)
@@ -138,8 +232,18 @@ impl ModuleBuilder<'_> {
         lhs: smelt_hir::ExprId,
         body: &Body,
     ) -> Option<smelt_hir::ExprId> {
+        // A known answer may come after what gives it (`Self::after_evaluating`).
+        let mut answer = lhs;
+        while let Some(ExprKind::Block(block)) = body.expr_at(answer).map(|expr| &expr.kind)
+            && let Some(tail) = body
+                .blocks
+                .get(block.0 as usize)
+                .and_then(|block| block.tail)
+        {
+            answer = tail;
+        }
         let Some(ExprKind::Literal(Literal::Bool(value))) =
-            body.expr_at(lhs).map(|expr| &expr.kind)
+            body.expr_at(answer).map(|expr| &expr.kind)
         else {
             return None;
         };

@@ -518,7 +518,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = self.list_rest_param(function);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            return self.spread_closure_call_arguments(function, rest, call, body);
+            return self.spread_closure_call_arguments(
+                function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            );
         }
         let limit = if rest.is_some() {
             usize::MAX
@@ -574,6 +579,8 @@ impl ModuleBuilder<'_> {
             callee = self.callee_as_function(callee, present_ty, call, body);
             callee_ty = present_ty;
         }
+        let callee_span = self.expression_span(&call.callee);
+        callee = self.present_at_object_position(callee, callee_span, body);
         // A callee asserted out of a wider type (`(x as Fn)(..)` over a union)
         // is the assertion's type, so the cast itself is the callee.
         if !matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Function(_)))

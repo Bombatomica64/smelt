@@ -1,0 +1,36 @@
+2
+two start go1
+3
+three start go1 go2
+2
+plain tail start go1 me2 me2
+undefined
+ends absent start go1 go2 go3 go4
+undefined
+starts absent start
+3
+index start index go2
+undefined
+hole start hole
+undefined
+index skipped start
+3
+called getter start run1 call go2
+5
+arguments start go1 x y add
+undefined
+arguments skipped start
+condition start go1 then
+comparison start go1 equal
+none
+coalesced start go1 go2 fallback
+bee
+not coalesced start go1
+3 3
+text tail start go1 start go1
+3
+getters start peer1 peer2 me3
+3
+asserted start go1 me2 go2
+3
+parentheses start go1 go2

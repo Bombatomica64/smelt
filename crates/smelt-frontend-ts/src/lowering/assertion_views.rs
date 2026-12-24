@@ -27,7 +27,9 @@
 //! value and `T` is a structural object type (an interface or object type
 //! literal: a generated struct, or a record) rather than a class, is
 //! an *assertion view*: the local holds the erased value itself, and the
-//! scope remembers `T` ([`crate::lowering::state::local_scope::LocalScope::mark_assertion_view`]).
+//! asserted `T` is remembered by the declaration
+//! ([`crate::context::RecordReadFacts::assertion_views`]), so a closure that
+//! captures the view, and one nested in it, reads it as a view too.
 //!
 //! An object literal that leaves out a property `T` requires is such a value
 //! too (`const o = {} as Options; o.name = "n"; ...`): it is not a `T` until
@@ -68,6 +70,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::record_reads::source_span;
 use oxc::ast::ast::{
     BindingPattern, Declaration, Expression, IdentifierReference, Program, Statement,
     TSInterfaceDeclaration, TSSignature, TSType, TSTypeAliasDeclaration, TSTypeName,
@@ -290,8 +293,10 @@ impl ModuleBuilder<'_> {
             span: self.span(binding.span.start, binding.span.end),
         });
         self.scope.bind(binding.name.as_str().to_owned(), local);
-        self.scope
-            .mark_assertion_view(local, binding.name.as_str().to_owned(), view.asserted);
+        self.ctx.record_reads.assertion_views.insert(
+            source_span(self.span(binding.span.start, binding.span.end)),
+            view.asserted,
+        );
         let pat = body.push_pattern(Pattern::Binding(local));
         body.push_stmt_to_block(
             block,
@@ -302,6 +307,23 @@ impl ModuleBuilder<'_> {
             },
         );
         Ok(true)
+    }
+
+    /// The type the assertion view `local` stands for; `None` for any other
+    /// local of `body`.
+    pub(in crate::lowering) fn assertion_view(
+        &self,
+        local: smelt_hir::LocalId,
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        let decl = body.local_at(local)?;
+        let asserted = self
+            .ctx
+            .record_reads
+            .assertion_views
+            .get(&source_span(decl.span))?;
+        // The declaration may have been lowered again as an ordinary local.
+        matches!(self.ctx.krate.types.get(decl.ty), Some(Type::Unknown)).then_some(*asserted)
     }
 
     /// The erased value a slot that holds an assertion view starts with, from
@@ -431,7 +453,7 @@ impl ModuleBuilder<'_> {
         if let Some(local) = self.scope.lookup(name)
             && body.local_at(local).is_some()
         {
-            let asserted = self.scope.assertion_view(local, name)?;
+            let asserted = self.assertion_view(local, body)?;
             let ty = Self::local_ty(body, local);
             let value = body.push_expr(Expr {
                 kind: ExprKind::Local(local),

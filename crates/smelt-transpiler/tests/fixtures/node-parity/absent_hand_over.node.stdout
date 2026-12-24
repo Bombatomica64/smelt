@@ -1,0 +1,31 @@
+argument element went on
+argument cast went on
+argument map.get went on
+argument find went on
+argument pop went on
+argument entry went on
+argument local went on
+return element true Cannot read properties of undefined (reading 'name')
+return cast true Cannot read properties of undefined (reading 'name')
+return arrow went on
+constructor went on
+field went on
+member went on
+list element went on
+list cast went on
+list find went on
+push went on
+map.set went on
+number argument went on
+number member went on
+number list went on
+text argument went on
+text list went on
+optional parameter went on
+nullable parameter went on
+optional member went on
+list with room went on
+absent
+asked parameter went on
+present went on
+plain read went on

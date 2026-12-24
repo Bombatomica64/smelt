@@ -159,6 +159,42 @@ fn optional_collection_keys() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a record made from an `any` lists the properties its
+/// type does not declare, as an argument, a field, a returned value, an element and
+/// a record with a function, and a write through either name reaches both.
+///
+/// Type preservation, on the same source: the record stores what it declares.
+#[test]
+fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
+    let program = verified_program("record_from_any_keeps_properties", &[])?;
+    ensure(
+        program.contains("struct PlainInner {\n    size: f64,\n}"),
+        "`Plain` stores its one property",
+    )
+}
+
+/// Behaviour, against Node: an erased object read at a type parameter is the one
+/// object the call's record is, with a property typed only `undefined` or `null`
+/// that holds a number, with a function nobody typed, and when it is a record of
+/// another type already.
+///
+/// Type preservation, on the same source: each record stores what it declares.
+#[test]
+fn a_record_from_any_at_a_type_parameter() -> TestResult {
+    let program = verified_program("record_from_any_at_a_type_parameter", &[])?;
+    for fields in [
+        "struct CutInner {\n    a: f64,\n    gone: Option<()>,\n}",
+        "struct EmptyInner {\n    a: f64,\n    gone: JsNull,\n}",
+        "struct PlainInner {\n    size: f64,\n}",
+    ] {
+        ensure(
+            program.contains(fields),
+            format!("the program lacks\n{fields}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: `==` between an object that may be `null` and one
 /// that may be `undefined` holds when both are absent, `===` does not; two
 /// present ones are equal when they are one object. Classes, lists, functions,
@@ -176,4 +212,17 @@ fn loose_absent_objects() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: the record a function was made into is loosely equal
+/// to that function, to nothing else with its members, and to `undefined` when
+/// it is `null`. Type preservation: neither side is erased to be compared.
+#[test]
+fn function_records_loosely_absent() -> TestResult {
+    let program = verified_program("function_records_loosely_absent", &[])?;
+    let text = generated_fn(&program, "records")?;
+    ensure(
+        !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+        format!("`records` erases a side to compare it:\n{text}"),
+    )
 }

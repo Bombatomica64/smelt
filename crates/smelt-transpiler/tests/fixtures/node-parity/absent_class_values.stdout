@@ -1,0 +1,9 @@
+null undefined 1
+true false false false true
+object undefined number null undefined 1
+4 5 1
+null 3 undefined 3 3 null
+null|null {"value":null} {"value":3}
+null,7 true 0
+null/null/true 3/3/false 1/1/false
+null undefined 2

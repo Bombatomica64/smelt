@@ -470,7 +470,7 @@ impl ModuleBuilder<'_> {
         // value instead (see `lowering::assertion_views`).
         let ty = self
             .narrowed_type(name)
-            .or_else(|| self.scope.assertion_view(local, name))
+            .or_else(|| self.assertion_view(local, body))
             .unwrap_or(base_ty);
         let local_expr = body.push_expr(Expr {
             kind: ExprKind::Local(local),

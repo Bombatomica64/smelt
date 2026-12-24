@@ -17,6 +17,12 @@
 //! So is a property whose type is only an absence (`error?: undefined`), on a
 //! record an erased value reaches (`crate::absent_properties`).
 //!
+//! So is an optional property that a view declares and the record does not, when
+//! the record is untyped (`crate::untyped_records`): `{ a: number }` read from an
+//! `any` and seen as `{ a: number; b?: string }` may have a `b` of any type
+//! ([`StrayPlan::may_be_undeclared`]). A use of it that takes any value reads it
+//! through the erased object ([`smelt_mir::read_kept_values`]).
+//!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
 //!
@@ -241,6 +247,11 @@ pub(crate) struct StrayPlan {
     stored: BTreeSet<(u32, u32)>,
     /// By the view target whose accessors may be handed such a value.
     seen: BTreeSet<(u32, u32)>,
+    /// By the view target, its optional properties that some object seen as it
+    /// may hold at any type, its own type not declaring them.
+    undeclared: BTreeSet<(u32, u32)>,
+    /// Whether a declared property may hold a value its type does not have.
+    mistyped: bool,
 }
 
 impl StrayPlan {
@@ -255,7 +266,7 @@ impl StrayPlan {
         if !targets.is_empty() && views.has_converted_fields() {
             let written = written_properties(mir);
             let named = instances(mir);
-            for target in targets.into_iter().map(Symbol) {
+            for target in targets.iter().copied().map(Symbol) {
                 let at = named.get(&target).map_or(&[][..], Vec::as_slice);
                 plan.find(mir, views, target, &written, (at, &named));
             }
@@ -265,6 +276,8 @@ impl StrayPlan {
             plan.stored
                 .extend(absent.into_iter().map(|field| (record.0, field.0)));
         }
+        plan.mistyped = !plan.stored.is_empty();
+        plan.keep_undeclared(mir, views, &targets);
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
             plan.stored.extend(
@@ -289,6 +302,36 @@ impl StrayPlan {
                     mir.symbols.get(Symbol(*record)),
                     mir.symbols.get(Symbol(*field))
                 );
+            }
+        }
+    }
+
+    /// Adds the optional properties of each of `targets` that a source does not
+    /// declare, when an object of that source is seen at an untyped record.
+    fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews, targets: &BTreeSet<u32>) {
+        // Found when a view asks: most programs have none that does.
+        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+        for target in targets.iter().copied().map(Symbol) {
+            for source in views.implementors(target) {
+                let Some(instance) = structural_views::view_instance(mir, *source, target) else {
+                    continue;
+                };
+                let mut undeclared = instance
+                    .fields
+                    .iter()
+                    .filter(|field| field.held.is_none())
+                    .peekable();
+                if undeclared.peek().is_none()
+                    || !std::iter::once(source)
+                        .chain(views.targets(*source))
+                        .any(|seen| untyped.contains(seen))
+                {
+                    continue;
+                }
+                for field in undeclared {
+                    self.undeclared.insert((target.0, field.name.0));
+                    self.stored.insert((source.0, field.name.0));
+                }
             }
         }
     }
@@ -338,13 +381,17 @@ impl StrayPlan {
                     // A generic source stores the property at each of its own
                     // type arguments.
                     let own_params = structural_views::record_type_params(mir, *source);
+                    let Some(declared) = field.held else {
+                        // Nothing of the source can hold what is written.
+                        return Some(*source);
+                    };
                     let held = named
                         .get(source)
                         .into_iter()
                         .flatten()
-                        .filter_map(|args| at_arguments(mir, field.held, &own_params, args));
-                    (wider(field.held, field.wanted)
-                        || std::iter::once(field.held)
+                        .filter_map(|args| at_arguments(mir, declared, &own_params, args));
+                    (wider(declared, field.wanted)
+                        || std::iter::once(declared)
                             .chain(held)
                             .any(|stored| elsewhere.iter().any(|wanted| wider(stored, *wanted))))
                     .then_some(*source)
@@ -392,6 +439,23 @@ impl StrayPlan {
                 }
             }
         });
+    }
+
+    /// Whether a declared property may hold a value its type does not have: a
+    /// dictionary view of the object then carries it.
+    pub(crate) const fn mistypes(&self) -> bool {
+        self.mistyped
+    }
+
+    /// Whether an object seen as `target` may hold a value of any type under its
+    /// property `field`.
+    pub(crate) fn may_be_undeclared(&self, target: Symbol, field: Symbol) -> bool {
+        self.undeclared.contains(&(target.0, field.0))
+    }
+
+    /// Whether [`Self::may_be_undeclared`] holds of some property.
+    pub(crate) fn has_undeclared(&self) -> bool {
+        !self.undeclared.is_empty()
     }
 
     /// Whether the program has none.
@@ -553,6 +617,25 @@ pub(crate) fn seen_text(
     }
 }
 
+/// The arm of a match on `smelt_stray_get` for a value that the type `wanted`
+/// (`text` as Rust) does not have, in the guard that assigns the property: the
+/// old value is not asked for, and `placeholder` stands for it until the new one
+/// is stored. An expression that uses the old value has read it before, and threw.
+pub(crate) fn replaced_arm(
+    mir: &Mir,
+    (wanted, text): (TypeId, &str),
+    placeholder: &str,
+    keyed: bool,
+) -> String {
+    let undefineds = admits(mir, wanted, Absence::Undefined);
+    // Deleted: a view that answers presence says so, another has `undefined`.
+    let deleted = !keyed && !undefineds;
+    format!(
+        "Some(smelt_stray) if smelt_stray.as_ref().map_or({deleted}, |smelt_kept| !smelt_stray_admits::<{text}>(smelt_kept, {}, {undefineds})) => {placeholder}, ",
+        admits(mir, wanted, Absence::Null)
+    )
+}
+
 /// `smelt_stray`, what an object keeps for its property `smelt_key`, at the type
 /// `wanted` a copy of the object holds its values at. `take` makes a `wanted` of
 /// the erased `smelt_present`; a value `wanted` does not have throws.
@@ -573,7 +656,7 @@ pub(crate) fn admitting_text(
     context: &crate::emitter::EmitContext,
     item: TypeId,
 ) -> String {
-    if !context.demand().has(crate::runtime_demand::Need::Strays) {
+    if !context.strays().mistypes() {
         return String::new();
     }
     admitted_text(mir, "*smelt_value", item).map_or_else(String::new, |test| {
@@ -645,10 +728,16 @@ impl StrayField<'_> {
         }
     }
 
-    /// The property as the view answers it: what is kept for it, else `seen`.
-    pub(crate) fn current(&self, seen: &str) -> String {
+    /// The property as the view answers it, or as its guard to `write` it starts
+    /// ([`replaced_arm`]): what is kept for it, else `seen`.
+    pub(crate) fn current(&self, seen: &str, write: bool) -> String {
+        let replaced = if write {
+            replaced_arm(self.mir, self.wanted, seen, self.target_keyed)
+        } else {
+            String::new()
+        };
         format!(
-            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ Some(smelt_stray) => {}, None => {seen} }}",
+            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
             key_text(self.mir, self.name),
             seen_text(
                 self.mir,
@@ -727,6 +816,93 @@ impl StrayField<'_> {
             store_signature(get_mut),
             self.assign("smelt_stored")
         )
+    }
+}
+
+/// A property a view declares optional and the record of the cell does not
+/// declare: what the object has of it is kept beside the cell.
+pub(crate) struct AbsentField<'text> {
+    /// The program.
+    pub(crate) mir: &'text Mir,
+    /// The property's name.
+    pub(crate) name: Symbol,
+    /// The type the view answers it at, and as Rust.
+    pub(crate) wanted: (TypeId, &'text str),
+    /// Whether the view answers its presence.
+    pub(crate) keyed: bool,
+    /// The view's trait.
+    pub(crate) view_trait: &'text str,
+}
+
+impl AbsentField<'_> {
+    /// The property as the view answers it, or as its guard to `write` it starts
+    /// ([`replaced_arm`]); `kept` when the object may hold a value for it.
+    pub(crate) fn current(&self, kept: bool, write: bool) -> String {
+        let absent = if self.keyed {
+            presence_storage::ABSENT
+        } else {
+            "None"
+        };
+        if !kept {
+            return absent.to_owned();
+        }
+        let take = taken_text(self.mir, self.wanted, "smelt_present");
+        let replaced = if write {
+            replaced_arm(self.mir, self.wanted, absent, self.keyed)
+        } else {
+            String::new()
+        };
+        format!(
+            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
+            key_text(self.mir, self.name),
+            seen_text(self.mir, self.name, self.wanted.0, &take, self.keyed)
+        )
+    }
+
+    /// The statements keeping `smelt_value`, which the view was assigned.
+    /// Without `leaves` the program has no such write.
+    pub(crate) fn written(&self, get_mut: &str, leaves: bool) -> String {
+        if !leaves {
+            return format!(
+                "let _ = smelt_value; unreachable!(\"no view writes {{}}\", {})",
+                key_text(self.mir, self.name)
+            );
+        }
+        let store = format!("{}::{}", self.view_trait, store_method(get_mut));
+        let erased = erased_text(self.mir, self.wanted.0, "smelt_value");
+        if self.keyed {
+            format!(
+                "match smelt_value {{ {} => {store}(self, smelt_cell, None), {}::Present(smelt_value) => {store}(self, smelt_cell, Some({erased})) }}",
+                presence_storage::ABSENT,
+                presence_storage::PRESENCE_TYPE
+            )
+        } else {
+            format!("{store}(self, smelt_cell, Some({erased}));")
+        }
+    }
+
+    /// The [`store_method`] of the cell. `order` answers the object's own keys
+    /// from `smelt_cell`.
+    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
+        let key = key_text(self.mir, self.name);
+        format!(
+            "{} {{ match smelt_value {{ Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => smelt_stray_remove(&smelt_cell, || {order}, {key}) }} }}",
+            store_signature(get_mut)
+        )
+    }
+}
+
+/// `value`, a value of type `ty`, erased: each optional layer's `None` is the
+/// absence it stands for. A list or a record is kept as the object it is, so what
+/// a later write does to it is seen by everyone who holds it.
+fn erased_text(mir: &Mir, ty: TypeId, value: &str) -> String {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, absence)) => format!(
+            "match {value} {{ None => {}, Some(smelt_present) => {} }}",
+            absent_text(*absence),
+            erased_text(mir, *inner, "smelt_present")
+        ),
+        _ => format!("SmeltFromUnknown::smelt_into_shared_unknown({value})"),
     }
 }
 

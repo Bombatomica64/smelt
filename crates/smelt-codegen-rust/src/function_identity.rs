@@ -111,7 +111,29 @@ pub(crate) fn reference_object_id(context: &EmitContext, record: Symbol, handle:
 /// some statement converts a function value into (an assignment, a call
 /// argument, a returned value).
 pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
-    let mut found = HashSet::new();
+    let mut found = function_records(mir).records;
+    found.extend(instance_token_records(mir));
+    found
+}
+
+/// Whether some record with a `name` is built from a function whose name only
+/// the run time knows: an element of a list, a value that may be absent.
+pub(crate) fn records_take_registered_names(mir: &Mir) -> bool {
+    function_records(mir).registered_names
+}
+
+/// The records a program builds from function values.
+#[derive(Default)]
+struct FunctionRecords {
+    /// Their types.
+    records: HashSet<Symbol>,
+    /// See [`records_take_registered_names`].
+    registered_names: bool,
+}
+
+/// Every record some statement converts a function value into.
+fn function_records(mir: &Mir) -> FunctionRecords {
+    let mut found = FunctionRecords::default();
     let mut visit = |locals: &[LocalDecl], blocks: &[BasicBlock], return_ty: TypeId| {
         for block in blocks {
             for statement in &block.statements {
@@ -130,13 +152,13 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
                     continue;
                 };
                 if let Rvalue::Use(operand) = value {
-                    note(mir, &mut found, locals, operand, dest_ty);
+                    note(mir, &mut found, (locals, blocks), operand, dest_ty);
                 } else if let Rvalue::List(items) = value
                     && let Some(Type::List(item_ty)) = mir.types.get(dest_ty)
                 {
                     // A list literal's elements convert to its element type.
                     for item in items {
-                        note(mir, &mut found, locals, item, *item_ty);
+                        note(mir, &mut found, (locals, blocks), item, *item_ty);
                     }
                 }
             }
@@ -151,12 +173,12 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
                     };
                     for (arg, param) in args.iter().zip(&callee.params) {
                         if let Some(param_ty) = local_ty(&callee.locals, *param) {
-                            note(mir, &mut found, locals, arg, param_ty);
+                            note(mir, &mut found, (locals, blocks), arg, param_ty);
                         }
                     }
                 }
                 Some(Terminator::Return(operand)) => {
-                    note(mir, &mut found, locals, operand, return_ty);
+                    note(mir, &mut found, (locals, blocks), operand, return_ty);
                 }
                 _ => {}
             }
@@ -168,7 +190,6 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
     for closure in &mir.closures {
         visit(&closure.locals, &closure.blocks, closure.return_ty);
     }
-    found.extend(instance_token_records(mir));
     found
 }
 
@@ -194,8 +215,8 @@ fn instance_token_records(mir: &Mir) -> HashSet<Symbol> {
 /// layers.
 fn note(
     mir: &Mir,
-    found: &mut HashSet<Symbol>,
-    locals: &[LocalDecl],
+    found: &mut FunctionRecords,
+    (locals, blocks): (&[LocalDecl], &[BasicBlock]),
     operand: &Operand,
     dest_ty: TypeId,
 ) {
@@ -203,14 +224,52 @@ fn note(
     let Some(Type::Class { name, args }) = mir.types.get(present(dest_ty)) else {
         return;
     };
-    if !args.is_empty() || found.contains(name) {
+    if !args.is_empty() {
         return;
     }
     let holds_function = operand_ty(mir, locals, operand)
         .is_some_and(|ty| matches!(mir.types.get(present(ty)), Some(Type::Function(_))));
-    if holds_function && is_function_shaped_record(mir, *name) {
-        found.insert(*name);
+    if !holds_function || !is_function_shaped_record(mir, *name) {
+        return;
     }
+    found.records.insert(*name);
+    found.registered_names |= has_name_field(mir, *name) && !is_one_closure(blocks, operand);
+}
+
+/// Whether the record `name` has a `name` of its own to fill.
+fn has_name_field(mir: &Mir, name: Symbol) -> bool {
+    mir.interfaces
+        .iter()
+        .filter(|interface| interface.name == name)
+        .flat_map(|interface| crate::classes::effective_interface_fields(mir, interface))
+        .any(|field| {
+            let source = mir
+                .names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name));
+            source == Some("name")
+        })
+}
+
+/// Whether `operand` is a local that only closure definitions are written to,
+/// whose name the emitter reads off the definition.
+fn is_one_closure(blocks: &[BasicBlock], operand: &Operand) -> bool {
+    let Some(Place::Local(local)) = operand.place() else {
+        return false;
+    };
+    let mut writes = blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement {
+            Statement::Assign { dest, value }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } if dest == local => Some(value),
+            _ => None,
+        })
+        .peekable();
+    writes.peek().is_some() && writes.all(|value| matches!(value, Rvalue::Closure { .. }))
 }
 
 /// Whether `name` is a non-generic interface record whose members a function

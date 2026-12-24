@@ -5,8 +5,10 @@
 //! `Point` stores; elsewhere the conversion builds a new object. Codegen asks
 //! which of the two it is when it plans its views
 //! (`structural_views::view_instance`), and the TypeScript frontend asks when
-//! it types an expression that answers one of two records (`a ?? b`): both ask
-//! [`seen_in_place`].
+//! it types an expression that answers one of two records (`a ?? b`): both
+//! answer a stored property by [`property_widens`]. Codegen also sees an object
+//! as a record with an optional property the object has no field for, which
+//! depends on every conversion of the program; [`seen_in_place`] does not.
 
 use crate::{Type, TypeId, TypeInterner};
 

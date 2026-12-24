@@ -217,7 +217,7 @@ impl ModuleBuilder<'_> {
             }
         });
         let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
-            self.spread_closure_call_arguments(&function, rest, call, body)?
+            self.spread_closure_call_arguments(&function, rest, (&call.arguments, call.span), body)?
         } else {
             let fixed_param_count = rest.map_or(function.params.len(), |rest| rest.index);
             let mut args = call
@@ -238,11 +238,8 @@ impl ModuleBuilder<'_> {
                     .map(|arg| self.argument(arg, body))
                     .collect::<Result<Vec<_>, _>>()?;
                 let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-                args.push(body.push_expr(Expr {
-                    kind: ExprKind::ListLit(rest_args),
-                    ty: rest_ty,
-                    span: self.span(call.span.start, call.span.end),
-                }));
+                let span = self.span(call.span.start, call.span.end);
+                args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
             } else {
                 let dropped = call
                     .arguments

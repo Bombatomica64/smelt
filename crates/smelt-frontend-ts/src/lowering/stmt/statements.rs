@@ -238,7 +238,7 @@ impl ModuleBuilder<'_> {
                 let value = return_stmt
                     .argument
                     .as_ref()
-                    .map(|argument| self.expression_with_hint(argument, body, return_hint))
+                    .map(|argument| self.expression_at_slot(argument, body, return_hint))
                     .transpose()?
                     .map(|value| self.absent_static_at_slot(value, return_hint, body))
                     .transpose()?;
@@ -495,6 +495,8 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                // A label is compared with the value the place holds now.
+                let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
@@ -790,7 +792,7 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.array_destructuring_assignment_statement(assign, body, block)?
+                || self.pattern_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
                 return Ok(());

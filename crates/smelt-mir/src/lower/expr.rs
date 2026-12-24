@@ -236,9 +236,9 @@ impl LoweringCtx<'_> {
                     .krate
                     .keyed_record_reads
                     .contains(&(self.hir_expr(*receiver)?.ty, expr.ty));
-                if !names_a_field
-                    && matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)))
-                {
+                let optional = matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)));
+                let required = self.body.required_elements.contains_key(&expr_id.0);
+                if !names_a_field && optional && !required {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(
                         self.negative_index_policy(expr.span),
@@ -257,12 +257,22 @@ impl LoweringCtx<'_> {
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Index {
+                let place = Place::Index {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
-                    bounds: crate::IndexBounds::Total,
-                })
+                    bounds: self.element_bounds(expr_id),
+                };
+                // An optional element is read before the check of its own absence.
+                if place.requires_element()
+                    && (optional || self.current_exception_handler().is_some())
+                {
+                    Operand::Copy(Place::Local(
+                        self.read_place_into_temp(&place, expr.ty, expr.span)?,
+                    ))
+                } else {
+                    Operand::Copy(place)
+                }
             }
             // A record lookup asserted present is one read of the entry, not a
             // lookup held in a temporary and then checked.
@@ -327,7 +337,7 @@ impl LoweringCtx<'_> {
             ExprKind::OptionalCoalesce { optional, fallback } => {
                 let lowered_optional = self.lower_expr(*optional)?;
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional),
                     *fallback,
                     &Constant::None,
                     &expr,
@@ -348,7 +358,7 @@ impl LoweringCtx<'_> {
             ExprKind::OptionalDefault { optional, fallback } => {
                 let lowered_optional = self.lower_expr(*optional)?;
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional),
                     *fallback,
                     &Constant::Undefined,
                     &expr,
@@ -366,17 +376,22 @@ impl LoweringCtx<'_> {
                     )?
                 }
             }
+            // The optional it unwraps may be absent whatever the source asserts.
+            ExprKind::TypeAssert { value }
+                if let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
+            {
+                let value = self.lower_expr(*value)?;
+                self.place_callback_op(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PresentValue {
+                        value,
+                        message: message.into(),
+                    },
+                )?
+            }
             ExprKind::TypeAssert { value } => {
-                let source = self.hir_expr(*value)?;
-                let source_ty = source.ty;
-                // A read of a member, or the value a compound write stored there.
-                let reads_member = matches!(
-                    source.kind,
-                    ExprKind::Field { .. }
-                        | ExprKind::Index { .. }
-                        | ExprKind::Block(_)
-                        | ExprKind::GlobalSet { .. }
-                );
+                let source_ty = self.hir_expr(*value)?.ty;
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
@@ -393,8 +408,8 @@ impl LoweringCtx<'_> {
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
                 };
-                if reads_member
-                    && drops_arm
+                if drops_arm
+                    && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
                 {
                     self.narrowed_reads.push((temp, source_ty));
@@ -698,7 +713,9 @@ impl LoweringCtx<'_> {
                         .iter()
                         .map(|arg| self.lower_expr(*arg))
                         .collect::<Result<Vec<_>, _>>()?;
-                    self.assign_temp(
+                    // It runs a method body, whose throw an enclosing `try`
+                    // catches.
+                    self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundMethod {
@@ -1516,16 +1533,19 @@ impl LoweringCtx<'_> {
     /// An element read whose absence is not an `Option` keeps the eager form.
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
-    /// `undefined` for a parameter default.
+    /// `undefined` for a parameter default. `selected` is the operand tested, as
+    /// written and as lowered.
     fn lower_short_circuit_coalesce(
         &mut self,
-        optional: &Operand,
+        selected: (ExprId, &Operand),
         fallback: ExprId,
         absent: &Constant,
         expr: &Expr,
     ) -> Result<Option<Operand>, LowerError> {
         let (ty, span) = (expr.ty, expr.span);
-        if self.hir_expr_is_eager_safe(fallback)? {
+        let (written, optional) = selected;
+        let passed = self.checks_passed_by(written)?;
+        if self.hir_expr_is_eager_safe_after(fallback, &passed)? {
             return Ok(None);
         }
         // The present arm of an erased result erases the value it reads.
@@ -1668,13 +1688,59 @@ impl LoweringCtx<'_> {
     /// method, a construction, a block) counts as work that a short-circuiting
     /// operator must not perform when its operand is not selected.
     fn hir_expr_is_eager_safe(&self, expr_id: ExprId) -> Result<bool, LowerError> {
+        self.hir_expr_is_eager_safe_after(expr_id, &[])
+    }
+
+    /// The locals whose presence evaluating `expr_id` has always checked: the `m`
+    /// of `m![k]`, where `k` calls nothing that could replace it.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every expression kind not named here checks no local for certain"
+    )]
+    fn checks_passed_by(&self, expr_id: ExprId) -> Result<Vec<smelt_hir::LocalId>, LowerError> {
+        let mut passed = Vec::new();
+        let mut next = Some(expr_id);
+        while let Some(at) = next {
+            next = match self.hir_expr(at)?.kind {
+                ExprKind::TypeAssert { value } | ExprKind::PresentValue { value, .. } => {
+                    if let ExprKind::Local(local) = self.hir_expr(value)?.kind {
+                        passed.push(local);
+                    }
+                    Some(value)
+                }
+                ExprKind::Field { receiver, .. } => Some(receiver),
+                ExprKind::Index {
+                    receiver, index, ..
+                } if self.hir_expr_is_eager_safe(index)? => Some(receiver),
+                _ => None,
+            };
+        }
+        Ok(passed)
+    }
+
+    /// [`Self::hir_expr_is_eager_safe`] where the presence of each of `passed` was
+    /// checked just before: asserting it again cannot fail.
+    fn hir_expr_is_eager_safe_after(
+        &self,
+        expr_id: ExprId,
+        passed: &[smelt_hir::LocalId],
+    ) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
+        let checked = |value: ExprId| -> Result<bool, LowerError> {
+            Ok(
+                matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)),
+            )
+        };
+        if let ExprKind::PresentValue { value, .. } = kind {
+            return checked(value);
+        }
         // An assertion that narrows an absent or erased value (`b!`, `x as T`
         // over `unknown`) is a runtime check that can fail, not a free read.
         if let ExprKind::TypeAssert { value } = kind {
             let from = self.hir_expr(value)?.ty;
             if from != expr.ty
+                && !checked(value)?
                 && matches!(
                     self.krate.types.get(from),
                     Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
@@ -1729,7 +1795,7 @@ impl LoweringCtx<'_> {
             Ok::<_, ()>(child)
         }));
         for child in children {
-            if !self.hir_expr_is_eager_safe(child)? {
+            if !self.hir_expr_is_eager_safe_after(child, passed)? {
                 return Ok(false);
             }
         }
@@ -1860,12 +1926,7 @@ impl LoweringCtx<'_> {
         place: &Place,
     ) -> Result<LocalId, LowerError> {
         let ExprKind::PresentValue { value, message } = &receiver.kind else {
-            let local = self.push_temp(receiver.ty, receiver.span);
-            self.block_mut()?.statements.push(Statement::Assign {
-                dest: local,
-                value: Rvalue::Use(Operand::Copy(place.clone())),
-            });
-            return Ok(local);
+            return self.read_place_into_temp(place, receiver.ty, receiver.span);
         };
         let held = if self.is_record_entry(place) {
             place.clone()

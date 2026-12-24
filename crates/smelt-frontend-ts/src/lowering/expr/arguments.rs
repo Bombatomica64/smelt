@@ -172,18 +172,15 @@ impl ModuleBuilder<'_> {
             Argument::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, None)
             }
-            Argument::ComputedMemberExpression(member) => self.computed_member(member, body),
+            Argument::ComputedMemberExpression(member) => {
+                self.computed_member_value(member, None, body)
+            }
             Argument::StaticMemberExpression(member) => self.static_member(member, body),
             // A private-name field read is a member read like any other; the
             // `#` sigil only puts the property in a separate namespace. It is
             // delegated to the same helper the expression position uses, so
             // `f(this.#field)` and `const x = this.#field` cannot diverge.
-            Argument::PrivateFieldExpression(member) => self.private_field_member(
-                &member.object,
-                member.field.name.as_str(),
-                member.span,
-                body,
-            ),
+            Argument::PrivateFieldExpression(member) => self.private_member_value(member, body),
             // Delegated so an awaited call argument lowers through the same rule
             // as an awaited expression.
             Argument::AwaitExpression(await_expr) => self.await_expression(await_expr, None, body),
@@ -230,13 +227,40 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.converted_argument(argument, body, type_hint, true)
+    }
+
+    /// [`Self::argument_with_hint`] for a value that is only compared with one of
+    /// type `type_hint`: an absent one has its answer there.
+    pub(in crate::lowering) fn compared_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.converted_argument(argument, body, type_hint, false)
+    }
+
+    /// `argument` converted for a slot of type `type_hint`, checked to be present
+    /// where it is `handed` over.
+    fn converted_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+        handed: bool,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(expression) = argument.as_expression()
             && let Some(literal) = self.incomplete_literal_at_dictionary(expression, type_hint)
         {
             return self.expression_with_hint(literal, body, type_hint);
         }
         let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
-        let value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
+        let mut value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
+        if handed {
+            // Before an absent value gets the conversion of its type.
+            value = self.present_at_slot(value, type_hint, body);
+        }
         let value = self.absent_static_at_slot(value, type_hint, body)?;
         // A hand-written iterator for an `Iterator<T>` parameter, or an
         // iterable for an `Iterable<T>` one, as `expression_with_hint`.

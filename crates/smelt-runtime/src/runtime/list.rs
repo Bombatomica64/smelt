@@ -118,6 +118,9 @@ impl<T: Clone> SmeltList<T> {
     //~ buffer is unobservable. With any other holder they are copied, exactly as
     //~ `to_vec` would.
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    //~ This list as a NEW array: a callee's rest parameter. The only handle on
+    //~ the buffer keeps it under a new identity, a shared one is copied.
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     //~ `into_owned_vec` with room for `additional` more elements (`[...a, ...b]`
     //~ appends `b`), so neither the reused nor the copied buffer regrows.
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
@@ -216,6 +219,24 @@ mod list_tests {
         );
         copy.borrow_mut().push(4);
         assert_eq!(list.len(), 3, "a write to the copy does not reach the source");
+    }
+
+    /// A rest parameter is a new array: the list built for the call is taken
+    /// over uncopied, one the caller still holds is copied, and neither keeps
+    /// the identity of the list handed in.
+    #[test]
+    fn into_own_is_a_new_array_and_copies_only_a_shared_one() {
+        let sole = SmeltList::new(vec![1, 2]);
+        let (id, buffer) = (sole.id(), sole.borrow().as_ptr());
+        let own = sole.into_own();
+        assert_eq!(own.borrow().as_ptr(), buffer);
+        assert_ne!(own.id(), id);
+
+        let caller = SmeltList::new(vec![1, 2]);
+        let own = caller.clone().into_own();
+        own.borrow_mut().push(3);
+        assert_eq!(caller.to_vec(), vec![1, 2]);
+        assert_ne!(own.id(), caller.id());
     }
 
     /// `into_owned_vec` reuses the buffer of the last handle and copies a

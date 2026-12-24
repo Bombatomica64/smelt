@@ -618,13 +618,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let index = self.slice_index_argument(index_arg, body)?;
-                let value = self.argument(value_arg, body)?;
-                if Self::expr_ty(body, value) != element_ty {
-                    return Err(SmeltError::unsupported(
-                        self.span(value_arg.span().start, value_arg.span().end),
-                        "array with value must match the array element type",
-                    ));
-                }
+                let value = self.list_element_argument(value_arg, element_ty, "with", body)?;
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::ListWith { list, index, value },
                     ty: list_ty,
@@ -963,8 +957,8 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower one value an array method inserts (`push`, `unshift`, a `splice`
-    /// replacement item) at the array's element type.
+    /// Lower one value an array method inserts (`push`, `unshift`, `with`, a
+    /// `splice` replacement item) at the array's element type.
     ///
     /// The element type is the argument's contextual type, exactly as an
     /// assignment target's type is: `users.unshift({ username, password })`
@@ -1004,6 +998,7 @@ impl ModuleBuilder<'_> {
             "splice" | "toSpliced" => {
                 "array splice replacement items must match the array element type"
             }
+            "with" => "array with value must match the array element type",
             _ => "array push argument must match the array element type",
         };
         Err(SmeltError::unsupported(

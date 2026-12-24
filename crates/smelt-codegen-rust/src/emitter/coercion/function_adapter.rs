@@ -2231,7 +2231,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(source)) = self.mir.types.get(source_ty) else {
             return Ok(None);
         };
-        let function_text = self.operand_expr(operand)?;
+        let function_text = self.callable_at_substituted_abi(operand)?;
         let needs_owned_callback = matches!(
             operand,
             Operand::Copy(place) | Operand::Move(place) if !self.is_function_parameter_place(place)?

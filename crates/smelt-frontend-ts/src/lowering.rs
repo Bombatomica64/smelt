@@ -11,6 +11,7 @@ mod body_arena;
 mod checker_types;
 mod compound_operators;
 mod conditional_base;
+mod declared_arguments;
 mod early_reads;
 mod erasure;
 mod function_consts;
@@ -400,6 +401,15 @@ pub struct RestParam {
     index: usize,
     /// Element type accepted by each extra source-language argument.
     item_ty: smelt_hir::TypeId,
+}
+
+/// The parameters of a constructor or method, as its callers see them.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredParams {
+    /// The parameter types; a rest parameter's is the type of its list.
+    pub types: Vec<smelt_hir::TypeId>,
+    /// The position of the rest parameter.
+    pub rest: Option<usize>,
 }
 
 /// A lowered `extends Parent<Args...>` edge kept for lazy interface field lookup.
@@ -1560,11 +1570,10 @@ struct ModuleBuilder<'ctx> {
     /// counter before and after lowering one operand answers that exactly,
     /// without re-walking the argument's syntax looking for the spelling.
     asymmetric_matchers_lowered: usize,
-    /// Binding span starts of locals widened to `T | undefined` because the
-    /// function assigns them a keyed read and tests their presence; see
-    /// `presence_tested_locals`. The value is the strongest presence test the
-    /// binding saw.
-    presence_widened_bindings: HashMap<u32, presence_tested_locals::PresenceTest>,
+    /// What the module tests for presence: the locals widened to
+    /// `T | undefined` for it, and the reads that keep their absent case; see
+    /// `presence_tested_locals`.
+    presence_tests: presence_tested_locals::PresenceTests,
     /// Binding span starts of locals whose elements are written with an `any`
     /// value, which hold erased elements; see `any_written_locals`.
     any_written_bindings: HashSet<u32>,

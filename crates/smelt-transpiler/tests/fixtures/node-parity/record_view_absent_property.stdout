@@ -1,0 +1,10 @@
+10 undefined false true a
+s true a,b a,b {"a":10,"b":"s"} { a: 10, b: 's' }
+undefined true a,b {"a":10}
+undefined false a {"a":10}
+true none
+10 Six { n: 10, name: 'nine' } 10 nine true
+{"n":10,"name":"nine","tags":["x","y"]} 2
+[{"a":1,"b":"p"},{"a":20,"b":"q"}] p true 20
+again {"a":1,"b":"again"}
+{ size: 1, depth: 3, deep: true } true { size: 1, depth: 3, deep: true }

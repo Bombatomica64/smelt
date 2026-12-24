@@ -441,7 +441,7 @@ fn main (FuncId(14)) -> None
   bb50:
     %79 = call fn11<#25 = type 1>(copy %2, move %78) -> bb51
   bb51:
-    %80 = copy %2[1.0]
+    %80 = copy %2[1.0]!req
     %81 = len move %2
     %82 = call @console_log(move %79, copy %80.field1, move %81) -> bb52
   bb52:

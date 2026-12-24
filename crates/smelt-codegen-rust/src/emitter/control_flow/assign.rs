@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
                 negative,
                 bounds,
             } => {
-                if let Some(slot) = self.proven_slot_text(*base, index, *bounds)? {
+                if let Some(slot) = self.proven_slot_text(*base, index, bounds)? {
                     return self.emit_proven_store(*base, &slot, value, out);
                 }
                 return self.emit_index_write(*base, index, *negative, value, out);
@@ -106,7 +106,7 @@ impl FunctionEmitter<'_> {
         });
         let rendered_value = match place {
             Place::Field { base, field } => {
-                self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
+                self.slot_write_at_declared_abi(rendered?, self.slot_record_ty(*base)?, *field)?
             }
             Place::Local(_) | Place::Index { .. } | Place::Global { .. } => rendered?,
         };

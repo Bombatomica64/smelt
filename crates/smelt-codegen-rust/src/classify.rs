@@ -1275,6 +1275,48 @@ pub(crate) fn property_read_type(
     })
 }
 
+/// The `typeof` spelling every present value of `ty` has, when the type alone
+/// decides it. `None` leaves the question to the value: an erased, generic,
+/// optional or union type, a future, a type with no storage of its own, and a
+/// record that carries a call signature. The emitter and the runtime-demand scan both ask here, so a
+/// `typeof` written without the erased carrier never demands it, and one that
+/// needs it always does.
+pub(crate) fn fixed_typeof(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static str> {
+    let declared = mir.types.get(ty)?;
+    if matches!(declared, Type::Future(_)) {
+        return None;
+    }
+    if let Type::Class { name, .. } = declared {
+        // A constructor held as a value, of the host or of the program.
+        if mir.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
+            || mir
+                .class_named(*name)
+                .is_some_and(|class| class.statics_of.is_some())
+        {
+            return Some(smelt_hir::UnknownKind::Function.typeof_name());
+        }
+        // A type with no storage of its own (`Function`, `Object`) holds an
+        // erased value, which may be of any kind.
+        let stored = mir.class_named(*name).is_some()
+            || mir.interface_named(*name).is_some()
+            || mir
+                .symbols
+                .get(*name)
+                .is_some_and(|text| smelt_stdlib::typescript_stdlib_class(text).is_some());
+        let call = smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
+        if !stored
+            || record_fields(mir, *name)
+                .iter()
+                .any(|field| mir.symbols.get(field.name) == Some(call))
+        {
+            return None;
+        }
+    }
+    declared
+        .runtime_kind()
+        .map(smelt_hir::UnknownKind::typeof_name)
+}
+
 /// The property spelled `key` in source of the record type named `record`.
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
@@ -1358,13 +1400,56 @@ fn function_value_params(
     }
 }
 
-/// The element type of the list `list` names: a local, or a record's field.
-fn list_element_type(
+/// Call `hand(argument, parameter type)` for every argument one body gives to a
+/// function value, called as an operation or, inside a `try`, as a call.
+pub(crate) fn for_each_function_value_argument(
+    mir: &Mir,
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    mut hand: impl FnMut(&Operand, smelt_hir::TypeId),
+) {
+    let mut call = |callee: &Operand, args: &[Operand]| {
+        for (argument, slot) in args.iter().zip(function_value_params(mir, locals, callee)) {
+            hand(argument, slot);
+        }
+    };
+    for block in blocks {
+        for statement in &block.statements {
+            if let Statement::Assign {
+                value: Rvalue::ClosureCall { callee, args },
+                ..
+            } = statement
+            {
+                call(callee, args);
+            }
+        }
+        if let Some(smelt_mir::Terminator::Call { callee, args, .. }) = &block.terminator {
+            match callee {
+                smelt_mir::Callee::Indirect(function) => call(function, args),
+                smelt_mir::Callee::Op(operation, _) => {
+                    if let Rvalue::ClosureCall {
+                        callee: function,
+                        args: given,
+                    } = &**operation
+                    {
+                        call(function, given);
+                    }
+                }
+                smelt_mir::Callee::Static(..)
+                | smelt_mir::Callee::Builtin(_)
+                | smelt_mir::Callee::BaseInit(_) => {}
+            }
+        }
+    }
+}
+
+/// The type, less its optionals, of the container `operand` names: a local or a
+/// record's field.
+fn container_type(
     mir: &Mir,
     locals: &[smelt_mir::LocalDecl],
-    list: &Operand,
+    operand: &Operand,
 ) -> Option<smelt_hir::TypeId> {
-    let (Operand::Copy(place) | Operand::Move(place)) = list else {
+    let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return None;
     };
     let holder = match place {
@@ -1378,9 +1463,180 @@ fn list_element_type(
         }
         Place::Index { .. } | Place::Global { .. } => return None,
     };
-    match mir.types.get(strip_optionals(mir, holder)) {
-        Some(Type::List(element)) => Some(*element),
+    Some(strip_optionals(mir, holder))
+}
+
+/// The type of what the container type `holder` holds: a list's or a set's
+/// element, a dictionary's or a map's value.
+fn held_type(mir: &Mir, holder: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+    match mir.types.get(holder) {
+        Some(Type::List(held) | Type::Set(held) | Type::Dict(_, held) | Type::JsMap(_, held)) => {
+            Some(*held)
+        }
         _ => None,
+    }
+}
+
+/// Call `hand(operand, slot, owner)` for every operand `operation`
+/// puts into a slot, `dest` being the type its result is stored at.
+///
+/// An operation whose operand is a whole container of what it puts (`l.push(...xs)`,
+/// `[...xs, ...ys]`) hands that container to the type of the one it lands in.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an operation that is not here stores none of its operands"
+)]
+fn for_each_stored_operand(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    operation: &Rvalue,
+    dest: Option<smelt_hir::TypeId>,
+    hand: &mut impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
+) {
+    let result = dest.map(|ty| strip_optionals(mir, ty));
+    // What is put into the container `into`, one value of it at a time.
+    let held = |into: &Operand| {
+        container_type(mir, locals, into).and_then(|holder| held_type(mir, holder))
+    };
+    match operation {
+        Rvalue::Struct { class, fields } => {
+            let declared: HashMap<Symbol, smelt_hir::TypeId> = record_fields(mir, *class)
+                .into_iter()
+                .map(|slot| (slot.name, slot.ty))
+                .collect();
+            for (field, operand) in fields {
+                if let Some(slot) = declared.get(field) {
+                    hand(operand, *slot, SlotOwner::Declaration);
+                }
+            }
+        }
+        // A record literal is a keyed aggregate at a record type: each value
+        // lands in the property its key names.
+        Rvalue::Dict(entries) => match result.and_then(|ty| mir.types.get(ty)) {
+            Some(Type::Class { name, .. }) => {
+                let declared = record_properties(mir, *name);
+                for (key, operand) in entries {
+                    let Operand::Const(Constant::String(property)) = key else {
+                        continue;
+                    };
+                    if let Some(slot) = declared.get(property.as_str()) {
+                        hand(operand, slot.ty, SlotOwner::Declaration);
+                    }
+                }
+            }
+            Some(Type::Dict(key_slot, value_slot) | Type::JsMap(key_slot, value_slot)) => {
+                for (key, operand) in entries {
+                    hand(key, *key_slot, SlotOwner::Body);
+                    hand(operand, *value_slot, SlotOwner::Body);
+                }
+            }
+            _ => {}
+        },
+        Rvalue::List(items) | Rvalue::Set(items) => {
+            if let Some(element) = result.and_then(|ty| held_type(mir, ty)) {
+                for operand in items {
+                    hand(operand, element, SlotOwner::Body);
+                }
+            }
+        }
+        Rvalue::Tuple(items) => {
+            if let Some(Type::Tuple(slots)) = result.and_then(|ty| mir.types.get(ty)) {
+                for (operand, slot) in items.iter().zip(slots) {
+                    hand(operand, *slot, SlotOwner::Body);
+                }
+            }
+        }
+        // What is put into a list lands in its element type, like an element
+        // written in a literal.
+        Rvalue::ListPush { list: into, item }
+        | Rvalue::ListInsert {
+            list: into, item, ..
+        }
+        | Rvalue::ListFill {
+            list: into,
+            value: item,
+            ..
+        }
+        | Rvalue::ListWith {
+            list: into,
+            value: item,
+            ..
+        }
+        | Rvalue::SetAdd { set: into, item } => {
+            if let Some(element) = held(into) {
+                hand(item, element, SlotOwner::Body);
+            }
+        }
+        Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. } => {
+            let Some(holder) = container_type(mir, locals, list) else {
+                return;
+            };
+            for item in items {
+                if item.spread {
+                    hand(&item.value, holder, SlotOwner::Body);
+                } else if let Some(element) = held_type(mir, holder) {
+                    hand(&item.value, element, SlotOwner::Body);
+                }
+            }
+        }
+        Rvalue::ListExtend { list: into, other }
+        | Rvalue::SetUpdate {
+            set: into, other, ..
+        }
+        | Rvalue::DictUpdate { dict: into, other } => {
+            if let Some(holder) = container_type(mir, locals, into) {
+                hand(other, holder, SlotOwner::Body);
+            }
+        }
+        Rvalue::ListConcat { left, right } => {
+            if let Some(holder) = result {
+                hand(left, holder, SlotOwner::Body);
+                hand(right, holder, SlotOwner::Body);
+            }
+        }
+        Rvalue::DictSet { dict, key, value }
+        | Rvalue::DictSetDefault {
+            dict,
+            key,
+            default: value,
+        } => {
+            if let Some(Type::Dict(key_slot, value_slot) | Type::JsMap(key_slot, value_slot)) =
+                container_type(mir, locals, dict).and_then(|ty| mir.types.get(ty))
+            {
+                hand(key, *key_slot, SlotOwner::Body);
+                hand(value, *value_slot, SlotOwner::Body);
+            }
+        }
+        Rvalue::GlobalSet { global, value } => {
+            if let Some(slot) = usize::try_from(*global)
+                .ok()
+                .and_then(|index| mir.globals.get(index))
+            {
+                hand(value, slot.ty, SlotOwner::Declaration);
+            }
+        }
+        // A call of a function value is an operation, not a call terminator:
+        // its arguments land in the parameters the value's type declares, like
+        // an indirect call's.
+        Rvalue::ClosureCall { callee, args } => {
+            let params = function_value_params(mir, locals, callee);
+            for (operand, slot) in args.iter().zip(params) {
+                hand(operand, slot, SlotOwner::Declaration);
+            }
+        }
+        // The written elements of its one rest parameter's list.
+        Rvalue::ClosureCallRest { callee, items } => {
+            let rest = function_value_params(mir, locals, callee);
+            if let Some(Type::List(element)) = rest
+                .last()
+                .and_then(|ty| mir.types.get(strip_optionals(mir, *ty)))
+            {
+                for operand in items {
+                    hand(operand, *element, SlotOwner::Declaration);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1412,72 +1668,8 @@ pub(crate) fn for_each_operand_flow(
                 continue;
             }
             match statement {
-                Statement::Assign {
-                    value: Rvalue::Struct { class, fields },
-                    ..
-                } => {
-                    let declared: HashMap<Symbol, smelt_hir::TypeId> = record_fields(mir, *class)
-                        .into_iter()
-                        .map(|slot| (slot.name, slot.ty))
-                        .collect();
-                    for (field, operand) in fields {
-                        if let Some(slot) = declared.get(field) {
-                            hand(operand, *slot, SlotOwner::Declaration);
-                        }
-                    }
-                }
-                // A record literal is a keyed aggregate at a record
-                // type: each value lands in the property its key names.
-                Statement::Assign {
-                    dest,
-                    value: Rvalue::Dict(entries),
-                } => {
-                    if let Some(Type::Class { name, .. }) =
-                        local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
-                    {
-                        let declared = record_properties(mir, *name);
-                        for (key, operand) in entries {
-                            let Operand::Const(Constant::String(property)) = key else {
-                                continue;
-                            };
-                            if let Some(slot) = declared.get(property.as_str()) {
-                                hand(operand, slot.ty, SlotOwner::Declaration);
-                            }
-                        }
-                    }
-                }
-                Statement::Assign {
-                    dest,
-                    value: Rvalue::List(items),
-                } => {
-                    if let Some(Type::List(element)) =
-                        local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
-                    {
-                        for operand in items {
-                            hand(operand, *element, SlotOwner::Body);
-                        }
-                    }
-                }
-                // What is put into a list lands in its element type, like an
-                // element written in a literal.
-                Statement::Assign {
-                    value: Rvalue::ListPush { list, item } | Rvalue::ListInsert { list, item, .. },
-                    ..
-                } => {
-                    if let Some(element) = list_element_type(mir, locals, list) {
-                        hand(item, element, SlotOwner::Body);
-                    }
-                }
-                Statement::Assign {
-                    value:
-                        Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. },
-                    ..
-                } => {
-                    if let Some(element) = list_element_type(mir, locals, list) {
-                        for item in items.iter().filter(|item| !item.spread) {
-                            hand(&item.value, element, SlotOwner::Body);
-                        }
-                    }
+                Statement::Assign { dest, value } => {
+                    for_each_stored_operand(mir, locals, value, local_ty(locals, *dest), &mut hand);
                 }
                 Statement::AssignPlace {
                     place: Place::Index { base, .. },
@@ -1487,43 +1679,6 @@ pub(crate) fn for_each_operand_flow(
                         local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
                     {
                         hand(operand, *element, SlotOwner::Body);
-                    }
-                }
-                Statement::Assign {
-                    value: Rvalue::GlobalSet { global, value },
-                    ..
-                } => {
-                    if let Some(slot) = usize::try_from(*global)
-                        .ok()
-                        .and_then(|index| mir.globals.get(index))
-                    {
-                        hand(value, slot.ty, SlotOwner::Declaration);
-                    }
-                }
-                // A call of a function value is a statement, not a
-                // terminator: its arguments land in the parameters the
-                // value's type declares, like an indirect call's.
-                Statement::Assign {
-                    value: Rvalue::ClosureCall { callee, args },
-                    ..
-                } => {
-                    let params = function_value_params(mir, locals, callee);
-                    for (operand, slot) in args.iter().zip(params) {
-                        hand(operand, slot, SlotOwner::Declaration);
-                    }
-                }
-                // The written elements of its one rest parameter's list.
-                Statement::Assign {
-                    value: Rvalue::ClosureCallRest { callee, items },
-                    ..
-                } => {
-                    let rest = function_value_params(mir, locals, callee);
-                    if let Some(Type::List(element)) =
-                        rest.last().and_then(|ty| mir.types.get(strip(*ty)))
-                    {
-                        for operand in items {
-                            hand(operand, *element, SlotOwner::Declaration);
-                        }
                     }
                 }
                 Statement::AssignPlace {
@@ -1537,13 +1692,21 @@ pub(crate) fn for_each_operand_flow(
                         hand(operand, slot, SlotOwner::Declaration);
                     }
                 }
-                Statement::Assign { .. }
-                | Statement::AssignPlace { .. }
+                Statement::AssignPlace { .. }
                 | Statement::DictEntryUpdate { .. }
                 | Statement::StorageLive(_) => {}
             }
         }
         match &block.terminator {
+            // An operation inside a `try` is a call terminator.
+            Some(smelt_mir::Terminator::Call {
+                callee: smelt_mir::Callee::Op(value, stated),
+                dest,
+                ..
+            }) if parts => {
+                let result = stated.or_else(|| local_ty(locals, *dest));
+                for_each_stored_operand(mir, locals, value, result, &mut hand);
+            }
             Some(smelt_mir::Terminator::Call { callee, args, .. }) => {
                 let static_params = |function: &smelt_mir::FuncId| -> Vec<smelt_hir::TypeId> {
                     usize::try_from(function.0)

@@ -159,7 +159,12 @@ impl ModuleBuilder<'_> {
         let (mut args, dropped) =
             if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
                 (
-                    self.spread_closure_call_arguments(&function_ty, rest, call, body)?,
+                    self.spread_closure_call_arguments(
+                        &function_ty,
+                        rest,
+                        (&call.arguments, call.span),
+                        body,
+                    )?,
                     Vec::new(),
                 )
             } else {
@@ -175,6 +180,7 @@ impl ModuleBuilder<'_> {
         // The arguments past the parameters run after the kept ones; with
         // none kept, before the call itself.
         let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&callee.params, &args, span, body);
         let dropped_before_call = if let Some(last) = args.last_mut() {
             *last = self.evaluate_dropped_arguments(*last, dropped, span, body)?;
             Vec::new()
@@ -658,11 +664,8 @@ impl ModuleBuilder<'_> {
                 .map(|arg| self.argument(arg, body))
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok((args, dropped))
     }

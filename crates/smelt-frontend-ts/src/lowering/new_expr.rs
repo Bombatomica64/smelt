@@ -86,9 +86,6 @@ impl ModuleBuilder<'_> {
         let Expression::ClassExpression(class) = callee else {
             return Ok(None);
         };
-        if new_expr.arguments.iter().any(Argument::is_spread) {
-            return Ok(None);
-        }
         let value = self.class_expression_value(class, body)?;
         let Some(ExprKind::ClassValue { class: name, .. }) = body
             .exprs
@@ -97,11 +94,7 @@ impl ModuleBuilder<'_> {
         else {
             return Ok(None);
         };
-        let args = new_expr
-            .arguments
-            .iter()
-            .map(|arg| self.argument(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let args = self.new_arguments(name, &[], new_expr, body)?;
         let ty = self.ctx.krate.types.intern(Type::Class {
             name,
             args: Vec::new(),
@@ -143,11 +136,7 @@ impl ModuleBuilder<'_> {
         // `new this(..)` in a static method constructs the RECEIVER class
         // (`ModuleBuilder::static_method_this`).
         if let Some((_, class)) = self.static_method_receiver(&new_expr.callee) {
-            let args = new_expr
-                .arguments
-                .iter()
-                .map(|arg| self.argument(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
+            let args = self.new_arguments(class, &[], new_expr, body)?;
             let ty = self.ctx.krate.types.intern(Type::Class {
                 name: class,
                 args: Vec::new(),
@@ -413,14 +402,7 @@ impl ModuleBuilder<'_> {
                 != Some(scoped_name)
         {
             let (hints, class_args) = self.pending_constructor_hints(scoped_name, new_expr)?;
-            let args = new_expr
-                .arguments
-                .iter()
-                .enumerate()
-                .map(|(index, arg)| {
-                    self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let args = self.new_arguments(scoped_name, &hints, new_expr, body)?;
             let ty = self.ctx.krate.types.intern(Type::Class {
                 name: scoped_name,
                 args: class_args,
@@ -440,14 +422,7 @@ impl ModuleBuilder<'_> {
                 let class_name = self.intern_type_name(name);
                 let declared = self.module_qualified_type_name(name).unwrap_or(class_name);
                 let (hints, class_args) = self.pending_constructor_hints(declared, new_expr)?;
-                let args = new_expr
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .map(|(index, arg)| {
-                        self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
+                let args = self.new_arguments(declared, &hints, new_expr, body)?;
                 let ty = self.ctx.krate.types.intern(Type::Class {
                     name: class_name,
                     args: class_args,
@@ -518,14 +493,7 @@ impl ModuleBuilder<'_> {
                 // before the class item exists; see the registered-class path
                 // below for why the arguments need them.
                 let (hints, class_args) = self.pending_constructor_hints(class_name, new_expr)?;
-                let args = new_expr
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .map(|(index, arg)| {
-                        self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
+                let args = self.new_arguments(class_name, &hints, new_expr, body)?;
                 let ty = self.ctx.krate.types.intern(Type::Class {
                     name: class_name,
                     args: class_args,
@@ -609,14 +577,7 @@ impl ModuleBuilder<'_> {
             }
             None => self.pending_constructor_hints(class_name, new_expr)?.0,
         };
-        let mut args = new_expr
-            .arguments
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut args = self.new_arguments(class_name, &hints, new_expr, body)?;
         let class_args = self.class_instantiation_args(
             class_name,
             &class.type_params,
@@ -639,6 +600,18 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
         }))
+    }
+
+    /// The arguments of `new_expr`, which constructs `class`, typed by `hints`.
+    fn new_arguments(
+        &mut self,
+        class: smelt_hir::Symbol,
+        hints: &[Option<smelt_hir::TypeId>],
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        let params = self.constructor_params(class, 0);
+        self.declared_arguments(&params, &new_expr.arguments, hints, new_expr.span, body)
     }
 
     /// The type arguments of the class `class_name` that `new_expr`
@@ -871,6 +844,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .all(|param| substitutions.contains_key(&param.name));
         let hints = params
+            .types
             .into_iter()
             .map(|ty| {
                 let ty = self.substitute_type_params(ty, &substitutions);

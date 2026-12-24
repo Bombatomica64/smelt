@@ -353,6 +353,37 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // Its own type parameters are in scope as an arrow's are, at the types
+        // the contextual signature gives them.
+        let declared = function.type_parameters.as_deref();
+        let own = self.push_closure_type_parameter_scope(declared)?;
+        let contextual = type_hint
+            .map(|hint| self.contextual_function_member_type(hint).unwrap_or(hint))
+            .and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::Function(contextual)) => Some(contextual.clone()),
+                _ => None,
+            });
+        let instantiated = match (declared, contextual) {
+            (Some(params), Some(at)) => {
+                self.instantiate_closure_type_params_at((params, &own), &function.params, &at)
+            }
+            _ => Ok(()),
+        };
+        let value = instantiated.and_then(|()| {
+            self.function_expression_in_scope(function, type_hint, span, outer_body)
+        });
+        self.pop_type_parameter_scope();
+        value
+    }
+
+    /// [`Self::function_expression_value`] with its type parameters in scope.
+    fn function_expression_in_scope(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        span: oxc::span::Span,
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(function_body) = &function.body else {
             return Err(SmeltError::unsupported(
                 self.span(function.span.start, function.span.end),

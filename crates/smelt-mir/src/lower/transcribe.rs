@@ -178,6 +178,10 @@ impl LoweringCtx<'_> {
                 value,
                 Rvalue::PresentValue { .. }
                     | Rvalue::PyWrite { .. }
+                    | Rvalue::Use(Operand::Copy(Place::Index {
+                        bounds: crate::IndexBounds::Required(_),
+                        ..
+                    }))
                     | Rvalue::ListResize {
                         length_checked: true,
                         ..

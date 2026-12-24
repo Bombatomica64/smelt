@@ -790,7 +790,7 @@ impl ModuleBuilder<'_> {
         let unchecked = self
             .ts_facts
             .map_or_default(|facts| facts.unchecked_absences(&self.path, binding.start));
-        if unchecked.is_empty() && !self.presence_widened_bindings.contains_key(&binding.start) {
+        if unchecked.is_empty() && !self.presence_tests.widened.contains_key(&binding.start) {
             return ty;
         }
         // A union keeps to the absences that arrive: a test of its presence

@@ -55,3 +55,10 @@ fn a_failed_container_test_keeps_the_absences() -> TestResult {
 fn a_union_field_keeps_both_absences() -> TestResult {
     verify_node_parity("absent_union_fields")
 }
+
+/// A class whose fields and methods spell a union of its own parameter: a
+/// constant, a number and a list enter it at the instance's type.
+#[test]
+fn a_method_argument_enters_the_union_of_its_class() -> TestResult {
+    verify_node_parity("class_union_members")
+}

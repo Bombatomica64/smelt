@@ -14,7 +14,7 @@ fn conversion(declarations: &str) -> String {
     let source = source_for(&format!(
         "{declarations}\nexport function convert(value: From): To {{ return value; }}\n"
     ));
-    let (_, body) = source.split_once("fn convert").unwrap_or_default();
+    let (_, body) = source.split_once("fn convert(").unwrap_or_default();
     assert!(!body.is_empty(), "`convert` is emitted: {source}");
     body.get(..body.find("\n}").unwrap_or(body.len()))
         .unwrap_or(body)
@@ -66,17 +66,37 @@ export const keep = (value: From): string => value.k;"#,
 }
 
 /// A required field the value lacks, and a field at another type, exclude the
-/// arm. An optional one it lacks does not: the value enters as it enters a slot
-/// of that type alone, without the property.
+/// arm. An optional one it lacks does not: the value enters as the object it is.
+/// So does one that code without a type made: the object keeps what it holds
+/// there. When an object of its type is built with the property at another type,
+/// the value enters as a copy, without the property.
 #[test]
 fn required_fields_decide() {
-    let text = conversion(
-        "
+    let declarations = "
 interface Bare { id: number }
 interface Text { id: string; name: string }
 interface To { id: number; name?: string }
-type From = Bare | Text | To;",
+type From = Bare | Text | To;";
+    let text = conversion(declarations);
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "`Bare` is the same object: {text}"
     );
+
+    let text = conversion(&format!(
+        "{declarations}\nexport function parsed(text: string): Bare {{ return JSON.parse(text); }}"
+    ));
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "a parsed `Bare` is the same object: {text}"
+    );
+
+    let text = conversion(&format!(
+        "interface Own {{ id: number; name: number }}\n{declarations}\n\
+         export function hide(own: Own): Bare {{ return own; }}"
+    ));
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
     assert!(text.contains("name: None"), "`Bare` has no name: {text}");
 }

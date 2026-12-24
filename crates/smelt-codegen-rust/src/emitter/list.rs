@@ -93,7 +93,7 @@ impl FunctionEmitter<'_> {
             if let Some(Type::Optional(opt_inner, _)) = self.mir.types.get(needle_ty) {
                 let inner = *opt_inner;
                 let compare = if inner == item_ty {
-                    self.list_element_match_predicate(item_ty).to_owned()
+                    self.list_element_match_predicate(item_ty)?
                 } else if matches!(
                     self.mir.types.get(inner),
                     Some(Type::Unknown | Type::TypeParam { .. })
@@ -178,9 +178,12 @@ impl FunctionEmitter<'_> {
                     list_text = list_text.tight()
                 )));
             }
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
-            ))));
+            let test = self.item_is_needle(item_ty, false)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                item_text = item_text.delimited(),
+                list_text = list_text.tight()
+            )));
         }
         self.list_member_expr(&list_text, item_ty, &item_text)
     }
@@ -331,15 +334,18 @@ impl FunctionEmitter<'_> {
     /// SameValueZero / float-NaN / structural-identity semantics after the
     /// optional has been narrowed to `smelt_needle`. `smelt_item` is the closure
     /// binding for each `&element`.
-    fn list_element_match_predicate(&self, item_ty: TypeId) -> &'static str {
+    fn list_element_match_predicate(&self, item_ty: TypeId) -> Result<String, EmitError> {
         if self.list_item_uses_same_value_zero(item_ty) {
             if self.mir.types.get(item_ty) == Some(&Type::Float) {
-                "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
+                Ok(
+                    "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
+                        .to_owned(),
+                )
             } else {
-                "smelt_item.same_js_key(&smelt_needle)"
+                self.item_is_needle(item_ty, false)
             }
         } else {
-            "*smelt_item == smelt_needle"
+            Ok("*smelt_item == smelt_needle".to_owned())
         }
     }
 
@@ -700,7 +706,7 @@ impl FunctionEmitter<'_> {
     /// The elements of `operand`, a list of `source`s, as an iterator of
     /// `item`s: a new array takes them one by one, so the list they come from
     /// is only read.
-    fn concat_operand_items(
+    pub(super) fn concat_operand_items(
         &self,
         operand: &Operand,
         source: TypeId,
@@ -1381,9 +1387,9 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("array with receiver must be a list"));
         };
-        if dest_ty != list_ty || self.operand_ty(value)? != *item_ty {
+        if dest_ty != list_ty {
             return Err(EmitError::new(
-                "array with value and destination must match the list type",
+                "array with destination must match the list type",
             ));
         }
         // The emitted body appends its own `.clone()` to the backing `Vec`: cloning
@@ -1398,7 +1404,7 @@ impl FunctionEmitter<'_> {
                 .into_string(),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
-        let value_text = self.operand_expr(value)?;
+        let value_text = self.value_at_type(value, *item_ty)?;
         Ok(RustExpr::atom(format!(
             "{{ let mut smelt_with_items = {items_text}; let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
             value_text = value_text.delimited()
