@@ -36,12 +36,9 @@ impl ModuleBuilder<'_> {
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::And
         {
-            if let Some(left) = self.guard_narrowing(&logical.left, body) {
-                out.extend(left);
-            }
-            if let Some(right) = self.guard_narrowing(&logical.right, body) {
-                out.extend(right);
-            }
+            let left = self.guard_narrowing(&logical.left, body);
+            let right = self.guard_narrowing(&logical.right, body);
+            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default());
         } else if let Some((name, target)) = self.typeof_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.array_is_array_guard(expression, body) {
@@ -57,6 +54,8 @@ impl ModuleBuilder<'_> {
         } else if let Some((name, target)) = self.optional_some_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.truthy_guard(expression, body) {
+            out.insert(name, target);
+        } else if let Some((name, target)) = self.bare_discriminant_guard(expression, true, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.predicate_call_guard(expression, body) {
             out.insert(name, target);
@@ -82,12 +81,9 @@ impl ModuleBuilder<'_> {
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::Or
         {
-            if let Some(left) = self.inverse_guard_narrowing(&logical.left, body) {
-                out.extend(left);
-            }
-            if let Some(right) = self.inverse_guard_narrowing(&logical.right, body) {
-                out.extend(right);
-            }
+            let left = self.inverse_guard_narrowing(&logical.left, body);
+            let right = self.inverse_guard_narrowing(&logical.right, body);
+            out = self.both_proven(left.unwrap_or_default(), right.unwrap_or_default());
         } else if let Some((name, target)) = self.optional_none_inverse_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.falsy_optional_object_guard(expression, body) {
@@ -100,6 +96,10 @@ impl ModuleBuilder<'_> {
             out.insert(name, target);
         } else if let Some((name, target)) = self.instanceof_inverse_guard(expression, body) {
             out.insert(name, target);
+        } else if let Some((name, target)) = self.array_is_array_inverse_guard(expression, body) {
+            out.insert(name, target);
+        } else if let Some((name, target)) = self.bare_discriminant_guard(expression, false, body) {
+            out.insert(name, target);
         } else if let Some((name, target)) = self.predicate_call_inverse_guard(expression, body) {
             out.insert(name, target);
         } else if let Expression::UnaryExpression(unary) = expression
@@ -109,6 +109,71 @@ impl ModuleBuilder<'_> {
             out.extend(narrowing);
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    /// What two tests prove together: for a local both name, the type the later
+    /// one leaves, without the absent values the earlier one ruled out.
+    /// `c !== null && typeof c === "object"` leaves no `null` in the union `c`.
+    ///
+    /// The later test does not start from everything the earlier one proved.
+    /// Two readers are not ready for the types that gives:
+    /// - `value != null && typeof value !== "function"` on an `any` unwraps
+    ///   `value` into a local of its own, so the parameter no longer counts as
+    ///   only inspected, and each generic caller loses its `T` (es-toolkit's
+    ///   `isArrayLike`);
+    /// - `typeof by === "number" || by === undefined ? .. : s.split(by)` left
+    ///   `by` optional, and an optional separator is read as text, a `RegExp`
+    ///   included (remeda's `split`).
+    ///
+    /// So only the absences of a union are carried over; an erased value carries
+    /// its absence itself.
+    fn both_proven(
+        &mut self,
+        mut earlier: HashMap<String, smelt_hir::TypeId>,
+        later: HashMap<String, smelt_hir::TypeId>,
+    ) -> HashMap<String, smelt_hir::TypeId> {
+        // In the order of the names: a new type takes the next number.
+        let mut facts: Vec<_> = later.into_iter().collect();
+        facts.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        for (name, ty) in facts {
+            let proven = earlier
+                .get(&name)
+                .map_or(ty, |known| self.without_absences_beyond(ty, *known));
+            earlier.insert(name, proven);
+        }
+        earlier
+    }
+
+    /// The union `ty`, or an optional one, without the absent values `known`
+    /// does not admit; any other type as it is.
+    fn without_absences_beyond(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        known: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let (base, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
+            return ty;
+        };
+        let (admits_undefined, admits_null) = self.admitted_absences(known);
+        let present = arms
+            .into_iter()
+            .filter(|arm| match self.ctx.krate.types.get(*arm) {
+                Some(Type::None(smelt_hir::Absence::Undefined)) => admits_undefined,
+                Some(Type::None(smelt_hir::Absence::Null)) => admits_null,
+                _ => true,
+            })
+            .collect();
+        let Some(narrowed) = self.intern_filtered_union(present) else {
+            return ty;
+        };
+        smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            narrowed,
+            undefined && admits_undefined,
+            null && admits_null,
+        )
     }
 
     /// `ty` without the absent values a failed nullish test rules out.
