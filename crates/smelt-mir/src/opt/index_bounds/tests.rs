@@ -368,7 +368,7 @@ fn assert_read_after_callbacks(
 fn callback_that_shortens_its_list_forgets_the_length() {
     for (signature, prologue) in [
         ("xs: number[]", "const same = xs;"),
-        ("", "const xs = [1, 2, 3]; const same = xs;"),
+        ("ps: number[]", "const xs = [1, 2, 3]; const same = xs;"),
     ] {
         for write in [
             "xs.pop();",
