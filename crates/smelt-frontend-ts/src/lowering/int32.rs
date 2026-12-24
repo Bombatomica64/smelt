@@ -1207,7 +1207,7 @@ impl ModuleBuilder<'_> {
                         || int32_slot(types, decl.ty) == Some(false);
                     let slot = Slot::Of(decl.ty, Int32Place::Variable(name));
                     let steps = if decl.mutable {
-                        self.int32_counter_steps(body, local)
+                        Self::int32_counter_steps(body, local)
                     } else {
                         Some((false, false))
                     };
@@ -1794,7 +1794,7 @@ impl ModuleBuilder<'_> {
     /// Whether the variable `local` is a counter, and whether it goes up and
     /// down: it is declared once, no closure has it, and every write adds one to
     /// it or takes one from it.
-    fn int32_counter_steps(&self, body: &Body, local: LocalId) -> Option<(bool, bool)> {
+    fn int32_counter_steps(body: &Body, local: LocalId) -> Option<(bool, bool)> {
         if Self::captured_in(body, local) {
             return None;
         }
