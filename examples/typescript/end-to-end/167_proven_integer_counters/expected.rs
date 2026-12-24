@@ -863,45 +863,45 @@ fn main() {
     let mut _smelt_tmp_73: f64;
     let mut _smelt_tmp_74: f64;
     let mut _smelt_tmp_75: f64;
-    let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items });
+    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items }));
     let _smelt_tmp_5: f64 = sum_pairs(_smelt_tmp_4);
-    _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    _smelt_tmp_6 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
     let _smelt_tmp_7: f64 = sum_pairs(_smelt_tmp_6);
-    _smelt_tmp_8 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0]; smelt_list_items });
+    _smelt_tmp_8 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0]; smelt_list_items }));
     let _smelt_tmp_9: f64 = sum_pairs(_smelt_tmp_8);
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_7), smelt_console_number(_smelt_tmp_9)); };
-    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("stop"), JsString::from("b")]; smelt_list_items });
+    _smelt_tmp_11 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("stop"), JsString::from("b")]; smelt_list_items }));
     let _smelt_tmp_12: f64 = last_index_down(_smelt_tmp_11);
-    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let _smelt_tmp_14: f64 = last_index_down(_smelt_tmp_13);
-    _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x")]; smelt_list_items });
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x")]; smelt_list_items }));
     let _smelt_tmp_16: f64 = last_index_down(_smelt_tmp_15);
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_12), smelt_console_number(_smelt_tmp_14), smelt_console_number(_smelt_tmp_16)); };
-    _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items });
+    _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items }));
     let _smelt_tmp_19: JsString = step_two(_smelt_tmp_18);
-    _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
     let _smelt_tmp_21: JsString = step_two(_smelt_tmp_20);
-    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
+    _smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
     let _smelt_tmp_23: JsString = step_two(_smelt_tmp_22);
     let _ = { println!("{} {} {}", _smelt_tmp_19, _smelt_tmp_21, _smelt_tmp_23); };
     let _smelt_tmp_25: JsString = chars(JsString::from("hello"));
     let _smelt_tmp_26: JsString = chars(JsString::new());
     let _ = { println!("{} {}", _smelt_tmp_25, _smelt_tmp_26); };
-    _smelt_tmp_28 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
-    _smelt_tmp_29 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
-    _smelt_tmp_30 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_31 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_28.clone(), _smelt_tmp_29.clone(), _smelt_tmp_30.clone()]; smelt_list_items });
+    _smelt_tmp_28 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+    _smelt_tmp_29 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
+    _smelt_tmp_30 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_28.clone(), _smelt_tmp_29.clone(), _smelt_tmp_30.clone()]; smelt_list_items }));
     let _smelt_tmp_32: f64 = grid(_smelt_tmp_31);
-    _smelt_tmp_33 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![]; smelt_list_items });
+    _smelt_tmp_33 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![]; smelt_list_items }));
     let _smelt_tmp_34: f64 = grid(_smelt_tmp_33);
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_34)); };
     let _smelt_tmp_36: f64 = unguarded(10.0);
     let _smelt_tmp_37: f64 = flip(0.5);
     let _smelt_tmp_38: f64 = halve();
-    _smelt_tmp_39 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
+    _smelt_tmp_39 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     let _smelt_tmp_40: f64 = captured(_smelt_tmp_39);
     let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_36), smelt_console_number(_smelt_tmp_37), smelt_console_number(_smelt_tmp_38), smelt_console_number(_smelt_tmp_40)); };
-    _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
+    _smelt_tmp_42 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     let _smelt_tmp_43: f64 = from_start(1.0, _smelt_tmp_42);
     let _smelt_tmp_44: f64 = below_bound(2.5);
     _smelt_tmp_45 = -1.0;
@@ -971,7 +971,7 @@ pub(crate) fn sum_pairs(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     _smelt_tmp_6 = i + 1;
-    _smelt_tmp_7 = xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole()) * xs.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_number_hole());
+    _smelt_tmp_7 = xs.borrow()[i] * xs.borrow()[_smelt_tmp_6];
     total = total + _smelt_tmp_7;
     i = i + 1;
     }
@@ -987,7 +987,7 @@ pub(crate) fn last_index_down(xs: SmeltList<JsString>) -> f64 {
     loop {
     _smelt_tmp_4 = i >= 0;
     if !(_smelt_tmp_4) { break; }
-    _smelt_tmp_5 = xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) == "stop";
+    _smelt_tmp_5 = xs.borrow()[i as usize].clone() == "stop";
     if _smelt_tmp_5 {
     break;
     } else {
@@ -1019,7 +1019,7 @@ pub(crate) fn step_two(xs: SmeltList<f64>) -> JsString {
     _smelt_tmp_13 = i as f64;
     _smelt_tmp_5 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_13));
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");
-    _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(xs.borrow()[i]));
     _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(" ");
     out = out + &_smelt_tmp_8;
     i = i + 2;
@@ -1069,7 +1069,7 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     _smelt_tmp_5 = rows.len();
     _smelt_tmp_6 = r < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    row = rows.borrow().get(r).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new()));
+    row = Into::<SmeltList<_>>::into(rows.borrow()[r].clone());
     c = 0;
     loop {
     _smelt_tmp_7 = row.len();
@@ -1077,7 +1077,7 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     if !(_smelt_tmp_8) { break; }
     _smelt_tmp_9 = r + 1;
     _smelt_tmp_15 = _smelt_tmp_9 as f64;
-    _smelt_tmp_10 = row.borrow().get(c).cloned().unwrap_or_else(|| smelt_number_hole()) * _smelt_tmp_15;
+    _smelt_tmp_10 = row.borrow()[c] * _smelt_tmp_15;
     _smelt_tmp_16 = c as f64;
     _smelt_tmp_11 = _smelt_tmp_10 + _smelt_tmp_16;
     acc = acc + _smelt_tmp_11;

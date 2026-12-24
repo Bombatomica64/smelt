@@ -4598,7 +4598,8 @@ fn telemetry_batch() -> TestResult {
     let tally = generated_fn_body(&program, "tally(")?;
     let changing = generated_fn_body(&program, "changing(")?;
     ensure(
-        changing.contains(".cloned()") && !changing.contains("readings.borrow().iter()"),
+        changing.contains("reading = readings.borrow()[_smelt_tmp_4].clone();")
+            && !changing.contains("readings.borrow().iter()"),
         format!("the subscriber can replace a slot through an alias:\n{changing}"),
     )?;
     ensure(

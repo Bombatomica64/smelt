@@ -301,7 +301,7 @@ loop {
 _smelt_tmp_7 = matches.len();
 _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
 if !(_smelt_tmp_8) { break; }
-__smelt_for_item = matches.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| SmeltMatch::default());
+__smelt_for_item = matches.borrow()[_smelt_tmp_6].clone();
 index = __smelt_for_item.index();
 let _ = { println!("{}", smelt_console_number(index)); };
 _smelt_tmp_6 = _smelt_tmp_6 + 1;
@@ -384,7 +384,7 @@ loop {
 _smelt_tmp_11 = matches.len();
 _smelt_tmp_12 = _smelt_tmp_10 < _smelt_tmp_11;
 if !(_smelt_tmp_12) { break; }
-found = matches.borrow().get(_smelt_tmp_10).cloned().unwrap_or_else(|| SmeltMatch::default());
+found = matches.borrow()[_smelt_tmp_10].clone();
 whole = found.clone().group_owned(0.0 as usize);
 _smelt_tmp_14 = found.clone();
 letter = _smelt_tmp_14.named_group_owned("letter").clone();

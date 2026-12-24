@@ -96,7 +96,7 @@ fn main (FuncId(0)) -> None
     %22 = copy %4 < copy %5
     switch move %22 ? bb8 : bb10
   bb8:
-    %23 = "" + copy %3[copy %4]
+    %23 = "" + copy %3[copy %4]!inb
     %24 = list_push copy %0, move %23
     goto bb9
   bb9:
@@ -176,7 +176,7 @@ fn main (FuncId(0)) -> None
     %50 = list_push copy %11, "last"
     goto bb32
   bb32:
-    %51 = copy %12[copy %14]
+    %51 = copy %12[copy %14]!inb
     %52 = 0
     goto bb33
   bb33:
@@ -184,7 +184,7 @@ fn main (FuncId(0)) -> None
     %54 = copy %52 < move %53
     switch move %54 ? bb34 : bb36
   bb34:
-    %16 = copy %51[copy %52]
+    %16 = copy %51[copy %52]!inb
     %55 = copy %16 == "*"
     switch move %55 ? bb37 : bb38
   bb35:

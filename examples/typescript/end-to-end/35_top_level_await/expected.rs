@@ -5250,7 +5250,7 @@ pub(crate) async fn sum(values: SmeltList<f64>) -> Result<f64, Box<dyn std::erro
     _smelt_tmp_4 = values.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    value = values.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| smelt_number_hole());
+    value = values.borrow()[_smelt_tmp_3];
     total = total + value;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     }

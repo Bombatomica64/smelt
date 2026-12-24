@@ -5570,7 +5570,7 @@ fn smelt_global_init__cache__4() -> SmeltRecord<JsString, (JsString, JsString, b
 }
 
 fn smelt_global_init__seen__5() -> SmeltList<JsString> {
-    let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     return _smelt_tmp_0;
 }
 
@@ -5596,7 +5596,7 @@ fn main() {
     let _smelt_tmp_7: (JsString, JsString, bool) = get_pattern(JsString::from(":name"));
     _smelt_tmp_8 = a.1.clone();
     _smelt_tmp_9 = b.0.clone();
-    _smelt_tmp_10 = SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{} {} {}", _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_11); };
     _smelt_tmp_13 = ::std::rc::Rc::new(|closure_arg_0: bool| {
@@ -5617,16 +5617,16 @@ fn main() {
     let mut _smelt_tmp_26: Option<SmeltUnion9>;
     let mut _smelt_tmp_27: bool;
     let mut results: SmeltRecord<JsString, SmeltUnion9> = SmeltRecord::from([]);
-    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("hey")]; smelt_list_items });
-    let _smelt_tmp_9: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("ho")]; smelt_list_items });
-    let _smelt_tmp_10: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("1")]; smelt_list_items });
-    let pairs: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_8.clone(), _smelt_tmp_9.clone(), _smelt_tmp_10.clone()]; smelt_list_items });
+    let _smelt_tmp_8: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("hey")]; smelt_list_items }));
+    let _smelt_tmp_9: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("ho")]; smelt_list_items }));
+    let _smelt_tmp_10: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("1")]; smelt_list_items }));
+    let pairs: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_8.clone(), _smelt_tmp_9.clone(), _smelt_tmp_10.clone()]; smelt_list_items }));
     let mut _smelt_tmp_12: usize = 0;
     loop {
     _smelt_tmp_13 = pairs.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if _smelt_tmp_14 {
-    __smelt_for_item = pairs.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new()));
+    __smelt_for_item = Into::<SmeltList<_>>::into(pairs.borrow()[_smelt_tmp_12].clone());
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     if closure_arg_0 {
@@ -5640,7 +5640,7 @@ fn main() {
     }
     _smelt_tmp_22 = !(_smelt_tmp_19);
     if _smelt_tmp_22 {
-    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_23));
     } else {
     }
@@ -5692,7 +5692,7 @@ pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     _smelt_tmp_4 = { let smelt_len_units = label.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; label.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
     _smelt_tmp_5 = (label.clone(), _smelt_tmp_4, true);
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = label.clone();              let smelt_global_value = _smelt_tmp_5;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
-    _smelt_tmp_6 = SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_6 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_7 = { let smelt_push_item = label.clone(); _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     }
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());

@@ -5891,7 +5891,7 @@ pub(crate) fn counts(keys: SmeltList<JsString>) -> SmeltPropKeyRecord<f64> {
     _smelt_tmp_5 = keys.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    key = keys.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    key = keys.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = key.len() as f64;
     out.insert(SmeltToPropKey::smelt_to_prop_key(&(key.clone())), _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
