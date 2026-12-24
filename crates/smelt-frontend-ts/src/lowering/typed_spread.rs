@@ -233,7 +233,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let field_ty = target_fields.get(slot).map(|field| field.ty);
-                    let value = self.expression_with_hint(&property.value, body, field_ty)?;
+                    let value = self.expression_at_slot(&property.value, body, field_ty)?;
                     let value_ty = Self::expr_ty(body, value);
                     let value_name = self.intern_synthesized_name("__smelt_spread_value");
                     let local = self.capture_bind_value(value, value_ty, value_name, span, body);

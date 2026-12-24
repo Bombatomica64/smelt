@@ -20,6 +20,7 @@ mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
 mod move_on_last_use;
+mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
 pub mod shared_locals;
@@ -37,6 +38,7 @@ pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use move_on_last_use::MoveOnLastUse;
+pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
@@ -147,8 +149,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] once, on the reads as the source wrote
-/// them, the fixpoint passes until a round changes nothing, then
+/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
+/// the source wrote them, the fixpoint passes until a round changes nothing, then
 /// [`IntegerRange`] once.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
@@ -255,7 +257,10 @@ fn run_checked(
 /// The whole pipeline, as far as `budget` allows.
 fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeError> {
     check_after(mir, "lowering")?;
+    // Part of what the MIR means, not an optimization, so no budget skips it.
+    run_checked(mir, "int_bools", crate::int_bools::settle)?;
     budget.run(mir, ProvenUnwrap.name(), |mir| ProvenUnwrap.run(mir))?;
+    budget.run(mir, PresentOnce.name(), |mir| PresentOnce.run(mir))?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
     budget.run(mir, "IntegerRange", |mir| IntegerRange.run(mir))?;
     Ok(())
