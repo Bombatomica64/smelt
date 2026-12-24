@@ -66,9 +66,6 @@ def floats() -> None:
     print(len(rows), row[::-1], (0.5,) in rows)
 
 
-known = primes(5)
-slices(known)
-reads(known)
 def ordered() -> None:
     paths: list[tuple[int, ...]] = [(2,), (1, 5), (), (1,)]
     print(sorted(paths), sorted(paths, reverse=True), min(paths))
@@ -82,6 +79,9 @@ def ordered() -> None:
     print(pairs, halves)
 
 
+known = primes(5)
+slices(known)
+reads(known)
 compares()
 keys()
 floats()
