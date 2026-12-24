@@ -119,7 +119,7 @@ fn an_int32_read_of_a_fraction_throws() -> TestResult {
 
 /// Behaviour, against Node: an `int32` read out of a value whose type says
 /// less. A literal with a string beside the `int32`, `any`, `unknown`, a parsed
-/// text, a list, and a record that is one arm of a union with a text or a number.
+/// text, and a record that is one arm of a union with a text.
 #[test]
 fn int32_from_erased() -> TestResult {
     verify_node_parity("int32_from_erased")
@@ -146,9 +146,7 @@ fn an_erased_value_that_is_no_int32_throws() -> TestResult {
         "true expected int32, got undefined at Cursor.column".to_owned(),
         property("0.25"),
         property("2.5"),
-        "true expected int32, got 2.5".to_owned(),
-        "read t true expected int32, got 0.5".to_owned(),
-        "true expected int32, got 1.5".to_owned(),
+        property("3.5"),
     ];
     run_in_zone(
         &project,

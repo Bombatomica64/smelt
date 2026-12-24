@@ -2140,32 +2140,6 @@ impl FunctionEmitter<'_> {
         Ok(body)
     }
 
-    /// The test whether the recovery of a union takes `value` rather than
-    /// throwing, for a union with an `int32` arm; every other one takes all.
-    fn union_admits_text(&self, members: &[TypeId]) -> Option<String> {
-        let int32 = Type::FixedInt(smelt_hir::IntWidth::I32);
-        let (whole, others): (Vec<TypeId>, Vec<TypeId>) = members
-            .iter()
-            .partition(|member| self.mir.types.get(**member) == Some(&int32));
-        if whole.is_empty()
-            || others
-                .iter()
-                .any(|ty| matches!(self.mir.types.get(*ty), Some(Type::TypeParam { .. })))
-        {
-            return None;
-        }
-        let mut patterns: Vec<&str> = others
-            .iter()
-            .map(|ty| self.union_member_unknown_pattern(*ty))
-            .collect();
-        patterns.sort_unstable();
-        patterns.dedup();
-        Some(format!(
-            "smelt_int32_of(value).is_some() || matches!(value, {})",
-            patterns.join(" | ")
-        ))
-    }
-
     /// Order the member indexes by how much evidence their recovery guard has.
     ///
     /// Arms whose runtime tag is unique to them keep source order — the tag
@@ -2254,19 +2228,6 @@ impl FunctionEmitter<'_> {
         binder: &str,
     ) -> Option<String> {
         let tag = self.union_member_unknown_pattern(member);
-        // An `int32` arm holds only some numbers. The others belong to an arm
-        // that takes every number, or to a type parameter's, if there is one.
-        if self.mir.types.get(member) == Some(&Type::FixedInt(smelt_hir::IntWidth::I32)) {
-            return members
-                .iter()
-                .enumerate()
-                .any(|(other, ty)| {
-                    other != index
-                        && (self.union_member_unknown_pattern(*ty) == tag
-                            || matches!(self.mir.types.get(*ty), Some(Type::TypeParam { .. })))
-                })
-                .then(|| self.guard_format(format_args!("smelt_int32_of(&{binder}).is_some()")));
-        }
         let siblings = members
             .iter()
             .enumerate()
@@ -4144,11 +4105,6 @@ pub(crate) fn emit_union_definitions(
         output.push_str(
             "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
         );
-        if let Some(test) = emitter.union_admits_text(members) {
-            output.push_str(&format!(
-                "    fn smelt_admits(value: &SmeltUnknown) -> bool {{ {test} }}\n"
-            ));
-        }
         output.push_str("}\n");
         // A union used as a map key needs JavaScript key equality. Both halves
         // route through the erased `SmeltUnknown` view, exactly like the

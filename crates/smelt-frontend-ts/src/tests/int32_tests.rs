@@ -138,6 +138,30 @@ fn every_proven_form_of_buns_table_is_accepted() -> Result<(), String> {
     Ok(())
 }
 
+/// A literal whose int32 is proven is the record it is stored as, inside
+/// another literal too, and not a dictionary read back field by field.
+#[test]
+fn a_proven_literal_is_its_record() -> Result<(), String> {
+    let ctx = accepted(
+        "import type { int32 } from \"bun\";\ninterface Labelled { column: int32; label: string; }\ninterface Line { at: Labelled; end?: int32; }\nconst p: Labelled = { column: 7, label: \"a\" };\nconst l: Line = { at: { column: 1 + 1, label: \"b\" }, end: 9 };\nconsole.log(p.column, l.at.column, l.end);\n",
+    )?;
+    let mut records = Vec::new();
+    for expr in ctx.krate.bodies.iter().flat_map(|body| &body.exprs) {
+        if !matches!(expr.kind, ExprKind::DictLit(_)) {
+            continue;
+        }
+        match ctx.krate.types.get(expr.ty) {
+            Some(Type::Class { name, .. }) => {
+                records.push(ctx.krate.symbols.source(*name).unwrap_or_default());
+            }
+            other => return Err(format!("a literal is a {other:?}")),
+        }
+    }
+    records.sort_unstable();
+    ensure_eq!(records, ["Labelled", "Labelled", "Line"]);
+    Ok(())
+}
+
 #[test]
 fn as_int32_is_bitwise_or_zero() -> Result<(), String> {
     let ctx = accepted(

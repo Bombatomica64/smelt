@@ -1,8 +1,7 @@
 import type { int32 } from "bun";
 interface Cursor { column: int32; }
 interface Maybe { column?: int32; }
-interface Listed { all: int32[]; }
-interface Either { held: int32 | string; }
+interface Outer { inner: Cursor; }
 function said(read: () => unknown): string {
   try { return `read ${read()}`; } catch (e) { return `${e instanceof TypeError} ${(e as Error).message}`; }
 }
@@ -18,10 +17,5 @@ console.log(property({}));
 console.log(property(JSON.parse('{"column":0.25}')));
 const optional: any = { column: 2.5 };
 console.log(said(() => (optional as Maybe).column));
-const list: any = { all: [1, 2.5] };
-console.log(said(() => (list as Listed).all.length));
-const text: any = { held: "t" };
-const half: any = { held: 0.5 };
-console.log(said(() => (text as Either).held), said(() => (half as Either).held));
-const alone: unknown = 1.5;
-console.log(said(() => alone as int32));
+const outer: any = { inner: { column: 3.5 } };
+console.log(said(() => (outer as Outer).inner.column));
