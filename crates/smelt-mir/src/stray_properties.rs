@@ -20,6 +20,10 @@
 //! declares `p` wider than `S` does ([`property_widens`]). A type parameter
 //! counts at each type the program gives it.
 //!
+//! So is one that `S` does not declare and `W` has optional: `{ a: number }` seen
+//! as `{ a: number; b?: string }` may be given a `b`, and another view of the
+//! object may read it at another type.
+//!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
@@ -229,8 +233,25 @@ impl Seen {
         }
     }
 
+    /// The properties an object with the properties `stored` may be given through
+    /// this: those it does not declare and this has optional.
+    fn added<'own>(
+        &'own self,
+        types: &'own TypeInterner,
+        stored: &'own [Property],
+    ) -> impl Iterator<Item = &'own Property> {
+        let declared = match self {
+            Self::Record(_, properties) => properties.as_slice(),
+            Self::Dictionary(_) => &[],
+        };
+        declared.iter().filter(|own| {
+            may_be_missing(types, own.ty) && stored.iter().all(|held| held.symbol != own.symbol)
+        })
+    }
+
     /// Whether an object with the properties `stored` can be seen as this: it has
-    /// every one this declares, at the same type or a narrower one.
+    /// every one this declares, at the same type or a narrower one, but for those
+    /// that may be missing.
     fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
         let mut bound = HashMap::new();
         match self {
@@ -240,7 +261,10 @@ impl Seen {
                         stored
                             .iter()
                             .find(|held| held.symbol == own.symbol)
-                            .is_some_and(|held| fits(types, held.ty, own.ty, &mut bound))
+                            .map_or_else(
+                                || may_be_missing(types, own.ty),
+                                |held| fits(types, held.ty, own.ty, &mut bound),
+                            )
                     })
             }
             Self::Dictionary(value) => {
@@ -251,6 +275,14 @@ impl Seen {
             }
         }
     }
+}
+
+/// Whether a property of type `ty` may be missing from an object.
+fn may_be_missing(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(
+        types.get(ty),
+        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+    )
 }
 
 /// Whether a property stored at `held` can be seen at `wanted`, a type parameter
@@ -414,6 +446,11 @@ impl StrayProperties {
                 .filter(|held| held.is(key))
                 .filter_map(|held| Some((held, view.property(held)?)))
                 .filter(|(held, wide)| leaves_stray(&self.types, held.ty, *wide))
+                .chain(
+                    view.added(&self.types, stored)
+                        .filter(|own| own.is(key))
+                        .map(|own| (own, own.ty)),
+                )
                 .peekable();
             if wider.peek().is_none() || !view.holds(&self.types, stored) {
                 continue;
@@ -488,7 +525,19 @@ impl StrayProperties {
                 })
             });
             let own = matches!(view, Seen::Record(name, _) if name == owner);
-            throws && (own || view.holds(&self.types, stored))
+            // One it does not declare, which another view gave it.
+            let added = || {
+                view.added(&self.types, stored)
+                    .filter(|read| read.is(key))
+                    .any(|read| {
+                        self.stored
+                            .get(&(*owner, read.symbol))
+                            .into_iter()
+                            .flatten()
+                            .any(|kept| !self.admits(read.ty, *kept))
+                    })
+            };
+            (throws || added()) && (own || view.holds(&self.types, stored))
         })
     }
 

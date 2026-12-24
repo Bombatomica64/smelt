@@ -144,15 +144,133 @@ fn a_wider_property_type_plans_a_converting_view() {
     }
 }
 
+/// Rule: a slot with an optional property that the value's type does not declare
+/// is a view of the value, unless an object that holds the property at a type
+/// the slot cannot answer may arrive there: then this one conversion stays a
+/// copy, and the others of the program are views still.
+#[test]
+fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
+    let mut wrong = Vec::new();
+    for (arrival, shared) in [
+        // Only objects built without the property, or with it at a fitting type.
+        ("use({ a: 1 });", true),
+        ("const o: Text = { a: 1, b: 's' }; use(o);", true),
+        (
+            "const o: Both = { a: 1, b: 's' }; const t: Text = o; use(t);",
+            true,
+        ),
+        // One built with it at another type, whichever way it arrives.
+        ("const o: Own = { a: 1, b: 5 }; use(o);", false),
+        (
+            "const o: Own = { a: 1, b: 5 }; const m: Middle = o; use(m);",
+            false,
+        ),
+        (
+            "const all: Own[] = [{ a: 1, b: 5 }]; const bare: Bare[] = all; use(bare[0]!);",
+            false,
+        ),
+        (
+            "const o: Own = { a: 1, b: 5 }; const h: Holder = { it: o }; use(h.it);",
+            false,
+        ),
+        ("const o: Own = { a: 1, b: 5 }; use(hand(o));", false),
+        // Code that sees the object without its type may add the property.
+        ("const o: Bare = { a: 1 }; fill(o); use(o);", false),
+        (
+            "const o: Bare = { a: 1 }; const d: { [key: string]: unknown } = { o }; (d.o as { b: number }).b = 5; use(o);",
+            false,
+        ),
+        // One that comes from there may have had it all along.
+        (
+            "const o: Bare = JSON.parse('{\"a\":1,\"b\":5}'); use(o);",
+            false,
+        ),
+        (
+            "const w: any = { a: 1, b: 5 }; const o: Bare = w; use(o);",
+            false,
+        ),
+        ("const w: unknown = { a: 1, b: 5 }; use(w as Bare);", false),
+        (
+            "const o: Bare = Object.assign({ a: 0 }, { a: 1, b: 5 }); use(o);",
+            false,
+        ),
+        ("const o: Bare = new Held(1); use(o);", false),
+        // Containers and other ways between the two.
+        (
+            "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
+            false,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, unknown>(); m.set('k', o); use(o);",
+            false,
+        ),
+        (
+            "const o: Bare = { a: 1 }; try { throw o; } catch (e) { (e as { b: number }).b = 5; } use(o);",
+            false,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const h: Loose = { it: 1 }; h.it = o; use(o);",
+            false,
+        ),
+        (
+            "const h: Loose = { it: { a: 1, b: 5 } }; use(h.it as Bare);",
+            false,
+        ),
+        // What only passes by an untyped value, or is read, stays shared.
+        (
+            "const o: Bare = { a: 1 }; const all: Bare[] = []; all.push(o); use(all[0]!);",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, Bare>([['k', o]]); use(m.get('k')!);",
+            true,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(JSON.stringify(o), o.a);",
+            true,
+        ),
+        (
+            "const h: Loose = { it: 1 }; const o: Bare = { a: 1 }; use(o); console.log(h.it);",
+            true,
+        ),
+        // Another view may give it at another type.
+        (
+            "const o: Bare = { a: 1 }; const c: Count = o; c.b = 5; use(o);",
+            false,
+        ),
+    ] {
+        let helper = if arrival.contains("hand(") {
+            "function hand<T extends Bare>(value: T): Bare { return value; }"
+        } else if arrival.contains("fill(") {
+            "function fill(value: unknown): void { (value as { b: number }).b = 5; }"
+        } else {
+            ""
+        };
+        let program = format!(
+            "interface Bare {{ a: number }}\ninterface Slot {{ a: number; b?: string }}\n\
+             interface Own {{ a: number; b: number }}\ninterface Text {{ a: number; b: string }}\n\
+             interface Both {{ a: number; b: string; c?: number }}\ninterface Middle {{ a: number }}\n\
+             interface Count {{ a: number; b?: number }}\ninterface Holder {{ it: Bare }}\n\
+             interface Loose {{ it: unknown }}\n\
+             class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
+             {helper}\nfunction run(): void {{ {arrival} }}\n"
+        );
+        let (pairs, _) = planned_views(&program);
+        if pairs.contains(&"Bare -> Slot".to_owned()) != shared {
+            wrong.push(format!("shared should be {shared}: {arrival} {pairs:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Not a view, so the field-wise conversion is kept: the slot declares a
-/// property at a type the stored one does not widen to, an optional property
-/// the value lacks, or either side is a class or a generic shape. None of
-/// these lifts the records.
+/// property at a type the stored one does not widen to, or either side is a
+/// class or a generic shape. None of these lifts the records.
 #[test]
 fn a_pair_that_does_not_share_plans_no_view() {
     for (slot, call) in [
         ("type Slot = { x: string }", "take(a)"),
-        ("type Slot = { x: number; note?: string }", "take(a)"),
         ("class Slot { x: number = 0; }", "take(a)"),
         ("type Slot<T = number> = { x: T }", "take(a)"),
     ] {
