@@ -1,0 +1,24 @@
+name: Scratch base binary
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-base.yml' ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: e045888f7d9c368b898d44bbc8adab0045e4f3f1
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo build --bin smelt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-base
+          path: target/debug/smelt
