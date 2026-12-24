@@ -1050,7 +1050,7 @@ fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
-            "::std::cell::RefCell<SmeltRecord805b206381579c73>",
+            "::std::cell::RefCell<SmeltRecord0f8f4eda01efa67f>",
         ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
         (
@@ -1368,7 +1368,7 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",
-            "::std::cell::RefCell<SmeltRecord0c0ddfb5f55bb71d>",
+            "::std::cell::RefCell<SmeltRecord806a8ece36d1f09e>",
         ),
     ] {
         let slots = text

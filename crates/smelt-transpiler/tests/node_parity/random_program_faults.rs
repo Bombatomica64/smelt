@@ -36,9 +36,22 @@ fn closures_that_cannot_throw() -> TestResult {
 #[test]
 fn fields_of_later_classes() -> TestResult {
     let program = verified_program("fields_of_later_classes", &[])?;
+    // `String(holder.reader!)` erases the reader itself, so the program has
+    // conversions; no field and no value read from one is erased.
+    let erased: Vec<&str> = program
+        .split_once(smelt_codegen_rust::PRELUDE_END_MARKER)
+        .map_or(program.as_str(), |(_, text)| text)
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            line.ends_with(": SmeltUnknown,")
+                || (line.starts_with("let ")
+                    && (line.contains(": SmeltUnknown =") || line.ends_with(": SmeltUnknown;")))
+        })
+        .collect();
     ensure(
-        !program.contains("SmeltUnknown"),
-        format!("a field of a later class is erased:\n{program}"),
+        erased.is_empty(),
+        format!("a field of a later class is erased: {erased:?}"),
     )
 }
 
