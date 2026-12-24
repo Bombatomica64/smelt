@@ -311,8 +311,11 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .map(|module| (module.source.file, module.source.path.clone()))
         .collect();
     let languages = index_source_languages(krate);
-    let volatile =
-        volatile_locals::VolatileLocals::of(krate, |span| context::language_of(&languages, span));
+    let volatile = volatile_locals::VolatileLocals::of(
+        krate,
+        |span| context::language_of(&languages, span),
+        mir.objects_convert_themselves,
+    );
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),

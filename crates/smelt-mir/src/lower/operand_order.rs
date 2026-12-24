@@ -23,9 +23,17 @@ pub(super) fn expr_at(body: &Body, id: ExprId) -> Option<&Expr> {
 pub(super) type OperandGroups = Vec<Vec<ExprId>>;
 
 /// The operands of every expression and assignment of `body`, each in the order
-/// they are evaluated. `language` names the language of the file a span is in.
-pub(super) fn operand_groups(body: &Body, language: impl Fn(Span) -> Language) -> OperandGroups {
-    let of_expressions = body.exprs.iter().map(|expr| expr.kind.child_exprs());
+/// they are evaluated. `language` names the language of the file a span is in,
+/// and `converting` is [`crate::Mir::objects_convert_themselves`].
+pub(super) fn operand_groups(
+    body: &Body,
+    language: impl Fn(Span) -> Language,
+    converting: bool,
+) -> OperandGroups {
+    let of_expressions = body
+        .exprs
+        .iter()
+        .map(|expr| expression_operands(body, &expr.kind, converting));
     let of_assignments = body.stmts.iter().filter_map(|stmt| {
         let (Stmt::Assign { target, value }
         | Stmt::WhileUpdate {
@@ -50,6 +58,30 @@ pub(super) fn operand_groups(body: &Body, language: impl Fn(Span) -> Language) -
         .chain(of_assignments)
         .filter(|operands| operands.len() > 1)
         .collect()
+}
+
+/// The operands of the expression `kind`. A binary operator evaluates both of
+/// its operands before it converts an object among them to a primitive, so the
+/// conversions, which may call a method of the program, follow the values.
+fn expression_operands(body: &Body, kind: &ExprKind, converting: bool) -> Vec<ExprId> {
+    let mut operands = kind.child_exprs();
+    if !matches!(kind, ExprKind::BinOp { .. }) {
+        return operands;
+    }
+    let mut conversions = Vec::new();
+    for operand in &mut operands {
+        if let Some(ExprKind::PrimitiveCast { op, operand: value }) =
+            expr_at(body, *operand).map(|found| &found.kind)
+            && op.converts_objects()
+        {
+            conversions.push(*operand);
+            *operand = *value;
+        }
+    }
+    if converting {
+        operands.append(&mut conversions);
+    }
+    operands
 }
 
 /// Whether `target = value` stores what it computed from the target itself

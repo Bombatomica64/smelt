@@ -67,6 +67,9 @@ order
 P(1)right2end right,toString,valueOf,end
 P(1)middle[object Object] toString,middle
 1dynamic dynamic,valueOf
+3 t1 103 1|10 21 -58|false 4 104 104,t2,204
+254 265 206 2t33
+70|t4 undefined|undefined a|a undefined|undefined 79 NaN
 dispatch
 base override lowest square override override 4
 <base> <override> <lowest> [square]4

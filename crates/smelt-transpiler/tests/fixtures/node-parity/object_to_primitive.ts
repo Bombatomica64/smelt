@@ -133,6 +133,28 @@ console.log(`${new Point(1)}${step("middle")}${new Money(2)}`, log.join());
 log.length = 0;
 console.log((new Money(1) as any) + (step("dynamic") as any), log.join());
 
+// A conversion that writes: a read ahead of it keeps its value, one after it
+// sees the write, and both operands are read before either converts.
+let turns = 0;
+class Turn {
+  seen = 0;
+  mark = 0;
+  valueOf(): number { turns += 1; this.seen += 1; return this.seen * 10; }
+  toString(): string { turns += 100; this.mark += 1; return `t${this.mark}`; }
+}
+function writes(turn: Turn, any: any): string {
+  const ahead = turn.seen + any;
+  const after = any + turn.seen;
+  const minus = turn.seen - any * turn.seen;
+  return `${turns} ${any} ${turns} ${turn.mark}|${ahead} ${after} ${minus}|${any < turn.seen} ${turn.seen}`;
+}
+const turn = new Turn();
+console.log(writes(turn, turn), turns, [turns, String(turn as unknown), turns].join());
+console.log(turns + (turn as any), (turn as any) + turns, turns, turn.mark + `${turn as unknown}` + turn.mark);
+function textOf<T>(items: T[], at: number): string { const item = items[at]; return "" + item + `|${item}`; }
+function lessOne<T>(items: T[], at: number): number { const item = items[at] as any; return item - 1; }
+console.log(textOf([turn], 0), textOf([turn], 1), textOf(["a"], 0), textOf<string>([], 0), lessOne([turn], 0), lessOne<number>([], 0));
+
 // A base-typed value converts through the class it really is.
 class Base {
   toString(): string { return "base"; }
