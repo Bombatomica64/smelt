@@ -9,11 +9,12 @@
 //~ says it with a type: `kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(value)`,
 //~ as a `HashMap<K, V, S>` is told its hasher. It has no value, so it costs
 //~ nothing when the program runs.
-pub trait SmeltAbsence<T>: 'static {
+pub trait SmeltAbsence<T>: Clone + ::std::fmt::Debug + Default + PartialEq + 'static {
     fn erase(value: T) -> SmeltUnknown;
 }
 
 //~ The Rust type's own reading: a `None` in it is `undefined`.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SmeltOwnAbsence;
 
 impl<T: IntoSmeltUnknown + SmeltFromUnknown> SmeltAbsence<T> for SmeltOwnAbsence {
@@ -21,6 +22,7 @@ impl<T: IntoSmeltUnknown + SmeltFromUnknown> SmeltAbsence<T> for SmeltOwnAbsence
 }
 
 //~ `None` is `null`; `A` reads what is there.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SmeltNullAbsence<A>(::std::marker::PhantomData<A>);
 
 impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltNullAbsence<A> {
@@ -29,6 +31,7 @@ impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltNullAbsence<A> {
 
 //~ `None` is `undefined`; `A` reads what is there (the `null` of a
 //~ `T | null | undefined`).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SmeltUndefinedAbsence<A>(::std::marker::PhantomData<A>);
 
 impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltUndefinedAbsence<A> {

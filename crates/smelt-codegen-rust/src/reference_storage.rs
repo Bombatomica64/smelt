@@ -18,6 +18,7 @@ use crate::classes::{
 use crate::derive_impls::{
     derive_generics_text, emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
 };
+use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::rust::CodeWriter;
@@ -246,10 +247,12 @@ pub(crate) fn emit_reference_record_storage(
         type_param_names
             .iter()
             .map(|param| {
-                mir.symbols
+                let ident = mir
+                    .symbols
                     .get(*param)
                     .map(|param_name| crate::names::type_param(param_name).into_string())
-                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))
+                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))?;
+                listed_param(mir, context, *declared_name, *param, ident)
             })
             .collect::<Result<Vec<_>, _>>()?,
     );

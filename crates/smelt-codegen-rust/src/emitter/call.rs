@@ -925,7 +925,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn static_call(&self, call: StaticCall<'_>) -> Result<RenderedCall, EmitError> {
         let StaticCall { function, args, .. } = call;
         if let HirOrigin::ClassConstructor { class, .. } = function.origin {
-            let class_name = self.type_rust_name(class)?;
+            let class_name = self.constructed_class_path(class, call.dest)?;
             let arguments = self.call_arguments(call)?;
             let mut rendered_args = self.render_call_arguments(&arguments, function, args, None)?;
             for param in function.params.iter().skip(args.len()) {

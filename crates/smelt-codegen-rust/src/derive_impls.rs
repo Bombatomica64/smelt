@@ -14,6 +14,7 @@ use smelt_mir::Mir;
 use crate::classes::{
     NominalStorage, effective_class_fields, effective_interface_fields, type_holds_function,
 };
+use crate::emitter::record_absence::bounded_param;
 use crate::emitter::{EmitContext, FunctionEmitter};
 use crate::rust::{CodeWriter, RustType};
 use crate::type_substitution::TypeSubstitution;
@@ -340,7 +341,7 @@ pub(crate) fn derive_generics_text(type_param_idents: &[String], bound: &str) ->
     }
     let params = type_param_idents
         .iter()
-        .map(|ident| format!("{ident}: {bound}"))
+        .map(|listed| bounded_param(listed, bound))
         .collect::<Vec<_>>()
         .join(", ");
     format!("<{params}>")

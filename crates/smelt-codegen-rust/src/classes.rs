@@ -13,6 +13,7 @@ use smelt_mir::{
     Terminator,
 };
 
+use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
 use crate::{EmitError, emitter::EmitContext, generic_bindings};
 
 /// The trait bounds every generated type parameter carries in a program with
@@ -79,10 +80,7 @@ pub(crate) fn class_type_params_text(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<String, EmitError> {
-    let params = type_param_idents(mir, &class.type_params, "class")?
-        .into_iter()
-        .map(|(_, ident)| ident)
-        .collect();
+    let params = listed_params(mir, context, class.name, &class.type_params, "class")?;
     Ok(carried_generics_text(context, class.name, params))
 }
 
@@ -106,6 +104,21 @@ pub(crate) fn type_param_idents(
                     EmitError::new(format!("{owner_kind} type parameter has unknown symbol"))
                 })
         })
+        .collect()
+}
+
+/// The declared type parameters of `owner` as its struct lists them: each
+/// identifier, with the policy of its absent values when it has one.
+fn listed_params(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Symbol,
+    type_params: &[smelt_hir::TypeParamDef],
+    owner_kind: &str,
+) -> Result<Vec<String>, EmitError> {
+    type_param_idents(mir, type_params, owner_kind)?
+        .into_iter()
+        .map(|(name, ident)| listed_param(mir, context, owner, name, ident))
         .collect()
 }
 
@@ -135,10 +148,13 @@ pub(crate) fn interface_type_params_text(
     context: &EmitContext,
     interface: &MirInterface,
 ) -> Result<String, EmitError> {
-    let params = type_param_idents(mir, &interface.type_params, "interface")?
-        .into_iter()
-        .map(|(_, ident)| ident)
-        .collect();
+    let params = listed_params(
+        mir,
+        context,
+        interface.name,
+        &interface.type_params,
+        "interface",
+    )?;
     Ok(carried_generics_text(context, interface.name, params))
 }
 
@@ -154,7 +170,7 @@ pub(crate) fn interface_impl_generics_text(
             // The same field-driven key bound a class carries
             // (`class_type_param_used_as_map_key`): an object-shaped record with
             // a `Record<P, V>` field stores a `SmeltJsMap<P, V>`.
-            let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
+            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
             if interface
                 .fields
                 .iter()
@@ -162,9 +178,10 @@ pub(crate) fn interface_impl_generics_text(
             {
                 bound.push_str(" + SmeltJsKeyEq");
             }
-            bound
+            let listed = listed_param(mir, context, interface.name, name, ident)?;
+            Ok(bounded_param(&listed, &bound))
         })
-        .collect();
+        .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, interface.name, params))
 }
 
@@ -238,13 +255,14 @@ pub(crate) fn class_impl_generics_text(
     let params = type_param_idents(mir, &class.type_params, "class")?
         .into_iter()
         .map(|(name, ident)| {
-            let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
+            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
             if class_type_param_used_as_map_key(mir, class, name) {
                 bound.push_str(" + SmeltJsKeyEq");
             }
-            bound
+            let listed = listed_param(mir, context, class.name, name, ident)?;
+            Ok(bounded_param(&listed, &bound))
         })
-        .collect();
+        .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, class.name, params))
 }
 
@@ -1305,13 +1323,16 @@ pub(crate) fn static_methods_impl_args(
     }
     let carried = context
         .type_param_elision()
-        .retain_carried(class.name, class.type_params.iter().collect::<Vec<_>>())
-        .len();
-    if carried == 0 {
+        .retain_carried(class.name, class.type_params.iter().collect::<Vec<_>>());
+    if carried.is_empty() {
         return None;
     }
     let placeholder = if needs_unknown { "SmeltUnknown" } else { "()" };
-    Some(format!("<{}>", vec![placeholder; carried].join(", ")))
+    let args: Vec<String> = carried
+        .into_iter()
+        .map(|param| listed_placeholder(context, class.name, param.name, placeholder))
+        .collect();
+    Some(format!("<{}>", args.join(", ")))
 }
 
 /// Whether the static methods of `class` are emitted outside its generic

@@ -481,22 +481,23 @@ pub(crate) fn ancestor_args_text(
     scoped: &HashSet<Symbol>,
 ) -> Result<String, crate::EmitError> {
     let substitution = crate::classes::inherited_type_substitution(mir, class, ancestor.name);
-    let mut rendered = Vec::new();
-    for param in &ancestor.type_params {
-        let Some(ty) = substitution.get(&param.name) else {
-            return Err(crate::EmitError::new(
+    let given = ancestor
+        .type_params
+        .iter()
+        .map(|param| substitution.get(&param.name).copied())
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            crate::EmitError::new(
                 "a polymorphic ancestor's type parameter has no argument in a subclass",
-            ));
-        };
-        rendered.push(
-            crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
-                mir,
-                context,
-                *ty,
-                &crate::type_substitution::TypeSubstitution::lexical(scoped),
-            )?,
-        );
-    }
+            )
+        })?;
+    let rendered = crate::emitter::record_absence::listed_args(
+        mir,
+        context,
+        ancestor.name,
+        &given,
+        &crate::type_substitution::TypeSubstitution::lexical(scoped),
+    )?;
     let args = context
         .type_param_elision()
         .retain_carried(ancestor.name, rendered);
@@ -885,10 +886,12 @@ pub(crate) fn subclass_origins(
         .type_params
         .iter()
         .map(|param| {
-            mir.symbols
+            let name = mir
+                .symbols
                 .get(param.name)
                 .map(|name| crate::names::type_param(name).into_string())
-                .ok_or_else(|| crate::EmitError::new("class type parameter has unknown symbol"))
+                .ok_or_else(|| crate::EmitError::new("class type parameter has unknown symbol"))?;
+            crate::emitter::record_absence::listed_param(mir, context, class.name, param.name, name)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let generic = !class.type_params.is_empty();

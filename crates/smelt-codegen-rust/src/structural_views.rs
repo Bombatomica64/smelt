@@ -1181,10 +1181,13 @@ pub(crate) fn instance_args_text(
         crate::EmitError::new("a record is converted to a view target it is no instance of")
     })?;
     let scope: HashSet<Symbol> = record_type_params(mir, source).into_iter().collect();
-    let rendered = args
-        .into_iter()
-        .map(|ty| scoped_type_text(mir, context, ty, &scope))
-        .collect::<Result<Vec<_>, _>>()?;
+    let rendered = crate::emitter::record_absence::listed_args(
+        mir,
+        context,
+        target,
+        &args,
+        &crate::type_substitution::TypeSubstitution::lexical(&scope),
+    )?;
     let carried = context
         .type_param_elision()
         .retain_carried(target, rendered);

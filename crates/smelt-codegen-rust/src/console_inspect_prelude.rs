@@ -117,6 +117,9 @@ pub(crate) struct InspectGenerics {
     pub impl_generics: String,
     /// The parameters' Rust names, in order.
     pub params: Vec<String>,
+    /// Each parameter as the type lists it, with what follows it there
+    /// (`crate::emitter::record_absence::listed_param`).
+    pub listed: Vec<String>,
 }
 
 /// The method a generic type draws itself with, given one inspector per type
@@ -142,8 +145,9 @@ fn inspect_impl_text(
     let InspectGenerics {
         impl_generics,
         params,
+        listed,
     } = generic;
-    let args = params.join(", ");
+    let args = listed.join(", ");
     let bounds = params
         .iter()
         .map(|param| format!("{param}: {INSPECT_TRAIT}"))
@@ -225,7 +229,7 @@ impl InspectedInstance {
         for InspectedSubclass { rust_name, params } in &self.subclasses {
             let names = params
                 .iter()
-                .filter_map(|index| generics?.params.get(*index).map(String::as_str))
+                .filter_map(|index| generics?.listed.get(*index).map(String::as_str))
                 .collect::<Vec<_>>()
                 .join(", ");
             let (args, draw) = if params.is_empty() {
@@ -297,7 +301,7 @@ pub(crate) fn struct_impl_text(
         }
         if let Some(own) = &found.other_cells {
             let params = generics.map_or_else(String::new, |spelled| {
-                format!("<{}>", spelled.params.join(", "))
+                format!("<{}>", spelled.listed.join(", "))
             });
             text.push_str(&format!(
                 "        if smelt_view_any.downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
@@ -595,6 +599,7 @@ mod tests {
             Some(&InspectGenerics {
                 impl_generics: "<T: Clone>".to_owned(),
                 params: vec!["T".to_owned()],
+                listed: vec!["T".to_owned()],
             }),
         );
         assert_eq!(

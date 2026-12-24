@@ -921,10 +921,7 @@ impl FunctionEmitter<'_> {
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {
                     Some(class) if self.context.is_polymorphic_class(*name) => {
-                        let arg_texts = args
-                            .iter()
-                            .map(|arg| Ok(self.rendered_type(*arg)?.as_str().to_owned()))
-                            .collect::<Result<Vec<_>, EmitError>>()?;
+                        let arg_texts = self.listed_args_here(*name, args)?;
                         let mut origins = crate::class_polymorphism::subclass_origins_at(
                             self.mir,
                             self.context,

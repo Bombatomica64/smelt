@@ -213,10 +213,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { args, .. }) = self.mir.types.get(target) else {
             return Ok(None);
         };
-        let target_args = args
-            .iter()
-            .map(|arg| Ok(self.rendered_type(*arg)?.as_str().to_owned()))
-            .collect::<Result<Vec<_>, EmitError>>()?;
+        let target_args = self.listed_args_here(to, args)?;
         let constructor = self.handle_constructor_path(target)?;
         let mut arms = Vec::new();
         for concrete in concrete_classes(self.mir, polymorphic, to) {
@@ -404,6 +401,9 @@ impl FunctionEmitter<'_> {
                     .get(*param)
                     .map(|name| crate::names::type_param(name).into_string())
                     .ok_or_else(|| EmitError::new("class type parameter has unknown symbol"))
+                    .and_then(|ident| {
+                        record_absence::listed_param(self.mir, self.context, owner, *param, ident)
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let own_throws = self.call_is_throwing(self.function);
