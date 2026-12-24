@@ -692,6 +692,15 @@ pub enum StringSliceKind {
     Substr,
 }
 
+/// What one number of a [`crate::ExprKind::StringFromCodes`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextCodeKind {
+    /// One UTF-16 code unit, taken modulo 2^16 (`String.fromCharCode`).
+    CodeUnit,
+    /// One code point (`String.fromCodePoint`).
+    CodePoint,
+}
+
 /// A directly lowered string padding operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringPadOp {
@@ -1928,6 +1937,21 @@ pub enum ListCallbackOp {
     ForEach,
     /// Transform each item into a list and flatten one level.
     FlatMap,
+}
+
+/// Which elements a walk over a list reaches when the code it calls changes
+/// that list.
+///
+/// Both read an element when its turn comes; they differ in where they stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListWalk {
+    /// A JavaScript array method (`xs.map(f)`): the length is read once, at the
+    /// start, so an element added meanwhile is not visited.
+    Method,
+    /// An iterator (`Array.from(xs, f)`, Python's `map`, `filter` and
+    /// comprehensions): it goes on while there is an element at the next
+    /// index, so an element added meanwhile is visited.
+    Iterator,
 }
 
 /// A directly lowered list projection operation.
