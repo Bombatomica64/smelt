@@ -131,6 +131,16 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
         out.push_str(&format!("impl {} for {type_name} {{\n", planned.trait_name));
         for (member, how) in planned.members.iter().zip(&implementor.members) {
             let body = member_body(member, how, reference, view_getters.as_ref())?;
+            let body = match (how, &member.kind) {
+                (
+                    MemberImpl::Method {
+                        answers_own_class: true,
+                        ..
+                    },
+                    BoundMemberKind::Method { ret, throws, .. },
+                ) => at_the_bound(mir, context, implementor.name, *ret, (&body, *throws))?,
+                _ => body,
+            };
             out.push_str(&format!(
                 "    {} {{ {body} }}\n",
                 member_signature(mir, context, member)?
@@ -139,6 +149,36 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
         out.push_str("}\n");
     }
     Ok(out)
+}
+
+/// `body`, a call of an inherited method that answers its receiver, at the type
+/// `ret` the bound declares: the call answers the implementor `class`, which is
+/// the same instance held as the base. The flag of `body` is whether the call
+/// returns a `Result`.
+fn at_the_bound(
+    mir: &Mir,
+    context: &EmitContext,
+    class: Symbol,
+    ret: TypeId,
+    body: (&str, bool),
+) -> Result<String, EmitError> {
+    let (text, throws) = body;
+    let (Some(own), Some(host)) = (
+        crate::classes::class_self_type(mir, class),
+        mir.functions.first(),
+    ) else {
+        return Ok(text.to_owned());
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, std::collections::HashSet::new())?;
+    let answered = RustExpr::path("smelt_answered");
+    let held = emitter.rendered_at_type(&answered, own, ret, &emitter.render_scope())?;
+    let held = held.delimited();
+    Ok(if throws {
+        format!("({text}).map(|smelt_answered| {held})")
+    } else {
+        format!("let smelt_answered = {text}; {held}")
+    })
 }
 
 /// The body of one member in one implementor's `impl`.

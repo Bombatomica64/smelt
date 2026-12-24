@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
 mod early_reads;
 mod erasure;
@@ -48,6 +49,7 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod this_types;
 mod tuple_rest;
 mod ty;
 mod type_args;
@@ -783,6 +785,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -1415,6 +1418,10 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// What `this` names in a type annotation, inside a class ([`this_types`]).
+    this_type: Option<this_types::ThisType>,
+    /// Whether a `this` annotation has been lowered since this was last cleared.
+    this_type_read: bool,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the

@@ -68,7 +68,7 @@ impl FunctionEmitter<'_> {
             Place::Local(_) => {}
         }
 
-        let dest_ty = self.place_ty(place)?;
+        let dest_ty = self.written_place_ty(place)?;
         // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
         // leaves it.
         if let Rvalue::Binary {

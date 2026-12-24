@@ -61,6 +61,10 @@ pub(crate) struct AbsencePolicies {
     /// The type parameters given a `null` by some call that no body of their
     /// function was found to observe. Erasing one is a defect of this analysis.
     unobserved: HashSet<(FuncId, Symbol)>,
+    /// The type parameters that some call gives a type whose value can be
+    /// `null` or `undefined` itself: a `Some(value)` of an `Option<T>` can then
+    /// hold an absent value.
+    absent: HashSet<(FuncId, Symbol)>,
 }
 
 /// A type parameter of a function.
@@ -73,6 +77,8 @@ struct Uses {
     observed: HashSet<Param>,
     /// The parameters some call gives a type with a `null` of its own.
     given_null: HashSet<Param>,
+    /// The parameters some call gives a type that can be absent.
+    given_absent: HashSet<Param>,
     /// `(caller's, callee's)`: a call gives the callee's a type that mentions
     /// the caller's.
     handed: Vec<(Param, Param)>,
@@ -156,6 +162,7 @@ impl AbsencePolicies {
             .collect();
         let nullable = reached(uses.given_null, &given);
         let observed = reached(uses.observed, &asked);
+        let absent = reached(uses.given_absent, &given);
         let mut carried: HashMap<FuncId, Vec<Symbol>> = HashMap::new();
         for function in &mir.functions {
             let lifted = FunctionEmitter::new(mir, context, function)?
@@ -177,12 +184,21 @@ impl AbsencePolicies {
             carried,
             defined: BTreeSet::new(),
             unobserved: nullable.difference(&observed).copied().collect(),
+            absent,
         })
     }
 
     /// Whether the program has any.
     pub(super) fn is_empty(&self) -> bool {
         self.carried.is_empty()
+    }
+
+    /// The type parameters of `function` whose value can be absent itself.
+    fn absent_in(&self, function: FuncId) -> impl Iterator<Item = Symbol> {
+        self.absent
+            .iter()
+            .filter(move |(owner, _)| *owner == function)
+            .map(|(_, name)| *name)
     }
 
     /// The type parameters of `function` that carry one.
@@ -260,6 +276,33 @@ impl FunctionEmitter<'_> {
             .iter()
             .copied()
             .collect()
+    }
+
+    /// The type parameters in scope here that some call gives a type whose
+    /// value can be absent itself.
+    pub(super) fn absent_params(&self) -> HashSet<Symbol> {
+        if let emit_role::EmitRole::Closure(scope) = &self.role {
+            return scope.absent_params.clone();
+        }
+        self.context.absences.absent_in(self.function.id).collect()
+    }
+
+    /// Whether a value of `ty` is a type parameter's that can be absent itself.
+    pub(super) fn may_hold_absent(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::TypeParam { name }) if self.absent_params().contains(name)
+        ) && self.is_lifted_type_param(ty)
+    }
+
+    /// Whether a value of `ty` can be `null` or `undefined`.
+    pub(super) fn can_be_absent(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) | None => true,
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.can_be_absent(*arm)),
+            Some(&Type::Mapped(base)) => self.can_be_absent(base),
+            Some(_) => false,
+        }
     }
 
     /// Whether `ty` mentions a type parameter that carries a policy here.
@@ -586,6 +629,7 @@ impl FunctionEmitter<'_> {
         let Uses {
             observed,
             given_null,
+            given_absent,
             handed,
         } = uses;
         let own: Vec<Symbol> = self
@@ -616,11 +660,17 @@ impl FunctionEmitter<'_> {
                     if self.own_reading_differs(ty, 0) {
                         given_null.insert(target);
                     }
+                    if self.can_be_absent(ty) {
+                        given_absent.insert(target);
+                    }
                     handed.extend(
                         mentions(ty)
                             .into_iter()
                             .map(|given| ((owner, given), target)),
                     );
+                } else {
+                    // The call passes erased values.
+                    given_absent.insert((call.function.id, *name));
                 }
             }
             for (index, arg) in call.args.iter().enumerate() {

@@ -105,11 +105,14 @@ impl ModuleBuilder<'_> {
                 None => self.argument(argument, body)?,
             });
         }
-        Ok(Some(body.push_expr(Expr {
+        let called = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
             span,
-        })))
+        });
+        let own_ty = Self::expr_ty(body, this);
+        let member = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(called, own_ty, member, body)))
     }
 
     /// The member `name` of the nearest ancestor of the class `own` that
@@ -238,14 +241,17 @@ impl ModuleBuilder<'_> {
             ty: self.item_expr_type(getter, span)?,
             span,
         });
-        Ok(Some(body.push_expr(Expr {
+        let own_ty = Self::expr_ty(body, this);
+        let read = body.push_expr(Expr {
             kind: ExprKind::Call {
                 callee,
                 args: vec![this],
             },
             ty,
             span,
-        })))
+        });
+        let member = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(read, own_ty, member, body)))
     }
 
     /// The base class `object` names when it is `super` in a static member:
@@ -331,6 +337,8 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span,
         });
+        let call = self.super_at_this_type(call, this_ty, function.name, &mut inner);
+        let return_ty = Self::expr_ty(&inner, call);
         inner.push_stmt(Stmt::Return(Some(call)));
         let inner = self.ctx.krate.push_body(inner);
         let rest = function.rest.map(|index| index.saturating_sub(1));
@@ -361,7 +369,7 @@ impl ModuleBuilder<'_> {
                 }],
                 body: inner,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: ClosureThis::Forwarded,
                 span,

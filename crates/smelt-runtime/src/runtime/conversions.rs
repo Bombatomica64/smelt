@@ -26,11 +26,20 @@ pub trait IntoSmeltUnknown {
     //~ list of functions converts back too, and functions have no such erasure.
     #[allow(dead_code)]
     fn smelt_element_erasure(_slot: &mut dyn ::std::any::Any) where Self: Sized + 'static {}
+// @smelt:if nullish_test
+    //~ Whether this value is `null` or `undefined`, as `??` asks: the value of
+    //~ a type parameter, whose type argument decides it. No value of most types
+    //~ is, so nothing is read to say so; the types that hold an absent value
+    //~ override it: `Option`, `()`, `JsNull`, `SmeltUnknown`, `SmeltPyValue`, and
+    //~ a generated union with such an arm. The two storage forms of a record
+    //~ field, `SmeltPresence` and `SmeltAccessor`, do not: neither is ever a
+    //~ type argument.
+    fn smelt_is_nullish(&self) -> bool { false }
+// @smelt:end
 // @smelt:if nested_absence
-    //~ Whether this value is `undefined`, the `None` of an `Option` around it.
-    fn smelt_is_undefined(&self) -> bool where Self: Clone + Sized {
-        matches!(self.clone().into_smelt_unknown(), SmeltUnknown::Undefined)
-    }
+    //~ Whether this value is `undefined`, the `None` of an `Option` around it,
+    //~ on the same terms.
+    fn smelt_is_undefined(&self) -> bool { false }
 // @smelt:end
 // @smelt:if json_typed
     //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
@@ -56,12 +65,18 @@ pub trait IntoSmeltUnknown {
 //~ rather than an owned value. Erasing a borrowed value clones it, which the
 //~ erasure would have done anyway when it built the `SmeltArray`; the saving
 //~ is on the ARGUMENT, which does not deep-copy the list per element.
-impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } }
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
 
 impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
+// @smelt:end
+// @smelt:if nested_absence
+    fn smelt_is_undefined(&self) -> bool { matches!(self, Self::Undefined) }
+// @smelt:end
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn smelt_integer_key(&self) -> Option<i32> {
@@ -179,6 +194,12 @@ impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Undefined
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { true }
+// @smelt:end
+// @smelt:if nested_absence
+    fn smelt_is_undefined(&self) -> bool { true }
+// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, _out: &mut String) -> Result<bool, &'static str> {
         Ok(false)
@@ -468,6 +489,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
+// @smelt:end
 // @smelt:if optional_members
     //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
     //~ `undefined`, the inner one `null`, and a `Set` holds both. Both erase to

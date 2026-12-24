@@ -1,6 +1,7 @@
 pub mod Answer
 pub mod Bound
 pub mod Calls
+pub mod Captures
 pub mod Cases
 pub mod Closure
 pub mod Complete

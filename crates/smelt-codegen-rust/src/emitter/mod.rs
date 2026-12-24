@@ -111,6 +111,7 @@ mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
 pub(crate) mod bound_dispatch;
+mod bound_functions;
 mod call;
 pub(crate) mod call_attribution;
 mod call_decision;
@@ -177,6 +178,7 @@ mod host_module;
 mod http_server;
 mod in_bounds;
 pub(crate) mod inherited_render;
+mod instance_absence;
 mod instance_of;
 mod json_decode;
 mod list;
@@ -744,8 +746,8 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let owned_callback_params = compute_owned_callback_params(mir, &demand)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
         crate::stray_storage::trace(mir, &structural_views, &strays);
@@ -1453,9 +1455,26 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 /// if it is forwarded to another function parameter that itself needs
 /// ownership. The latter is a fixpoint because helper functions often pass
 /// callbacks through multiple layers before one layer returns or stores them.
-fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
+fn compute_owned_callback_params(
+    mir: &Mir,
+    demand: &RuntimeDemand,
+) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
+    let bound_targets_are_read =
+        demand.has(Need::FunctionLengths) || demand.has(Need::FunctionNames);
     for function in &mir.functions {
+        // A bound function reads its length and name off its target, which only
+        // an owned handle carries.
+        let bound_targets = if bound_targets_are_read {
+            bound_functions::bound_target_locals(mir, function)
+        } else {
+            HashSet::new()
+        };
+        let identified = if demand.has(Need::FunctionIdentity) {
+            captures_of_identified_closures(mir, function)
+        } else {
+            HashSet::new()
+        };
         for param in &function.params {
             let local = function
                 .locals
@@ -1470,7 +1489,9 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
             if function.is_generator
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_function_length(function, *param)
+                || callback_param_reads_own_property(function, *param)
+                || bound_targets.contains(param)
+                || identified.contains(param)
             {
                 owned.insert((function.id, *param));
             }
@@ -1580,7 +1601,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
         .any(|operand| operand.reads_local(local))
 }
 
-/// Whether the callback parameter `local` has its `length` read.
+/// Whether the callback parameter `local` has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1597,7 +1618,7 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) -> bool {
+fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
     function
         .blocks
         .iter()
@@ -1605,10 +1626,60 @@ fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) 
         .any(|statement| {
             matches!(
                 statement,
-                Statement::Assign { value: Rvalue::Len { operand }, .. }
-                    if operand.reads_local(local)
+                Statement::Assign {
+                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    ..
+                } if operand.reads_local(local)
             )
         })
+}
+
+/// The locals captured by the closures of a `function` that needs its closures'
+/// identity: it reads the length or name of a function value it holds
+/// (`f = wide ? broad : narrow; f.name`), or stores one under another signature,
+/// whose adapter links the two.
+///
+/// An identity is kept for a `'static` allocation only, so such a closure owns
+/// the callbacks it captures.
+fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet<LocalId> {
+    let function_type = |operand: &Operand| {
+        crate::place_types::operand_ty(mir, &function.locals, operand)
+            .filter(|ty| matches!(mir.types.get(*ty), Some(Type::Function(_))))
+    };
+    let needs_identity = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            let Statement::Assign { dest, value } = statement else {
+                return false;
+            };
+            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+                function_type(operand).is_some()
+            } else if let Rvalue::Use(operand) = value {
+                function_type(operand).is_some_and(|held| {
+                    crate::place_types::operand_ty(
+                        mir,
+                        &function.locals,
+                        &Operand::Copy(Place::Local(*dest)),
+                    )
+                    .is_some_and(|stored| {
+                        stored != held && matches!(mir.types.get(stored), Some(Type::Function(_)))
+                    })
+                })
+            } else {
+                false
+            }
+        });
+    if !needs_identity {
+        return HashSet::new();
+    }
+    closure_definitions(function)
+        .values()
+        .filter_map(|id| mir.closures.get(usize::try_from(id.0).ok()?))
+        .flat_map(|closure| &closure.captures)
+        .map(|capture| capture.source_local)
+        .collect()
 }
 
 /// Returns whether a callback parameter escapes inside its own function body.

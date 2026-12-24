@@ -577,6 +577,16 @@ pub struct HirCtx {
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
     pub class_constructor_params: HashMap<smelt_hir::Symbol, Vec<TypeId>>,
+    /// The class each class names in its `extends` clause, and the type arguments
+    /// it gives it, recorded with its members before any class lowers.
+    pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// What a method's `this is T` or `asserts this is T` proves of its receiver:
+    /// `T`, by class, method and whether it asserts.
+    pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
+    /// The members each class itself declares, by class and member name: the
+    /// type with `this` as a type parameter, `None` for a member that does not
+    /// mention `this` (see `lowering/this_types.rs`).
+    pub this_members: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), Option<TypeId>>,
     /// The interface synthesized for a mapped utility over record `X` (see
     /// `ty/annotations/derived_records.rs`), keyed by `X`'s type and the
     /// derived property list. Crate-wide so every module spelling the same
@@ -897,6 +907,9 @@ impl HirCtx {
             class_type_params: HashMap::new(),
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
+            class_bases: HashMap::new(),
+            receiver_predicates: HashMap::new(),
+            this_members: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),

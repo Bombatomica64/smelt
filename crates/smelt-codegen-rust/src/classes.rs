@@ -747,6 +747,19 @@ pub(crate) fn substituted_inherited_member(
     Some(copy)
 }
 
+/// Whether the method of `function` that `class` inherits answers `class`
+/// itself: the copy in `class`'s `impl` of a method that answers its receiver.
+pub(crate) fn inherited_copy_answers_its_class(
+    mir: &Mir,
+    function: &MirFunction,
+    class: Symbol,
+) -> bool {
+    matches!(
+        function.origin,
+        smelt_mir::HirOrigin::ClassMethod { class: declaring, .. } if declaring != class
+    ) && returns_the_receiver_at_its_own_class(mir, function)
+}
+
 /// Whether a method uses its receiver (local 0) as a value: it returns, stores
 /// or passes it (`registry.push(this)`), and does more than read its fields and
 /// call its methods.
