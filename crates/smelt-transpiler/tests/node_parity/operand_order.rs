@@ -149,7 +149,7 @@ fn getter_order() -> TestResult {
 #[test]
 fn union_getters() -> TestResult {
     let program = verified_program("union_getters", &[])?;
-    for name in ["mixed", "both", "inherited", "three_arms"] {
+    for name in ["mixed", "both", "inherited", "three_arms", "chained_both"] {
         let text = generated_fn(&program, name)?;
         ensure(
             text.contains(".__smelt_get_v()") && !text.contains("SmeltUnknown"),

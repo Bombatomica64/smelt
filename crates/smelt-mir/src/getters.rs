@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 use crate::{Body, HirOrigin, Mir, Operand, Place};
 
@@ -29,7 +29,9 @@ use crate::{Body, HirOrigin, Mir, Operand, Place};
 pub(crate) struct Getters {
     /// Each class with the name of a getter an instance of it or of a subclass
     /// has, and each interface with the name of a member a getter can answer. A
-    /// host class is here only when a class of the program extends it.
+    /// host class is here only when a class of the program extends it. A type
+    /// parameter has the pairs of the types its bound names; two of one name
+    /// share theirs.
     members: HashSet<(Symbol, Symbol)>,
 }
 
@@ -185,7 +187,15 @@ impl Getters {
                 classes.entry(class).or_default().has_methods([method]);
             }
         }
-        Self::of(&classes, &interfaces, &krate.accessor_fields)
+        let mut params = Vec::new();
+        for item in &krate.items {
+            if let smelt_hir::Item::Class(class) = item {
+                params.extend(&class.type_params);
+            } else if let smelt_hir::Item::Function(function) = item {
+                params.extend(&function.type_params);
+            }
+        }
+        Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
     }
 
     /// Those of `mir`.
@@ -224,7 +234,13 @@ impl Getters {
                 (interface.name, wanted.collect())
             })
             .collect();
-        Self::of(&classes, &interfaces, &mir.accessor_fields)
+        let of_classes = mir.classes.iter().flat_map(|class| &class.type_params);
+        let of_functions = mir
+            .functions
+            .iter()
+            .flat_map(|function| &function.type_params);
+        let params: Vec<_> = of_classes.chain(of_functions).collect();
+        Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
     }
 
     /// Those `classes` declare or inherit, those of the `interfaces` such a class
@@ -264,6 +280,21 @@ impl Getters {
         Self { members }
     }
 
+    /// With the type parameters `params`, each read as the types of its bound.
+    fn bounded(mut self, types: &TypeInterner, params: &[&TypeParamDef]) -> Self {
+        let edges: Vec<(Symbol, Symbol)> = params
+            .iter()
+            .filter_map(|param| Some((param.name, param.constraint?)))
+            .flat_map(|(name, bound)| {
+                named_arms(types, bound)
+                    .into_iter()
+                    .map(move |arm| (arm, name))
+            })
+            .collect();
+        self.members = along(self.members, &edges);
+        self
+    }
+
     /// Whether a read of `member` of a value of type `receiver` can run a getter;
     /// `None` is a member whose name is computed.
     pub(crate) fn read_may_run(
@@ -273,7 +304,9 @@ impl Getters {
         member: Option<Symbol>,
     ) -> bool {
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
-        if let Some(Type::Class { name: owner, .. }) = types.get(present) {
+        if let Some(Type::Class { name: owner, .. } | Type::TypeParam { name: owner }) =
+            types.get(present)
+        {
             return member.is_some_and(|name| self.members.contains(&(*owner, name)));
         }
         if let Some(Type::Union(members)) = types.get(present) {
@@ -306,6 +339,22 @@ impl Getters {
         body.local_decl(base)
             .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
     }
+}
+
+/// The classes, interfaces and type parameters `ty` is a union of, its absences
+/// left out.
+fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
+    let mut names = Vec::new();
+    let mut ahead = vec![ty];
+    while let Some(next) = ahead.pop() {
+        let present = types.get(smelt_hir::type_normalize::peel_optional(types, next).0);
+        if let Some(Type::Union(arms)) = present {
+            ahead.extend(arms);
+        } else if let Some(Type::Class { name, .. } | Type::TypeParam { name }) = present {
+            names.push(*name);
+        }
+    }
+    names
 }
 
 /// The class named `name` with what it inherits; its own members win.

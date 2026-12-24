@@ -1361,10 +1361,23 @@ impl ModuleBuilder<'_> {
                 fitting.push(fit);
             }
         }
-        match fitting.as_slice() {
-            [single] => Some(*single),
+        // A literal is no instance of a class whose members it has too: beside
+        // `A`, `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`.
+        let records: Vec<_> = fitting
+            .iter()
+            .copied()
+            .filter(|fit| !self.is_program_class(*fit))
+            .collect();
+        match (records.as_slice(), fitting.as_slice()) {
+            ([single], _) | ([], [single]) => Some(*single),
             _ => None,
         }
+    }
+
+    /// Whether `ty` is a class the program declares.
+    fn is_program_class(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+            if self.class_by_symbol(*name).is_some())
     }
 
     /// Whether arm `member` declares every key the object literal writes.
