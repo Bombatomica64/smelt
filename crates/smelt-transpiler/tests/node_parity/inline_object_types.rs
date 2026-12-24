@@ -291,3 +291,18 @@ fn erased_record_identity() -> TestResult {
         "a record compared behind `unknown` is a shared handle",
     )
 }
+
+/// Behaviour, against Node: a named record, or a class instance, passed where
+/// the object type is written in place is the same object there: optional,
+/// `null`, a nested field, a generic bound, a callback.
+///
+/// Type preservation, on the same source: the parameter is a struct.
+#[test]
+fn named_records_at_written_types() -> TestResult {
+    let program = verified_program("named_records_at_written_types", &[])?;
+    let read = generated_fn(&program, "f")?;
+    ensure(
+        !read.contains("SmeltRecord<") && !read.contains("SmeltUnknown"),
+        format!("the parameter is not a struct:\n{read}"),
+    )
+}
