@@ -55,7 +55,6 @@ fn host_default_parameters() -> TestResult {
         ("c", "Option<SmeltRequest>"),
         ("d", "Option<SmeltResponse>"),
         ("f", "Option<SmeltTypedArray>"),
-        ("arrow", "Option<SmeltHeaders>"),
     ] {
         let text = generated_fn(&program, name)?;
         ensure(
@@ -65,7 +64,13 @@ fn host_default_parameters() -> TestResult {
             format!("`{name}` does not take `{parameter}`:\n{text}"),
         )?;
     }
-    Ok(())
+    // Only the module's own body calls `arrow`, which is a closure there.
+    ensure(
+        program.contains(
+            "let arrow: ::std::rc::Rc<dyn Fn(Option<SmeltHeaders>, Option<SmeltResponse>) -> JsString>",
+        ),
+        "`arrow` does not take its host classes".to_owned(),
+    )
 }
 
 /// Behaviour, against Node: each prints and throws what Node does. One module per
