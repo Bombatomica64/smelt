@@ -1018,14 +1018,15 @@ impl ModuleBuilder<'_> {
             }
             return Ok(optional);
         };
+        // As in `conditional_expression`: `cursor ?? { x: 1.5 }`.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(ty, *hint));
         let right_hint = match &logical.right {
             Expression::LogicalExpression(right_logical)
                 if right_logical.operator == LogicalOperator::Coalesce =>
             {
                 type_hint
             }
-            // As in `conditional_expression`: `cursor ?? { x: 1.5 }`.
-            _ if type_hint.is_some_and(|hint| self.int32_narrower_than(ty, hint)) => type_hint,
+            _ if number_view.is_some() => number_view,
             _ => Some(ty),
         };
         let mut fallback =
@@ -1037,7 +1038,9 @@ impl ModuleBuilder<'_> {
                 }
             };
         let fallback_ty = Self::expr_ty(body, fallback);
-        let ty = if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
+        let ty = if let Some(view) = number_view {
+            view
+        } else if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
             ty
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown) {
             // This is a genuine dynamic boundary: the successful left operand

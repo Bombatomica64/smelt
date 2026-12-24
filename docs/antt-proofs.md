@@ -232,6 +232,12 @@ In `Int32` (the same day). "Cases" is how many shared cases fail as well.
 | `&&` that narrows when false; `\|\|` when true | `refine_sound`, both | 1; 1 |
 | `!` ignored | `refine_sound` | 2 |
 | `t ? u : v` read as `&&` when `v` is no constant | `refine_sound` | 3 |
+| `Math.max` with the smaller of the high ends | `larger_sound` | 3 |
+| `Math.min` with the larger of the low ends | `smaller_sound` | 2 |
+| a counter that goes up and keeps its high end; one that goes down and keeps its low end | `counter_sound`, both | 2; 2 |
+| a counter whose directions are swapped | `counter_sound` | 2 |
+| a counter read as an `int32` before the test | `sides_sound`, `known_sound` | 1 |
+| narrowing that starts from the ends of `int32` | none: the theorem then speaks of `int32` locals only | 3 |
 
 And in the Rust of `Int32Prover`, where only the shared cases and the frontend's tests can see it:
 

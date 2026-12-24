@@ -988,8 +988,8 @@ impl ModuleBuilder<'_> {
         outcome
     }
 
-    /// Whether a value written for `wanted` may hold a `number` where `narrower`
-    /// has an int32, so that `narrower` must not give the value its type.
+    /// Whether the record `wanted` says `number` where the record `narrower` has
+    /// an int32, so that `narrower` must not type a value written for `wanted`.
     pub(in crate::lowering) fn int32_narrower_than(
         &self,
         narrower: TypeId,
@@ -1000,7 +1000,7 @@ impl ModuleBuilder<'_> {
             && types.all().contains(&Type::FixedInt(IntWidth::I32))
             && Records::of(&self.ctx.krate)
                 .agree(types, wanted, narrower, Extent::Seen)
-                .is_err()
+                .is_err_and(|differs| differs.value.is_some())
     }
 
     /// Every body's declared result type and display name.

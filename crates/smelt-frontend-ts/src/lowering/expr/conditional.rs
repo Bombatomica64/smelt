@@ -117,8 +117,6 @@ impl ModuleBuilder<'_> {
             peel(&conditional.alternate, Wrappers::Parens),
             Expression::ArrayExpression(array) if !array.elements.is_empty()
         );
-        // Nor does an int32 record about a literal written for a `number` one:
-        // `const l: { x: number } = c ? cursor : { x: 1.5 }`.
         // A primitive consequent says nothing about the alternate either, and
         // hinting it would convert a different primitive arm to it
         // (`c ? s : Number(s)` turned the number into a string).
@@ -126,6 +124,10 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(then_ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         );
+        // `const l: { x: number } = c ? cursor : { x: 1.5 }`: an int32 record
+        // must not type the other arm. The whole is what was asked for, and
+        // both arms are seen as that.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx
             .krate
@@ -135,7 +137,7 @@ impl ModuleBuilder<'_> {
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
-            || type_hint.is_some_and(|hint| self.int32_narrower_than(then_ty, hint))
+            || number_view.is_some()
         {
             type_hint
         } else if self.match_array_absences(then_ty).is_some() {
@@ -152,14 +154,17 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
-        let ty = self.ternary_branch_type(
-            body,
-            then_expr,
-            else_expr,
-            type_hint,
-            conditional.span.start,
-            conditional.span.end,
-        )?;
+        let ty = match number_view {
+            Some(view) => view,
+            None => self.ternary_branch_type(
+                body,
+                then_expr,
+                else_expr,
+                type_hint,
+                conditional.span.start,
+                conditional.span.end,
+            )?,
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
