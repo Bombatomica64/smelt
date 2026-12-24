@@ -242,18 +242,6 @@ impl ModuleBuilder<'_> {
         let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
-        let within = match self.ctx.krate.types.get(narrowed) {
-            _ if narrowed == present => false,
-            Some(Type::Union(kept)) => {
-                kept.len() < arms.len() && kept.iter().all(|arm| arms.contains(arm))
-            }
-            Some(_) => arms.contains(&narrowed),
-            None => false,
-        };
-        if !within {
-            return read;
-        }
-=======
         // An absence can be an arm of the union as well, and leaving it out alone
         // is no narrowing there either.
         let present_arms = |ty| {
