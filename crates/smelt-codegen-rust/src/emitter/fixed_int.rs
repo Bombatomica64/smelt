@@ -110,22 +110,27 @@ impl FunctionEmitter<'_> {
         if !is_int32(lhs)? && !is_int32(rhs)? {
             return Ok(None);
         }
-        let method = match op {
-            smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor => None,
-            smelt_hir::BinOp::Shl | smelt_hir::BinOp::Shr
-                if matches!(rhs, Operand::Const(Constant::Int(0..=31))) =>
-            {
-                None
-            }
-            smelt_hir::BinOp::Shl => Some("wrapping_shl"),
-            smelt_hir::BinOp::Shr => Some("wrapping_shr"),
-            smelt_hir::BinOp::IMul => Some("wrapping_mul"),
-            _ => return Ok(None),
+        let is_plain = matches!(
+            op,
+            smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor
+        ) || (matches!(op, smelt_hir::BinOp::Shl | smelt_hir::BinOp::Shr)
+            && matches!(rhs, Operand::Const(Constant::Int(0..=31))));
+        let method = if is_plain {
+            None
+        } else if op == smelt_hir::BinOp::Shl {
+            Some("wrapping_shl")
+        } else if op == smelt_hir::BinOp::Shr {
+            Some("wrapping_shr")
+        } else if op == smelt_hir::BinOp::IMul {
+            Some("wrapping_mul")
+        } else {
+            return Ok(None);
         };
         // A method needs a receiver whose type is known.
-        let receiver = match lhs {
-            Operand::Const(Constant::Int(value)) => RustExpr::cast(format!("{value}_i32")),
-            _ => self.operand_expr(lhs)?,
+        let receiver = if let Operand::Const(Constant::Int(value)) = lhs {
+            RustExpr::cast(format!("{value}_i32"))
+        } else {
+            self.operand_expr(lhs)?
         };
         let argument = self.operand_expr(rhs)?;
         Ok(Some(match method {
