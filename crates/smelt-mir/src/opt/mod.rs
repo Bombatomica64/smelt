@@ -9,7 +9,9 @@ use crate::{LocalId, Mir, MirFunction, Operand, Place, ReadMut, Rvalue, Statemen
 use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
+mod append_in_place;
 mod captured_operands;
+mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
@@ -29,7 +31,9 @@ pub mod shared_locals;
 mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
+pub use append_in_place::AppendInPlace;
 pub use captured_operands::CapturedOperands;
+pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
@@ -133,6 +137,7 @@ impl Pass for CopyPropagation {
 /// The passes [`optimize`] re-runs until a whole round changes nothing.
 fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     vec![
+        Box::<DecidedBranch>::default(),
         Box::<CopyPropagation>::default(),
         Box::<MoveOnLastUse>::default(),
         Box::<LetTempElision>::default(),
@@ -152,7 +157,10 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
-/// [`IntegerRange`] and [`CapturedOperands`] once.
+/// [`AppendInPlace`], [`IntegerRange`] and [`CapturedOperands`] once each.
+///
+/// [`AppendInPlace`] reads the settled shape of a text append, and splits a
+/// store in two where the fixpoint passes only remove statements.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -191,6 +199,10 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
         check_after(mir, PresentOnce.name())?;
     }
     run_fixpoint(mir, &fixpoint_passes())?;
+    if AppendInPlace.run(mir) {
+        after_pass(mir);
+        check_after(mir, AppendInPlace.name())?;
+    }
     IntegerRange.run(mir);
     after_pass(mir);
     check_after(mir, "IntegerRange")?;
