@@ -13,3 +13,4 @@ acb 3
 0 2 -1
 1,2 1
 ||b|b
+[ 'a', 'a', undefined, index: 0, input: 'aaba', groups: undefined ] { m: [ 'b', index: 2, input: 'aaba', groups: undefined ] } [ null ]

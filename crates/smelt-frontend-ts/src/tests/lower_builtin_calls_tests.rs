@@ -412,6 +412,8 @@ const replaced = word.replace("hello", "hi");
     Ok(())
 }
 
+/// The operation is the method called; the `g` flag is the pattern's, which
+/// decides at run time.
 #[test]
 fn lowers_global_regex_replace_literal() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -428,7 +430,7 @@ const replaced = value.replace(/\d/g, "x");
     ensure!(body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::RegexReplace {
-            op: StringReplaceOp::All,
+            op: StringReplaceOp::First,
             ..
         }
     )));
@@ -453,7 +455,7 @@ const replaced = "1".replace(/\d/g, function (match) {
     ensure!(body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::RegexReplaceCallback {
-            op: StringReplaceOp::All,
+            op: StringReplaceOp::First,
             ..
         }
     )));

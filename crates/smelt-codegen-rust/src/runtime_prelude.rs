@@ -238,6 +238,12 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
     flag_for(context.demand(), ProgramFacts::of(context), name)
 }
 
+/// Whether the program has a `RegExp` that may be erased: the erased object is
+/// then a view of the regex it was made from.
+fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::RegexpValues) && demand.has(Need::Unknown)
+}
+
 /// Answers a flag named by a runtime marker from a closed `demand` and the
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
@@ -248,7 +254,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
-                || (demand.has(Need::DepRegress) && demand.has(Need::Unknown))
+                || has_regexp_origins(demand)
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
@@ -260,6 +266,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 || demand.has(Need::CryptoDigest)
                 || demand.has(Need::CryptoKey),
         ),
+        "regexp_origins" => Some(has_regexp_origins(demand)),
         // `[[Construct]]` and the `instanceof` walk share one callable lookup.
         "callable_of" => Some(
             demand.has(Need::Construct)

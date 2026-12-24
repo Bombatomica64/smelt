@@ -19,3 +19,6 @@ const from2 = /a/g;
 from2.lastIndex = 1;
 console.log([..."aaa".matchAll(from2)].map((m) => m.index).join(), from2.lastIndex);
 console.log("aabab".split(/a/y).join("|"));
+
+// The match itself, printed inside other values.
+console.log("aaba".match(/(a)(z)?/y), { m: "aaba".match(/b/) }, ["aaba".match(/z/)]);

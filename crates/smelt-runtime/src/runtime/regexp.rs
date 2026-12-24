@@ -375,28 +375,29 @@ impl SmeltRegExp {
 impl IntoSmeltUnknown for SmeltRegExp {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let last_index = *self.last_index.borrow() as f64;
-        let origin = self.clone();
+        /*@if regexp_origins*/let origin = self.clone();/*@end*/
         SmeltUnknown::Object(SmeltObject::with_id(self.id, Vec::from([
         ("source".to_owned(), SmeltUnknown::String(JsString::from(&*self.source))),
         ("flags".to_owned(), SmeltUnknown::String(JsString::from(&*self.flags))),
         ("lastIndex".to_owned(), SmeltUnknown::Number(last_index)),
         ("__smelt_regexp".to_owned(), SmeltUnknown::Bool(true)),
-        ])).smelt_with_origin(origin))
+        ]))/*@if regexp_origins*/.smelt_with_origin(origin)/*@end*/)
     }
 }
 
 /// Recover a concrete RegExp from an erased value.
 //~
 //~ The exact inverse of the adapter above: the regex the object was made
-//~ from, or for a marker record without one, a regex with its `source`, `flags` and `lastIndex`; a bare string is the `new
-//~ RegExp(str)` spelling and yields a flagless pattern. Anything else
-//~ answers the empty pattern, matching `new RegExp(undefined)`.
+//~ from, or for a marker record without one, a regex with its `source`,
+//~ `flags` and `lastIndex`; a bare string is the `new RegExp(str)` spelling
+//~ and yields a flagless pattern. Anything else answers the empty pattern,
+//~ matching `new RegExp(undefined)`.
 impl SmeltFromUnknown for SmeltRegExp {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value {
             SmeltUnknown::String(source) => Self::new(source.to_string(), String::new()),
             SmeltUnknown::Object(map) => {
-                if let Some(origin) = map.smelt_origin::<Self>() { return origin; }
+                /*@if regexp_origins*/if let Some(origin) = map.smelt_origin::<Self>() { return origin; }/*@end*/
                 let source = match map.get("source") { Some(SmeltUnknown::String(source)) => source.to_string(), _ => String::new() };
                 let flags = match map.get("flags") { Some(SmeltUnknown::String(flags)) => flags.to_string(), _ => String::new() };
                 let regexp = Self::new(source, flags);
