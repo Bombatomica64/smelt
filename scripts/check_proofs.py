@@ -42,6 +42,7 @@ BUILD_PROFILE = {
 
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+CALL_ANSWERS = ("writes", "keeps")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
@@ -163,11 +164,55 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def positions(entry):
+    """How many lists the functions of a case take: every call names all of them."""
+    named = [entry["ask"]] if entry["ask"] != "closure" else []
+    for body in entry["functions"]:
+        for step in body:
+            if step != "closure":
+                (kind, value), = step.items()
+                named += [value] if kind == "write" else value[1]
+    return max(named, default=0) + 1
+
+
+def call_step(step, functions, lists):
+    """One step of a body. Position 0 is "runs a closure", and every call passes it on."""
+    if step == "closure":
+        return "write 0"
+    (kind, value), = step.items()
+    if kind == "write":
+        return f"write {value + 1}"
+    if kind != "call":
+        raise CaseError(f"unknown step `{kind}`")
+    callee, passed = value
+    if callee not in range(functions) or len(passed) != lists:
+        raise CaseError(f"{value} names no function, or not {lists} lists")
+    return f"call {callee} [ {', '.join(str(place) for place in [0, *(at + 1 for at in passed)])} ]"
+
+
+def render_calls(case):
+    """The AnTT type of one case of calls.json, which asks about function 0."""
+    only_keys(case, ("name", "functions", "ask", "answer"))
+    if case["answer"] not in CALL_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    functions, lists = len(case["functions"]), positions(case)
+    bodies = []
+    for body in case["functions"]:
+        steps = [call_step(step, functions, lists) for step in body]
+        bodies.append(f"[ {', '.join(steps)} ]" if steps else "[]")
+    asked = 0 if case["ask"] == "closure" else case["ask"] + 1
+    # Each round but the last adds one of the answers, so this many always suffice.
+    rounds = functions * (lists + 1) + 1
+    return f"may_write {rounds} [ {', '.join(bodies)} ] 0 {asked} ≡ {case['answer']}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Calls use call, keeps, may_write, write, writes
+use smelt.Calls
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
@@ -179,15 +224,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Interval.runs
 """
 
 
-def render(zones, intervals):
+def render(zones, intervals, calls):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval),
+                               ("calls", calls, render_calls)):
         if not cases:
             raise CaseError(f"no {prefix} cases")
         for case in cases:
@@ -253,7 +299,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(load_cases("zones"), load_cases("intervals"))
+    cases = render(load_cases("zones"), load_cases("intervals"), load_cases("calls"))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)

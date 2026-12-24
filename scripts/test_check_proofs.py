@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_proofs
 
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
+CALLS = {"name": "a", "functions": [[{"call": [1, [1, 0]]}, "closure"], [{"write": 0}]], "ask": 1, "answer": "writes"}
 
 
 def zone(**changes):
@@ -28,7 +29,8 @@ class Render(unittest.TestCase):
     """The shared cases as AnTT text."""
 
     def test_the_committed_cases_render(self):
-        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"))
+        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"),
+                            check_proofs.load_cases("calls"))
 
     def test_a_case_keeps_its_facts_steps_and_answer(self):
         case = zone(then=[{"assign": ["i", "i", 1]}, {"forget": "j"}, {"guard": [["i", 2], ">=", 5, False]}])
@@ -48,15 +50,29 @@ class Render(unittest.TestCase):
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL])
+                check_proofs.render(zones(zone(**change)), [INTERVAL], [CALLS])
+
+    def test_a_call_passes_position_0_on(self):
+        self.assertEqual(
+            check_proofs.render_calls(CALLS),
+            "may_write 7 [ [ call 1 [ 0, 2, 1 ], write 0 ], [ write 1 ] ] 0 2 ≡ writes")
+        self.assertIn("] 0 0 ≡", check_proofs.render_calls({**CALLS, "ask": "closure"}))
+
+    def test_a_calls_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"functions": [[{"call": [2, [1, 0]]}]]},
+                       {"functions": [[{"call": [0, [1]]}]]}, {"functions": [[{"wait": 1}]]}, {"lists": 2}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [{**CALLS, **change}])
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL])
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], [CALLS])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL])
+            check_proofs.render([zone()], [INTERVAL], [CALLS])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [])
+            check_proofs.render(zones(), [], [CALLS])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [])
 
 
 class Verdict(unittest.TestCase):

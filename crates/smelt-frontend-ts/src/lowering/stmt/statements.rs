@@ -457,6 +457,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())
@@ -474,6 +475,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())

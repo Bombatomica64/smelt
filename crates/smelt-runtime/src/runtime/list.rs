@@ -95,6 +95,11 @@ impl<T> SmeltList<T> {
     fn len(&self) -> usize { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
     //~ Whether the array holds no elements.
     fn is_empty(&self) -> bool { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().is_empty() }
+    // @smelt:if list_walks
+    //~ Store the elements a JavaScript sort took out and ordered: they go back
+    //~ to the first positions, and what the comparator appended stays after them.
+    fn store_sorted(&self, mut sorted: Vec<T>) { let mut values = self.borrow_mut(); if values.len() > sorted.len() { sorted.extend(values.drain(sorted.len()..)); } *values = sorted; }
+    // @smelt:end
     //~ Replace every element in place, so aliases observe the new contents.
     fn replace_all(&self, values: Vec<T>) { /*@if linked_lists*/smelt_list_sync(&self.values, true);/*@end*/*self.values.borrow_mut() = values; }
 }
@@ -130,6 +135,19 @@ impl<T: Clone> SmeltList<T> {
     //~ Append one element (JS `arr.push(v)`), keeping a linked
     //~ view in step by that one element (`smelt_list_sync`).
     fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    // @smelt:end
+    // @smelt:if list_walks
+    //~ Each index below the length the walk starts with and the element there
+    //~ when its turn comes, `None` once it was removed. Nothing is borrowed
+    //~ between two steps, so a callback run for one may write the list.
+    fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ { (0..self.len()).map(|index| (index, self.get_index(index))) }
+    //~ `visit_slots` without the removed elements: what a JavaScript array method
+    //~ (`xs.filter(f)`) calls its callback for.
+    fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ { self.visit_slots().filter_map(|(index, slot)| slot.map(|item| (index, item))) }
+    //~ The elements as an iterator over the list reads them (`Array.from(xs, f)`,
+    //~ Python's `map`): it ends at the first index with no element, so it reaches
+    //~ one added meanwhile.
+    fn iterate_entries(&self) -> impl Iterator<Item = (usize, T)> + '_ { (0..).map_while(|index| self.get_index(index).map(|item| (index, item))) }
     // @smelt:end
     //~ Iterate a snapshot of the elements, so the buffer is not borrowed across the loop body.
     fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() }
