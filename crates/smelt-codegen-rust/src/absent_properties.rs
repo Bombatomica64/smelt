@@ -38,7 +38,7 @@ use crate::structural_views::view_source_fields;
 
 /// The properties of `mir` that may be left holding a value though their type is
 /// only an absence, by record.
-pub fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
+pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     let mut declared = absent_properties(mir);
     if declared.is_empty() {
         return declared;
