@@ -798,6 +798,37 @@ fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
     if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
     text.repeat(times as usize)
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -896,12 +927,12 @@ fn main() {
     _smelt_tmp_12 = (triple)(JsString::from("x"), 1.0, true);
     let _smelt_tmp_13: Box_ = Box_::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.put(JsString::from("ab"), 2.0);
-    let _ = { println!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14)); };
     __smelt_spread = values;
     _smelt_tmp_16 = (handler)(JsString::from("h"), 4.0);
     _smelt_tmp_17 = (forward)(JsString::from("f"), 1.0);
     let _smelt_tmp_18: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
-    let _ = { println!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18)); };
     let _smelt_tmp_20: Ctx = Ctx::new();
     ctx = _smelt_tmp_20;
     _smelt_tmp_21 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
@@ -910,7 +941,7 @@ fn main() {
     _smelt_tmp_24 = (_smelt_tmp_23)(JsString::from("b"), Some(301.0), None);
     _smelt_tmp_25 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
     _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
-    let _ = { println!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26)); };
     return;
 }
 

@@ -2857,8 +2857,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5061,6 +5063,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -5069,19 +5102,19 @@ fn main() {
     let _smelt_tmp_7: Option<f64>;
     let _smelt_tmp_9: Option<f64>;
     let _smelt_tmp_2: Option<JsString> = label_of(Some(JsString::from("ada")));
-    let _ = { println!("{}", match &_smelt_tmp_2 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_2 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_4: Option<JsString> = label_of(None::<JsString>);
-    let _ = { println!("{}", match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     scores = SmeltJsMap::from([(JsString::from("a"), 1.0)]);
     _smelt_tmp_7 = scores.get(&JsString::from("a"));
-    let _ = { println!("{}", match &_smelt_tmp_7 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_7 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_9 = scores.get(&JsString::from("z"));
-    let _ = { println!("{}", match &_smelt_tmp_9 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_9 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     explicit = Some(JsString::from("set"));
-    let _ = { println!("{}", match &explicit.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &explicit.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_12: Option<JsString> = label_of(Some(JsString::from("ada")));
     let _smelt_tmp_13: Option<JsString> = label_of(None::<JsString>);
-    let _ = { println!("{} {} {}", match &_smelt_tmp_12 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", match &_smelt_tmp_12 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return;
 }
 

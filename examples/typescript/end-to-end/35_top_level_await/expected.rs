@@ -2856,8 +2856,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4352,7 +4354,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -5199,6 +5203,79 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -5213,15 +5290,15 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_14: ();
     let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("ada"))));
     first = _smelt_tmp_2.await?;
-    let _ = { println!("{}", first); };
+    let _ = { smelt_console_log(format_args!("{}", first)); };
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     let _smelt_tmp_6 = SmeltFuture::from_future_primed(Box::pin(sum(_smelt_tmp_5)));
     total = _smelt_tmp_6.await?;
-    let _ = { println!("{}", smelt_console_number(total)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(total))); };
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("grace"))));
     _smelt_tmp_10 = _smelt_tmp_9.await?;
     _smelt_tmp_11 = _smelt_tmp_10.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_11)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
     let _smelt_tmp_13: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_14 = _smelt_tmp_13.await?;
     return Ok(());

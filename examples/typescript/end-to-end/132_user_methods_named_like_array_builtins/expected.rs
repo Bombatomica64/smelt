@@ -815,6 +815,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -904,24 +935,24 @@ fn main() {
     _smelt_tmp_2
     });
     let _smelt_tmp_6: f64 = b.reduce(&*_smelt_tmp_5, 0.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1;
     _smelt_tmp_2
     });
     let _smelt_tmp_9: f64 = b.reduce_right(&*_smelt_tmp_8, 5.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
     let _smelt_tmp_11: JsString = b.map(JsString::from("m"));
     let _smelt_tmp_12: Vec<f64> = Into::<Vec<_>>::into(b.filter(1.0));
     _smelt_tmp_13 = _smelt_tmp_12.len() as f64;
     let _smelt_tmp_14: JsString = b.find(JsString::from("get"));
     let _smelt_tmp_15: JsString = b.some(true);
-    let _ = { println!("{} {} {} {}", _smelt_tmp_11, smelt_console_number(_smelt_tmp_13), _smelt_tmp_14, _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_11, smelt_console_number(_smelt_tmp_13), _smelt_tmp_14, _smelt_tmp_15)); };
     let _smelt_tmp_17: f64 = b.every();
     let _smelt_tmp_18: JsString = b.for_each(JsString::from("p"));
     let _smelt_tmp_19: f64 = b.find_index(2.0);
     let _smelt_tmp_20: f64 = b.total();
-    let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_17), _smelt_tmp_18, smelt_console_number(_smelt_tmp_19), smelt_console_number(_smelt_tmp_20)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_17), _smelt_tmp_18, smelt_console_number(_smelt_tmp_19), smelt_console_number(_smelt_tmp_20))); };
     _smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0]; smelt_list_items }));
     let _smelt_tmp_23: Bag = Bag::new(_smelt_tmp_22);
     _smelt_tmp_24 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64| {
@@ -929,7 +960,7 @@ fn main() {
     _smelt_tmp_2
     });
     let _smelt_tmp_25: f64 = _smelt_tmp_23.reduce(&*_smelt_tmp_24, 1.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_25)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_25))); };
     SMELT_GLOBAL_S_0.with(|_| ());
     _smelt_tmp_28 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_29: f64 = _smelt_tmp_28.push(JsString::from("a"), JsString::from("b"));
@@ -941,7 +972,7 @@ fn main() {
     let _smelt_tmp_35: JsString = _smelt_tmp_34.index_of(JsString::from("i"));
     _smelt_tmp_36 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_37: JsString = _smelt_tmp_36.includes(JsString::from("c"));
-    let _ = { println!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_29), _smelt_tmp_31, _smelt_tmp_33, _smelt_tmp_35, _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_29), _smelt_tmp_31, _smelt_tmp_33, _smelt_tmp_35, _smelt_tmp_37)); };
     _smelt_tmp_39 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_40: JsString = _smelt_tmp_39.at(3.0);
     _smelt_tmp_41 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
@@ -956,7 +987,7 @@ fn main() {
     let _smelt_tmp_50: JsString = _smelt_tmp_49.sort(8.0);
     _smelt_tmp_51 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_52: JsString = _smelt_tmp_51.entries(9.0);
-    let _ = { println!("{} {} {} {} {} {} {}", _smelt_tmp_40, _smelt_tmp_42, _smelt_tmp_44, _smelt_tmp_46, _smelt_tmp_48, _smelt_tmp_50, _smelt_tmp_52); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {} {}", _smelt_tmp_40, _smelt_tmp_42, _smelt_tmp_44, _smelt_tmp_46, _smelt_tmp_48, _smelt_tmp_50, _smelt_tmp_52)); };
     let _smelt_tmp_54: Holder = Holder::new();
     h = _smelt_tmp_54;
     _smelt_tmp_55 = h.stack.clone();
@@ -967,11 +998,11 @@ fn main() {
     let _smelt_tmp_60: JsString = _smelt_tmp_59.pop(22.0);
     let _smelt_tmp_61: Stack = make();
     let _smelt_tmp_62: JsString = _smelt_tmp_61.at(23.0);
-    let _ = { println!("{} {} {} {}", _smelt_tmp_56, _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_56, _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62)); };
     let _smelt_tmp_64: JsString = via_global();
     _smelt_tmp_65 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_66 = JsString::join(_smelt_tmp_65.0.borrow().items.clone().borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{} {}", _smelt_tmp_64, _smelt_tmp_66); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_64, _smelt_tmp_66)); };
     arr = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     _smelt_tmp_70 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1;
@@ -986,7 +1017,7 @@ fn main() {
     _smelt_tmp_1
     }); let smelt_array = arr; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_73 = JsString::join(_smelt_tmp_72.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_70), _smelt_tmp_73); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_70), _smelt_tmp_73)); };
     return;
 }
 

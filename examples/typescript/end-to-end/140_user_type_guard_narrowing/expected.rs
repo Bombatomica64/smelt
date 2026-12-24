@@ -2782,8 +2782,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -4983,6 +4985,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5176,39 +5209,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plain_request: Req = Req { kind: JsString::from("req"), url: JsString::from("/home") };
     let raw_request: RawReq = RawReq { kind: JsString::from("raw"), raw: 7.0 };
     let _smelt_tmp_5: JsString = describe(SmeltUnion3::M0(plain_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     let _smelt_tmp_7: JsString = describe(SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: JsString = describe_arrow(SmeltUnion3::M0(plain_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     let _smelt_tmp_11: JsString = describe_arrow(SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _smelt_tmp_13: JsString = early_return(SmeltUnion3::M0(plain_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: JsString = early_return(SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     let _smelt_tmp_17: f64 = length_or(SmeltUnion15::M0(JsString::from("hello")), true);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_17)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19: f64 = length_or(SmeltUnion15::M0(JsString::from("hi")), true);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     let _smelt_tmp_21: f64 = length_or(SmeltUnion15::M1(5.0), true);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_21)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
     let _smelt_tmp_23: Checker = Checker::new();
     checker = _smelt_tmp_23;
     let _smelt_tmp_24: JsString = describe_method(checker.clone(), SmeltUnion3::M0(plain_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     let _smelt_tmp_26: JsString = describe_method(checker.clone(), SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     let _smelt_tmp_28: JsString = checker.label(SmeltUnion3::M0(plain_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     let _smelt_tmp_30: JsString = checker.label(SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     let _smelt_tmp_32: JsString = describe_local(SmeltUnion3::M0(plain_request));
-    let _ = { println!("{}", _smelt_tmp_32); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
     let _smelt_tmp_34: JsString = describe_local(SmeltUnion3::M1(raw_request.clone()));
-    let _ = { println!("{}", _smelt_tmp_34); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     let _smelt_tmp_36: f64 = asserted(SmeltUnion3::M1(raw_request))?;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_36)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_36))); };
     return Ok(());
 }
 

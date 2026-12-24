@@ -2849,8 +2849,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5050,6 +5052,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5286,19 +5319,19 @@ fn main() {
     slot = SmeltRecord::from([(JsString::from("option"), SmeltUnion10::M1(_smelt_tmp_4))]);
     _smelt_tmp_6 = match slot.get(&JsString::from("option")).expect("missing field").clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     let _smelt_tmp_7: JsString = unwrap_or(slot.get(&JsString::from("option")).expect("missing field").clone(), JsString::from("-"));
-    let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_6, _smelt_tmp_7)); };
     _smelt_tmp_9 = SmeltUnion8::M0(JsString::from("a"));
     let _smelt_tmp_10: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_9);
     other = SmeltUnion10::M1(_smelt_tmp_10);
     _smelt_tmp_11 = match other { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _smelt_tmp_13: None_ = None_::new();
     other = SmeltUnion10::M0(_smelt_tmp_13);
     _smelt_tmp_14 = match other.clone() { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("None", "Some") };
     let _smelt_tmp_15: JsString = _smelt_tmp_14.describe();
     _smelt_tmp_16 = match other { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("None", "Some") };
     let _smelt_tmp_17: JsString = unwrap_or(SmeltUnion10::M0(_smelt_tmp_16), JsString::from("-"));
-    let _ = { println!("{} {}", _smelt_tmp_15, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_15, _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltUnion8::M1(1.0);
     let _smelt_tmp_20: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_19);
     let _smelt_tmp_21: None_ = None_::new();
@@ -5314,7 +5347,7 @@ fn main() {
     _smelt_tmp_1
     }); let smelt_array = options; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), &JsString::from(" "));
-    let _ = { println!("{}", _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     return;
 }
 

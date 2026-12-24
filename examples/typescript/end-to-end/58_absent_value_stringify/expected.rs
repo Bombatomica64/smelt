@@ -735,6 +735,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -752,30 +783,30 @@ fn main() {
     let _smelt_tmp_20: JsString;
     let missing_text: Option<JsString> = None::<JsString>;
     let _smelt_tmp_5: JsString = missing_text.clone().unwrap_or_else(|| JsString::from("undefined"));
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = JsString::new() + &missing_text.unwrap_or_else(|| JsString::from("undefined"));
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     present_text = Some(JsString::from("here"));
     _smelt_tmp_9 = present_text.clone().unwrap_or_else(|| JsString::from("undefined"));
-    let _ = { println!("{}", _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     _smelt_tmp_11 = JsString::new() + &present_text.unwrap_or_else(|| JsString::from("undefined"));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     missing_count = None::<f64>;
     _smelt_tmp_13 = JsString::from("count=") + &JsString::from(missing_count.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     present_count = Some(3.0);
     _smelt_tmp_15 = JsString::from("count=") + &JsString::from(present_count.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     nothing = JsNull;
     _smelt_tmp_17 = JsString::new() + &JsString::from("null");
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = JsString::new() + &JsString::from("null");
     _smelt_tmp_20 = JsString::from("x") + &_smelt_tmp_19;
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: JsString = label(JsString::from("p:"), Some(JsString::from("v")));
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     let _smelt_tmp_24: JsString = label(JsString::from("p:"), None::<JsString>);
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     return;
 }
 

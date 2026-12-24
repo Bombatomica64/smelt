@@ -1251,6 +1251,38 @@ impl SmeltResponse {
     pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
@@ -1313,14 +1345,14 @@ fn main() {
     let _smelt_tmp_13: Bag = Bag::new();
     bag = _smelt_tmp_13;
     let _smelt_tmp_14: JsString = bag.peek(JsString::from("x"));
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     let _ = bag.write(JsString::from("x"), JsString::from("1"));
     let _smelt_tmp_17: JsString = bag.peek(JsString::from("x"));
     let _smelt_tmp_18: JsString = bag.read(JsString::from("x"));
-    let _ = { println!("{} {}", _smelt_tmp_17, _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_17, _smelt_tmp_18)); };
     let _ = bag.append_to(JsString::from("x"), JsString::from("2"));
     let _smelt_tmp_21: JsString = bag.read(JsString::from("x"));
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     maybe = None::<SmeltHeaders>;
     __smelt_logical_2 = SmeltHeaders::new();
     _smelt_tmp_23 = maybe.is_none();
@@ -1338,7 +1370,7 @@ fn main() {
     _smelt_tmp_28 = maybe.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_29 = (_smelt_tmp_28.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_30 = _smelt_tmp_29.unwrap_or(JsString::from("absent"));
-    let _ = { println!("{} {}", _smelt_tmp_27, _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_27, _smelt_tmp_30)); };
     __smelt_logical_5 = SmeltHeaders::new();
     _smelt_tmp_32 = maybe.is_none();
     if _smelt_tmp_32 {
@@ -1351,7 +1383,7 @@ fn main() {
     again = __smelt_logical_5;
     _smelt_tmp_34 = (again.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_35 = _smelt_tmp_34.unwrap_or(JsString::from("absent"));
-    let _ = { println!("{}", _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     text = JsString::new();
     __smelt_logical_9 = JsString::new();
     _smelt_tmp_37 = text != "";
@@ -1364,7 +1396,7 @@ fn main() {
     __smelt_logical_9 = text.clone();
     }
     filled = __smelt_logical_9;
-    let _ = { println!("{} {}", filled, text); };
+    let _ = { smelt_console_log(format_args!("{} {}", filled, text)); };
     _smelt_tmp_40 = SmeltRecord::from([(JsString::from("x-from"), JsString::from("response"))]);
     response = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_40.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("body")));
     _smelt_tmp_42 = response.headers();
@@ -1372,7 +1404,7 @@ fn main() {
     let _ = bag.write(JsString::from("x-added"), JsString::from("4"));
     let _smelt_tmp_45: JsString = bag.peek(JsString::from("x-from"));
     let _smelt_tmp_46: JsString = bag.peek(JsString::from("x-added"));
-    let _ = { println!("{} {}", _smelt_tmp_45, _smelt_tmp_46); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_45, _smelt_tmp_46)); };
     return;
 }
 

@@ -787,6 +787,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -796,7 +827,7 @@ fn main() {
     });
     let apply = _smelt_tmp_2.clone();
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| {
-    let _smelt_tmp_1: () = { println!("{} {}", JsString::from("value"), smelt_console_number(closure_arg_0)); };
+    let _smelt_tmp_1: () = { smelt_console_log(format_args!("{} {}", JsString::from("value"), smelt_console_number(closure_arg_0))); };
     ()
     });
     let _smelt_tmp_4: () = (apply)(_smelt_tmp_3.clone());
@@ -821,7 +852,7 @@ fn main() {
     let each = _smelt_tmp_5.clone();
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
-    let _smelt_tmp_2: () = { println!("{} {}", smelt_console_number(closure_arg_1), closure_arg_0); };
+    let _smelt_tmp_2: () = { smelt_console_log(format_args!("{} {}", smelt_console_number(closure_arg_1), closure_arg_0)); };
     ()
     });
     let _smelt_tmp_8: () = (each)(&_smelt_tmp_6, _smelt_tmp_7.clone());

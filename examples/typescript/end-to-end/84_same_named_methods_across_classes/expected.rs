@@ -727,6 +727,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -783,24 +814,24 @@ fn main() {
     let _ = ticker.bump(JsString::from("ab"));
     _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.borrow().count.clone()));
     _smelt_tmp_6 = JsString::from("void method: ") + &_smelt_tmp_5;
-    let _ = { println!("{}", _smelt_tmp_6); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: Labeller = Labeller::new();
     labeller = _smelt_tmp_8;
     let _smelt_tmp_9: JsString = labeller.bump(JsString::from("!"));
     _smelt_tmp_10 = JsString::from("value method: ") + &_smelt_tmp_9;
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = labeller.bump(JsString::from("?"));
     held = _smelt_tmp_12;
     _smelt_tmp_13 = JsString::from("bound value: ") + &held;
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: JsString = labeller.describe(3.0);
     _smelt_tmp_16 = JsString::from("same name, other params: ") + &_smelt_tmp_15;
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: Sizer = Sizer::new();
     let _smelt_tmp_19: f64 = _smelt_tmp_18.describe(JsString::from("abcd"));
     _smelt_tmp_20 = JsString::from(smelt_number_to_string(_smelt_tmp_19));
     _smelt_tmp_21 = JsString::from("other class: ") + &_smelt_tmp_20;
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     return;
 }
 

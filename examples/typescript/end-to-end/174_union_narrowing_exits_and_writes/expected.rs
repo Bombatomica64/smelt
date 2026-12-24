@@ -2849,8 +2849,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5218,6 +5220,38 @@ impl SmeltFromUnknown for SmeltUrl {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -5507,21 +5541,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2: Square = Square::new(3.0);
     let _smelt_tmp_3: JsString = describe(SmeltUnion4::M1(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = describe(SmeltUnion4::M2(JsString::from("hex")));
-    let _ = { println!("{} {} {}", _smelt_tmp_1, _smelt_tmp_3, _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_1, _smelt_tmp_3, _smelt_tmp_4)); };
     let _smelt_tmp_6: Circle = Circle::new(1.0);
     let _smelt_tmp_7: f64 = area(Some(SmeltUnion6::M0(_smelt_tmp_6)));
     let _smelt_tmp_8: Square = Square::new(4.0);
     let _smelt_tmp_9: f64 = area(Some(SmeltUnion6::M1(_smelt_tmp_8)));
     let _smelt_tmp_10: f64 = area(None::<SmeltUnion6>);
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_7), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_7), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10))); };
     let _smelt_tmp_12: JsString = normalize(SmeltUnion10::M0(5.0));
     let _smelt_tmp_13: JsString = normalize(SmeltUnion10::M1(JsString::from("42")));
     let _smelt_tmp_14: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://a.test/p?q=1"), None)?;
     let _smelt_tmp_15: JsString = normalize(SmeltUnion10::M2(_smelt_tmp_14));
-    let _ = { println!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_15)); };
     let _smelt_tmp_17: JsString = widen(true);
     let _smelt_tmp_18: JsString = widen(false);
-    let _ = { println!("{} {}", _smelt_tmp_17, _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_17, _smelt_tmp_18)); };
     return Ok(());
 }
 
@@ -5657,7 +5691,7 @@ pub(crate) fn widen(flag: bool) -> JsString {
     value = SmeltUnion17::M1(JsString::from("seven"));
     _smelt_tmp_2 = match value.clone() { SmeltUnion17::M1(value) => value, SmeltUnion17::M0(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
     }
     _smelt_tmp_5 = matches!(value, SmeltUnion17::M1(_));
     let mut _smelt_tmp_6: JsString = JsString::new();

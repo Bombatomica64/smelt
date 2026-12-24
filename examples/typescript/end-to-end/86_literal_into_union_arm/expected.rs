@@ -2847,8 +2847,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5048,6 +5050,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5198,29 +5231,29 @@ fn main() {
     let _smelt_tmp_3: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items }));
     let _smelt_tmp_4: JsString = describe(SmeltUnion4::M1(_smelt_tmp_3));
     _smelt_tmp_5 = JsString::from("direct: ") + &_smelt_tmp_4;
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = (JsString::from("a"), 1.0);
     _smelt_tmp_8 = (JsString::from("b"), 2.0);
     pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_7.clone(), _smelt_tmp_8.clone()]; smelt_list_items }));
     let _smelt_tmp_10: JsString = describe(SmeltUnion4::M1(pairs));
     _smelt_tmp_11 = JsString::from("bound: ") + &_smelt_tmp_10;
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _smelt_tmp_13: JsString = describe(SmeltUnion4::M0(7.0));
     _smelt_tmp_14 = JsString::from("other arm: ") + &_smelt_tmp_13;
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = (2.0, 3.0);
     _smelt_tmp_17 = (4.0, 5.0);
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(f64, f64)> = vec![_smelt_tmp_16.clone(), _smelt_tmp_17.clone()]; smelt_list_items }));
     let _smelt_tmp_19: JsString = total(SmeltUnion7::M1(_smelt_tmp_18));
     _smelt_tmp_20 = JsString::from("nested: ") + &_smelt_tmp_19;
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: JsString = total(SmeltUnion7::M0(JsString::from("none")));
     _smelt_tmp_23 = JsString::from("string arm: ") + &_smelt_tmp_22;
-    let _ = { println!("{}", _smelt_tmp_23); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     _smelt_tmp_25 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(JsString::from("a")), SmeltUnion10::M1(JsString::from("b"))]; smelt_list_items }));
     let _smelt_tmp_26: JsString = first_of(_smelt_tmp_25);
     _smelt_tmp_27 = JsString::from("ambiguous: ") + &_smelt_tmp_26;
-    let _ = { println!("{}", _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     return;
 }
 

@@ -2984,8 +2984,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5800,6 +5802,38 @@ impl SmeltFromUnknown for SmeltBlob {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
@@ -5931,7 +5965,7 @@ fn main() {
     _smelt_tmp_33 = _smelt_tmp_33 + 1;
     }
     _smelt_tmp_48 = JsString::join(seen.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_48); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
     values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_51 = Into::<Vec<_>>::into(SmeltList::new(form.clone().values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_52 = 0;
@@ -5945,7 +5979,7 @@ fn main() {
     _smelt_tmp_52 = _smelt_tmp_52 + 1;
     }
     _smelt_tmp_57 = JsString::join(values.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_57); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_57)); };
     present = 0.0;
     __for_each_source = form.clone();
     _smelt_tmp_59 = Into::<Vec<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) })).collect::<Vec<_>>()));
@@ -5966,7 +6000,7 @@ fn main() {
     _smelt_tmp_60 = _smelt_tmp_60 + 1;
     continue;
     }
-    let _ = { println!("{}", smelt_console_number(present)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(present))); };
     map = SmeltJsMap::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0)]);
     pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     __smelt_collection = map.clone();
@@ -5985,7 +6019,7 @@ fn main() {
     __smelt_index = __smelt_index + 1.0;
     }
     _smelt_tmp_80 = JsString::join(pairs.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_80); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_80)); };
     map_size = 0.0;
     __smelt_collection_1 = map.clone();
     __smelt_index_1 = 0.0;
@@ -6000,6 +6034,6 @@ fn main() {
     map_size = map.len() as f64;
     __smelt_index_1 = __smelt_index_1 + 1.0;
     }
-    let _ = { println!("{}", smelt_console_number(map_size)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(map_size))); };
     return;
 }

@@ -2905,8 +2905,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5778,6 +5780,36 @@ fn smelt_path_extname(path: &(impl SmeltHostText + ?Sized)) -> String { let path
 }
 
 
+/// The bytes a string means under a Node `Buffer` encoding name.
+fn smelt_encoded_text_bytes(text: &str, encoding: &str) -> Option<Vec<u8>> {
+    match encoding.to_ascii_lowercase().as_str() {
+        "latin1" | "binary" | "ascii" => Some(text.encode_utf16().map(|unit| unit as u8).collect()),
+        "utf16le" | "utf-16le" | "ucs2" | "ucs-2" => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        "hex" => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            if units.len() % 2 == 1 { return None; }
+            let digit = |unit: u16| char::from_u32(u32::from(unit)).and_then(|ch| ch.to_digit(16));
+            let mut bytes = Vec::new();
+            for pair in units.chunks(2) {
+                match (digit(pair[0]), digit(pair[1])) { (Some(high), Some(low)) => bytes.push((high * 16 + low) as u8), _ => break }
+            }
+            Some(bytes)
+        }
+        "base64" | "base64url" => {
+            let mut bytes = Vec::new();
+            let (mut buffer, mut bits) = (0u32, 0u32);
+            for ch in text.chars() {
+                let value = match ch { 'A'..='Z' => ch as u32 - 'A' as u32, 'a'..='z' => ch as u32 - 'a' as u32 + 26, '0'..='9' => ch as u32 - '0' as u32 + 52, '+' | '-' => 62, '/' | '_' => 63, '=' => break, _ => continue };
+                buffer = (buffer << 6) | value;
+                bits += 6;
+                if bits >= 8 { bits -= 8; bytes.push((buffer >> bits) as u8); buffer &= (1 << bits) - 1; }
+            }
+            Some(bytes)
+        }
+        _ => Some(text.as_bytes().to_vec()),
+    }
+}
+
 /// The algorithms `createHash` accepts, by their normalized OpenSSL name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SmeltHashAlgorithm { Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256 }
@@ -5838,40 +5870,10 @@ fn smelt_hash_update_bytes(hash: &SmeltHash, bytes: &[u8]) -> Result<SmeltHash, 
     Ok(hash.clone())
 }
 
-/// The bytes a string means under a Node `Buffer` encoding name.
-fn smelt_hash_text_bytes(text: &str, encoding: &str) -> Option<Vec<u8>> {
-    match encoding.to_ascii_lowercase().as_str() {
-        "latin1" | "binary" | "ascii" => Some(text.encode_utf16().map(|unit| unit as u8).collect()),
-        "utf16le" | "utf-16le" | "ucs2" | "ucs-2" => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
-        "hex" => {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            if units.len() % 2 == 1 { return None; }
-            let digit = |unit: u16| char::from_u32(u32::from(unit)).and_then(|ch| ch.to_digit(16));
-            let mut bytes = Vec::new();
-            for pair in units.chunks(2) {
-                match (digit(pair[0]), digit(pair[1])) { (Some(high), Some(low)) => bytes.push((high * 16 + low) as u8), _ => break }
-            }
-            Some(bytes)
-        }
-        "base64" | "base64url" => {
-            let mut bytes = Vec::new();
-            let (mut buffer, mut bits) = (0u32, 0u32);
-            for ch in text.chars() {
-                let value = match ch { 'A'..='Z' => ch as u32 - 'A' as u32, 'a'..='z' => ch as u32 - 'a' as u32 + 26, '0'..='9' => ch as u32 - '0' as u32 + 52, '+' | '-' => 62, '/' | '_' => 63, '=' => break, _ => continue };
-                buffer = (buffer << 6) | value;
-                bits += 6;
-                if bits >= 8 { bits -= 8; bytes.push((buffer >> bits) as u8); buffer &= (1 << bits) - 1; }
-            }
-            Some(bytes)
-        }
-        _ => Some(text.as_bytes().to_vec()),
-    }
-}
-
 /// `hash.update(text, inputEncoding)`.
 #[allow(dead_code)]
 fn smelt_hash_update_text(hash: &SmeltHash, text: &(impl SmeltHostText + ?Sized), encoding: &(impl SmeltHostText + ?Sized)) -> Result<SmeltHash, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; let encoding = encoding.host_text(); let encoding: &str = &encoding;
-    let Some(bytes) = smelt_hash_text_bytes(text, encoding) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The argument 'encoding' is invalid for data of odd length. Received 'hex'".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
+    let Some(bytes) = smelt_encoded_text_bytes(text, encoding) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The argument 'encoding' is invalid for data of odd length. Received 'hex'".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
     smelt_hash_update_bytes(hash, &bytes)
 }
 
@@ -5928,6 +5930,38 @@ fn smelt_hash_digest_text(hash: &SmeltHash, encoding: &(impl SmeltHostText + ?Si
 
 /// Erase a `SmeltHash` for a dynamic boundary.
 impl IntoSmeltUnknown for SmeltHash { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_hash".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -6036,11 +6070,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let segments: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("public"), JsString::from("sub/"), JsString::from("../file.html")]; smelt_list_items }));
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("/home/app"), JsString::from("static//main.html")]; smelt_list_items }));
     let _smelt_tmp_4: JsString = JsString::from(smelt_path_join(&_smelt_tmp_3.borrow()));
-    let _ = { println!("{}", _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = JsString::from(smelt_path_join(&segments.borrow()));
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a/b"), JsString::from(".."), JsString::from("c")]; smelt_list_items }));
     _smelt_tmp_8 = JsString::from(smelt_path_join(&_smelt_tmp_7.borrow()));
-    let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_6, _smelt_tmp_8)); };
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_11 = JsString::from(smelt_path_join(&_smelt_tmp_10.borrow()));
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new()]; smelt_list_items }));
@@ -6049,76 +6083,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_15 = JsString::from(smelt_path_join(&_smelt_tmp_14.borrow()));
     _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("./x"), JsString::from("/abs")]; smelt_list_items }));
     _smelt_tmp_17 = JsString::from(smelt_path_join(&_smelt_tmp_16.borrow()));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_11, _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_11, _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17)); };
     _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("/a/b"), JsString::from("./c"), JsString::from("../d")]; smelt_list_items }));
     _smelt_tmp_20 = JsString::from(smelt_path_resolve(&_smelt_tmp_19.borrow()));
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("/x"), JsString::from("/y"), JsString::from("z")]; smelt_list_items }));
     _smelt_tmp_22 = JsString::from(smelt_path_resolve(&_smelt_tmp_21.borrow()));
-    let _ = { println!("{} {}", _smelt_tmp_20, _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_20, _smelt_tmp_22)); };
     _smelt_tmp_24 = JsString::from(smelt_path_normalize(&JsString::from("/a//b/../c/.")));
     _smelt_tmp_25 = JsString::from(smelt_path_normalize(&JsString::from("a/..")));
     _smelt_tmp_26 = JsString::from(smelt_path_normalize(&JsString::new()));
     _smelt_tmp_27 = JsString::from(smelt_path_normalize(&JsString::from("x/")));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_24, _smelt_tmp_25, _smelt_tmp_26, _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_24, _smelt_tmp_25, _smelt_tmp_26, _smelt_tmp_27)); };
     _smelt_tmp_29 = JsString::from(smelt_path_dirname(&JsString::from("/a/b/c.txt")));
     _smelt_tmp_30 = JsString::from(smelt_path_dirname(&JsString::from("a")));
     _smelt_tmp_31 = JsString::from(smelt_path_dirname(&JsString::from("/")));
     _smelt_tmp_32 = JsString::from(smelt_path_dirname(&JsString::from("//x")));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_29, _smelt_tmp_30, _smelt_tmp_31, _smelt_tmp_32); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_29, _smelt_tmp_30, _smelt_tmp_31, _smelt_tmp_32)); };
     _smelt_tmp_34 = JsString::from(smelt_path_basename(&JsString::from("/a/b/c.txt"), None));
     _smelt_tmp_35 = JsString::from(smelt_path_basename(&JsString::from("/a/b/c.txt"), Some(JsString::from(".txt").to_string().as_str())));
     _smelt_tmp_36 = JsString::from(smelt_path_basename(&JsString::from("a/b/"), None));
-    let _ = { println!("{} {} {}", _smelt_tmp_34, _smelt_tmp_35, _smelt_tmp_36); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_34, _smelt_tmp_35, _smelt_tmp_36)); };
     _smelt_tmp_38 = JsString::from(smelt_path_extname(&JsString::from("x.tar.gz")));
     _smelt_tmp_39 = JsString::from(smelt_path_extname(&JsString::from(".hidden")));
     _smelt_tmp_40 = JsString::from(smelt_path_extname(&JsString::from("a.")));
     _smelt_tmp_41 = JsString::from(smelt_path_extname(&JsString::from("noext")));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40, _smelt_tmp_41); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40, _smelt_tmp_41)); };
     _smelt_tmp_43 = JsString::from(smelt_path_relative(&JsString::from("/a/b/c"), &JsString::from("/a/d")));
     _smelt_tmp_44 = JsString::from(smelt_path_relative(&JsString::from("/a"), &JsString::from("/a/b/c")));
     _smelt_tmp_45 = JsString::from(smelt_path_relative(&JsString::from("/same"), &JsString::from("/same")));
     _smelt_tmp_46 = _smelt_tmp_45 == "";
-    let _ = { println!("{} {} {}", _smelt_tmp_43, _smelt_tmp_44, _smelt_tmp_46); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_43, _smelt_tmp_44, _smelt_tmp_46)); };
     _smelt_tmp_48 = smelt_path_is_absolute(&JsString::from("/x"));
     _smelt_tmp_49 = smelt_path_is_absolute(&JsString::from("x"));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_48, _smelt_tmp_49, JsString::from("/"), JsString::from("/")); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_48, _smelt_tmp_49, JsString::from("/"), JsString::from("/"))); };
     let _smelt_tmp_51: JsString = own_join(JsString::from("a"), JsString::from("b"));
-    let _ = { println!("{}", _smelt_tmp_51); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
     let _smelt_tmp_53: SmeltHash = smelt_hash_create(&JsString::from("sha256"))?;
     let _smelt_tmp_54: SmeltHash = smelt_hash_update_text(&_smelt_tmp_53, &JsString::from("hello"), &"utf8".to_owned())?;
     let _smelt_tmp_55: JsString = smelt_hash_digest_text(&_smelt_tmp_54, &JsString::from("hex")).map(JsString::from)?;
-    let _ = { println!("{}", _smelt_tmp_55); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_55)); };
     let _smelt_tmp_57: SmeltHash = smelt_hash_create(&JsString::from("SHA1"))?;
     let _smelt_tmp_58: SmeltHash = smelt_hash_update_text(&_smelt_tmp_57, &JsString::from("hel"), &"utf8".to_owned())?;
     let _smelt_tmp_59: SmeltHash = smelt_hash_update_text(&_smelt_tmp_58, &JsString::from("lo"), &"utf8".to_owned())?;
     let _smelt_tmp_60: JsString = smelt_hash_digest_text(&_smelt_tmp_59, &JsString::from("base64")).map(JsString::from)?;
-    let _ = { println!("{}", _smelt_tmp_60); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_60)); };
     let _smelt_tmp_62: SmeltHash = smelt_hash_create(&JsString::from("md5"))?;
     let _smelt_tmp_63: SmeltHash = smelt_hash_update_text(&_smelt_tmp_62, &JsString::from("68656c6c6f"), &JsString::from("hex"))?;
     let _smelt_tmp_64: JsString = smelt_hash_digest_text(&_smelt_tmp_63, &JsString::from("hex")).map(JsString::from)?;
-    let _ = { println!("{}", _smelt_tmp_64); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_64)); };
     let _smelt_tmp_66: SmeltHash = smelt_hash_create(&JsString::from("sha512"))?;
     _smelt_tmp_67 = SmeltTypedArray::with_length(SmeltTypedArrayKind::Uint8, ((3.0) as f64).max(0.0) as usize);
     let _smelt_tmp_68: SmeltHash = smelt_hash_update_bytes(&_smelt_tmp_66, &(_smelt_tmp_67).to_bytes())?;
     let _smelt_tmp_69: JsString = smelt_hash_digest_text(&_smelt_tmp_68, &JsString::from("base64url")).map(JsString::from)?;
-    let _ = { println!("{}", _smelt_tmp_69); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_69)); };
     let _smelt_tmp_71: JsString = hex_of(JsString::from("sha384"), JsString::new());
     let _smelt_tmp_72: JsString = hex_of(JsString::from("bogus"), JsString::from("x"));
-    let _ = { println!("{} {}", _smelt_tmp_71, _smelt_tmp_72); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_71, _smelt_tmp_72)); };
     let _smelt_tmp_74: JsString = digest_twice()?;
-    let _ = { println!("{}", _smelt_tmp_74); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_74)); };
     let _smelt_tmp_76: JsString = describe_compile(JsString::from("/(?<id>[^/]+)/(?<rest>[^/]+)"));
-    let _ = { println!("{}", _smelt_tmp_76); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_76)); };
     let _smelt_tmp_78: JsString = describe_compile(JsString::from("/(?<id>[^/]+)/(?<id>[^/]+)"));
-    let _ = { println!("{}", _smelt_tmp_78); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_78)); };
     let _smelt_tmp_80: JsString = describe_compile(JsString::from("/(unclosed"));
-    let _ = { println!("{}", _smelt_tmp_80); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_80)); };
     let _smelt_tmp_82: JsString = try_flags(JsString::from("gi"));
     let _smelt_tmp_83: JsString = try_flags(JsString::from("gg"));
     let _smelt_tmp_84: JsString = try_flags(JsString::from("q"));
-    let _ = { println!("{} {} {}", _smelt_tmp_82, _smelt_tmp_83, _smelt_tmp_84); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_82, _smelt_tmp_83, _smelt_tmp_84)); };
     literal = SmeltRegExp::new(JsString::from("x+"), JsString::from("g"));
-    let _ = { println!("{} {}", JsString::from(&*literal.source).clone(), JsString::from(&*literal.flags).clone()); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from(&*literal.source).clone(), JsString::from(&*literal.flags).clone())); };
     return Ok(());
 }
 

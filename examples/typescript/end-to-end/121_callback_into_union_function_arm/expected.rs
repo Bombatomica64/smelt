@@ -2780,8 +2780,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -4993,6 +4995,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5101,13 +5134,13 @@ fn main() {
     });
     let timeout = _smelt_tmp_2.clone();
     let _smelt_tmp_3: f64 = (timeout)(1.0, None);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_0: Ex = Ex::new(408.0);
     _smelt_tmp_0
     });
     _smelt_tmp_6 = (timeout)(2.0, Some(SmeltUnion4::M1({ let smelt_callback = _smelt_tmp_5.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> Ex> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)()); smelt_adapted })));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_2: f64 = 500.0 + _smelt_tmp_1;
@@ -5116,10 +5149,10 @@ fn main() {
     });
     e500 = _smelt_tmp_8.clone();
     _smelt_tmp_9 = (timeout)(3.0, Some(SmeltUnion4::M1(e500)));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
     let _smelt_tmp_11: Ex = Ex::new(1.0);
     _smelt_tmp_12 = (timeout)(4.0, Some(SmeltUnion4::M0(_smelt_tmp_11)));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_12)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     return;
 }
 

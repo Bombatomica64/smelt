@@ -1077,6 +1077,38 @@ impl SmeltMatch {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut escape_re: SmeltRegExp;
@@ -1105,15 +1137,15 @@ fn main() {
     text = text + JsStr::from_units(&_smelt_tmp_7);
     i = i + 1;
     }
-    let _ = { println!("{}", text); };
+    let _ = { smelt_console_log(format_args!("{}", text)); };
     _smelt_tmp_11 = 65536.0 + 65.0;
     _smelt_tmp_12 = JsString::from_units(&[19990, 30028, (_smelt_tmp_11 % 65536.0) as i64 as u16]);
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     _smelt_tmp_14 = JsString::from([128293.0, 65.0].into_iter().map(|smelt_code: f64| if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) { char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) } else { char::REPLACEMENT_CHARACTER }).collect::<String>());
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = JsString::new();
     _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_17)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     escape_re = SmeltRegExp::new(JsString::from("[&<>'\"]"), JsString::new());
     _smelt_tmp_20 = { let smelt_haystack = JsString::from("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     _smelt_tmp_21 = { let smelt_haystack = JsString::from("ab"); let smelt_regex = SmeltRegExp::new(JsString::from("b"), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
@@ -1121,6 +1153,6 @@ fn main() {
     _smelt_tmp_23 = { let smelt_haystack = JsString::from("héllo<"); let smelt_regex = _smelt_tmp_22; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     _smelt_tmp_24 = SmeltRegExp::new(JsString::from("y"), JsString::new());
     _smelt_tmp_25 = { let smelt_haystack = JsString::from("x"); let smelt_regex = _smelt_tmp_24; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25))); };
     return;
 }

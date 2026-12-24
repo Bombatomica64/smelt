@@ -2904,8 +2904,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5199,6 +5201,38 @@ impl SmeltFromUnknown for SmeltHeaders {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
@@ -5259,22 +5293,22 @@ fn main() {
     let declared: JsString = mimes.get(&JsString::from("json")).expect("missing field").clone();
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("Content-Type"), declared)]);
     let _smelt_tmp_4: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_3), JsString::from("content-type"));
-    let _ = { println!("{}", _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = (JsString::from("x-kind"), JsString::from("pairs"));
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_6.clone()]; smelt_list_items }));
     let _smelt_tmp_8: JsString = header_of(SmeltUnion6::M0(_smelt_tmp_7), JsString::from("x-kind"));
-    let _ = { println!("{}", _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     _smelt_tmp_10 = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("record"))]);
     let _smelt_tmp_11: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_10), JsString::from("x-kind"));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-kind"), JsString::from("headers")]; smelt_list_items }));
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_13.clone()]; smelt_list_items }));
     _smelt_tmp_15 = SmeltHeaders::from_pairs(_smelt_tmp_14.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_16: JsString = header_of(SmeltUnion6::M2(_smelt_tmp_15), JsString::from("x-kind"));
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltRecord::from([(JsString::from("Content-Type"), mimes.get(&JsString::from("text")).expect("missing field").clone())]);
     let _smelt_tmp_19: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_18), JsString::from("x-missing"));
-    let _ = { println!("{}", _smelt_tmp_19); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     return;
 }
 

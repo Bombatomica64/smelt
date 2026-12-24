@@ -2904,8 +2904,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5464,6 +5466,38 @@ impl SmeltFromUnknown for SmeltRequest {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -5583,43 +5617,43 @@ fn main() {
     let _smelt_tmp_7: globalThis_ResponseInit = globalThis_ResponseInit { status: Some(201.0), status_text: Some(JsString::from("Created")), headers: Some(SmeltUnion9::M1(_smelt_tmp_6)) };
     let with_init: SmeltResponse = (create_response_instance)(Some(JsString::from("hi")), Some(_smelt_tmp_7));
     let _smelt_tmp_9: f64 = with_init.clone().status();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = JsString::from(with_init.clone().status_text());
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = with_init.headers();
     _smelt_tmp_14 = (_smelt_tmp_13.get(&JsString::from("x-a"))).map(JsString::from);
     _smelt_tmp_15 = _smelt_tmp_14.unwrap_or(JsString::from("none"));
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     bare = (create_response_instance)(None, None);
     _smelt_tmp_18 = bare.clone().status();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_18)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_18))); };
     _smelt_tmp_20 = bare.headers();
     _smelt_tmp_21 = (_smelt_tmp_20.get(&JsString::from("x-a"))).map(JsString::from);
     _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(JsString::from("none"));
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("text/plain"))]);
     _smelt_tmp_25 = globalThis_ResponseInit { status: Some(202.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M1(_smelt_tmp_24)) };
     let _smelt_tmp_26: JsString = status_of(_smelt_tmp_25);
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = (JsString::from("content-type"), JsString::from("text/html"));
     pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_28.clone()]; smelt_list_items }));
     _smelt_tmp_30 = globalThis_ResponseInit { status: Some(203.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M0(pairs)) };
     let _smelt_tmp_31: JsString = status_of(_smelt_tmp_30);
-    let _ = { println!("{}", _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     _smelt_tmp_33 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("content-type"), JsString::from("application/json")]; smelt_list_items }));
     _smelt_tmp_34 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_33.clone()]; smelt_list_items }));
     _smelt_tmp_35 = SmeltHeaders::from_pairs(_smelt_tmp_34.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     _smelt_tmp_36 = globalThis_ResponseInit { status: Some(206.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M2(_smelt_tmp_35)) };
     let _smelt_tmp_37: JsString = status_of(_smelt_tmp_36);
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     _smelt_tmp_39 = SmeltRecord::from([(JsString::from("x-b"), JsString::from("2"))]);
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/x"), (JsString::from("POST")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_39.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("payload")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_41 = JsString::from(request.clone().method());
-    let _ = { println!("{}", _smelt_tmp_41); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
     _smelt_tmp_43 = request.headers();
     _smelt_tmp_44 = (_smelt_tmp_43.get(&JsString::from("x-b"))).map(JsString::from);
     _smelt_tmp_45 = _smelt_tmp_44.unwrap_or(JsString::from("none"));
-    let _ = { println!("{}", _smelt_tmp_45); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_45)); };
     return;
 }
 

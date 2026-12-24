@@ -756,6 +756,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -822,7 +853,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_6 = (::std::rc::Rc::ptr_eq)(&{ let smelt_lhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = a.0.borrow().other.clone(); smelt_lhs_fn }, &{ let smelt_rhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = _smelt_tmp_5.clone(); smelt_rhs_fn });
     _smelt_tmp_7 = __smelt_fn_typed_4_0();
     _smelt_tmp_8 = (::std::rc::Rc::ptr_eq)(&{ let smelt_lhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = a.0.borrow().error_handler.clone(); smelt_lhs_fn }, &{ let smelt_rhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = _smelt_tmp_7.clone(); smelt_rhs_fn });
-    let _ = { println!("{} {} {}", _smelt_tmp_4, _smelt_tmp_6, _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_4, _smelt_tmp_6, _smelt_tmp_8)); };
     let _smelt_tmp_10: App = App::new();
     b = _smelt_tmp_10;
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
@@ -835,7 +866,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_13 = (::std::rc::Rc::ptr_eq)(&{ let smelt_lhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = b.0.borrow().error_handler.clone(); smelt_lhs_fn }, &{ let smelt_rhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = _smelt_tmp_12.clone(); smelt_rhs_fn });
     _smelt_tmp_15 = { let smelt_callable = ::std::clone::Clone::clone(&b.0.borrow().error_handler.clone()); (smelt_callable)(JsString::from("e"), JsString::from("t")) };
     _smelt_tmp_17 = { let smelt_callable = ::std::clone::Clone::clone(&a.0.borrow().error_handler.clone()); (smelt_callable)(JsString::from("e"), JsString::from("t")) };
-    let _ = { println!("{} {} {}", _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17)); };
     return Ok(());
 }
 

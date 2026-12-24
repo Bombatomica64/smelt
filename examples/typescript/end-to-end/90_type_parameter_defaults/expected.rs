@@ -792,6 +792,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -922,19 +953,19 @@ fn main() {
     holder = _smelt_tmp_5;
     let _smelt_tmp_6: JsString = holder.describe();
     _smelt_tmp_7 = holder.slot.clone();
-    let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_7.first); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_6, _smelt_tmp_7.first)); };
     let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(holder.slot.clone(), JsString::from("two"));
     relabelled = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = relabelled.label();
     let _smelt_tmp_11: f64 = relabelled.count();
-    let _ = { println!("{} {} {}", _smelt_tmp_10, smelt_console_number(_smelt_tmp_11), relabelled.first); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_10, smelt_console_number(_smelt_tmp_11), relabelled.first)); };
     let _smelt_tmp_13: Config<JsString, f64> = Config::new(JsString::from("width"), 42.0);
     config = _smelt_tmp_13;
     let _smelt_tmp_14: JsString = config.name();
     let _smelt_tmp_15: f64 = config.amount();
-    let _ = { println!("{} {}", _smelt_tmp_14, smelt_console_number(_smelt_tmp_15)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_14, smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: JsString = read_config(config);
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items }));
     let _smelt_tmp_20: Pair<bool, SmeltList<bool>> = Pair::new(true, _smelt_tmp_19);
     pair = _smelt_tmp_20;
@@ -942,7 +973,7 @@ fn main() {
     let _smelt_tmp_22: SmeltList<bool> = pair.tail();
     _smelt_tmp_23 = _smelt_tmp_22.len() as f64;
     let _smelt_tmp_24: SmeltList<bool> = pair.tail();
-    let _ = { println!("{} {} {}", _smelt_tmp_21, smelt_console_number(_smelt_tmp_23), _smelt_tmp_24.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| false)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_21, smelt_console_number(_smelt_tmp_23), _smelt_tmp_24.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| false))); };
     return;
 }
 

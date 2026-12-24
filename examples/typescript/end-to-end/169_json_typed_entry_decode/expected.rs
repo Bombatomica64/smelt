@@ -2997,8 +2997,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4499,7 +4501,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -6190,6 +6194,80 @@ impl SmeltFromUnknown for SmeltRequest {
     }
 }
 
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -6770,14 +6848,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_8: Order = load_order(text.clone())?;
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
-    let _ = { println!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9)); };
     _smelt_tmp_11 = __smelt_fn_typed_8_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion2| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
     }); order.shapes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals.clone(), smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from("+"));
     _smelt_tmp_17 = order.totals.clone().get(&JsString::from("net"));
@@ -6785,28 +6863,28 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_19 = order.totals.clone().get(&JsString::from("tax"));
     _smelt_tmp_20 = _smelt_tmp_19.unwrap_or(f64::NAN);
     _smelt_tmp_21 = _smelt_tmp_18 + _smelt_tmp_20;
-    let _ = { println!("{} {}", _smelt_tmp_16, smelt_console_number(_smelt_tmp_21)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_16, smelt_console_number(_smelt_tmp_21))); };
     _smelt_tmp_23 = order.range.1.clone();
     _smelt_tmp_24 = order.range.0.clone();
     _smelt_tmp_25 = _smelt_tmp_23 - _smelt_tmp_24;
     let _smelt_tmp_26: f64 = count_nodes(order.tree.clone());
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = text.replace_first(&JsString::from("\"id\":42"), &JsString::from("\"id\":7,\"note\":\"rush\""));
     let _smelt_tmp_29: Order = smelt_json_decode_5(&_smelt_tmp_28)?;
     noted = _smelt_tmp_29;
-    let _ = { println!("{} {}", smelt_console_number(noted.id), match &noted.note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(noted.id), match &noted.note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_31: f64 = smelt_json_decode_8(&JsString::from("21"))?;
     let _smelt_tmp_32: f64 = double(_smelt_tmp_31);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_32)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_32))); };
     let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_7(&JsString::from("[\"left\",true]"))?;
     pair = _smelt_tmp_34;
     _smelt_tmp_35 = pair.0.clone();
     _smelt_tmp_36 = pair.1.clone();
-    let _ = { println!("{} {}", _smelt_tmp_35, _smelt_tmp_36); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_35, _smelt_tmp_36)); };
     let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_9(&JsString::from("[3,1,2]"))?;
     counts = Into::<SmeltList<_>>::into(_smelt_tmp_38);
     _smelt_tmp_39 = counts.len() as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole())))); };
     let _smelt_tmp_41 = SmeltFuture::from_future_primed(Box::pin(read_bodies()));
     _smelt_tmp_42 = _smelt_tmp_41.await?;
     let _smelt_tmp_43: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
@@ -6904,11 +6982,11 @@ pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
     let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_0(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
-    let _ = { println!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius)); };
+    let _ = { smelt_console_log(format_args!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_1(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;
     let _smelt_tmp_10: f64 = area(SmeltUnion2::M1(from_request));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
     return Ok(());
 }

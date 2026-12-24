@@ -1098,6 +1098,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -1195,12 +1226,12 @@ fn main() {
     _smelt_tmp_9 = _smelt_tmp_8 as f64;
     _smelt_tmp_10 = c.0.borrow().column.clone() as f64;
     _smelt_tmp_11 = c.0.borrow().line.clone() as f64;
-    let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = 2147483647.0 as i32;
     let _smelt_tmp_14: i32 = advance(c.clone(), _smelt_tmp_13);
     _smelt_tmp_15 = _smelt_tmp_14 as f64;
     _smelt_tmp_16 = c.0.borrow().column.clone() as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16))); };
     _smelt_tmp_18 = -4.0;
     _smelt_tmp_19 = SmeltRecord::from([(JsString::from("x"), 3.0), (JsString::from("y"), _smelt_tmp_18)]);
     p = { let smelt_record_map = _smelt_tmp_19.clone(); Pixel { x: smelt_record_map.get_text("x").cloned().map_or(0, |smelt_value| (smelt_value as i32)), y: smelt_record_map.get_text("y").cloned().map_or(0, |smelt_value| (smelt_value as i32)), alpha: smelt_record_map.get_text("alpha").cloned().map(|smelt_value| (smelt_value as i32)) } };
@@ -1214,14 +1245,14 @@ fn main() {
     _smelt_tmp_27 = _smelt_tmp_26 + &JsString::from(",");
     _smelt_tmp_28 = p.y as f64;
     _smelt_tmp_29 = _smelt_tmp_27 + &JsString::from(smelt_number_to_string(_smelt_tmp_28));
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_22), _smelt_tmp_24, _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_22), _smelt_tmp_24, _smelt_tmp_29)); };
     _smelt_tmp_31 = SmeltRecord::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0), (JsString::from("alpha"), 255.0)]);
     q = { let smelt_record_map = _smelt_tmp_31.clone(); Pixel { x: smelt_record_map.get_text("x").cloned().map_or(0, |smelt_value| (smelt_value as i32)), y: smelt_record_map.get_text("y").cloned().map_or(0, |smelt_value| (smelt_value as i32)), alpha: smelt_record_map.get_text("alpha").cloned().map(|smelt_value| (smelt_value as i32)) } };
     _smelt_tmp_32 = q.alpha.clone().map(f64::from);
     _smelt_tmp_33 = q.alpha.clone().map(f64::from);
     _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(0.0);
     _smelt_tmp_35 = _smelt_tmp_34 + 1.0;
-    let _ = { println!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35)); };
+    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35))); };
     _smelt_tmp_37 = 65536.0 as i32;
     _smelt_tmp_38 = 65536.0 as i32;
     let _smelt_tmp_39: i32 = mix(_smelt_tmp_37, _smelt_tmp_38);
@@ -1231,7 +1262,7 @@ fn main() {
     _smelt_tmp_43 = 3.0 as i32;
     let _smelt_tmp_44: i32 = mix(_smelt_tmp_42, _smelt_tmp_43);
     _smelt_tmp_45 = _smelt_tmp_44 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_40), smelt_console_number(_smelt_tmp_45)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_40), smelt_console_number(_smelt_tmp_45))); };
     let _smelt_tmp_47: i32 = bits(1000.0);
     _smelt_tmp_48 = _smelt_tmp_47 as f64;
     _smelt_tmp_49 = -1.0;
@@ -1241,18 +1272,18 @@ fn main() {
     _smelt_tmp_53 = _smelt_tmp_52 + 5.0;
     let _smelt_tmp_54: i32 = bits(_smelt_tmp_53);
     _smelt_tmp_55 = _smelt_tmp_54 as f64;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_48), smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_55)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_48), smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_55))); };
     let _smelt_tmp_57: i32 = count(JsString::from("banana"), JsString::from("a"));
     _smelt_tmp_58 = _smelt_tmp_57 as f64;
     let _smelt_tmp_59: i32 = count(JsString::new(), JsString::from("a"));
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_58), smelt_console_number(_smelt_tmp_60)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_58), smelt_console_number(_smelt_tmp_60))); };
     let _smelt_tmp_62: i32 = wrap_around(7.0);
     _smelt_tmp_63 = _smelt_tmp_62 as f64;
     _smelt_tmp_64 = -2147483648.0;
     let _smelt_tmp_65: i32 = wrap_around(_smelt_tmp_64);
     _smelt_tmp_66 = _smelt_tmp_65 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_66)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_66))); };
     return;
 }
 
@@ -1300,7 +1331,7 @@ pub(crate) fn mix(a: i32, b: i32) -> i32 {
     let _smelt_tmp_9: f64 = a as f64;
     let _smelt_tmp_10: f64 = b as f64;
     let _smelt_tmp_11: f64 = _smelt_tmp_9 / _smelt_tmp_10;
-    let _ = { println!("{} {} {} {}", JsString::from("sum as number"), smelt_console_number(sum), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_11)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("sum as number"), smelt_console_number(sum), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = a as f64;
     _smelt_tmp_14 = b as f64;
     _smelt_tmp_15 = ((({ let smelt_int32_v = (_smelt_tmp_13 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_mul({ let smelt_int32_v = (_smelt_tmp_14 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } })) as f64);

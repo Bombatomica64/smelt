@@ -2924,8 +2924,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5125,6 +5127,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5628,7 +5661,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
     let _smelt_tmp_8: f64 = leaf.push(_smelt_tmp_7);
     let _smelt_tmp_9: f64 = leaf.total();
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
@@ -5639,7 +5672,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_12: SmeltList<JsString> = leaf.map(&*_smelt_tmp_11);
     joined = Into::<SmeltList<_>>::into(_smelt_tmp_12);
     _smelt_tmp_13 = JsString::join(joined.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: Nums = Nums::new();
     nums = _smelt_tmp_15;
     let _smelt_tmp_16: f64 = nums.push(3.0);
@@ -5651,11 +5684,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let _smelt_tmp_19: SmeltList<JsString> = nums.map(&*_smelt_tmp_18);
     _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(" "));
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: YearParser = YearParser::new();
     parser = Parser::<f64>(_smelt_tmp_22.0.clone());
     let _smelt_tmp_23: f64 = parser.run(JsString::from("2016"))?;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_23)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return Ok(());
 }
 

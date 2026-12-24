@@ -787,6 +787,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -949,13 +980,13 @@ fn main() {
     let _ = reporting.add(JsString::from("b"));
     let _smelt_tmp_6: JsString = reporting.report();
     _smelt_tmp_7 = JsString::from("expression subclass: ") + &_smelt_tmp_6;
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: DeclaredReporting = DeclaredReporting::new();
     declared = _smelt_tmp_9;
     let _ = declared.add(JsString::from("c"));
     let _smelt_tmp_11: JsString = declared.report();
     _smelt_tmp_12 = JsString::from("declared subclass: ") + &_smelt_tmp_11;
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: Boxed<f64> = Boxed::new();
     numbers = _smelt_tmp_14;
     let _smelt_tmp_15: f64 = numbers.push(7.0);
@@ -965,17 +996,17 @@ fn main() {
     _smelt_tmp_19 = Into::<SmeltList<_>>::into(numbers.0.borrow().items.clone());
     _smelt_tmp_20 = JsString::from(smelt_number_to_string(_smelt_tmp_19.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole())));
     _smelt_tmp_21 = _smelt_tmp_18 + &_smelt_tmp_20;
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = true;
     let _smelt_tmp_24: JsString = if _smelt_tmp_23 { JsString::from("yes") } else { JsString::from("no") };
     _smelt_tmp_25 = JsString::from("instanceof: ") + &_smelt_tmp_24;
-    let _ = { println!("{}", _smelt_tmp_25); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
     _smelt_tmp_27 = JsString::from("typeof expression class: ") + &JsString::from("function");
-    let _ = { println!("{}", _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     _smelt_tmp_29 = JsString::from("typeof declared class: ") + &JsString::from("function");
-    let _ = { println!("{}", _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
     _smelt_tmp_31 = JsString::from("typeof instance: ") + &JsString::from("object");
-    let _ = { println!("{}", _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     return;
 }
 

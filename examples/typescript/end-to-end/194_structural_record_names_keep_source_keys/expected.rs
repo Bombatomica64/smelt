@@ -2799,8 +2799,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5384,6 +5386,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5496,12 +5529,12 @@ fn main() {
     _smelt_tmp_4 = JsString::from(smelt_json_text(&out.clone()).expect("JSON serialization failed"));
     _smelt_tmp_5 = out.user_id + 1.0;
     _smelt_tmp_6 = out.first_name.len() as f64;
-    let _ = { println!("{} {} {}", _smelt_tmp_4, smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_4, smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6))); };
     let _smelt_tmp_8: SmeltRecord04681658c22e8b1f = camel(out);
     back = _smelt_tmp_8;
     _smelt_tmp_9 = JsString::from(smelt_json_text(&back.clone()).expect("JSON serialization failed"));
     _smelt_tmp_10 = back.user_id * 2.0;
-    let _ = { println!("{} {}", _smelt_tmp_9, smelt_console_number(_smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_9, smelt_console_number(_smelt_tmp_10))); };
     return;
 }
 

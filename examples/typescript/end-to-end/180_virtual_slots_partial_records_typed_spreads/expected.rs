@@ -2956,8 +2956,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5157,6 +5159,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -6067,30 +6100,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_12: JsString = _smelt_tmp_11.describe();
     let _smelt_tmp_13: Tile = Tile::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.describe();
-    let _ = { println!("{} {} {} {} {}", _smelt_tmp_10, JsString::from("|"), _smelt_tmp_12, JsString::from("|"), _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", _smelt_tmp_10, JsString::from("|"), _smelt_tmp_12, JsString::from("|"), _smelt_tmp_14)); };
     let _smelt_tmp_16: Plain = Plain::new();
     plain = _smelt_tmp_16;
     let _smelt_tmp_17: f64 = plain.push(3.0)?;
     _smelt_tmp_18 = -1.0;
     let _smelt_tmp_19: f64 = plain.push(_smelt_tmp_18)?;
     let _smelt_tmp_20: f64 = plain.push(5.0)?;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_17), smelt_console_number(_smelt_tmp_19), smelt_console_number(_smelt_tmp_20)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_17), smelt_console_number(_smelt_tmp_19), smelt_console_number(_smelt_tmp_20))); };
     let _smelt_tmp_22: YearParser = YearParser::new();
     let _smelt_tmp_23: f64 = _smelt_tmp_22.run(JsString::from("2017"))?;
     let _smelt_tmp_24: YearParser = YearParser::new();
     let _smelt_tmp_25: f64 = _smelt_tmp_24.run(JsString::from("12"))?;
     let _smelt_tmp_26: StrictYear = StrictYear::new();
     let _smelt_tmp_27: f64 = _smelt_tmp_26.run(JsString::from("1999"))?;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_27)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_27))); };
     let _smelt_tmp_29: StrictYear = StrictYear::new();
     parser = Parser::<f64>(_smelt_tmp_29.0.clone());
     let _smelt_tmp_30: f64 = parser.run(JsString::from("2001"))?;
     let _smelt_tmp_31: f64 = parser.run(JsString::from("1950"))?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_30), smelt_console_number(_smelt_tmp_31)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_30), smelt_console_number(_smelt_tmp_31))); };
     let _smelt_tmp_33: Pair<f64> = make_pair(1.0, 2.0);
     swapped = (_smelt_tmp_33.swap.clone())();
     _smelt_tmp_35 = (swapped.swap.clone())();
-    let _ = { println!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left))); };
     _smelt_tmp_37 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.clone().borrow().iter(), &JsString::from("-"));
     _smelt_tmp_1
@@ -6103,20 +6136,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
     _smelt_tmp_42 = JsString::join(_smelt_tmp_41.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{} {}", _smelt_tmp_38, _smelt_tmp_42); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_38, _smelt_tmp_42)); };
     defaults = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
     let _smelt_tmp_46: Options = merge(_smelt_tmp_45);
     merged = _smelt_tmp_46;
-    let _ = { println!("{} {} {}", merged.origin.clone(), match &((*merged.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", merged.origin.clone(), match &((*merged.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
     let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
     replaced = _smelt_tmp_49;
-    let _ = { println!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     __smelt_spread = defaults.clone();
     __smelt_spread_value = JsString::from("b");
     copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };
-    let _ = { println!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return Ok(());
 }
 
