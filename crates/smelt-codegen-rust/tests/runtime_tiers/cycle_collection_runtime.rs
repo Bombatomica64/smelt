@@ -339,12 +339,12 @@ export function sharedInConstructor(n: number): number {
   return total;
 }
 
-class Base { peer: Base | null = null; size = 0; bump(): void { this.size += 1; } }
-class Derived extends Base { name = "d"; }
-function join(a: Base, b: Base): void { a.peer = b; b.peer = a; }
-export function throughBase(n: number): number {
+class Peer { peer: Peer | null = null; size = 0; bump(): void { this.size += 1; } }
+interface HasPeer { peer: Peer | null }
+function join(a: HasPeer, b: HasPeer, first: Peer, second: Peer): void { a.peer = second; b.peer = first; }
+export function throughInterface(n: number): number {
   let total = 0;
-  for (let i = 0; i < n; i++) { const a = new Derived(); const b = new Derived(); join(a, b); a.bump(); total += a.size + (b.peer === a ? 1 : 0); }
+  for (let i = 0; i < n; i++) { const a = new Peer(); const b = new Peer(); join(a, b, a, b); a.bump(); total += a.size + (b.peer === a ? 1 : 0); }
   return total;
 }
 
@@ -365,7 +365,7 @@ export function destructured(n: number): number {
 test("every shape links back", () => {
   expect(linkedByConstructor(5)).toBe(10);
   expect(sharedInConstructor(5)).toBe(10);
-  expect(throughBase(5)).toBe(10);
+  expect(throughInterface(5)).toBe(10);
   expect(assigned(5)).toBe(10);
   expect(destructured(5)).toBe(10);
 });
@@ -375,7 +375,7 @@ test("every shape links back", () => {
 const LATE_ROWS: &str = r#"
         stays_flat("a constructor linking the record it is given", &|n| total(linked_by_constructor(n)));
         stays_flat("a constructor that shares its instance first", &|n| total(shared_in_constructor(n)));
-        stays_flat("a field written through the base class", &|n| total(through_base(n)));
+        stays_flat("a field written through an interface", &|n| total(through_interface(n)));
         stays_flat("a field written by Object.assign", &|n| total(assigned(n)));
         stays_flat("a field written by a destructuring assignment", &|n| total(destructured(n)));
 "#;

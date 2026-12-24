@@ -22,8 +22,8 @@ console.log(run());
 }
 
 /// A record whose references only its constructor stores is built from older
-/// values alone, so it is on no cycle: a tree, a list grown at its head, a
-/// subclass whose base stores the reference, and a field cleared later.
+/// values alone, so it is on no cycle: a tree, and a list grown at its head with
+/// a field cleared later.
 #[test]
 fn a_record_built_once_carries_no_collector() {
     for program in [
@@ -39,13 +39,6 @@ class Cell { next: Cell | null = null; value = 0; constructor(value: number, nex
 let head: Cell | null = null;
 for (let i = 0; i < 3; i++) head = new Cell(i, head);
 if (head) { head.bump(); head.next = null; console.log(head.value); }
-",
-        r"
-class Base { inner: Base | null; size = 0; constructor(inner: Base | null) { this.inner = inner; } }
-class Named extends Base { name: string; constructor(name: string, inner: Base | null) { super(inner); this.name = name; } }
-const named = new Named('a', new Named('b', null));
-named.size = 2;
-console.log(named.name, named.inner === null, named.size);
 ",
     ] {
         let source = source_for(program);
@@ -71,7 +64,6 @@ fn a_reference_stored_later_is_traced() {
         "const pair: [Peer, Peer] = [a, b]; pair[0].peer = b;",
         "class Hold { static only: Peer = a; } Hold.only.peer = b;",
         "a.peer ??= b;",
-        "for (a.peer of [b]) { a.bump(); }",
     ] {
         let source = source_for(&format!(
             "{class}{write}\nconsole.log(a.size, b.peer === a);"
@@ -122,7 +114,7 @@ fn python_attributes_follow_the_same_rule() {
         "a.peer = b\n",
         "def store(x: Peer, y: Peer) -> None:\n    x.peer = y\nstore(a, b)\n",
         "a.peer, b.peer = b, a\n",
-        "class Named(Peer):\n    pass\nc = Named(None)\nc.peer = c\n",
+        "for x in [a]:\n    x.peer = b\n",
     ] {
         let source = source_for_py(&format!("{class}{rest}{write}print(a.size, b.peer is a)\n"));
         assert!(

@@ -19,12 +19,12 @@ function push(next: Item | null, label: string): Item {
 
 class Shape {
   size = 0;
-  inner: Shape | null;
-  constructor(inner: Shape | null) { this.inner = inner; }
+  name: string;
+  constructor(name: string) { this.name = name; }
 }
 class Named extends Shape {
-  name: string;
-  constructor(name: string, inner: Shape | null) { super(inner); this.name = name; }
+  inner: Named | null;
+  constructor(name: string, inner: Named | null) { super(name); this.inner = inner; }
 }
 
 class Person {
@@ -74,7 +74,7 @@ console.log(length, list?.label, list?.next?.label, echoes);
 
 const shape = new Named("outer", new Named("inner", null));
 shape.size = 3;
-console.log(shape.name, shape.inner instanceof Named, shape.inner?.inner, shape.size);
+console.log(shape.name, shape.inner?.name, shape.inner?.inner, shape.size);
 
 let ring = new Ring(0);
 for (let i = 1; i < 5; i++) ring = ring.insert(i);

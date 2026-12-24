@@ -9,16 +9,18 @@
 //!
 //! A record literal's own fields are early. So is a write `x.f = v` when `x` is
 //! *private* at every moment: each of its definitions makes a new record, and it
-//! is only read as the base of a field, copied to a private local, returned, or
-//! handed to a base class's constructor (`super(..)`) whose own instance is
-//! private. A constructor that only stores its arguments is the common case.
+//! is only read as the base of a field, copied to a private local, or returned.
+//! A constructor that only stores its arguments is the common case.
 //! Calling a method on `this`, capturing it, or storing it anywhere is a use
 //! that may keep a reference, and then every write through it is late.
 //!
-//! Private locals that copy each other, and the instance of a base constructor
-//! and those handed to it, stand or fall together: one use that shares one of
-//! them makes the writes through all of them late. That is more than needed
-//! (the write may come before the use), and asks for no order.
+//! The instance of a constructor that `super(..)` runs is not private. That
+//! costs nothing: an instance of a class with a subclass is behind a
+//! polymorphic handle, which the collector does not trace.
+//!
+//! Private locals that copy each other stand or fall together: one use that
+//! shares one of them makes the writes through all of them late. That is more
+//! than needed (the write may come before the use), and asks for no order.
 //!
 //! # Late writes
 //!
@@ -270,31 +272,32 @@ impl SharedRecords {
             }
         }
         match &block.terminator {
-            Some(Terminator::Call {
-                callee: Callee::BaseInit(base),
-                args,
-                dest,
-                unwind,
-                ..
-            }) => {
-                let mut args = args.iter();
-                self.base_call(mir, body, *base, args.next(), *dest);
-                for argument in args {
-                    self.use_of(body, argument);
-                }
-                self.locals.extend(
-                    unwind
-                        .and_then(|handler| handler.exception_local)
-                        .map(|local| (body, local)),
-                );
-            }
             Some(Terminator::Return(_)) | None => {}
             Some(terminator) => {
+                if let Terminator::Call {
+                    callee: Callee::BaseInit(base),
+                    ..
+                } = terminator
+                {
+                    self.base_constructor(mir, *base);
+                }
                 terminator.reads(|operand| self.use_of(body, operand));
                 for edge in terminator.edges() {
                     self.locals.extend(edge.defines.map(|local| (body, local)));
                 }
             }
+        }
+    }
+
+    /// The constructor `base` also runs over instances of a derived class,
+    /// which something may point to by then: none of its locals is private.
+    fn base_constructor(&mut self, mir: &Mir, base: FuncId) {
+        if let Ok(body) = usize::try_from(base.0)
+            && let Some(function) = mir.functions.get(body)
+        {
+            let count = u32::try_from(function.locals.len()).unwrap_or(u32::MAX);
+            self.locals
+                .extend((0..count).map(|local| (body, LocalId(local))));
         }
     }
 
@@ -307,7 +310,8 @@ impl SharedRecords {
     fn definition(&mut self, body: usize, dest: LocalId, value: &Rvalue) {
         self.defined.insert((body, dest));
         match value {
-            Rvalue::Struct { .. } => self.uses(body, value),
+            // A class instance, and an object literal.
+            Rvalue::Struct { .. } | Rvalue::Dict(_) => self.uses(body, value),
             Rvalue::Use(
                 Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)),
             ) => {
@@ -317,43 +321,6 @@ impl SharedRecords {
                 self.locals.insert((body, dest));
                 self.uses(body, value);
             }
-        }
-    }
-
-    /// `dest = super(receiver, ..)` with the constructor `base`: the receiver,
-    /// the result and the instance that constructor writes are one record.
-    fn base_call(
-        &mut self,
-        mir: &Mir,
-        body: usize,
-        base: FuncId,
-        receiver: Option<&Operand>,
-        dest: LocalId,
-    ) {
-        let instances = usize::try_from(base.0).ok().and_then(|index| {
-            let function = mir.functions.get(index)?;
-            let class = crate::base_init::constructor_class(function)?;
-            let built = crate::classify::constructor_instance_local(mir, function, class)?;
-            let mut instances = vec![(index, built)];
-            for block in &function.blocks {
-                if let Some(Terminator::Return(operand)) = &block.terminator {
-                    instances.push((index, operand.local()?));
-                }
-            }
-            Some(instances)
-        });
-        let receiver = receiver.and_then(Operand::local);
-        self.defined.insert((body, dest));
-        if let (Some(receiver), Some(instances)) = (receiver, instances) {
-            self.links.push([(body, receiver), (body, dest)]);
-            self.links.extend(
-                instances
-                    .into_iter()
-                    .map(|instance| [(body, dest), instance]),
-            );
-        } else {
-            self.locals.insert((body, dest));
-            self.locals.extend(receiver.map(|local| (body, local)));
         }
     }
 

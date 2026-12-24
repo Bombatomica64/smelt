@@ -16,8 +16,6 @@ fn a_record_built_once_carries_no_collector() -> TestResult {
     for (record, traced) in [
         ("Tree", false),
         ("Item", false),
-        ("Shape", false),
-        ("Named", false),
         ("Person", true),
         ("Ring", true),
         ("Echo", true),

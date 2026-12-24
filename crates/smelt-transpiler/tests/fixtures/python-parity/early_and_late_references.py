@@ -35,15 +35,15 @@ def marry(a: Person, b: Person) -> None:
 
 
 class Shape:
-    def __init__(self, inner: "Shape | None") -> None:
-        self.inner = inner
+    def __init__(self, name: str) -> None:
+        self.name = name
         self.size = 0
 
 
 class Named(Shape):
-    def __init__(self, name: str, inner: "Shape | None") -> None:
-        super().__init__(inner)
-        self.name = name
+    def __init__(self, name: str, inner: "Named | None") -> None:
+        super().__init__(name)
+        self.inner = inner
 
 
 kept: list[Person] = []
@@ -53,12 +53,17 @@ for i in range(6000):
     marry(a, b)
     if i % 1000 == 0:
         kept.append(a)
-for person in kept:
-    other = person.partner
+
+
+def describe(person: Person, other: Person | None) -> None:
     if other is not None:
         print(person.name, other.name, other.partner is person, person.tree.count(), person.tree is other.tree)
 
-shape = Named("outer", Shape(None))
+
+for person in kept:
+    describe(person, person.partner)
+
+shape = Named("outer", Named("inner", None))
 shape.size = 3
 print(shape.name, shape.inner is not None, shape.size)
 tree = grow(4)
