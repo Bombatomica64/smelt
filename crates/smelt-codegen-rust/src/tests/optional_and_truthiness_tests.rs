@@ -185,7 +185,7 @@ return _smelt_tmp_5;
     );
 }
 
-/// `!items` on a list is a constant `false`; `!obj` on a record parameter tests
+/// `!items` on a list is never true, so its branch goes; `!obj` on a record parameter tests
 /// the absent value a caller may hand it.
 #[test]
 fn a_list_is_truthy_and_a_tested_record_may_be_absent() {
@@ -230,16 +230,9 @@ return _smelt_tmp_5;
 }
 
 fn item_count(items: SmeltList<f64>) -> f64 {
-let _smelt_tmp_2: f64;
 let _smelt_tmp_3: f64;
-let _smelt_tmp_1: bool = !(true);
-if _smelt_tmp_1 {
-_smelt_tmp_2 = -1.0;
-return _smelt_tmp_2;
-} else {
 _smelt_tmp_3 = items.len() as f64;
 return _smelt_tmp_3;
-}
 }"#
     );
 }

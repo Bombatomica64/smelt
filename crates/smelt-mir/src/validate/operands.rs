@@ -24,7 +24,10 @@ pub(super) fn validate_rvalue_exists(
             "closure rvalue references unknown closure {id:?}"
         )));
     }
-    if let Rvalue::GlobalGet { global } | Rvalue::GlobalSet { global, .. } = value {
+    if let Rvalue::GlobalGet { global }
+    | Rvalue::GlobalSet { global, .. }
+    | Rvalue::GlobalTextPush { global, .. } = value
+    {
         validate_global_exists(mir, *global, errors);
     }
 }

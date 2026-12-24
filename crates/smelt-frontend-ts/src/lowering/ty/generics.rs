@@ -1138,6 +1138,27 @@ impl ModuleBuilder<'_> {
             .unwrap_or_default()
     }
 
+    /// The union of `items`, an arm that is a union itself joined in: `T | string`
+    /// at `T = number | string` is `number | string`.
+    fn joined_union(&mut self, items: Vec<smelt_hir::TypeId>) -> smelt_hir::TypeId {
+        let mut arms = Vec::with_capacity(items.len());
+        for item in items {
+            let parts = match self.ctx.krate.types.get(item) {
+                Some(Type::Union(inner)) => inner.clone(),
+                _ => vec![item],
+            };
+            for part in parts {
+                if !arms.contains(&part) {
+                    arms.push(part);
+                }
+            }
+        }
+        match arms.as_slice() {
+            [single] => *single,
+            _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        }
+    }
+
     /// Substitute generic type parameters within a previously lowered HIR type.
     pub(in crate::lowering) fn substitute_type_params(
         &mut self,
@@ -1186,8 +1207,8 @@ impl ModuleBuilder<'_> {
                 let items = items
                     .into_iter()
                     .map(|item| self.substitute_type_params(item, substitutions))
-                    .collect();
-                self.ctx.krate.types.intern(Type::Union(items))
+                    .collect::<Vec<_>>();
+                self.joined_union(items)
             }
             Type::Class { name, args } => {
                 let args = args
