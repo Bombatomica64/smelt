@@ -50,7 +50,7 @@ def objects() -> None:
     twin = Tile(1)
     placed: dict[Tile, str] = {first: "a", twin: "b"}
     placed[first] = "c"
-    print(len(placed), placed[first], placed[twin], Tile(1) in placed)
+    print(len(placed), placed.get(first), placed.get(twin), Tile(1) in placed)
     held = frozenset([first, twin, first])
     print(len(held), first in held, Tile(1) in held)
 
