@@ -65,6 +65,7 @@ fn body(blocks: Vec<BlockText>) -> Vec<BasicBlock> {
             id: BlockId(id),
             statements,
             terminator: Some(terminator),
+            method_walk: false,
             span: Span::new(FileId(0), 0, 0),
         })
         .collect()
