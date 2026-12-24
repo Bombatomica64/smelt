@@ -1,0 +1,17 @@
+null s x none t y
+null undefined n3 s D
+nul e E U N f F
+3 -1 10
+d null x
+undefined null u x
+undef n2 r
+TypeError: Cannot read properties of null (reading 'name') | s
+TypeError: Cannot read properties of undefined (reading 'name') | s
+ok | s
+a+b2 n null undefined a1 n u
+a undefined undefined
+b null undefined undefined
+hello1 null undefined
+b undefined own
+a undefined own
+ab aundefined none

@@ -2149,7 +2149,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// `value`, as the value of `block` when [`Self::read_twice`] made one.
-    fn block_result(block: Option<smelt_hir::BlockId>, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    pub(crate) fn block_result(block: Option<smelt_hir::BlockId>, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(bound) = block else {
             return Ok(value);
         };

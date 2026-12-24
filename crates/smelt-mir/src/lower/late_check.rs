@@ -50,8 +50,8 @@ impl LoweringCtx<'_> {
     /// Lower `target = value` where the object written to may be absent and the
     /// key or the value runs code. Answers whether it did.
     ///
-    /// The object is a shared handle (a class written through a field is one,
-    /// and so are a list and a record), so the write reaches it through the
+    /// The object is a shared handle (a class written through a field or a key is
+    /// one, and so are a list and a record), so the write reaches it through the
     /// held copy. Nothing is stored back: the code that ran may have put
     /// another object in its place (`tail!.next = tail = node`).
     pub(super) fn lower_late_checked_assign(
@@ -69,8 +69,7 @@ impl LoweringCtx<'_> {
         };
         let receiver_ty = self.hir_expr(receiver)?.ty;
         let is_handle = match self.krate.types.get(receiver_ty) {
-            Some(Type::Class { .. }) => key.is_none(),
-            Some(Type::List(_) | Type::Dict(..)) => {
+            Some(Type::Class { .. } | Type::List(_) | Type::Dict(..)) => {
                 crate::shared_storage::is_shared_handle(&self.krate.types, receiver_ty)
             }
             _ => false,
