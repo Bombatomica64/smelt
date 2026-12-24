@@ -1,0 +1,44 @@
+part caught Cannot read properties of null (reading 'secure')
+inPlace caught Cannot read properties of null (reading 'a')
+mixed caught Cannot read properties of null (reading 'secure')
+optional caught Cannot read properties of null (reading 'secure')
+narrowed caught Cannot read properties of null (reading 'kind')
+switched caught Cannot read properties of null (reading 'kind')
+byIn TypeError
+byClass caught Cannot read properties of null (reading 'secure')
+tested none
+destructured TypeError
+constructor caught Cannot read properties of null (reading 'kind')
+method caught Cannot read properties of null (reading 'kind')
+arrow caught Cannot read properties of null (reading 'kind')
+passedOn caught Cannot read properties of null (reading 'secure')/caught Cannot read properties of null (reading 'kind')
+null object
+override caught Cannot read properties of null (reading 'kind') caught Cannot read properties of null (reading 'kind')
+measure caught Cannot read properties of null (reading 'shape')
+text caught Cannot read properties of null (reading 'secure') object none not x caught Cannot read properties of null (reading 'secure')
+part caught Cannot read properties of undefined (reading 'secure')
+inPlace caught Cannot read properties of undefined (reading 'a')
+mixed caught Cannot read properties of undefined (reading 'secure')
+optional caught Cannot read properties of undefined (reading 'secure')
+narrowed caught Cannot read properties of undefined (reading 'kind')
+switched caught Cannot read properties of undefined (reading 'kind')
+byIn TypeError
+byClass caught Cannot read properties of undefined (reading 'secure')
+tested none
+destructured TypeError
+constructor caught Cannot read properties of undefined (reading 'kind')
+method caught Cannot read properties of undefined (reading 'kind')
+arrow caught Cannot read properties of undefined (reading 'kind')
+passedOn caught Cannot read properties of undefined (reading 'secure')/caught Cannot read properties of undefined (reading 'kind')
+undefined undefined
+override caught Cannot read properties of undefined (reading 'kind') caught Cannot read properties of undefined (reading 'kind')
+measure caught Cannot read properties of undefined (reading 'shape')
+text caught Cannot read properties of undefined (reading 'secure') other undefined none not x caught Cannot read properties of undefined (reading 'secure')
+nullable null true
+true a true b 3 b 3 b 3 a true point 1 a true b
+1 false false a ba b false/b 3
+{ kind: 'b', secure: false, n: 3 } object
+point 1 other null other undefined other true
+a! a circle a square
+s 2 o true other string object none some x list 1 o true
+b caught Cannot read properties of null (reading 'kind') a
