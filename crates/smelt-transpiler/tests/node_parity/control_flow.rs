@@ -1,6 +1,6 @@
 //! How each path leaves a body whose continuation is written once.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: a `try` body that ends by starting the enclosing
@@ -40,5 +40,24 @@ fn loop_counter_with_catch() -> TestResult {
     ensure(
         program.contains("let mut i: usize = 0;") && !program.contains("let mut i: f64"),
         format!("a loop index is a float:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a loop in each arm of a branch, conditions with
+/// `&&`, `||` and `!` whose operands call, `break`, `continue`, `return` and
+/// `throw` out of several levels, `switch` and `try` in loops and loops in
+/// them, in a function, a closure, a method and an async function.
+///
+/// Layout, on the same source: a loop is a Rust loop, never a dispatch on a
+/// state variable. Planted defect: without `heads_natural_loop` the program is
+/// refused ("could not be structured").
+#[test]
+fn loops_in_every_position() -> TestResult {
+    let program = verified_program("loops_in_every_position", &[])?;
+    let tokens = generated_fn(&program, "tokens")?;
+    let loops = tokens.matches("loop {").count() + tokens.matches("while ").count();
+    ensure(
+        loops == 3,
+        format!("`tokens` has three loops in the source, {loops} here:\n{tokens}"),
     )
 }

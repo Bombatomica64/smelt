@@ -336,7 +336,8 @@ pub enum Stmt {
         cond: ExprId,
         /// The loop body.
         body: BlockId,
-        /// The update block, run after the body and on every `continue`.
+        /// The update block, run after the body and on every `continue`; a
+        /// `break` in it leaves the loop (the test of a `do`/`while`).
         update: BlockId,
     },
     /// For-in loop with pattern, iterator, and body.
