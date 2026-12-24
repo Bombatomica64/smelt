@@ -39,7 +39,10 @@ fn check_constructors(cases: &[(&str, &str)]) -> TestResult {
 fn a_constructor_that_always_stores_keeps_plain_fields() -> TestResult {
     check_constructors(&[
         ("self.x = n\nself.y = n", ""),
-        ("if go:\n    self.x = 1\nelse:\n    self.x = 2\nself.y = 1", ""),
+        (
+            "if go:\n    self.x = 1\nelse:\n    self.x = 2\nself.y = 1",
+            "",
+        ),
         (
             "if go:\n    raise ValueError(n)\nself.x = 1\nself.y = 1",
             "",
