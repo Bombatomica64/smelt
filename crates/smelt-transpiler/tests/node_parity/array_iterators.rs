@@ -60,3 +60,18 @@ fn iterators_held_by_constants() -> TestResult {
         format!("the constant must hold the array:\n{walk}"),
     )
 }
+
+/// Behaviour, against Node: a position from `keys()` or `entries()` is a number
+/// like any other once it is stored: a map key, a set member, an element to
+/// look for. They used to be integers the lookups could not match.
+///
+/// On the same source: a loop that only indexes with them keeps integers.
+#[test]
+fn array_positions_are_numbers() -> TestResult {
+    let program = verified_program("array_positions_are_numbers", &[])?;
+    let walked = generated_fn(&program, "walked")?;
+    ensure(
+        !walked.contains("Vec<f64>") && !walked.contains(" as usize"),
+        format!("the loop must index with integers:\n{walked}"),
+    )
+}

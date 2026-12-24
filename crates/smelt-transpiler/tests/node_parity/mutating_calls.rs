@@ -14,3 +14,11 @@ fn a_mutating_call_returns_the_callers_type() -> TestResult {
     verified_program("result_of_a_mutating_call", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a `Map` or `Set` reached through an element, a
+/// field or a lookup is changed where it is stored, not in a copy.
+#[test]
+fn collections_in_lists() -> TestResult {
+    verified_program("collections_in_lists", &[])?;
+    Ok(())
+}

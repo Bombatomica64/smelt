@@ -1,6 +1,6 @@
 //! What a loop evaluates once, and the counters it steps.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: `for...of`, `for...in` and `forEach` walk the value
@@ -58,4 +58,21 @@ fn integer_counters_past_zero() -> TestResult {
 #[test]
 fn function_length_compared() -> TestResult {
     verified_program("function_length_compared", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `for...in` does not visit a key deleted before its
+/// turn, whoever deletes it, over records, arrays, objects with optional
+/// fields and erased objects. One added again is visited, one added is not.
+///
+/// On the same source: only a loop that can delete asks whether the key is
+/// still there.
+#[test]
+fn for_in_skips_deleted_keys() -> TestResult {
+    let program = verified_program("for_in_skips_deleted_keys", &[])?;
+    let deletes = generated_fn(&program, "other")?;
+    let plain = generated_fn(&program, "plain")?;
+    ensure(
+        deletes.contains("contains_key(") && !plain.contains("contains_key("),
+        format!("only the loop that deletes may ask for the key:\n{deletes}\n{plain}"),
+    )
 }

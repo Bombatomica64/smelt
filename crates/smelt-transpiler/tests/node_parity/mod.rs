@@ -13,6 +13,7 @@ mod absent_values;
 mod array_iterators;
 mod asserted_targets;
 mod asserted_values;
+mod assignment_patterns;
 mod async_functions;
 mod bound_functions;
 mod bounded_members;
