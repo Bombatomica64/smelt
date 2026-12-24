@@ -139,6 +139,10 @@ pub(crate) enum MemberImpl {
     Method {
         /// Whether that method returns a `Result`.
         throws: bool,
+        /// Whether the inherited method answers this class where its
+        /// declaration names the base
+        /// (`classes::inherited_copy_answers_its_class`).
+        answers_own_class: bool,
     },
     /// Call the function stored in a field: a class's virtual slot, or an
     /// interface's method property.
@@ -617,6 +621,9 @@ fn implement_member(
             let (own_params, own_ret) = method_function_signature(function)?;
             (own_params == *params && own_ret == *ret).then_some(MemberImpl::Method {
                 throws: function.can_throw,
+                answers_own_class: crate::classes::inherited_copy_answers_its_class(
+                    mir, function, name,
+                ),
             })
         }
     }

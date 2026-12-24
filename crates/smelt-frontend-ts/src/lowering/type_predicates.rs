@@ -340,11 +340,14 @@ impl ModuleBuilder<'_> {
     /// type. Only a plain-identifier argument names a local that flow facts can
     /// attach to.
     pub(in crate::lowering) fn call_type_predicate(
-        &self,
+        &mut self,
         call: &CallExpression<'_>,
         body: &Body,
         kind: PredicateKind,
     ) -> Option<(String, TypeId)> {
+        if let Some(proven) = self.receiver_call_predicate(call, body, kind) {
+            return Some(proven);
+        }
         let narrowing = match &call.callee {
             Expression::Identifier(callee) => match kind {
                 PredicateKind::Guard => self.functions.predicate(callee.name.as_str()),
@@ -387,6 +390,32 @@ impl ModuleBuilder<'_> {
         Some((identifier.name.to_string(), narrowing.target))
     }
 
+    /// The receiver a call of a method declared `this is T` narrows, by its
+    /// local's name, and the class it proves.
+    fn receiver_call_predicate(
+        &mut self,
+        call: &CallExpression<'_>,
+        body: &Body,
+        kind: PredicateKind,
+    ) -> Option<(String, TypeId)> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return None;
+        };
+        let name = match &member.object {
+            Expression::Identifier(identifier) => identifier.name.as_str(),
+            Expression::ThisExpression(_) => "this",
+            _ => return None,
+        };
+        let local = self.scope.lookup(name)?;
+        let receiver_ty = self
+            .narrowed_type(name)
+            .or_else(|| Self::local_ty_checked(body, local))?;
+        let method = self.intern_source_name(member.property.name.as_str());
+        let asserts = kind == PredicateKind::Assertion;
+        self.receiver_predicate(receiver_ty, method, asserts)
+            .map(|target| (name.to_owned(), target))
+    }
+
     /// Whether `ty` is the global `Object` type: the class `Object` with no
     /// declaration of that name in this lowering unit.
     fn type_is_global_object(&self, ty: TypeId) -> bool {
@@ -400,7 +429,7 @@ impl ModuleBuilder<'_> {
 
     /// Recognize a call to a user-defined `value is T` predicate.
     pub(in crate::lowering) fn predicate_call_guard(
-        &self,
+        &mut self,
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, TypeId)> {
@@ -440,7 +469,7 @@ impl ModuleBuilder<'_> {
 
     /// Discover the narrowing applied by a successful assertion call statement.
     pub(in crate::lowering) fn assertion_call_narrowing(
-        &self,
+        &mut self,
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, TypeId)> {

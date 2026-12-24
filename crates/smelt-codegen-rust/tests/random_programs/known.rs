@@ -13,11 +13,9 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 7] = [
+pub(crate) const FAULTS: [&Fault; 5] = [
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
-    &PARAMETER_IN_CELL,
-    &PARAMETER_ASSIGNED_LATER,
     &FIELD_FROM_ALIAS,
     &CAPTURED_RECORD_ENTRY,
     &ARGUMENT_FROM_ALIAS,
@@ -44,35 +42,6 @@ pub(crate) const FINALLY_RETURNS: Fault = Fault {
               try { console.log(2); } catch (e) { throw new Error(\"x\"); } finally { return 1; }\n\
               };\n\
               console.log(f());\n\
-              }\n\
-              g();",
-};
-
-/// A closure whose parameter is assigned in a block or by a closure inside, with
-/// another closure reading it.
-pub(crate) const PARAMETER_IN_CELL: Fault = Fault {
-    what: "a closure inside one that assigns its parameter in a branch reads the argument",
-    program: "function g(): void {\n\
-              const f = (a: number): number => {\n\
-              for (let i = 0; i < 2; i++) { if (i > 0) { a++; } }\n\
-              const h = (b: number): number => a + b;\n\
-              return h(0);\n\
-              };\n\
-              console.log(f(5));\n\
-              }\n\
-              g();",
-};
-
-/// A closure whose parameter is assigned after another closure that reads it.
-pub(crate) const PARAMETER_ASSIGNED_LATER: Fault = Fault {
-    what: "a closure reads the argument, not what its parameter was assigned after it",
-    program: "function g(): void {\n\
-              const f = (a: number): number => {\n\
-              const h = (b: number): number => a;\n\
-              a = a + 1;\n\
-              return h(0);\n\
-              };\n\
-              console.log(f(5));\n\
               }\n\
               g();",
 };

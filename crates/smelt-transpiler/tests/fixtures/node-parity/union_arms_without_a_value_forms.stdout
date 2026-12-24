@@ -1,0 +1,5 @@
+none undefined 3
+0 x1 ys
+[{"on":true,"value":3},{"k":"x","x":2}] true
+true {"matched":false,"seen":12} {"matched":false,"seen":12} {"matched":false,"seen":0}
+some {"some":true} a some undefined b

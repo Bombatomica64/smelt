@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
                     };
                     branches.push(format!(
                         "{}::M{index}(smelt_item) => {exact}",
-                        super::union::union_name(source)
+                        self.union_name(source)
                     ));
                 }
                 Ok(Some(format!(

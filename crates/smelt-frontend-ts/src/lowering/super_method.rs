@@ -105,11 +105,19 @@ impl ModuleBuilder<'_> {
                 None => self.argument(argument, body)?,
             });
         }
-        Ok(Some(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
             span,
-        })))
+        });
+        let own_ty = Self::expr_ty(body, this);
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            answer,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The member `name` of the nearest ancestor of the class `own` that
@@ -238,14 +246,22 @@ impl ModuleBuilder<'_> {
             ty: self.item_expr_type(getter, span)?,
             span,
         });
-        Ok(Some(body.push_expr(Expr {
+        let own_ty = Self::expr_ty(body, this);
+        let read = body.push_expr(Expr {
             kind: ExprKind::Call {
                 callee,
                 args: vec![this],
             },
             ty,
             span,
-        })))
+        });
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            read,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The base class `object` names when it is `super` in a static member:
@@ -320,7 +336,7 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
-        let return_ty = self.substitute_type_params(function.return_ty, at_base);
+        let base_return_ty = self.substitute_type_params(function.return_ty, at_base);
         let callee = inner.push_expr(Expr {
             kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: self.item_expr_type(item, span)?,
@@ -328,9 +344,11 @@ impl ModuleBuilder<'_> {
         });
         let call = inner.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
-            ty: return_ty,
+            ty: base_return_ty,
             span,
         });
+        let call = self.super_at_this_type(call, this_ty, function.name, &mut inner);
+        let return_ty = Self::expr_ty(&inner, call);
         inner.push_stmt(Stmt::Return(Some(call)));
         let inner = self.ctx.krate.push_body(inner);
         let rest = function.rest.map(|index| index.saturating_sub(1));
@@ -361,7 +379,7 @@ impl ModuleBuilder<'_> {
                 }],
                 body: inner,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: ClosureThis::Forwarded,
                 span,

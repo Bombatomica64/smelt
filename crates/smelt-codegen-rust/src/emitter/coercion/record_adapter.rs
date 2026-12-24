@@ -167,7 +167,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(adapter));
         }
         let Some(adapted_fields) = self.structural_record_adapter_fields(source, target) else {
-            return Ok(None);
+            return Ok(self.sibling_cast_expr(source, target));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Ok(None);
@@ -771,7 +771,10 @@ impl FunctionEmitter<'_> {
                         *inner,
                     );
                     if source_is_erased
-                        && !matches!(self.mir.types.get(*inner), Some(Type::Unknown))
+                        && !matches!(
+                            self.mir.types.get(*inner),
+                            Some(Type::Unknown | Type::None(_))
+                        )
                     {
                         // A present `null`/`undefined` is the field's ABSENT
                         // arm, not a value to convert: `score: number | null`
@@ -907,6 +910,13 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
+                let kept = crate::reference_origin::keeping_strays(
+                    self.mir,
+                    self.context,
+                    *name,
+                    &rebuild,
+                    "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+                );
                 // A polymorphic class also takes back an erased instance of
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {
@@ -948,7 +958,7 @@ impl FunctionEmitter<'_> {
                 };
                 crate::reference_origin::restore_subclass_or_rebuild_expr(
                     &RustExpr::path("smelt_record_map"),
-                    &rebuild,
+                    &kept,
                     &subclass_origins,
                     self.context.is_live_record(*name),
                 )

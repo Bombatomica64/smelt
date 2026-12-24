@@ -72,7 +72,7 @@ impl crate::lowering::ModuleBuilder<'_> {
         }
         let name = self.intern_source_name(key);
         let length = smelt_stdlib::builtin_functions::builtin_function(owner, key)
-            .map(|builtin| builtin.length);
+            .map(|builtin| smelt_hir::FunctionLength::Declared(builtin.length));
         if let Some(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::Closure(closure),
             ..
