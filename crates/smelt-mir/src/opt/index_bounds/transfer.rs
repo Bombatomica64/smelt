@@ -41,8 +41,14 @@
 //! A `switch` on a comparison of two integer operands (variables or integral
 //! constants) adds the comparison on the `then` edge and its negation on the
 //! `else` edge. `a < b` becomes `a - b <= -1`: both sides are integers, so the
-//! strict inequality and the shifted one agree. `!=` adds nothing. Unproven
-//! `number` operands never produce a fact.
+//! strict inequality and the shifted one agree. `a != b` adds `a < b` where
+//! `a <= b` is known, and the same the other way round. An integer tested by
+//! itself (`!xs.length`) is compared with 0. Unproven `number` operands never
+//! produce a fact.
+//!
+//! `a && b` is computed into a flag that a block of its own tests. An edge into
+//! such a block leads on to the block the flag selects ([`Vars::exits`]), so
+//! what `a` and `b` say is not lost where the two ways of computing it meet.
 
 use std::collections::{HashMap, HashSet};
 
@@ -50,7 +56,8 @@ use smelt_hir::{BinOp, IntWidth, Type, TypeInterner, UnaryOp};
 
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Largest magnitude of an integer constant used in a fact.
@@ -249,8 +256,10 @@ impl Vars {
         let mut site = |operand: &Operand| {
             let mut read = operand;
             while let Some(Place::Index { base, index, .. }) = read.place() {
-                if let Some(at) = self.index_local(*base, index) {
-                    groups.join(*base, at);
+                if let Some(at) = self.index_term(*base, index) {
+                    if let Some(local) = at.local {
+                        groups.join(*base, local);
+                    }
                     groups.read.push(*base);
                 }
                 read = index;
@@ -314,28 +323,24 @@ impl Vars {
         Facts { zones }
     }
 
-    /// The local of an integer index into a list, if both are tracked.
-    fn index_local(&self, base: LocalId, index: &Operand) -> Option<LocalId> {
-        let local = index.local()?;
-        (self.lists.contains(&base)
-            && self.columns.contains_key(&base)
-            && self.columns.contains_key(&local)
-            && !self.lists.contains(&local))
-        .then_some(local)
+    /// An integer index into a tracked list: a tracked local or a constant.
+    fn index_term(&self, base: LocalId, index: &Operand) -> Option<Term> {
+        self.local_term(base, true)?;
+        self.term(index)
     }
 
     /// Whether `facts` prove `0 <= index < len(base)`.
     pub(super) fn proves(&self, facts: &Facts, base: LocalId, index: &Operand) -> bool {
-        let Some(local) = self.index_local(base, index) else {
+        let (Some(at), Some(len)) = (self.index_term(base, index), self.columns.get(&base)) else {
             return false;
         };
-        let (Some(at), Some(len)) = (self.columns.get(&local), self.columns.get(&base)) else {
-            return false;
-        };
-        facts
-            .zones
-            .get(at.group)
-            .is_some_and(|zone| zone.in_bounds(at.var, len.var))
+        facts.zones.get(len.group).is_some_and(|zone| {
+            if at.local.is_some() {
+                zone.in_bounds(self.var(at), len.var)
+            } else {
+                zone.constant_in_bounds(at.offset, len.var)
+            }
+        })
     }
 
     /// Whether `operand` reads a value no operator can run source code on.
@@ -606,6 +611,57 @@ impl Vars {
         }
     }
 
+    /// The edges out of `block`: each target, with the test that takes it.
+    ///
+    /// An edge into a block that does nothing but test a flag `block` has just
+    /// set (`a && b` lowers to one) goes to the block the flag selects.
+    pub(super) fn exits<'body>(
+        blocks: &'body [BasicBlock],
+        block: &'body BasicBlock,
+    ) -> Vec<Exit<'body>> {
+        let Some(terminator) = &block.terminator else {
+            return Vec::new();
+        };
+        let tested = match terminator {
+            Terminator::Goto(target) => block_at(blocks, *target)
+                .filter(|test| test.statements.is_empty())
+                .and_then(|test| test.terminator.as_ref())
+                .filter(|test| flag_set_in(block, test).is_some()),
+            Terminator::Switch { .. } => Some(terminator),
+            Terminator::Match { .. }
+            | Terminator::Call { .. }
+            | Terminator::Await { .. }
+            | Terminator::Return(_)
+            | Terminator::Throw(_) => None,
+        };
+        if let Some(Terminator::Switch {
+            cond,
+            then_block,
+            else_block,
+        }) = tested
+            && then_block != else_block
+        {
+            let decided = tested
+                .filter(|test| !std::ptr::eq(*test, terminator))
+                .and_then(|test| flag_set_in(block, test))
+                .and_then(constant_bool);
+            return [(*then_block, true), (*else_block, false)]
+                .into_iter()
+                .filter(|(_, sense)| decided.is_none_or(|flag| flag == *sense))
+                .map(|(target, sense)| Exit {
+                    target,
+                    test: Some((cond, sense)),
+                })
+                .collect();
+        }
+        let mut targets = terminator.successors();
+        targets.dedup();
+        targets
+            .into_iter()
+            .map(|target| Exit { target, test: None })
+            .collect()
+    }
+
     /// Adds what a `switch` on `cond` says on its `then` (`sense = true`) or
     /// `else` edge.
     ///
@@ -634,20 +690,18 @@ impl Vars {
         let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
             return Ok(());
         };
-        comparison_facts(
+        assume_comparison(
+            zone,
             tested,
             (self.var(left), left.offset),
             (self.var(right), right.offset),
         )
-        .into_iter()
-        .flatten()
-        .try_for_each(|known| zone.assume(known))
     }
 
     /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "only `!` and a comparison define a guard; any other or future Rvalue defines none"
+        reason = "only a copy, `!` and a comparison define a guard; any other or future Rvalue defines none"
     )]
     fn guard(&self, block: &BasicBlock, cond: &Operand) -> Option<Comparison> {
         let statements = &block.statements;
@@ -655,23 +709,29 @@ impl Vars {
         let mut negated = false;
         let mut cursor = statements.len();
         loop {
-            let (position, value) = statements
-                .get(..cursor)?
-                .iter()
-                .enumerate()
-                .rev()
-                .find_map(|(position, statement)| match statement {
-                    Statement::Assign { dest, value }
-                    | Statement::AssignPlace {
-                        place: Place::Local(dest),
-                        value,
-                    } if *dest == target => Some((position, value)),
-                    Statement::Assign { .. }
-                    | Statement::AssignPlace { .. }
-                    | Statement::DictEntryUpdate { .. }
-                    | Statement::StorageLive(_) => None,
-                })?;
+            // Whether a statement from `from` on writes one of `compared`.
+            let redefined = |from: usize, compared: &[LocalId]| {
+                statements.iter().skip(from).any(|statement| {
+                    statement
+                        .defs()
+                        .is_some_and(|dest| compared.contains(&dest))
+                })
+            };
+            if self.local_term(target, false).is_some() {
+                // An integer is true unless it is 0.
+                if redefined(cursor, &[target]) {
+                    return None;
+                }
+                let tested = if negated { BinOp::Eq } else { BinOp::NotEq };
+                let zero = Operand::Const(Constant::Int(0));
+                return Some((tested, Operand::Copy(Place::Local(target)), zero));
+            }
+            let (position, value) = last_definition(statements.get(..cursor)?, target)?;
             match value {
+                Rvalue::Use(operand) => {
+                    target = operand.local()?;
+                    cursor = position;
+                }
                 Rvalue::Unary {
                     op: UnaryOp::Not,
                     operand,
@@ -685,16 +745,7 @@ impl Vars {
                     self.term(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    let redefined =
-                        statements
-                            .iter()
-                            .skip(position.saturating_add(1))
-                            .any(|statement| {
-                                statement
-                                    .defs()
-                                    .is_some_and(|dest| compared.contains(&dest))
-                            });
-                    if redefined {
+                    if redefined(position.saturating_add(1), &compared) {
                         return None;
                     }
                     let tested = if negated { op.negated()? } else { *op };
@@ -706,17 +757,55 @@ impl Vars {
     }
 }
 
+/// The last statement of `statements` that defines `local`, and what as.
+fn last_definition(statements: &[Statement], local: LocalId) -> Option<(usize, &Rvalue)> {
+    statements
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(position, statement)| match statement {
+            Statement::Assign { dest, value }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } if *dest == local => Some((position, value)),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        })
+}
+
+/// `left op right` holds in `zone` from here on, each side a variable plus a
+/// constant.
+pub(super) fn assume_comparison(
+    zone: &mut Zone,
+    op: BinOp,
+    left: (Var, i64),
+    right: (Var, i64),
+) -> Reached {
+    if matches!(
+        op,
+        BinOp::NotEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq | BinOp::JsLooseNotEq
+    ) {
+        return right
+            .1
+            .checked_sub(left.1)
+            .map_or(Ok(()), |apart| zone.differ(left.0, right.0, apart));
+    }
+    comparison_facts(op, left, right)
+        .into_iter()
+        .flatten()
+        .try_for_each(|known| zone.assume(known))
+}
+
 /// The facts of `left op right`, each a variable plus a constant (the model's
 /// `comparison_facts`).
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "only `<`, `<=`, `>`, `>=` and equality give facts; `!=` and any other operator give none"
+    reason = "only `<`, `<=`, `>`, `>=` and equality give facts by themselves; any other operator gives none"
 )]
-pub(super) fn comparison_facts(
-    op: BinOp,
-    left: (Var, i64),
-    right: (Var, i64),
-) -> [Option<Fact>; 2] {
+fn comparison_facts(op: BinOp, left: (Var, i64), right: (Var, i64)) -> [Option<Fact>; 2] {
     let ((left_var, left_offset), (right_var, right_offset)) = (left, right);
     // `left_var - right_var <= right_offset - left_offset - strict`, and the
     // same with the sides exchanged.
@@ -734,6 +823,35 @@ pub(super) fn comparison_facts(
             Some(fact(right_var, left_var, above(0))),
         ],
         _ => [None, None],
+    }
+}
+
+/// One edge of the control-flow graph.
+pub(super) struct Exit<'body> {
+    /// The block it enters.
+    pub(super) target: BlockId,
+    /// The condition tested on the way, and how it came out.
+    pub(super) test: Option<(&'body Operand, bool)>,
+}
+
+/// The block of `id`.
+fn block_at(blocks: &[BasicBlock], id: BlockId) -> Option<&BasicBlock> {
+    blocks.get(usize::try_from(id.0).ok()?)
+}
+
+/// What `block` last sets the flag to that the `switch` `test` reads, if it does.
+fn flag_set_in<'body>(block: &'body BasicBlock, test: &Terminator) -> Option<&'body Rvalue> {
+    let Terminator::Switch { cond, .. } = test else {
+        return None;
+    };
+    last_definition(&block.statements, cond.local()?).map(|(_, value)| value)
+}
+
+/// The constant a flag is set to.
+const fn constant_bool(value: &Rvalue) -> Option<bool> {
+    match value {
+        Rvalue::Use(Operand::Const(Constant::Bool(flag))) => Some(*flag),
+        _ => None,
     }
 }
 

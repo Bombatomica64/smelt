@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::transfer::{Facts, Vars};
+use super::transfer::{Exit, Facts, Vars};
 use crate::{BasicBlock, BlockId, IndexBounds, Operand, Place, Statement, Terminator};
 
 /// Rounds before a body that has not settled is given up (no read marked).
@@ -72,25 +72,23 @@ impl<'body> Flow<'body> {
             .collect();
         let mut graph = Graph::default();
         for (at, block) in order.iter().enumerate() {
-            let Some(terminator) = self
+            if let Some(
+                Terminator::Call {
+                    unwind: Some(handler),
+                    ..
+                }
+                | Terminator::Await {
+                    unwind: Some(handler),
+                    ..
+                },
+            ) = self
                 .blocks
                 .get(*block)
                 .and_then(|data| data.terminator.as_ref())
-            else {
-                continue;
-            };
-            if let Terminator::Call {
-                unwind: Some(handler),
-                ..
-            }
-            | Terminator::Await {
-                unwind: Some(handler),
-                ..
-            } = terminator
             {
                 graph.handlers.insert(slot(handler.catch_block));
             }
-            for target in terminator.successors().into_iter().map(slot) {
+            for target in self.targets(*block) {
                 let preds = graph.predecessors.entry(target).or_default();
                 if !preds.contains(block) {
                     preds.push(*block);
@@ -110,7 +108,7 @@ impl<'body> Flow<'body> {
     /// iteration did not settle.
     pub(super) fn solve(&self, entry: BlockId) -> States {
         let first = slot(entry);
-        let order = reverse_post_order(self.blocks, first);
+        let order = self.reverse_post_order(first);
         let graph = self.graph(&order);
         let mut states = States::new();
         // What each loop head still claims, not closed; see `Zone::widen`.
@@ -176,31 +174,52 @@ impl<'body> Flow<'body> {
             .try_for_each(|statement| self.vars.apply(statement, &mut facts))
             .and_then(|()| self.vars.apply_terminator(terminator, &mut facts));
         let exit = reached.is_ok().then_some(facts);
-        if let Terminator::Switch {
-            cond,
-            then_block,
-            else_block,
-        } = terminator
-            && then_block != else_block
-        {
-            let refine = |sense: bool| {
-                let mut refined = exit.clone()?;
-                self.vars
-                    .apply_guard(data, cond, sense, &mut refined)
-                    .is_ok()
-                    .then_some(refined)
-            };
-            return vec![
-                (slot(*then_block), refine(true)),
-                (slot(*else_block), refine(false)),
-            ];
-        }
-        let mut targets: Vec<usize> = terminator.successors().into_iter().map(slot).collect();
-        targets.dedup();
-        targets
+        Vars::exits(self.blocks, data)
             .into_iter()
-            .map(|target| (target, exit.clone()))
+            .map(|Exit { target, test }| {
+                let refined = exit.clone().and_then(|mut state| {
+                    let reached = test.map_or(Ok(()), |(cond, sense)| {
+                        self.vars.apply_guard(data, cond, sense, &mut state)
+                    });
+                    reached.is_ok().then_some(state)
+                });
+                (slot(target), refined)
+            })
             .collect()
+    }
+
+    /// The blocks that the edges out of `block` enter.
+    fn targets(&self, block: usize) -> Vec<usize> {
+        self.blocks.get(block).map_or_else(Vec::new, |data| {
+            Vars::exits(self.blocks, data)
+                .into_iter()
+                .map(|exit| slot(exit.target))
+                .collect()
+        })
+    }
+
+    /// Reverse post-order of the blocks reachable from `entry`.
+    fn reverse_post_order(&self, entry: usize) -> Vec<usize> {
+        let mut order = Vec::new();
+        let mut visited: HashSet<usize> = HashSet::new();
+        let mut stack = vec![(entry, false)];
+        while let Some((block, expanded)) = stack.pop() {
+            if expanded {
+                order.push(block);
+                continue;
+            }
+            if block >= self.blocks.len() || !visited.insert(block) {
+                continue;
+            }
+            stack.push((block, true));
+            for target in self.targets(block).into_iter().rev() {
+                if !visited.contains(&target) {
+                    stack.push((target, false));
+                }
+            }
+        }
+        order.reverse();
+        order
     }
 }
 
@@ -260,33 +279,4 @@ fn mark_read(operand: &mut Operand, vars: &Vars, facts: &Facts) -> bool {
     }
     *bounds = IndexBounds::ProvenInBounds;
     true
-}
-
-/// Reverse post-order of the blocks reachable from `entry`.
-fn reverse_post_order(blocks: &[BasicBlock], entry: usize) -> Vec<usize> {
-    let mut order = Vec::new();
-    let mut visited: HashSet<usize> = HashSet::new();
-    let mut stack = vec![(entry, false)];
-    while let Some((block, expanded)) = stack.pop() {
-        if expanded {
-            order.push(block);
-            continue;
-        }
-        let Some(data) = blocks.get(block) else {
-            continue;
-        };
-        if !visited.insert(block) {
-            continue;
-        }
-        stack.push((block, true));
-        if let Some(terminator) = &data.terminator {
-            for target in terminator.successors().into_iter().rev().map(slot) {
-                if target < blocks.len() && !visited.contains(&target) {
-                    stack.push((target, false));
-                }
-            }
-        }
-    }
-    order.reverse();
-    order
 }

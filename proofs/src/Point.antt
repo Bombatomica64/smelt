@@ -550,6 +550,25 @@ in_bounds_sound n p i len σ l m z e h = go (both (implies p 0 i 𝟘) (implies 
         let high : σ i - σ len ≤ neg 𝟙 = implies_sound n p i len (neg 𝟙) σ l m b h in
         (omega linear, omega linear)
 
+-- the same for a constant index c: the length is above it
+unfoldable pub constant_in_bounds : Point → ℤ → ℕ → Bool
+constant_in_bounds p c len = leb 𝟘 c && implies p 0 len (neg (c + 𝟙))
+
+pub constant_in_bounds_sound : (n : ℕ) (p : Point) (c : ℤ) (len : ℕ) (σ : State)
+    → len < n
+    → σ 0 ≡ 𝟘
+    → constant_in_bounds p c len ≡ true
+    → At n p σ
+    → (𝟘 ≤ c) × (c <ℤ σ len)
+unfolding constant_in_bounds
+constant_in_bounds_sound n p c len σ m z e h = go (both (leb 𝟘 c) (implies p 0 len (neg (c + 𝟙))) e)
+  where
+    go : (leb 𝟘 c ≡ true) × (implies p 0 len (neg (c + 𝟙)) ≡ true) → (𝟘 ≤ c) × (c <ℤ σ len)
+    go (a, b) =
+        let high : σ 0 - σ len ≤ neg (c + 𝟙) =
+            implies_sound n p 0 len (neg (c + 𝟙)) σ (omega m) m b h
+        in ((leb-eq-true_iff 𝟘 c).0 a, omega linear)
+
 -- a state is only known up to a common shift, so zero can be put at 0
 pub centre : (n : ℕ) (p : Point) (σ : State) → At n p σ → At n p λ i. σ i - σ 0
 centre n none σ h = h

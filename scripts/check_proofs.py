@@ -135,6 +135,23 @@ class Variables:
         steps += [self.step(step) for step in entry.get("then", [])]
         return "(" + " ++ ".join(steps or ["[]"]) + ")"
 
+    def moves(self, entry):
+        """The same as moves, where a guard may leave its operands different."""
+        moves = [f"steps [ assume ({self.fact(fact)}) ]" for fact in entry["facts"]]
+        for step in entry.get("then", []):
+            if leaves_different(step):
+                left, _, right, _ = step["guard"]
+                moves.append(f"apart {self.operand(left)} {self.operand(right)}")
+            else:
+                moves.append(f"steps ({self.step(step)})")
+        return f"[ {', '.join(moves)} ]"
+
+
+def leaves_different(step):
+    """Whether `step` is the edge of a guard on which its operands differ."""
+    guard = step.get("guard")
+    return guard is not None and (guard[1], guard[3]) in (("!=", True), ("==", False))
+
 
 def render_zone(case):
     """The AnTT type of one case of zones.json."""
@@ -143,16 +160,19 @@ def render_zone(case):
         only_keys(case, ("name", "join", "query", "answer"))
         for path in case["join"]:
             only_keys(path, ("facts", "then"))
-        paths = [variables.path(path) for path in case["join"]]
+        entries = case["join"]
     else:
         only_keys(case, ("name", "facts", "then", "query", "answer"))
-        paths = [variables.path(case)]
+        entries = [case]
+    # What `!=` says depends on the point, so a case with one runs the walk that has it.
+    different = any(leaves_different(step) for entry in entries for step in entry.get("then", []))
+    paths = [variables.moves(entry) if different else variables.path(entry) for entry in entries]
     left, right, limit = case["query"]
     query = f"{variables.number(left)} {variables.number(right)} ({integer(limit)})"
     if case["answer"] not in ANSWERS:
         raise CaseError(f"unknown answer `{case['answer']}`")
     # The table's size is known only now that every name has been seen.
-    return (f"answer {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
+    return (f"{'walked' if different else 'answer'} {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
             f"≡ {case['answer']}")
 
 
@@ -306,6 +326,8 @@ from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
+from smelt.Differ use apart, steps, walked
+use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
@@ -319,7 +341,7 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Int32.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Differ.runs Int32.runs Interval.runs
 """
 
 
