@@ -509,7 +509,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = self.list_rest_param(function);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            return self.spread_closure_call_arguments(function, rest, call, body);
+            return self.spread_closure_call_arguments(
+                function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            );
         }
         let limit = if rest.is_some() {
             usize::MAX

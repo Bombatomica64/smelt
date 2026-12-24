@@ -263,7 +263,12 @@ impl ModuleBuilder<'_> {
         let rest = self.list_rest_param(&function);
         let fixed_param_count = rest.map_or(function.params.len(), |rest| rest.index);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            let args = self.spread_closure_call_arguments(&function, rest, call, body)?;
+            let args = self.spread_closure_call_arguments(
+                &function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            )?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: call_return_ty,

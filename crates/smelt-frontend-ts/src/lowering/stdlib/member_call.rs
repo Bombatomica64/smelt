@@ -427,6 +427,24 @@ impl ModuleBuilder<'_> {
         Some((rest, function.params))
     }
 
+    /// Pass `undefined`, at the parameter's own type, for each parameter in
+    /// `fixed` that `args` does not reach: an omitted optional one before a
+    /// rest list.
+    pub(in crate::lowering) fn fill_omitted_arguments(
+        args: &mut Vec<smelt_hir::ExprId>,
+        fixed: Option<&[smelt_hir::TypeId]>,
+        span: Span,
+        body: &mut Body,
+    ) {
+        for param_ty in fixed.unwrap_or_default().iter().skip(args.len()) {
+            args.push(body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Undefined),
+                ty: *param_ty,
+                span,
+            }));
+        }
+    }
+
     /// Bind a rest parameter to the arguments from its position on.
     ///
     /// JavaScript collects them into one array. A single spread of a list in
@@ -441,16 +459,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Vec<smelt_hir::ExprId> {
-        // A missing fixed argument before the rest position is an omitted
-        // optional one: `undefined` at the parameter's own type, as the
-        // fixed-arity value-call path synthesizes.
-        for param_ty in params.iter().copied().take(rest_index).skip(args.len()) {
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Undefined),
-                ty: param_ty,
-                span,
-            }));
-        }
+        Self::fill_omitted_arguments(&mut args, params.get(..rest_index), span, body);
         let rest_ty = params[rest_index];
         let tail = args.split_off(rest_index);
         let single_list_spread = tail.len() == 1
@@ -1464,7 +1473,12 @@ impl ModuleBuilder<'_> {
             } else {
                 self.callee_as_function(callee, function_ty, call, body)
             };
-            let args = self.spread_closure_call_arguments(&function, Some(rest), call, body)?;
+            let args = self.spread_closure_call_arguments(
+                &function,
+                Some(rest),
+                (&call.arguments, call.span),
+                body,
+            )?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall {
                     callee: callable,

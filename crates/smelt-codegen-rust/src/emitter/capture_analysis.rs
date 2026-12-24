@@ -79,6 +79,19 @@ impl FunctionEmitter<'_> {
         {
             return false;
         }
+        // An instance often keeps the collection it is constructed with, which a
+        // borrow could not be: a constructor takes another handle on it, and
+        // its writes through that reach the caller too.
+        if matches!(function.origin, HirOrigin::ClassConstructor { .. })
+            && self.function_local_decl(function, local).is_ok_and(|decl| {
+                matches!(
+                    self.mir.types.get(decl.ty),
+                    Some(Type::List(_) | Type::Set(_) | Type::Dict(..))
+                )
+            })
+        {
+            return false;
+        }
         // `a = [9]; a.push(1)`: the parameter names another container from there
         // on, and the caller's keeps its elements. A `&mut` can be neither
         // re-bound to the new one nor written through; a handle of its own can,

@@ -217,7 +217,7 @@ impl ModuleBuilder<'_> {
             }
         });
         let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
-            self.spread_closure_call_arguments(&function, rest, call, body)?
+            self.spread_closure_call_arguments(&function, rest, (&call.arguments, call.span), body)?
         } else {
             let fixed_param_count = rest.map_or(function.params.len(), |rest| rest.index);
             let mut args = call

@@ -11,6 +11,7 @@ mod body_arena;
 mod checker_types;
 mod compound_operators;
 mod conditional_base;
+pub(crate) mod declared_arguments;
 mod early_reads;
 mod erasure;
 mod function_consts;

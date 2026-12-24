@@ -25,6 +25,7 @@ mod changed_lists;
 mod coalesced_fallbacks;
 mod console_streams;
 mod const_objects;
+mod constructor_calls;
 mod control_flow;
 mod destination_instances;
 mod dictionary_copies;

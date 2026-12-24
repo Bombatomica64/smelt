@@ -632,12 +632,12 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &FunctionType,
         rest: Option<RestParam>,
-        call: &oxc::ast::ast::CallExpression<'_>,
+        (arguments, source_span): (&[Argument<'_>], oxc::span::Span),
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = rest.ok_or_else(|| {
             SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure calls require a rest-like list parameter",
             )
         })?;
@@ -645,7 +645,7 @@ impl ModuleBuilder<'_> {
         let mut args = Vec::new();
         // The list has the type the call resolves: `last(...items)` on the
         // caller's `T[]` is that list, not one of the callee's own parameter.
-        let call_span = self.span(call.span.start, call.span.end);
+        let call_span = self.span(source_span.start, source_span.end);
         let item_ty = self
             .resolved_at_call(rest.item_ty, call_span)
             .unwrap_or(rest.item_ty);
@@ -653,7 +653,7 @@ impl ModuleBuilder<'_> {
         let mut rest_items = Vec::new();
         let mut rest_list = None;
         let mut fixed_index = 0;
-        for argument in &call.arguments {
+        for argument in arguments {
             if fixed_index < fixed_param_count {
                 let Argument::SpreadElement(spread) = argument else {
                     args.push(self.argument(argument, body)?);
@@ -768,7 +768,7 @@ impl ModuleBuilder<'_> {
         }
         if fixed_index < fixed_param_count {
             return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure call does not provide enough fixed parameters",
             ));
         }
@@ -777,7 +777,7 @@ impl ModuleBuilder<'_> {
             &mut rest_list,
             rest_ty,
             body,
-            self.span(call.span.start, call.span.end),
+            self.span(source_span.start, source_span.end),
         );
         args.push(rest_list.unwrap_or_else(|| {
             body.push_expr(Expr {

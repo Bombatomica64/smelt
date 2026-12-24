@@ -1082,6 +1082,12 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, arg)| match declared.get(index) {
                 Some(target_ty) => match self.built_argument_kind(arg, *target_ty, &instance)? {
+                    _ if function.params.get(index).is_some_and(|param| {
+                        self.parameter_needs_mutable_reference_in(function, *param)
+                    }) =>
+                    {
+                        Ok(self.mutable_reference_kind(*target_ty, None))
+                    }
                     Some(kind) => Ok(kind),
                     None => self.class_argument_kind_with(
                         arg,

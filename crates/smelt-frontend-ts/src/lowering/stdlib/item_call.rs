@@ -159,7 +159,12 @@ impl ModuleBuilder<'_> {
         let (mut args, dropped) =
             if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
                 (
-                    self.spread_closure_call_arguments(&function_ty, rest, call, body)?,
+                    self.spread_closure_call_arguments(
+                        &function_ty,
+                        rest,
+                        (&call.arguments, call.span),
+                        body,
+                    )?,
                     Vec::new(),
                 )
             } else {
