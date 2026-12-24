@@ -25,49 +25,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -915,7 +877,7 @@ pub(crate) fn sum(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_3 = xs.len();
     _smelt_tmp_4 = i < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    s = s + xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole());
+    s = s + xs.borrow()[i];
     i = i + 1;
     }
     return s;
@@ -929,7 +891,7 @@ pub(crate) fn reversed(xs: SmeltList<JsString>) -> JsString {
     loop {
     _smelt_tmp_5 = i >= 0;
     if !(_smelt_tmp_5) { break; }
-    out = out + &xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+    out = out + &xs.borrow()[i as usize].clone();
     i = i - 1;
     }
     return out;
@@ -949,7 +911,7 @@ pub(crate) fn adjacent_products(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     _smelt_tmp_6 = i + 1;
-    _smelt_tmp_7 = xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole()) * xs.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_number_hole());
+    _smelt_tmp_7 = xs.borrow()[i] * xs.borrow()[_smelt_tmp_6];
     t = t + _smelt_tmp_7;
     i = i + 1;
     }
@@ -967,7 +929,7 @@ pub(crate) fn labels() -> SmeltList<JsString> {
     loop {
     _smelt_tmp_7 = i < len;
     if !(_smelt_tmp_7) { break; }
-    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row.get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row[i]));
     _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.push(smelt_push_item); out.len() as f64 };
     i = i + 1;
     }

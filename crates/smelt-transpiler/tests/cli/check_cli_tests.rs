@@ -19,7 +19,7 @@ fn project(dir: &Path, source: &str) -> TestResult {
     fs::write(dir.join("src/main.ts"), source)?;
     fs::write(
         dir.join("Smelt.toml"),
-        "[project]\nname = \"check-cli\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"check_cli\"\nbuild = false\n\n[runtime]\nclone-strategy = \"aggressive\"\n",
+        "[project]\nname = \"check-cli\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"check_cli\"\nbuild = false\n",
     )?;
     Ok(())
 }

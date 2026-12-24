@@ -569,7 +569,7 @@ impl ModuleBuilder<'_> {
                 }
                 Ok::<(), SmeltError>(())
             })?;
-            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block });
+            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
             return Ok(());
         }
         let pat = self.binding_pattern_from_target(&for_stmt.target, body, Some(item_ty))?;
@@ -581,6 +581,7 @@ impl ModuleBuilder<'_> {
                 pat,
                 iter,
                 body: loop_block,
+                walk: smelt_hir::ListWalk::Iterator,
             },
         );
         Ok(())

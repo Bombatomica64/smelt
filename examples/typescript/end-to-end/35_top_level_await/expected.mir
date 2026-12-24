@@ -24,7 +24,7 @@ async fn sum (FuncId(1)) -> Float
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %3]
+    %2 = copy %0[copy %3]!inb
     %1 = move %1 + move %2
     goto bb3
   bb3:

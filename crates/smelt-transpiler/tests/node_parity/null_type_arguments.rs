@@ -1,7 +1,7 @@
 //! Generic functions and methods whose `T` holds a `null`: the caller tells the
 //! body which absent value its `None` is (`emitter::absence_policy`).
 
-use crate::common::{TestResult, ensure, ensure_eq};
+use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
 use crate::verified_program;
 
 /// The lines of `source` declaring the function `name`.
@@ -150,5 +150,22 @@ fn a_nullable_result_holds_the_union_of_a_generic_record() -> TestResult {
     ensure(
         main.contains("let got: Option<SmeltUnion"),
         format!("the result is not the record's union:\n{main}"),
+    )
+}
+
+/// Behaviour, against Node: `===` on the union field of a generic record that may
+/// be absent, equal, unequal and in different arms.
+///
+/// Type preservation, on the same source: the values are compared arm by arm in
+/// the enum that stores the field.
+#[test]
+fn the_union_of_a_generic_record_is_compared_by_its_arms() -> TestResult {
+    let program = verified_program("stored_union_equality", &[])?;
+    let same = generated_fn(&program, "same")?;
+    ensure(
+        same.contains("::M0(smelt_left_value)")
+            && same.contains("::M1(smelt_left_value)")
+            && !same.contains("into_smelt_unknown"),
+        format!("the unions are not compared arm by arm:\n{same}"),
     )
 }

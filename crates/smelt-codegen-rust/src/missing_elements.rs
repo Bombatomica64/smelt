@@ -378,11 +378,17 @@ impl<'mir> Search<'mir> {
             .any(|operand| self.unknown_function(body, operand, own));
         self.makes |=
             self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
-        let leaves_gaps = matches!(value, Rvalue::ListFromLength { .. });
-        if leaves_gaps {
-            self.may_leave_unfound(body, dest);
+        // The list whose length is set, which may leave a gap at its end.
+        let sized = if let Rvalue::ListResize { list, .. } = value {
+            list.local()
+        } else {
+            matches!(value, Rvalue::ListFromLength { .. }).then_some(dest)
+        };
+        if let Some(list) = sized {
+            self.may_leave_unfound(body, list);
         }
-        self.makes |= (runs_unknown_code || leaves_gaps) && self.local_mentions(body, dest);
+        self.makes |= sized.is_some_and(|list| self.local_mentions(body, list))
+            || (runs_unknown_code && self.local_mentions(body, dest));
     }
 
     /// The calls among the terminators.

@@ -25,53 +25,28 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
 fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let value = *value.borrow(); if value == 0.0 && value.is_sign_negative() { return "-0".to_owned(); } smelt_number_to_string(value) }
+
+/// The shortest decimal digits that read back as `magnitude`, a finite number
+/// above zero, and the exponent that puts it at `d.ddd × 10^exponent`.
+fn smelt_shortest_digits(magnitude: f64) -> (String, i32) {
+    let mut buffer = ::ryu_js::Buffer::new();
+    let text = buffer.format_finite(magnitude);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let written = [whole, fraction].concat();
+    let digits = written.trim_start_matches('0');
+    let point = i32::try_from(whole.len()).unwrap_or(0) - i32::try_from(written.len() - digits.len()).unwrap_or(0);
+    (digits.trim_end_matches('0').to_owned(), exponent.parse::<i32>().unwrap_or(0) + point - 1)
+}
 
 /// The digits of a positive finite `value` rounded to `count` significant
 /// digits the way `Number.prototype.toPrecision` rounds: to nearest, an
@@ -97,24 +72,8 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
 fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() || value.abs() >= 1e21 { return smelt_number_to_string(value); }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let magnitude = value.abs();
-    let probe = format!("{magnitude:.probe_digits$}", probe_digits = digits + 1);
-    if !probe.ends_with('5') { return format!("{sign}{magnitude:.digits$}"); }
-    let exact = format!("{magnitude:.1100}");
-    let (whole, fraction) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
-    let mut kept: Vec<u8> = whole.bytes().chain(fraction.bytes().take(digits)).collect();
-    if fraction.as_bytes()[digits] >= b'5' {
-        let mut carry = true;
-        for digit in kept.iter_mut().rev() {
-            if *digit == b'9' { *digit = b'0'; } else { *digit += 1; carry = false; break; }
-        }
-        if carry { kept.insert(0, b'1'); }
-    }
-    let point = kept.len() - digits;
-    let text = String::from_utf8_lossy(&kept);
-    if digits == 0 { format!("{sign}{text}") } else { format!("{sign}{}.{}", &text[..point], &text[point..]) }
+    if !value.is_finite() { return smelt_number_to_string(value); }
+    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -128,9 +87,8 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = smelt_shortest_exponential(magnitude);
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-        (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
+        let (digits, exponent) = smelt_shortest_digits(magnitude);
+        (digits.into_bytes(), exponent)
     };
     let mantissa = String::from_utf8_lossy(&mantissa);
     let point = if mantissa.len() > 1 { format!("{}.{}", &mantissa[..1], &mantissa[1..]) } else { mantissa.into_owned() };
@@ -5134,7 +5092,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_15 = _smelt_tmp_13.len();
     _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    line = _smelt_tmp_13.borrow().get(_smelt_tmp_14).cloned().unwrap_or_else(|| JsString::new());
+    line = _smelt_tmp_13.borrow()[_smelt_tmp_14].clone();
     let _ = { println!("{}", line); };
     _smelt_tmp_14 = _smelt_tmp_14 + 1;
     }
@@ -5153,7 +5111,6 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
     let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: SmeltList<JsString>;
     let mut _smelt_tmp_9: JsString;
@@ -5172,9 +5129,8 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_6 = false;
     _smelt_tmp_7 = x == 2.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5188,12 +5144,8 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_15 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
-    if _smelt_tmp_6 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(smelt_pending_thrown));
-    } else {
     _smelt_tmp_2 = _smelt_tmp_2 + 1;
     continue;
-    }
     }
     }
     _smelt_tmp_17 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5204,7 +5156,6 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
 pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_1: bool;
     let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_4: bool;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: SmeltList<JsString>;
     let mut _smelt_tmp_7: JsString;
@@ -5226,7 +5177,6 @@ pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     if !(_smelt_tmp_1) { break; }
     i = i + 1;
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_4 = false;
     _smelt_tmp_5 = i == 2;
     if _smelt_tmp_5 {
     _smelt_tmp_6 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5243,11 +5193,7 @@ pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_17 = i as f64;
     _smelt_tmp_13 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_17));
     _smelt_tmp_14 = { let smelt_push_item = _smelt_tmp_13; _smelt_tmp_12.borrow_mut().push(smelt_push_item); _smelt_tmp_12.len() as f64 };
-    if _smelt_tmp_4 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(smelt_pending_thrown));
-    } else {
     continue;
-    }
     }
     }
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5284,7 +5230,7 @@ pub(crate) fn nested_try() -> () {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_6 = false;
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
@@ -5316,11 +5262,8 @@ pub(crate) fn nested_try() -> () {
 
 pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     let mut i: usize;
-    let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_2: bool;
     let mut _smelt_tmp_3: bool;
     let mut smelt_pending_thrown_1: SmeltUnknown;
-    let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: SmeltList<JsString>;
     let mut _smelt_tmp_8: JsString;
@@ -5334,15 +5277,12 @@ pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_17: f64;
     let mut _smelt_tmp_18: f64;
     let mut _smelt_tmp_19: f64;
-    smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_2 = false;
+    let smelt_pending_thrown: SmeltUnknown = SmeltUnknown::Undefined;
     i = 0;
-    'smelt_exit_5: {
     loop {
     _smelt_tmp_3 = i < 3;
     if !(_smelt_tmp_3) { break; }
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
-    _smelt_tmp_5 = false;
     _smelt_tmp_6 = i == 1;
     if _smelt_tmp_6 {
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5355,24 +5295,14 @@ pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_18 = i as f64;
     _smelt_tmp_11 = JsString::from("loop finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_18));
     _smelt_tmp_12 = { let smelt_push_item = _smelt_tmp_11; _smelt_tmp_10.borrow_mut().push(smelt_push_item); _smelt_tmp_10.len() as f64 };
-    if _smelt_tmp_5 {
-    smelt_pending_thrown = smelt_pending_thrown_1;
-    _smelt_tmp_2 = true;
-    break 'smelt_exit_5;
-    } else {
     i = i + 1;
     continue;
     }
     }
-    }
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_15 = { let smelt_push_item = JsString::from("still in try"); _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
-    }
     _smelt_tmp_16 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_17 = { let smelt_push_item = JsString::from("outer finally"); _smelt_tmp_16.borrow_mut().push(smelt_push_item); _smelt_tmp_16.len() as f64 };
-    if _smelt_tmp_2 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(smelt_pending_thrown));
-    }
     return Ok(());
 }
 
@@ -5381,7 +5311,6 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
     let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: SmeltList<JsString>;
     let mut _smelt_tmp_9: JsString;
@@ -5400,9 +5329,8 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_6 = false;
     _smelt_tmp_7 = x == 1.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5416,12 +5344,8 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_15 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
-    if _smelt_tmp_6 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(smelt_pending_thrown));
-    } else {
     _smelt_tmp_2 = _smelt_tmp_2 + 1;
     continue;
-    }
     }
     }
     _smelt_tmp_17 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5434,11 +5358,9 @@ pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
     let _smelt_tmp_2: bool;
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_2 = false;
-    'smelt_branch_3_4_5_150: {
     if fail {
-    break 'smelt_branch_3_4_5_150;
-    }
-    return JsString::from("from try");
-    };
     return JsString::from("outer catch");
+    } else {
+    return JsString::from("from try");
+    }
 }

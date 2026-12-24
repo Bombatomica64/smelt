@@ -21,12 +21,27 @@ type ConfigResult<T> = Result<T, Box<dyn std::error::Error>>;
 pub fn parse(path: &str) -> ConfigResult<Config> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("failed to read manifest `{path}`: {error}"))?;
-    let config: Config = toml::from_str(&source)
-        .map_err(|error| format!("failed to parse manifest `{path}`: {error}"))?;
+    let config: Config = toml::from_str(&source).map_err(|error| {
+        removed_setting(&source).map_or_else(
+            || format!("failed to parse manifest `{path}`: {error}"),
+            |message| format!("{path}: error[smelt::manifest]: {message}"),
+        )
+    })?;
     config.violation().map_or_else(
         || Ok(config),
         |message| Err(format!("{path}: error[smelt::manifest]: {message}").into()),
     )
+}
+
+/// What to do about a setting `source` has that Smelt no longer reads, which
+/// is otherwise reported as an unknown key.
+fn removed_setting(source: &str) -> Option<String> {
+    let manifest: toml::Table = toml::from_str(source).ok()?;
+    manifest.get("runtime")?.get("clone-strategy").map(|_| {
+        "runtime.clone-strategy was removed. It never had an effect, so the generated code \
+             is the same without it: delete the `[runtime]` section"
+            .to_owned()
+    })
 }
 
 /// Parse the manifest at `path`, as [`parse`] does for a `Path`.
@@ -83,12 +98,28 @@ mod tests {
         parsed
     }
 
-    /// `[strict]` and `[runtime]` are optional, and default to what v1.0 supports.
+    /// `[strict]` is optional, and defaults to what v1.0 supports.
     #[test]
-    fn strict_and_runtime_default_when_absent() {
-        parse_with("").expect("a manifest without them parses");
-        parse_with("[strict]\ntypescript = true\npython = true\n\n[runtime]\nclone-strategy = \"aggressive\"")
+    fn strict_defaults_when_absent() {
+        parse_with("").expect("a manifest without it parses");
+        parse_with("[strict]\ntypescript = true\npython = true")
             .expect("the supported values parse");
+    }
+
+    /// A manifest that still sets `clone-strategy` is told what to delete, not
+    /// that `runtime` is an unknown field.
+    #[test]
+    fn the_removed_clone_strategy_says_what_to_delete() {
+        for value in ["aggressive", "never"] {
+            let extra = format!("[runtime]\nclone-strategy = \"{value}\"");
+            let error = parse_with(&extra).expect_err(value).to_string();
+            assert!(
+                error.contains("error[smelt::manifest]: runtime.clone-strategy was removed")
+                    && error.contains("delete the `[runtime]` section")
+                    && !error.contains("unknown field"),
+                "{value}: {error}"
+            );
+        }
     }
 
     /// Anything else is a hard error in the spelling `specs/cli.md` gives.
@@ -102,14 +133,6 @@ mod tests {
             (
                 "[strict]\npython = false",
                 "error[smelt::manifest]: strict.python=false is not supported in v1.0",
-            ),
-            (
-                "[runtime]\nclone-strategy = \"never\"",
-                "error[smelt::manifest]: runtime.clone-strategy=\"never\" is not supported in v1.0",
-            ),
-            (
-                "[runtime]\nclone-strategy = \"always\"",
-                "error[smelt::manifest]: runtime.clone-strategy=\"always\" is not supported in v1.0",
             ),
         ] {
             let error = parse_with(extra).expect_err(extra).to_string();
@@ -244,7 +267,7 @@ mod tests {
     fn unknown_keys_are_rejected() {
         for extra in [
             "[rust]\neditoin = \"2021\"",
-            "[runtim]\nclone-strategy = \"aggressive\"",
+            "[strickt]\ntypescript = true",
             "[strict]\ntypescrpt = true",
         ] {
             let error = parse_with(extra).expect_err(extra).to_string();
@@ -264,7 +287,7 @@ mod tests {
     fn parse_packages(declaration: &str) -> ConfigResult<Config> {
         let source = format!(
             "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
-             [packages.utility]\n{declaration}\n\n[output]\ntarget = \"./dist\"\n\n[runtime]\nclone-strategy = \"aggressive\"\n"
+             [packages.utility]\n{declaration}\n\n[output]\ntarget = \"./dist\"\n"
         );
         toml::from_str(&source).map_err(Into::into)
     }

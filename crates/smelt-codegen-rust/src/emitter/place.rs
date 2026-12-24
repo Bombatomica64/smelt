@@ -819,17 +819,7 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        let is_erased = match self.mir.types.get(item_ty) {
-            Some(Type::Unknown | Type::TypeParam { .. }) => true,
-            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
-            // The crate may still store these as the carrier, whose default
-            // would be `null`.
-            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
-                self.indexes_utf16() && self.renders_erased(item_ty)?
-            }
-            _ => false,
-        };
-        if is_erased {
+        if self.missing_element_is_carried(item_ty)? {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number
@@ -870,6 +860,21 @@ impl<'mir> FunctionEmitter<'mir> {
             self.union_name(ty),
             missing.delimited()
         ))))
+    }
+
+    /// Whether the crate stores an element of type `item_ty` as the erased
+    /// carrier, whose `undefined` stands for a missing one.
+    pub(super) fn missing_element_is_carried(&self, item_ty: TypeId) -> Result<bool, EmitError> {
+        Ok(match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        })
     }
 
     /// Converts an element index into a Rust `usize` expression for a READ.

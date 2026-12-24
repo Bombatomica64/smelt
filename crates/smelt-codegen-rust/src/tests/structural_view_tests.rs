@@ -410,7 +410,7 @@ fn a_pair_that_does_not_share_plans_no_view() {
 fn a_view_target_is_a_trait_object_over_the_source_cell() {
     let source = source_for(
         "type Point = { x: number; label: string };\ninterface Named { label: string }\n\
-         function rename(p: Named): void { p.label = p.label + '!'; }\n\
+         function rename(p: Named): void { p.label = '!' + p.label; p.label += '?'; }\n\
          function run(): string { const a: Point = { x: 1, label: 'a' }; rename(a); return a.label; }\n",
     );
     let body = program_body(&source);
@@ -423,7 +423,8 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
         "impl NamedSmeltView for ::std::cell::RefCell<PointInner>",
         "rename(Named(a.clone().0.clone()))",
         "(*p.0.label_mut()) = ",
-        "(*p.0.label()).clone()",
+        "JsString::from(\"!\") + &(*p.0.label())",
+        "(*p.0.label_mut()).push_str(",
     ] {
         assert!(body.contains(expected), "missing `{expected}`:\n{body}");
     }
@@ -660,6 +661,33 @@ fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
     assert!(
         source.contains("if !matches!(value, SmeltUnknown::Undefined) { return Err(value); }"),
         "{source}"
+    );
+}
+
+/// The same rule for `===` and `??`: the types answer them, so the read is there
+/// only for a property that may hold what its type cannot.
+#[test]
+fn an_equality_and_a_fallback_read_a_stray_absence() {
+    let program = |setup: &str| {
+        source_for(&format!(
+            "interface Done {{ n: number; v?: undefined; w: null }}\n\
+             function strict(d: Done): boolean {{ return d.w === null; }}\n\
+             function fallback(d: Done): number {{ return d.v ?? 3; }}\n\
+             function chained(d: Done, m: number | undefined): number {{ return m ?? d.v ?? 4; }}\n\
+             function kept(d: Done, m: number | undefined): number | null {{ return m ?? d.w; }}\n{setup}\n"
+        ))
+    };
+    let reads = |source: &str| {
+        ["strict", "fallback", "chained", "kept"]
+            .map(|name| rust_fn(source, name).contains("smelt_typed_read("))
+    };
+    let stray = program("function open(u: any): Done { const d: Done = u; return d; }");
+    assert_eq!(reads(&stray), [true; 4], "{stray}");
+    let typed = program("function open(n: number): Done { return { n, w: null }; }");
+    assert_eq!(reads(&typed), [false; 4], "{typed}");
+    assert!(
+        rust_fn(&typed, "fallback").contains("3.0"),
+        "the fallback is the answer: {typed}"
     );
 }
 

@@ -208,6 +208,23 @@ impl ModuleKey {
     }
 }
 
+/// The key of each path one compile asked for, resolved the first time.
+///
+/// A path names one module for the whole compile: its source was read before
+/// lowering starts, so a file that appears, moves or goes away meanwhile must
+/// not change which module it is.
+#[derive(Debug, Default)]
+struct ModuleKeys(HashMap<String, ModuleKey>);
+
+impl ModuleKeys {
+    /// The key of the module at `path`.
+    fn of_path(&mut self, path: &str) -> &ModuleKey {
+        self.0
+            .entry(path.to_owned())
+            .or_insert_with(|| ModuleKey::of_path(path))
+    }
+}
+
 /// A binding of one module: the key of every crate-wide table that carries
 /// facts from a declaring module to its importers.
 ///
@@ -362,6 +379,8 @@ pub struct HirCtx {
     /// The classes, interfaces and type aliases of each name among `krate.items`;
     /// see [`Self::latest_interface`].
     type_declarations: crate::type_declarations::TypeDeclarationIndex,
+    /// The key of each path [`Self::module_key`] was asked for.
+    module_keys: ModuleKeys,
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
@@ -679,6 +698,10 @@ pub struct HirCtx {
     /// Every member name a class, interface or object type of a lowered module
     /// declares, the cheap first question of "does the receiver own this call".
     pub declared_member_names: HashSet<String>,
+    /// The member names some module of the crate answers with a getter. Every
+    /// module's are known before any is lowered, so a read through an interface
+    /// whose getter another module supplies finds its name here.
+    pub(crate) declared_getter_names: HashSet<String>,
     /// Class expressions whose name is visible only inside their own body.
     ///
     /// `globalThis.File = class File extends Blob {}` binds `File` for the class
@@ -764,7 +787,7 @@ impl HirCtx {
         let paths = paths.into_iter().collect::<Vec<_>>();
         let order = paths
             .iter()
-            .map(|path| ModuleKey::of_path(path))
+            .map(|path| self.module_key(path))
             .collect::<Vec<_>>();
         let early = self.module_graph.early_declarations(&order);
         self.early_declarations.clear();
@@ -800,7 +823,7 @@ impl HirCtx {
     pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
         let order = paths
             .into_iter()
-            .map(ModuleKey::of_path)
+            .map(|path| self.module_key(path))
             .collect::<Vec<_>>();
         self.early_reads = self
             .module_graph
@@ -816,6 +839,7 @@ impl HirCtx {
         Self {
             krate: HirCrate::new(),
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
+            module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
@@ -883,6 +907,7 @@ impl HirCtx {
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
             declared_member_names: HashSet::new(),
+            declared_getter_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
             project_dir: std::path::PathBuf::new(),
@@ -892,6 +917,24 @@ impl HirCtx {
 }
 
 impl HirCtx {
+    /// The key of the module at `path`, which stays the same for this whole
+    /// compile.
+    pub fn module_key(&mut self, path: &str) -> ModuleKey {
+        self.module_keys.of_path(path).clone()
+    }
+
+    /// The first lowered module whose key `matches` accepts.
+    pub(crate) fn lowered_module(
+        &mut self,
+        matches: impl Fn(&ModuleKey) -> bool,
+    ) -> Option<&smelt_hir::Module> {
+        let keys = &mut self.module_keys;
+        self.krate
+            .modules
+            .iter()
+            .find(|module| matches(keys.of_path(&module.source.path)))
+    }
+
     /// The item of the declaration `declared`, once its module published it.
     pub(crate) fn declared_item(&self, declared: &QualifiedExport) -> Option<ItemId> {
         self.module_bindings
@@ -908,7 +951,7 @@ impl HirCtx {
         path: &str,
         items: impl IntoIterator<Item = (String, ItemId)>,
     ) {
-        let key = ModuleKey::of_path(path);
+        let key = self.module_key(path);
         let bindings = items.into_iter().collect::<BTreeMap<_, _>>();
         self.module_graph.record(
             key.clone(),

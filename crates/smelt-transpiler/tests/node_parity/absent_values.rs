@@ -1,6 +1,6 @@
 //! `null` and `undefined` where a value crosses between types.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: a `number | null` given to a `T | undefined`, a
@@ -44,5 +44,117 @@ fn absent_property_keeps_a_value() -> TestResult {
                 "smelt_stray_keep(&smelt_cell, &smelt_object, &[(\"rest\", true, false)])",
             ),
         format!("the value is not kept beside the object:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `a ?? b` where `b` may be absent too. The result is
+/// `null` or `undefined` as `b` is, a chain goes on to its next fallback, and a
+/// fallback is evaluated only when it is needed. A `T | null | undefined`
+/// fallback used to lose its `null`, and `a ?? b ?? c` threw, even with `a`
+/// present.
+#[test]
+fn absent_fallbacks() -> TestResult {
+    verified_program("absent_fallbacks", &[]).map(|_| ())
+}
+
+/// Behaviour, against Node: `===` and `==` on numbers and strings that may be
+/// absent. `NaN` equals nothing, `===` tells `null` from `undefined` and `==`
+/// does not, and `??` on a property that is only absent answers the fallback.
+///
+/// Type preservation, on the same source: the values are compared as `Option`s,
+/// never erased.
+#[test]
+fn optional_scalar_equality() -> TestResult {
+    let program = verified_program("optional_scalar_equality", &[])?;
+    ensure(
+        program.contains("bool = a == b;")
+            && program.contains("bool = a.clone().flatten() == b.clone().flatten();")
+            && [
+                "same", "differ", "loose", "mixed", "self_", "apart", "either", "against",
+            ]
+            .iter()
+            .map(|name| generated_fn(&program, name))
+            .all(|body| body.is_ok_and(|text| !text.contains("smelt_js_loose_eq("))),
+        format!("optional values are not compared as they are:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: two references that may be absent are `===` when
+/// they are one object, in both orders, under `!==`, in a `switch` and as the
+/// key of a `Map` or the member of a `Set`.
+///
+/// Type preservation, on the same source: the identities are read off the typed
+/// handles, never off an erased copy.
+#[test]
+fn optional_reference_equality() -> TestResult {
+    let program = verified_program("optional_reference_equality", &[])?;
+    let maps = generated_fn(&program, "maps")?;
+    ensure(
+        maps.contains("smelt_left_value.id == smelt_right_value.id")
+            && !maps.contains("into_smelt_unknown"),
+        format!("two optional maps are not compared by identity:\n{maps}"),
+    )
+}
+
+/// Behaviour, against Node: `===` on unions that may be absent, and `includes`
+/// on a list of them.
+///
+/// Type preservation, on the same source: a union compares arm by arm.
+#[test]
+fn optional_union_equality() -> TestResult {
+    let program = verified_program("optional_union_equality", &[])?;
+    let scalars = generated_fn(&program, "scal")?;
+    ensure(
+        scalars.contains("::M1(smelt_right_value))) => smelt_left_value == smelt_right_value")
+            && !scalars.contains("into_smelt_unknown"),
+        format!("two optional unions are not compared arm by arm:\n{scalars}"),
+    )
+}
+
+/// Behaviour, against Node: `===` on `unknown` values that may be absent: an
+/// absence equals an `unknown` that holds the same absence and no other.
+///
+/// Type preservation, on the same source: the values are compared where they
+/// are, neither copied nor converted.
+#[test]
+fn optional_erased_equality() -> TestResult {
+    let program = verified_program("optional_erased_equality", &[])?;
+    for name in [
+        "one_same",
+        "other_differs",
+        "two_same",
+        "nulls_same",
+        "apart_same",
+        "maybe_same",
+        "own_same",
+    ] {
+        let body = generated_fn(&program, name)?;
+        let comparison = body.lines().find(|line| line.contains(".js_strict_eq("));
+        ensure(
+            comparison.is_some_and(|line| !line.contains(".clone()") && !line.contains("map_or(")),
+            format!("`{name}` does not compare its values in place:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `includes` finds an absence and `NaN`, `indexOf` and
+/// `lastIndexOf` find an absence and not `NaN`, and an object is found by its
+/// identity.
+#[test]
+fn optional_list_search() -> TestResult {
+    verified_program("optional_list_search", &[]).map(|_| ())
+}
+
+/// Behaviour, against Node: a `Map` key and a `Set` member that may be absent
+/// are found by identity, a present one and an absence alike.
+///
+/// Type preservation, on the same source: the map keeps its typed key.
+#[test]
+fn optional_collection_keys() -> TestResult {
+    let program = verified_program("optional_collection_keys", &[])?;
+    ensure(
+        program.contains("SmeltJsMap<Option<Box_>, JsString>"),
+        format!("the key of the map is not typed:\n{program}"),
     )
 }

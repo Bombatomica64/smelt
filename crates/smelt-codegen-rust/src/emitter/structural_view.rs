@@ -154,6 +154,27 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// `value`, which the types of `operands` answer, after a read of each of them
+    /// that may hold what its type does not say: that read throws.
+    pub(super) fn after_stray_reads(
+        &self,
+        operands: &[&Operand],
+        value: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let mut reads = String::new();
+        for operand in operands {
+            if self.reads_stray_property(operand)? {
+                let read = self.operand_expr(operand)?;
+                reads.push_str(&format!("let _ = {}; ", read.delimited()));
+            }
+        }
+        Ok(if reads.is_empty() {
+            value
+        } else {
+            RustExpr::atom(format!("{{ {reads}{} }}", value.delimited()))
+        })
+    }
+
     /// The property `field` of a record of type `ty`, when a view may leave it
     /// holding what its field cannot.
     fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<MirField> {
