@@ -1,4 +1,4 @@
-//! List reads proven in bounds (`docs/in-bounds-reads.md`) at run time.
+//! List reads and stores proven in bounds (`docs/in-bounds-reads.md`) at run time.
 
 use std::process::Command;
 
@@ -125,7 +125,25 @@ fn constant_index_behind_a_length_test() -> TestResult {
     )
 }
 
-/// Checks how many reads of each body of a fixture are proven in bounds. A body
+/// Behaviour, against Node: stores at an element, at the end and past it, by one
+/// name and by two, with values that shorten the list, and the reads after them.
+/// A mark on a store that appends, or on a read whose list a store outgrew, would
+/// panic when the program runs.
+#[test]
+fn in_bounds_stores() -> TestResult {
+    verified_program("in_bounds_stores", &[])?;
+    ensure_marks("in_bounds_stores", &[])
+}
+
+/// Behaviour, against Node: indexes made by `%`, `&`, `>>`, `>>>` and a rounded
+/// `/`, with operands of both signs, a divisor of 0 and values past int32.
+#[test]
+fn shrunk_indexes() -> TestResult {
+    verified_program("shrunk_indexes", &[])?;
+    ensure_marks("shrunk_indexes", &[])
+}
+
+/// Checks how many reads and stores of each body of a fixture are proven in bounds. A body
 /// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
 fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {
     let path = format!(

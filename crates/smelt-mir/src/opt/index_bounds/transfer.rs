@@ -15,17 +15,19 @@
 //!
 //! Lengths and `usize` locals are never negative.
 //!
-//! Variables that never meet in a definition, a comparison or a read have
+//! Variables that never meet in a definition, a comparison, a read or a store have
 //! nothing to say about each other, so each connected *group* has its own small
-//! [`Zone`], and a group without a list read has none.
+//! [`Zone`], and a group without a list read or store has none.
 //!
 //! # Statements (whitelist)
 //!
 //! A statement is *neutral* when it can neither run source code nor change any
 //! list's length: a copy, a constant, `+ - * / % < ...` and unary operators on
 //! primitive operands, `len`, a primitive cast, a fresh list literal, an element
-//! read of a list. Anything else is *opaque*, a store into a list (a write past
-//! the end grows it) and `xs.length = n` included. An opaque statement forgets
+//! read of a list. Anything else is *opaque*, `xs.length = n` included. A store
+//! `xs[i] = v` does what `v` does, and then writes: in place where the index is
+//! proven in bounds, which changes no length, and otherwise it is opaque, since a
+//! write at the end or past it grows the list. An opaque statement forgets
 //! the length of every list that is not *confined* and of every list it
 //! mentions. A confined list (`list_escape`: one local names its buffer
 //! for its whole lifetime and no handle leaves the frame) can only change
@@ -34,7 +36,10 @@
 //! fall in "opaque"; a newly added `Rvalue` variant is opaque until listed.
 //!
 //! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
-//! `x` is; any other definition of a variable forgets it.
+//! `x` is. `x = a % b`, `a / b`, `a >> b` and `a & b` between machine integers say
+//! what it is not above ([`shrink`](super::shrink)), and a cast between them that
+//! `x` is the same number if that fits. Any other definition of a variable forgets
+//! it.
 //!
 //! # Branches
 //!
@@ -55,10 +60,11 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{BinOp, IntWidth, Type, TypeInterner, UnaryOp};
 
 use super::Reach;
+use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
-    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, PrimitiveCastOp, Rvalue,
+    Statement, Terminator,
 };
 
 /// Largest magnitude of an integer constant used in a fact.
@@ -109,7 +115,7 @@ struct Column {
 /// The tracked locals of one body.
 pub(super) struct Vars {
     /// `FixedInt` locals (their value) and list locals (their length) of the
-    /// groups that have a list read.
+    /// groups that have a list read or store.
     columns: HashMap<LocalId, Column>,
     /// Per group: which variables are never negative.
     never_negative: Vec<Vec<bool>>,
@@ -124,6 +130,8 @@ pub(super) struct Vars {
     primitive: Vec<bool>,
     /// List locals whose element type is such a primitive.
     primitive_elements: HashSet<LocalId>,
+    /// The `i32` locals: any wider integer holds all their values.
+    narrow: HashSet<LocalId>,
 }
 
 /// `local + offset`, or `offset` alone: an operand of the integer forms.
@@ -135,9 +143,20 @@ struct Term {
     offset: i64,
 }
 
-/// An integer definition: `left + right` or `left - right`.
+/// What an integer definition says.
 #[derive(Debug, Clone, Copy)]
-struct Definition {
+enum Definition {
+    /// `x = left ± right`.
+    Sum(Sum),
+    /// `x = left op right`, for an operator that makes no number larger.
+    Shrunk(Operation, Term, Term),
+    /// The low 32 bits of a wider integer.
+    Cut(Term),
+}
+
+/// `left + right` or `left - right`.
+#[derive(Debug, Clone, Copy)]
+struct Sum {
     /// First operand.
     left: Term,
     /// Second operand; the constant 0 in a copy.
@@ -160,11 +179,25 @@ const fn constant_term(offset: i64) -> Term {
 impl Definition {
     /// `x = term`.
     const fn copy(left: Term) -> Self {
-        Self {
+        Self::Sum(Sum {
             left,
             right: constant_term(0),
             subtract: false,
-        }
+        })
+    }
+
+    /// The locals it reads.
+    fn locals(self) -> impl Iterator<Item = LocalId> {
+        let (left, right) = match self {
+            Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => {
+                (Some(left), Some(right))
+            }
+            Self::Cut(term) => (Some(term), None),
+        };
+        [left, right]
+            .into_iter()
+            .flatten()
+            .filter_map(|term| term.local)
     }
 }
 
@@ -198,6 +231,7 @@ impl Vars {
             captured,
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
+            narrow: HashSet::new(),
         };
         let is_primitive = |ty: Option<&Type>| {
             matches!(
@@ -220,7 +254,12 @@ impl Vars {
             let ty = types.get(decl.ty);
             vars.primitive.push(is_primitive(ty));
             match ty {
-                Some(Type::FixedInt(width)) => tracked.push((local, *width == IntWidth::Usize)),
+                Some(Type::FixedInt(width)) => {
+                    tracked.push((local, *width == IntWidth::Usize));
+                    if *width == IntWidth::I32 {
+                        vars.narrow.insert(local);
+                    }
+                }
                 Some(Type::List(item)) => {
                     tracked.push((local, true));
                     vars.lists.insert(local);
@@ -269,29 +308,32 @@ impl Vars {
         vars
     }
 
-    /// Records which locals of `block` meet, and which lists it reads.
+    /// Records which locals of `block` meet, and which lists it reads or stores into.
     fn connect(&self, block: &BasicBlock, groups: &mut Groups) {
-        let mut site = |operand: &Operand| {
-            let mut read = operand;
-            while let Some(Place::Index { base, index, .. }) = read.place() {
+        let mut site = |place: Option<&Place>| {
+            let mut read = place;
+            while let Some(Place::Index { base, index, .. }) = read {
                 if let Some(at) = self.index_term(*base, index) {
                     if let Some(local) = at.local {
                         groups.join(*base, local);
                     }
                     groups.read.push(*base);
                 }
-                read = index;
+                read = index.place();
             }
         };
         for statement in &block.statements {
             if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
                 statement
             {
-                value.reads(&mut site);
+                value.reads(|operand| site(operand.place()));
+            }
+            if let Statement::AssignPlace { place, .. } = statement {
+                site(Some(place));
             }
         }
         if let Some(terminator) = &block.terminator {
-            terminator.reads(&mut site);
+            terminator.reads(|operand| site(operand.place()));
         }
         for statement in &block.statements {
             let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
@@ -301,9 +343,9 @@ impl Vars {
             };
             if let Some(dest) = statement.defs()
                 && self.columns.contains_key(&dest)
-                && let Some(Definition { left, right, .. }) = self.definition(value)
+                && let Some(definition) = self.definition(value)
             {
-                for local in [left.local, right.local].into_iter().flatten() {
+                for local in definition.locals() {
                     groups.join(dest, local);
                 }
             }
@@ -420,11 +462,29 @@ impl Vars {
                 op: op @ (BinOp::Add | BinOp::Sub),
                 lhs,
                 rhs,
-            } => Some(Definition {
+            } => Some(Definition::Sum(Sum {
                 left: self.term(lhs)?,
                 right: self.term(rhs)?,
                 subtract: *op == BinOp::Sub,
-            }),
+            })),
+            Rvalue::Binary { op, lhs, rhs } => {
+                let operation = Operation::of(*op)?;
+                let (left, right) = (self.term(lhs)?, self.term(rhs)?);
+                // Between two constants it is still an operator on `number`s.
+                (left.local.is_some() || right.local.is_some())
+                    .then_some(Definition::Shrunk(operation, left, right))
+            }
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToInt32,
+                operand,
+            } => {
+                let term = self.local_term(operand.local()?, false)?;
+                Some(if self.narrow.contains(&term.local?) {
+                    Definition::copy(term)
+                } else {
+                    Definition::Cut(term)
+                })
+            }
             _ => None,
         }
     }
@@ -515,19 +575,29 @@ impl Vars {
         let Some(definition) = self.definition(value) else {
             return self.forget_local(facts, dest);
         };
-        self.update(facts, dest, |zone, var| self.set(zone, var, definition))
+        self.update(facts, dest, |zone, var| match definition {
+            Definition::Sum(sum) => self.set(zone, var, sum),
+            Definition::Shrunk(operation, left, right) => shrink::shrink(
+                zone,
+                var,
+                operation,
+                (self.var(left), left.offset),
+                (self.var(right), right.offset),
+            ),
+            Definition::Cut(term) => shrink::cut(zone, var, (self.var(term), term.offset)),
+        })
     }
 
     /// `var = left ± right` in `zone` (the model's `sum` and `difference`).
     ///
     /// A sum of two variables is not a difference bound. What the bounds of each
     /// operand say about `var` and the other one is.
-    fn set(&self, zone: &mut Zone, var: Var, definition: Definition) -> Reached {
-        let Definition {
+    fn set(&self, zone: &mut Zone, var: Var, sum: Sum) -> Reached {
+        let Sum {
             mut left,
             mut right,
             subtract,
-        } = definition;
+        } = sum;
         if !subtract && self.var(right) == var {
             std::mem::swap(&mut left, &mut right);
         }
@@ -576,23 +646,50 @@ impl Vars {
 
     /// Applies one statement.
     pub(super) fn apply(&self, statement: &Statement, facts: &mut Facts) -> Reached {
-        let (dest, value) = match statement {
+        self.evaluate(statement, facts)?;
+        self.store(statement, facts)
+    }
+
+    /// Applies what computing the value of an assignment does, before it is
+    /// stored: JavaScript evaluates the base and the index of `xs[i] = f()`, then
+    /// `f()`, and only then looks whether `i` is in the list.
+    pub(super) fn evaluate(&self, statement: &Statement, facts: &mut Facts) -> Reached {
+        let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) = statement
+        else {
+            return Ok(());
+        };
+        if self.is_neutral(value) {
+            return Ok(());
+        }
+        let mut mentioned = HashSet::new();
+        value.read_locals(|local| {
+            mentioned.insert(local);
+        });
+        self.forget_lengths(facts, &mentioned)
+    }
+
+    /// Applies the rest of a statement whose value is computed.
+    pub(super) fn store(&self, statement: &Statement, facts: &mut Facts) -> Reached {
+        match statement {
             Statement::Assign { dest, value }
             | Statement::AssignPlace {
                 place: Place::Local(dest),
                 value,
-            } => (Some(*dest), value),
-            Statement::AssignPlace { value, .. } => (None, value),
+            } => self.define(facts, *dest, value),
+            // A write to a slot the list has: no list changes its length.
+            Statement::AssignPlace {
+                place: Place::Index { base, index, .. },
+                ..
+            } if self.proves(facts, *base, index) => Ok(()),
+            Statement::AssignPlace { .. } => {
+                self.forget_lengths(facts, &mentioned_locals(statement))
+            }
             Statement::DictEntryUpdate { current, .. } => {
                 self.forget_lengths(facts, &mentioned_locals(statement))?;
-                return self.forget_local(facts, *current);
+                self.forget_local(facts, *current)
             }
-            Statement::StorageLive(_) => return Ok(()),
-        };
-        if dest.is_none() || !self.is_neutral(value) {
-            self.forget_lengths(facts, &mentioned_locals(statement))?;
+            Statement::StorageLive(_) => Ok(()),
         }
-        dest.map_or(Ok(()), |defined| self.define(facts, defined, value))
     }
 
     /// Applies a terminator's own effect (before its edges are taken): an
@@ -891,7 +988,7 @@ const fn constant_bool(value: &Rvalue) -> Option<bool> {
 struct Groups {
     /// Parent of each local that is not a root.
     parents: HashMap<LocalId, LocalId>,
-    /// Lists read with an integer index.
+    /// Lists read or stored into with an integer index.
     read: Vec<LocalId>,
 }
 

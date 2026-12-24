@@ -53,6 +53,8 @@ INT32_SHIFTS = ("shr", "ushr")
 INTEGER_PAIRS = ("quotient", "imul")
 INTEGER_BITS = ("or", "xor")
 INTEGER_SHIFTS = ("shifted_left", "shifted_right")
+# The steps `x = a op b` of zones.json whose result is not above an operand, by their names in the model.
+SHRINKS = {"%": "remainder", "/": "quotient", ">>": "shift", "&": "mask"}
 CONNECTIVES = {"&&": ("conjunction", 2), "||": ("disjunction", 2), "!": ("negation", 1), "?": ("choice", 3)}
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
@@ -140,12 +142,20 @@ class Variables:
         return "(" + " ++ ".join(steps or ["[]"]) + ")"
 
     def moves(self, entry):
-        """The same as moves, where a guard may leave its operands different."""
+        """The same as moves, of which some depend on the point they start from."""
         moves = [f"steps [ assume ({self.fact(fact)}) ]" for fact in entry["facts"]]
         for step in entry.get("then", []):
             if leaves_different(step):
                 left, _, right, _ = step["guard"]
                 moves.append(f"apart {self.operand(left)} {self.operand(right)}")
+            elif "make" in step:
+                only_keys(step, ("make",))
+                target, left, sign, right = step["make"]
+                moves.append(f"shrinks {SHRINKS[sign]} {self.number(target)} {self.operand(left)} {self.operand(right)}")
+            elif "int32" in step:
+                only_keys(step, ("int32",))
+                target, source = step["int32"]
+                moves.append(f"cuts {self.number(target)} {self.operand(source)}")
             else:
                 moves.append(f"steps ({self.step(step)})")
         return f"[ {', '.join(moves)} ]"
@@ -155,6 +165,11 @@ def leaves_different(step):
     """Whether `step` is the edge of a guard on which its operands differ."""
     guard = step.get("guard")
     return guard is not None and (guard[1], guard[3]) in (("!=", True), ("==", False))
+
+
+def depends_on_the_point(step):
+    """Whether what `step` says depends on what is known before it."""
+    return leaves_different(step) or "make" in step or "int32" in step
 
 
 def render_zone(case):
@@ -168,15 +183,15 @@ def render_zone(case):
     else:
         only_keys(case, ("name", "facts", "then", "query", "answer"))
         entries = [case]
-    # What `!=` says depends on the point, so a case with one runs the walk that has it.
-    different = any(leaves_different(step) for entry in entries for step in entry.get("then", []))
-    paths = [variables.moves(entry) if different else variables.path(entry) for entry in entries]
+    # A case with a step that depends on the point runs the walk that has it.
+    walked = any(depends_on_the_point(step) for entry in entries for step in entry.get("then", []))
+    paths = [variables.moves(entry) if walked else variables.path(entry) for entry in entries]
     left, right, limit = case["query"]
     query = f"{variables.number(left)} {variables.number(right)} ({integer(limit)})"
     if case["answer"] not in ANSWERS:
         raise CaseError(f"unknown answer `{case['answer']}`")
     # The table's size is known only now that every name has been seen.
-    return (f"{'walked' if different else 'answer'} {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
+    return (f"{'walked' if walked else 'answer'} {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
             f"≡ {case['answer']}")
 
 
@@ -358,7 +373,7 @@ from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
-from smelt.Differ use apart, steps, walked
+from smelt.Differ use apart, cuts, shrinks, steps, walked
 use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
@@ -367,6 +382,7 @@ use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
+from smelt.Shrink use mask, quotient, remainder, shift
 from native.Int use computes, neg_of_nat, of_nat
 from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌

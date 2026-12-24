@@ -475,3 +475,177 @@ fn constant_index_past_what_is_tested_stays_total() {
         assert_constant_reads(body, 0);
     }
 }
+
+/// Asserts that a function of `xs`, `ys` and `n` with `body` has `reads` proven
+/// reads and `stores` proven stores.
+fn assert_marks(body: &str, reads: usize, stores: usize) {
+    let source = format!(
+        "export function run(xs: number[], ys: number[], n: number): number {{ {body} return 0; }}\n"
+    );
+    let text = optimized_function(&source, "run");
+    // `xs[i]!inb = value` against `dest = copy xs[i]!inb`.
+    let marks = text.matches("!inb").count();
+    let stored = text.matches("!inb = ").count();
+    assert_eq!((marks - stored, stored), (reads, stores), "{body}\n{text}");
+}
+
+/// A store into a slot that a guard proves is there.
+#[test]
+fn store_behind_its_guard_is_in_bounds() {
+    for (body, reads, stores) in [
+        ("for (let i = 0; i < xs.length; i++) xs[i] = i;", 0, 1),
+        ("if (xs.length > 2) { xs[2] = 1; xs[0] = 1; }", 0, 2),
+        ("const zs = [1, 2, 3]; zs[2] = n;", 0, 1),
+        // The value is read before the store, at an index of its own.
+        (
+            "for (let i = 0; i + 1 < xs.length; i++) xs[i] = xs[i + 1];",
+            1,
+            1,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) { if (i < ys.length) ys[i] = xs[i]; }",
+            1,
+            1,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: a store at the length appends, and one past it fills the
+/// gap, so neither is to an element.
+#[test]
+fn store_at_the_end_or_past_it_stays_total() {
+    for body in [
+        "xs[xs.length] = 1;",
+        "xs[xs.length + 1] = 1;",
+        "for (let i = 0; i <= xs.length && i < 9; i++) xs[i] = i;",
+        "if (xs.length > 2) xs[3] = 1;",
+        "xs[0] = 1;",
+        "const zs = [1, 2, 3]; zs[3] = n;",
+        "const zs: number[] = []; for (let i = 0; i < 4; i++) zs[i] = i;",
+        "for (let i = -1; i < xs.length; i++) xs[i] = 1;",
+        "if (n < xs.length) xs[n] = 1;",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}
+
+/// A store to an element leaves every length as it was, also that of a list that
+/// may be the same one.
+#[test]
+fn store_to_an_element_keeps_the_lengths() {
+    for (body, reads, stores) in [
+        (
+            "for (let i = 0; i < xs.length; i++) { xs[i] = 1; n += xs[i]; }",
+            1,
+            1,
+        ),
+        (
+            "const zs = xs; for (let i = 0; i < xs.length; i++) { zs[i] = 1; n += xs[i]; }",
+            1,
+            1,
+        ),
+        (
+            "if (xs.length > 3 && ys.length > 3) { xs[3] = 1; ys[3] = 2; n = xs[0] + ys[0]; }",
+            2,
+            2,
+        ),
+        (
+            "const k = xs.length; for (let i = 0, j = k - 1; i < j; i++, j--) { const t = xs[i]; xs[i] = xs[j]; xs[j] = t; }",
+            2,
+            2,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: a store that may append says that the lists it can reach
+/// have a new length, and the upper bound another list had is gone.
+#[test]
+fn store_that_may_append_forgets_the_lengths() {
+    let program = |store: &str| {
+        format!(
+            "const k = ys.length; if (xs.length <= k) {{ {store} for (let i = 0; i < xs.length; i++) n += ys[i]; }}"
+        )
+    };
+    assert_marks(&program("xs[xs.length] = 1;"), 0, 0);
+    assert_marks(&program("if (n > 0) xs[0] = 1;"), 0, 0);
+    assert_marks(&program("if (xs.length > 0) xs[0] = 1;"), 1, 1);
+}
+
+/// JavaScript finds the slot after it computes the value, so what the value does
+/// to the list counts.
+#[test]
+fn store_asks_after_its_value_is_computed() {
+    let program = |value: &str| {
+        format!(
+            "const cut = (): number => {{ xs.pop(); return 1; }}; for (let i = 0; i < xs.length; i++) xs[i] = {value};"
+        )
+    };
+    assert_marks(&program("cut()"), 0, 0);
+    assert_marks(&program("xs.pop() ?? 0"), 0, 0);
+    assert_marks(&program("i"), 0, 1);
+}
+
+/// `%`, `&`, `>>`, `>>>` and a rounded `/` stay below an operand that is not
+/// negative.
+#[test]
+fn operators_that_shrink_keep_an_index_in_bounds() {
+    for (body, reads, stores) in [
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[Math.floor(i / 2)];",
+            1,
+            0,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[Math.trunc(i / 3)];",
+            1,
+            0,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[i >>> 1];",
+            1,
+            0,
+        ),
+        ("for (let i = 0; i < xs.length; i++) xs[i % 4] = 1;", 0, 1),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i % 4] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i & 3] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = 0; i < zs.length; i++) n += zs[i >> 1];",
+            1,
+            0,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: an operand of the wrong sign, a divisor that may be 0, a
+/// limit one too high, and a shift of a value that may not be an int32.
+#[test]
+fn operators_that_do_not_shrink_stay_total() {
+    for body in [
+        "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i % 4] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i % 5] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i & 7] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i & -4] = i;",
+        "for (let i = 0; i < 99; i++) xs[i % xs.length] = i;",
+        "for (let i = -1; i < xs.length; i++) n += xs[Math.floor(i / 2)];",
+        "for (let i = -1; i < xs.length; i++) n += xs[i >> 1];",
+        "for (let i = 0; i < xs.length; i++) n += xs[i / 2];",
+        "for (let i = 0; i <= xs.length; i++) n += xs[Math.floor(i / 2)];",
+        "for (let i = 0; i < 9; i++) n += xs[xs.length >>> 1];",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}

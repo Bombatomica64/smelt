@@ -1,4 +1,5 @@
-//! The fixpoint over one body's control-flow graph, and the marking of the reads.
+//! The fixpoint over one body's control-flow graph, and the marking of the reads
+//! and stores.
 //!
 //! A state is the [`Facts`] at a point (absent = no run reaches it yet). At a
 //! merge the state is what every incoming state gives. At a loop head (the
@@ -10,14 +11,14 @@
 //!
 //! A block an exception handler enters starts from "nothing known" (a throw
 //! can leave its block between statements). A block no edge reaches keeps no
-//! state, and no read in it is marked.
+//! state, and nothing in it is marked.
 
 use std::collections::{HashMap, HashSet};
 
 use super::transfer::{Exit, Facts, Vars};
-use crate::{BasicBlock, BlockId, IndexBounds, Operand, Place, Statement, Terminator};
+use crate::{BasicBlock, BlockId, IndexBounds, Place, Statement, Terminator};
 
-/// Rounds before a body that has not settled is given up (no read marked).
+/// Rounds before a body that has not settled is given up (nothing marked).
 const MAX_ROUNDS: usize = 40;
 
 /// What a loop head tries before it drops a bound: the two that an index read
@@ -225,7 +226,7 @@ impl<'body> Flow<'body> {
     }
 }
 
-/// Marks the reads of `blocks` that `states` prove in bounds. Returns whether
+/// Marks the reads and stores of `blocks` that `states` prove in bounds. Returns whether
 /// there was one.
 pub(super) fn mark(blocks: &mut [BasicBlock], vars: &Vars, states: &States) -> bool {
     let mut marked = false;
@@ -240,42 +241,54 @@ pub(super) fn mark(blocks: &mut [BasicBlock], vars: &Vars, states: &States) -> b
 /// [`mark`] for one block, replaying it from its entry state.
 fn mark_block(block: &mut BasicBlock, vars: &Vars, mut facts: Facts) -> bool {
     let mut marked = false;
-    let mut mark = |operand: &mut Operand, known: &Facts| marked |= mark_read(operand, vars, known);
+    let mut mark = |place: &mut Place, known: &Facts| marked |= mark_place(place, vars, known);
     for statement in &mut block.statements {
         // Reads inside a fused dictionary update run while its entry is held,
         // after its own key evaluation: left unmarked.
         if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
-            value.reads_mut(|operand| mark(operand, &facts));
+            value.reads_mut(|operand| {
+                if let Some(place) = operand.place_mut() {
+                    mark(place, &facts);
+                }
+            });
         }
-        if vars.apply(statement, &mut facts).is_err() {
+        if vars.evaluate(statement, &mut facts).is_err() {
+            return marked;
+        }
+        // A store asks after its value is computed, which may resize the list.
+        if let Statement::AssignPlace { place, .. } = statement {
+            mark(place, &facts);
+        }
+        if vars.store(statement, &mut facts).is_err() {
             return marked;
         }
     }
     if let Some(terminator) = &mut block.terminator {
-        terminator.reads_mut(|operand| mark(operand, &facts));
+        terminator.reads_mut(|operand| {
+            if let Some(place) = operand.place_mut() {
+                mark(place, &facts);
+            }
+        });
     }
     marked
 }
 
-/// Marks the read `operand`, and one that computes its index (`xs[ys[i]]`),
-/// when `facts` prove it in bounds. Answers whether it marked any.
-fn mark_read(operand: &mut Operand, vars: &Vars, facts: &Facts) -> bool {
-    let (Operand::Copy(Place::Index {
+/// Marks the element `place`, read or stored into, and a read that computes its
+/// index (`xs[ys[i]]`), when `facts` prove it in bounds. Answers whether it
+/// marked any.
+fn mark_place(place: &mut Place, vars: &Vars, facts: &Facts) -> bool {
+    let Place::Index {
         base,
         index,
         bounds,
         ..
-    })
-    | Operand::Move(Place::Index {
-        base,
-        index,
-        bounds,
-        ..
-    })) = operand
+    } = place
     else {
         return false;
     };
-    let nested = mark_read(index, vars, facts);
+    let nested = index
+        .place_mut()
+        .is_some_and(|read| mark_place(read, vars, facts));
     if !vars.proves(facts, *base, index) {
         return nested;
     }

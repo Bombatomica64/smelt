@@ -46,6 +46,8 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len`. `constant_in_bounds_sound`: the same for a constant index |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
+| `Shrink` | `index_bounds/shrink.rs`: `x = a % b`, `Math.floor(a / b)`, `a >> k`, `a >>> k`, `a & b` | `limits_sound`: under the signs that `limits` asks for, the result is not negative and not above each operand it lists. `%` is JavaScript's, `&` that of machine integers of any width. `shr_gives`, `ushr_gives`, `and_gives`: JavaScript's operators are among the ones it is about. `shrink_sound`: every state after the assignment is kept. `cut_sound`: a cast to `i32` copies a value known to be an int32. No precision is claimed |
+| `Store` | the store rule of `Vars::store` | `store_keeps`, `constant_store_keeps`: a store that `in_bounds` allows changes the length of no list, whatever other names it has. `store_grows`: one at the length or past it always does |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
@@ -95,7 +97,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   the largest `i64` would claim a bound that is not true;
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
-- **the kill rules**: that every statement that can change a value or a length forgets it;
+- **the kill rules**: that every statement that can change a value or a length forgets it, and that a store
+  to an element changes no length;
+- for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
+  dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - the control-flow graph, and that the facts are asked for at the right place;
@@ -142,14 +147,18 @@ Start with nothing known, take in the `facts`, run the steps in `then` (optional
   - `{"assign": [x, y, c]}`: `x = y + c`. `x = c` is `[x, "zero", c]`, and `x` may be `y`;
   - `{"forget": x}`: `x` now has some unknown value;
   - `{"guard": [a, op, b, taken]}`: the edge where `a op b` came out as `taken`. An operand is a
-    variable, an integer, or `[variable, offset]`.
+    variable, an integer, or `[variable, offset]`;
+  - `{"make": [x, a, op, b]}`: `x = a op b` between machine integers, with `op` one of `%`, `/` (rounded),
+    `>>` and `&`, and operands as in a guard;
+  - `{"int32": [x, a]}`: `x` is the low 32 bits of `a`, read with their sign.
 - `"join": [{"facts": …, "then": …}, …]`, in place of `facts` and `then`, gives the paths that meet
   before the query.
 - `answer`:
   - `"proved"`: the end can be reached, and the fact holds each time;
-  - `"unproved"`: the end can be reached in a state where the fact is false. The one exception is a
-    `!=` guard, which gives a fact only where one side is known not to be larger, so an answer after it
-    only says that the facts do not suffice;
+  - `"unproved"`: the end can be reached in a state where the fact is false. The exceptions are a
+    `!=` guard, which gives a fact only where one side is known not to be larger, and `make` and `int32`,
+    which keep the bounds and not the exact result. An answer after one of them only says that the facts
+    do not suffice;
   - `"unreachable"`: the facts contradict each other on every path.
 
 By the theorems in `Answer`, exactly one answer is right for a case, however it is computed. So a
