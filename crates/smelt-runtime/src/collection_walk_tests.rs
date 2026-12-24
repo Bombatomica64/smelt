@@ -292,6 +292,34 @@ fn actions() -> impl Strategy<Value = Vec<Action>> {
     })
 }
 
+/// `walked` holds what `specified` says after `action`, in bounded storage.
+fn check_entries<W: Walked>(
+    walked: &W,
+    specified: &Specified,
+    action: &Action,
+    turn: usize,
+) -> Result<(), TestCaseError> {
+    let held = specified.held();
+    prop_assert_eq!(walked.count(), held.len(), "the size at turn {}", turn);
+    prop_assert!(
+        walked.slots() <= 2 * held.len(),
+        "{} slots for {} entries",
+        walked.slots(),
+        held.len()
+    );
+    if let Action::Insert(key) | Action::Remove(key) = *action {
+        prop_assert_eq!(
+            walked.has(key),
+            specified.find(key).is_some(),
+            "key {} at turn {}",
+            key,
+            turn
+        );
+    }
+    prop_assert_eq!(walked.held(), held, "the entries at turn {}", turn);
+    Ok(())
+}
+
 /// Runs `actions` on `walked` and on the list of the specification.
 fn check<W: Walked>(mut walked: W, actions: &[Action]) -> Result<(), TestCaseError> {
     let mut specified = Specified::default();
@@ -337,24 +365,7 @@ fn check<W: Walked>(mut walked: W, actions: &[Action]) -> Result<(), TestCaseErr
             }
             Action::Remove(_) | Action::RemoveVisited(_) => {}
         }
-        let held = specified.held();
-        prop_assert_eq!(walked.count(), held.len(), "the size at turn {}", turn);
-        prop_assert!(
-            walked.slots() <= 2 * held.len(),
-            "{} slots for {} entries",
-            walked.slots(),
-            held.len()
-        );
-        if let Action::Insert(key) | Action::Remove(key) = *action {
-            prop_assert_eq!(
-                walked.has(key),
-                specified.find(key).is_some(),
-                "key {} at turn {}",
-                key,
-                turn
-            );
-        }
-        prop_assert_eq!(walked.held(), held, "the entries at turn {}", turn);
+        check_entries(&walked, &specified, action, turn)?;
     }
     Ok(())
 }

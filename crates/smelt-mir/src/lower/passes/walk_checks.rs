@@ -138,12 +138,14 @@ fn loop_blocks(blocks: &[BasicBlock], latch: usize, target: BlockId) -> HashSet<
 fn drop_check(blocks: &mut [BasicBlock], step: &Step) {
     for block in blocks {
         block.statements.retain(|statement| {
-            let written = match statement {
-                Statement::AssignPlace {
-                    place: Place::Local(local),
-                    ..
-                } => Some(*local),
-                other => other.defs(),
+            let written = if let Statement::AssignPlace {
+                place: Place::Local(local),
+                ..
+            } = statement
+            {
+                Some(*local)
+            } else {
+                statement.defs()
             };
             written.is_none_or(|local| !step.counts.contains(&Some(local)))
         });

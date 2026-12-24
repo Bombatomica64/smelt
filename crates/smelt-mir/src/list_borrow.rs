@@ -99,7 +99,7 @@ mod element_local;
 mod method_walk;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
-pub(crate) use collection_walk::{CollectionStep, collection_walks_that_write};
+pub use collection_walk::{CollectionStep, collection_walks_that_write};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
