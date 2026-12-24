@@ -974,3 +974,15 @@ fn repeat_reachable_blocks(function: &MirFunction) -> HashSet<smelt_mir::BlockId
         .filter_map(|index| Some(function.blocks.get(index)?.id))
         .collect()
 }
+
+/// Add one to `local`'s write count.
+fn bump_u32(counts: &mut HashMap<LocalId, u32>, local: LocalId) {
+    let count = counts.entry(local).or_default();
+    *count = count.saturating_add(1);
+}
+
+/// Add one to `local`'s assignment count.
+fn bump_usize(counts: &mut HashMap<LocalId, usize>, local: LocalId) {
+    let count = counts.entry(local).or_default();
+    *count = count.saturating_add(1);
+}

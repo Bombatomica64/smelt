@@ -1,6 +1,8 @@
 //! Loops: recognizing loop headers in the CFG, and
 //! emitting a loop body up to its back edge or exit.
 
+use smelt_mir::flow_graph::FlowGraph;
+
 use super::*;
 
 impl FunctionEmitter<'_> {
