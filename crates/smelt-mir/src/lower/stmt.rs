@@ -18,8 +18,8 @@ use crate::{
 };
 
 use super::context::LoweringCtx;
-use super::scope::{ControlScope, FinallyClause, LabelScope, LoopExit, LoopTargets, Protected};
 use super::ranges::LoopRange;
+use super::scope::{ControlScope, FinallyClause, LabelScope, LoopExit, LoopTargets, Protected};
 use super::{LowerError, LoweredFunction, lower_literal_as};
 
 /// A count a loop keeps.
@@ -967,11 +967,11 @@ impl LoweringCtx<'_> {
         let position = if lists.is_empty() {
             None
         } else {
-            let zero = Rvalue::Use(Operand::Const(zero));
+            let start = Rvalue::Use(Operand::Const(zero));
             let counter = self.push_temp(counter_ty, iter_span);
             self.block_mut()?.statements.push(Statement::Assign {
                 dest: counter,
-                value: zero,
+                value: start,
             });
             Some(LoopCounter { counter, step })
         };
@@ -983,7 +983,7 @@ impl LoweringCtx<'_> {
         let bool_ty = self.loop_bool_ty;
         let header_span = self.block()?.span;
         let mut left = Vec::new();
-        let idx = position.as_ref().map(|at| at.counter);
+        let counter = position.as_ref().map(|at| at.counter);
         let counters = position
             .map(|at| (at.counter, at.step))
             .into_iter()
@@ -999,7 +999,7 @@ impl LoweringCtx<'_> {
             });
             let below = Rvalue::Binary {
                 op: smelt_hir::BinOp::Lt,
-                lhs: Operand::Copy(Place::Local(self.list_position(idx)?)),
+                lhs: Operand::Copy(Place::Local(self.list_position(counter)?)),
                 rhs: Operand::Copy(Place::Local(len)),
             };
             left.push(self.assign_temp(bool_ty, header_span, below)?);
@@ -1050,10 +1050,10 @@ impl LoweringCtx<'_> {
             Some((item_local, item_pattern)),
         ) = (&source, item)
         else {
-            self.bind_loop_source(pat, &source, idx, iter_span)?;
+            self.bind_loop_source(pat, &source, counter, iter_span)?;
             return self.finish_for(body_hir, counters, targets, header);
         };
-        let idx = self.list_position(idx)?;
+        let idx = self.list_position(counter)?;
         // A non-empty tuple whose elements share one type is read by index
         // like an array of those elements (codegen's homogeneous-tuple read,
         // `emitter::place::homogeneous_tuple_item`); a heterogeneous or empty
@@ -1411,8 +1411,9 @@ impl LoweringCtx<'_> {
     fn loop_source_ty(&self, source: &LoopSource, span: Span) -> Result<TypeId, LowerError> {
         match source {
             LoopSource::Range(range) => Ok(range.item_ty),
-            LoopSource::Enumerated { item_ty, .. }
-            | LoopSource::Zipped { item_ty, .. } => Ok(*item_ty),
+            LoopSource::Enumerated { item_ty, .. } | LoopSource::Zipped { item_ty, .. } => {
+                Ok(*item_ty)
+            }
             LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
                 Ok(self.mir_local(*counter)?.ty)
             }

@@ -2307,14 +2307,14 @@ mod py_int_family {
         let near = |text: &str| (-3_i64..=3).map(|offset| &int(text) + &SmeltPyInt::from(offset)).collect::<Vec<_>>();
         let steps = ["-4", "-1", "1", "3", "9223372036854775807", "-9223372036854775808", "18446744073709551616"].map(int);
         for text in ["0", "9223372036854775807", "-9223372036854775808", "36893488147419103232"] {
-            for (start, stop) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |stop| (start.clone(), stop))) {
+            for (start, limit) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |limit| (start.clone(), limit))) {
                 for step in &steps {
-                    let mut listed = SmeltPyInt::range_values(&start, &stop, step);
+                    let mut listed = SmeltPyInt::range_values(&start, &limit, step);
                     let walk = |range: &SmeltPyRange| std::iter::from_fn(|| range.has_next().then(|| range.next())).collect::<Vec<_>>();
-                    let backwards = SmeltPyRange::new(&start, &stop, step).reversed();
-                    assert_eq!(walk(&SmeltPyRange::new(&start, &stop, step)), listed, "range({start}, {stop}, {step})");
+                    let backwards = SmeltPyRange::new(&start, &limit, step).reversed();
+                    assert_eq!(walk(&SmeltPyRange::new(&start, &limit, step)), listed, "range({start}, {limit}, {step})");
                     listed.reverse();
-                    assert_eq!(walk(&backwards), listed, "reversed(range({start}, {stop}, {step}))");
+                    assert_eq!(walk(&backwards), listed, "reversed(range({start}, {limit}, {step}))");
                 }
             }
         }

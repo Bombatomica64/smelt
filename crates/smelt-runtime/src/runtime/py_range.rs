@@ -29,9 +29,9 @@ struct SmeltPyBigRange {
 #[allow(dead_code)]
 impl SmeltPyRange {
     //~ `range(start, stop, step)` for a step the frontend proved nonzero.
-    fn new(start: &SmeltPyInt, stop: &SmeltPyInt, step: &SmeltPyInt) -> Self {
-        let (Some(next), Some(last), Some(step_by)) = (start.as_small(), stop.as_small(), step.as_small()) else {
-            return Self::from_big(SmeltPyBigRange::new(start.to_big(), &stop.to_big(), step.to_big()));
+    fn new(start: &SmeltPyInt, limit: &SmeltPyInt, step: &SmeltPyInt) -> Self {
+        let (Some(next), Some(last), Some(step_by)) = (start.as_small(), limit.as_small(), step.as_small()) else {
+            return Self::from_big(SmeltPyBigRange::new(start.to_big(), &limit.to_big(), step.to_big()));
         };
         let distance = if step_by < 0 { i128::from(next) - i128::from(last) } else { i128::from(last) - i128::from(next) };
         let left = u64::try_from(distance).map_or(0, |distance| distance.div_ceil(step_by.unsigned_abs()));
@@ -39,11 +39,11 @@ impl SmeltPyRange {
     }
 
     //~ `range(start, stop, step)`: a zero step is a `ValueError`.
-    fn checked(start: &SmeltPyInt, stop: &SmeltPyInt, step: &SmeltPyInt) -> Result<Self, Box<dyn ::std::error::Error>> {
+    fn checked(start: &SmeltPyInt, limit: &SmeltPyInt, step: &SmeltPyInt) -> Result<Self, Box<dyn ::std::error::Error>> {
         if step.is_zero() {
             return Err(smelt_py_value_error("range() arg 3 must not be zero"));
         }
-        Ok(Self::new(start, stop, step))
+        Ok(Self::new(start, limit, step))
     }
 
     #[cold]
@@ -82,8 +82,8 @@ impl SmeltPyRange {
 #[allow(dead_code)]
 impl SmeltPyBigRange {
     #[cold]
-    fn new(next: ::num_bigint::BigInt, stop: &::num_bigint::BigInt, step: ::num_bigint::BigInt) -> Self {
-        let left = ::num_integer::Integer::div_ceil(&(stop - &next), &step);
+    fn new(next: ::num_bigint::BigInt, limit: &::num_bigint::BigInt, step: ::num_bigint::BigInt) -> Self {
+        let left = ::num_integer::Integer::div_ceil(&(limit - &next), &step);
         Self { next: next.into(), step, left: left.into() }
     }
 

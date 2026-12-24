@@ -32,10 +32,7 @@ pub(super) struct LoopRange {
 impl LoweringCtx<'_> {
     /// The range a loop over `iter` walks, built at the cursor. `None` when `iter` is neither `range(...)` nor
     /// `reversed(range(...))`.
-    pub(super) fn loop_range(
-        &mut self,
-        iter: ExprId,
-    ) -> Result<Option<LoopRange>, LowerError> {
+    pub(super) fn loop_range(&mut self, iter: ExprId) -> Result<Option<LoopRange>, LowerError> {
         let expr = self.hir_expr(iter)?;
         let span = expr.span;
         let (ctor, bounds) = if let ExprKind::ListReversed { list } = expr.kind {
@@ -48,7 +45,9 @@ impl LoweringCtx<'_> {
                 args: Vec::new(),
             };
             let reversed = self.assign_temp(self.loop_range_ty, span, backwards)?;
-            return self.range_local(&reversed, forwards.item_ty, span).map(Some);
+            return self
+                .range_local(&reversed, forwards.item_ty, span)
+                .map(Some);
         } else if let ExprKind::ListRange { start, end, step } = expr.kind {
             (PyCollectionCtor::Range, [start, end, step])
         } else if let ExprKind::PyNumericCall {
