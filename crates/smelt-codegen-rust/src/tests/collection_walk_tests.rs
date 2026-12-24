@@ -30,12 +30,9 @@ def tally(d: dict[str, int]) -> int:
 
 /// The body of `f(d, e, s, xs, box)`, whose statements are `body`.
 fn emitted(body: &str) -> String {
-    let indented = body
-        .lines()
-        .map(|line| format!("    {line}\n"))
-        .collect::<String>();
+    let indented = body.replace('\n', "\n    ");
     let source = source_for_py(&format!(
-        "{HELPERS}\ndef f(d: dict[str, int], e: dict[str, int], s: set[int], xs: list[int], box: Box) -> int:\n{indented}    return 0\n"
+        "{HELPERS}\ndef f(d: dict[str, int], e: dict[str, int], s: set[int], xs: list[int], box: Box) -> int:\n    {indented}\n    return 0\n"
     ));
     emitted_function_body(&source, "fn f(").to_owned()
 }
