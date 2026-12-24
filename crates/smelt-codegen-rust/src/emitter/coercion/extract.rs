@@ -461,6 +461,25 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The cast of a value that can be absent in two ways to the same value
+    /// that can be absent in one: what is left after a test rules out `null` or
+    /// `undefined` (`v === null ? .. : v` for a `string | null | undefined`).
+    /// `None` for any other pair of types, or when the payload is stored erased
+    /// and may hold an absent value as a tag.
+    fn single_absence_cast(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<RustExpr> {
+        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let (payload, source_undefined, source_null) = peel(source);
+        let (kept, undefined, null) = peel(target);
+        let ruled_out = source_undefined && source_null && undefined != null;
+        (ruled_out && payload == kept && !self.is_carrier_payload(payload, &self.render_scope()))
+            .then(|| value.cloned_value().postfix(".flatten()"))
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -478,6 +497,9 @@ impl FunctionEmitter<'_> {
         }
         if let Some(projected) = self.optional_union_cast_expr(&value_text, source, target)? {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
+        }
+        if let Some(present) = self.single_absence_cast(&value_text, source, target) {
+            return self.rendered_at_type(&present, target, dest_ty, &self.render_scope());
         }
         // A value of a polymorphic class cast to one of its descendants (a
         // Python read narrowed by `isinstance`) is the checked downcast of the
