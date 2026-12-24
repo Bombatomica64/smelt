@@ -550,6 +550,7 @@ fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
     all_accepted(&[
         // The other arm is written for the wider type.
         "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? c : { column: 1.5 }; }\nf(true);",
+        "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? { column: 1.5 } : c; }\nf(true);",
         "function f(p?: Cursor): Loose { return p ?? { column: 1.5 }; }\nf();",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",

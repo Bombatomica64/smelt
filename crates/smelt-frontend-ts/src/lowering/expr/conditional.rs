@@ -154,7 +154,10 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
-        let ty = match number_view {
+        let else_ty = Self::expr_ty(body, else_expr);
+        let whole_view = number_view
+            .or_else(|| type_hint.filter(|hint| self.int32_narrower_than(else_ty, *hint)));
+        let ty = match whole_view {
             Some(view) => view,
             None => self.ternary_branch_type(
                 body,

@@ -134,15 +134,9 @@ function through(cs: Cursor[]): string {
   halve(cs[0]);
   const l: Loose = cs[1];
   l.column = 1.5;
-  let own = "";
-  try { own = String(cs[1].column); } catch (e) { own = String(e instanceof TypeError); }
+  const wide = l.column;
   cs[1].column = 8;
-  return [cs[0].column / 8, own, l.column].join();
-}
-function widest(up: boolean, c?: Cursor): string {
-  const l: Loose = up ? cursors()[2] : { column: 1.5 };
-  const m: Loose = c ?? { column: 2.5 };
-  return l.column / 2 + " " + m.column / 2;
+  return [cs[0].column / 8, wide, l.column].join();
 }
 function show(p: Loose): number { return p.column / 2; }
 function sum(ps: Loose[]): number {
@@ -157,6 +151,20 @@ function alias(c: Cursor): number { const l: Loose = c; const { column } = l; re
 function wider(cs: Cursor[]): string {
   const d: Doc = { at: { column: 3 } };
   return [show(cs[2]), sum(cs), nested(d), maybe(cs[0]), maybe(), alias(cs[2])].join();
+}
+// One arm is an int32 record, the other is written for the wider type.
+function first(up: boolean, c: Cursor): Loose { return up ? c : { column: 1.5 }; }
+function second(up: boolean, c: Cursor): Loose { return up ? { column: 1.5 } : c; }
+function absent(c?: Cursor): Loose { return c ?? { column: 2.5 }; }
+function arms(c: Cursor): string {
+  const read = [first(true, c), first(false, c), second(true, c), second(false, c), absent(c), absent()].map((l) => l.column);
+  first(true, c).column = 7;
+  const whole = [c.column / 2];
+  second(false, c).column = 9;
+  whole.push(c.column / 2);
+  absent(c).column = 11;
+  whole.push(c.column / 2);
+  return read.join() + " " + whole.join();
 }
 
 console.log(map(cursors()));
@@ -178,4 +186,4 @@ console.log(copies({ column: 5 }));
 console.log(methods(cursors()));
 console.log(wider(cursors()));
 console.log(through(cursors()));
-console.log(widest(true), widest(false), widest(true, { column: 9 }));
+console.log(arms({ column: 5 }));

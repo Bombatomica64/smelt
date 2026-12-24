@@ -1003,7 +1003,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
-        let optional = self.record_entry_with_default(optional, body);
+        let mut optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {
             if self
@@ -1039,6 +1039,14 @@ impl ModuleBuilder<'_> {
             };
         let fallback_ty = Self::expr_ty(body, fallback);
         let ty = if let Some(view) = number_view {
+            // The left side is seen as the wider type before the fallback joins
+            // it: the generated code gives a fallback the left side's type.
+            let seen = self.non_nullish_type(view).unwrap_or(view);
+            optional = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: optional },
+                ty: smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, seen),
+                span: self.span(logical.left.span().start, logical.left.span().end),
+            });
             view
         } else if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
             ty
