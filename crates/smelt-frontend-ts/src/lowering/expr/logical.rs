@@ -1078,10 +1078,11 @@ impl ModuleBuilder<'_> {
         // erased value the checker knows the `||` makes a string.
         let only_strings = self.holds_only_strings(value_ty);
         if !only_strings {
+            if self.ctx.krate.types.get(value_ty) != Some(&Type::Unknown) {
+                return Ok(None);
+            }
             let string_ty = self.ctx.krate.types.intern(Type::String);
-            if self.ctx.krate.types.get(value_ty) != Some(&Type::Unknown)
-                || self.checker_type_of(logical.span, string_ty).is_none()
-            {
+            if self.checker_type_of(logical.span, string_ty).is_none() {
                 return Ok(None);
             }
         }
