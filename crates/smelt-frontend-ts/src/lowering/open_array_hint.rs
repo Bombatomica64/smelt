@@ -1,4 +1,5 @@
-//! Array literals contextually typed by a still-generic hint.
+//! Array literals, and the lists of rest arguments, contextually typed by a
+//! still-generic hint.
 //!
 //! A generic callee's declared parameter types carry its own type parameters
 //! (`function chunk<T>(arr: readonly T[], size: number): T[][]`). An array
@@ -29,12 +30,13 @@
 //! requirement: the literal keeps the type its elements prove, so argument
 //! inference binds the callee's parameter to the caller's concrete type.
 //!
-//! The rule is safe for a type parameter that is in scope too. A caller's own
-//! `T` only reaches an element when the element has type `T`, and then the
-//! fill is the identity. `tsc` rejects a concrete element against an in-scope
-//! `T` (`const xs: T[] = [1]`).
+//! A type parameter in scope where the literal is written fills a position as a
+//! concrete type does: `fill([a])` with `a: T` of the caller instantiates the
+//! callee at the caller's `T`, which is another parameter than its own. In a
+//! hint that spells the caller's `T` itself the fill is the identity, since
+//! `tsc` rejects a concrete element there (`const xs: T[] = [1]`).
 
-use smelt_hir::{Body, ExprId, Type, TypeId};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, Span, Type, TypeId};
 
 use super::ModuleBuilder;
 
@@ -111,10 +113,28 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The list a rest parameter of type `rest_ty` receives `items` as: a
+    /// literal at the parameter's type, whose open positions the items fill.
+    pub(in crate::lowering) fn rest_argument_list(
+        &mut self,
+        items: Vec<ExprId>,
+        rest_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let ty = self.fill_open_array_hint(rest_ty, &items, body);
+        body.push_expr(Expr {
+            kind: ExprKind::ListLit(items),
+            ty,
+            span,
+        })
+    }
+
     /// Whether an element's lowered type is evidence for an open hint slot:
-    /// it mentions neither `unknown` nor a type parameter anywhere. A
-    /// type parameter in the element means the element was itself typed from
-    /// the open hint, so it proves nothing.
+    /// it mentions neither `unknown` nor a type parameter of another scope
+    /// anywhere. The callee's own parameter in the element means the element
+    /// was itself typed from the open hint, so it proves nothing. The caller's
+    /// (`fill([a])` in `make<T>(a: T)`) is what TypeScript infers.
     ///
     /// A function-typed element is not used either. A generic callee whose
     /// type parameter is reachable only through callbacks in a container
@@ -151,14 +171,16 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `ty` is free of `Unknown` and `TypeParam` at every depth.
+    /// Whether `ty` is free, at every depth, of `Unknown` and of type
+    /// parameters no scope around the literal declares.
     fn type_is_closed(&self, ty: TypeId, depth: usize) -> bool {
         if depth > MAX_DEPTH {
             return false;
         }
         let next = depth.saturating_add(1);
         match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => false,
+            None | Some(Type::Unknown | Type::Mapped(_)) => false,
+            Some(Type::TypeParam { .. }) => !self.type_param_is_out_of_scope(ty),
             Some(
                 Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
             ) => self.type_is_closed(*item, next),

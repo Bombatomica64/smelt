@@ -133,6 +133,7 @@ mod coercion;
 mod element_ref;
 mod enumeration;
 mod proto_argument;
+pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;

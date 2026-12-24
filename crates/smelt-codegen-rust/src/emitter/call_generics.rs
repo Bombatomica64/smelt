@@ -264,8 +264,8 @@ impl FunctionEmitter<'_> {
     ///    ([`Self::callee_free_function_type_params`]). A callee demoted by the
     ///    crate-wide gate — including every callback-bearing one, which the
     ///    callback gate still rejects — never reaches the rest of this check;
-    /// 2. the callee packs no rest parameter, which would break the positional
-    ///    correspondence between parameters and arguments;
+    /// 2. the arguments of a rest parameter are packed in one list, so
+    ///    parameters and arguments correspond by position;
     /// 3. no parameter position that mentions a type parameter is left to the
     ///    trailing default-argument loop, which renders the *erased* default and
     ///    would pin the parameter to `SmeltUnknown`;
@@ -290,9 +290,17 @@ impl FunctionEmitter<'_> {
         if own_params.is_empty() {
             return Ok(None);
         }
-        // (2) — a packed rest parameter destroys positional alignment.
-        if function.rest.is_some() {
-            return Ok(None);
+        // (2) — a rest parameter lines up with the one list its arguments are
+        // packed in.
+        if let Some(rest) = function.rest {
+            let packed = args.len() == function.params.len()
+                && args.get(rest).is_some_and(|arg| {
+                    self.operand_ty(arg)
+                        .is_ok_and(|ty| matches!(self.mir.types.get(ty), Some(Type::List(_))))
+                });
+            if !packed {
+                return Ok(None);
+            }
         }
         let emitted_params =
             self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
@@ -939,6 +947,22 @@ impl FunctionEmitter<'_> {
             ) && substituted != target_ty
             {
                 return Ok(StaticArgumentKind::AtType(substituted));
+            }
+            // A union of the class's parameters is a generic enum, which only
+            // the bindings name. The argument is one already, or enters it.
+            let source_ty = self.operand_ty(arg)?;
+            if source_ty != target_ty && self.type_mentions_any(target_ty, class_type_params) {
+                if let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, &bindings) {
+                    return Ok(StaticArgumentKind::MonomorphizingPassthrough {
+                        source_ty: passed_ty,
+                    });
+                }
+                if self.enters_generic_union(target_ty, source_ty, &bindings) {
+                    return Ok(StaticArgumentKind::GenericUnion {
+                        declared_ty: target_ty,
+                        bindings: Some(bindings),
+                    });
+                }
             }
         }
         Ok(StaticArgumentKind::AtType(target_ty))

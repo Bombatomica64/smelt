@@ -400,11 +400,8 @@ impl ModuleBuilder<'_> {
                 .map(|arg| self.argument(arg, body))
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
@@ -626,11 +623,7 @@ impl ModuleBuilder<'_> {
                 let item = self.erase(ErasureReason::Unclassified);
                 self.ctx.krate.types.intern(Type::List(item))
             });
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_param_ty,
-                span,
-            }));
+            args.push(self.rest_argument_list(rest_args, rest_param_ty, span, body));
         } else {
             // No rest slot: surplus arguments are evaluated for their side
             // effects and discarded, exactly as JavaScript ignores extra call

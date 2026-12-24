@@ -157,11 +157,8 @@ impl ModuleBuilder<'_> {
             && args.len() >= rest_index
         {
             let rest_items = args.split_off(rest_index);
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_items),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_items, rest_ty, span, body));
         }
         // `_.iterate(..)` is `iterate(..)`: the same rule instantiates its generics.
         let type_params = match self.item_ref(item) {

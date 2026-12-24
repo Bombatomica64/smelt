@@ -157,9 +157,12 @@ impl FunctionEmitter<'_> {
                         borrowed_list_text = borrowed_list_text.tight()
                     )));
                 }
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}", item_text = item_text.delimited(), borrowed_list_text = borrowed_list_text.tight()
-                ))));
+                let test = self.item_is_needle(element_ty, true)?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {test}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
+                    item_text = item_text.delimited(),
+                    borrowed_list_text = borrowed_list_text.tight()
+                )));
             }
             // A needle built around a local (`Some(row)`) is built once: the
             // closure runs for every element.
@@ -195,11 +198,9 @@ impl FunctionEmitter<'_> {
             if self.mir.types.get(element_ty) == Some(&Type::Float) {
                 "|item: &f64| *item == smelt_needle".to_owned()
             } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "|smelt_item: &{element_type_text}| smelt_item.same_js_key(&smelt_needle)"
-                    ),
+                format!(
+                    "|smelt_item: &{element_type_text}| {}",
+                    self.item_is_needle(element_ty, true)?
                 )
             }
         } else if let Some(test) = self.member_test(element_ty, false)? {
