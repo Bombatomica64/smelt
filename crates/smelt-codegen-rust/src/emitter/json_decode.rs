@@ -406,14 +406,14 @@ impl FunctionEmitter<'_> {
                 // issues name `T`: a parameter of type `T` takes this shape
                 // where an absent value can reach it, and the source says `T`.
                 let holds_null = matches!(self.mir.types.get(item), Some(Type::Optional(..)));
-                let (absent, expected) = if holds_null {
+                let (absent, named) = if holds_null {
                     let base = self.flatten_optional_inner(item);
                     ("Undefined", self.json_decode_expected(base))
                 } else {
                     ("Null", expected.clone())
                 };
                 self.carrier_format(self.carrier()?, format_args!(
-                    "let at = path.len();\n    match value {{ SmeltUnknown::{absent} => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {expected:?})) }}"
+                    "let at = path.len();\n    match value {{ SmeltUnknown::{absent} => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {named:?})) }}"
                 ))
             }
             Some(Type::Union(items)) => {
@@ -481,25 +481,24 @@ impl FunctionEmitter<'_> {
 
     /// How the record `owner` stores its property `field`.
     fn json_property_storage(&self, owner: TypeId, field: &MirField) -> PropertyStorage {
-        let layers = |mut ty: TypeId| {
-            let mut count = 0;
-            while let Some(Type::Optional(inner, _)) = self.mir.types.get(ty) {
-                ty = *inner;
-                count += 1;
-            }
-            count
+        // `ty`, then what each option around its value holds.
+        let layers = |ty: TypeId| {
+            std::iter::successors(Some(ty), |held| match self.mir.types.get(*held) {
+                Some(Type::Optional(inner, _)) => Some(*inner),
+                _ => None,
+            })
         };
         if crate::presence_storage::is_presence_field_of_type(self.mir, owner, field.name) {
             // Presence storage is an `Option` of the stored value type.
             let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
             PropertyStorage {
-                options: layers(stored) + 1,
+                options: layers(stored).count(),
                 presence: true,
                 absent: crate::presence_storage::ABSENT,
             }
         } else {
             PropertyStorage {
-                options: layers(field.ty),
+                options: layers(field.ty).skip(1).count(),
                 presence: false,
                 absent: "None",
             }
