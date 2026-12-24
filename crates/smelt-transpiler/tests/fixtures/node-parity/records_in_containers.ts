@@ -124,3 +124,23 @@ function triedKey(): string {
   return show(o, map.get("k"));
 }
 console.log("an entry set in a try", triedKey());
+
+interface PushedSlot { a: number; b?: string }
+interface Pushed { a: number; b: string }
+function pushed(): string {
+  const o: Pushed = { a: 1, b: "x" };
+  const list: PushedSlot[] = [];
+  list.push(o);
+  return show(o, list[0]);
+}
+console.log("a pushed record", pushed());
+
+interface StoredSlot { a: number; b?: string }
+interface Stored { a: number; b: string }
+function stored(): string {
+  const o: Stored = { a: 1, b: "x" };
+  const list: StoredSlot[] = [{ a: 0 }];
+  list[0] = o;
+  return show(o, list[0]);
+}
+console.log("a stored element", stored());

@@ -158,3 +158,17 @@ fn optional_collection_keys() -> TestResult {
         format!("the key of the map is not typed:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a record made from an `any` lists the properties its
+/// type does not declare, as an argument, a field, a returned value, an element and
+/// a record with a function, and a write through either name reaches both.
+///
+/// Type preservation, on the same source: the record stores what it declares.
+#[test]
+fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
+    let program = verified_program("record_from_any_keeps_properties", &[])?;
+    ensure(
+        program.contains("struct PlainInner {\n    size: f64,\n}"),
+        "`Plain` stores its one property",
+    )
+}
