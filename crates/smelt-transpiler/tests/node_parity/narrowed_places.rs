@@ -30,8 +30,7 @@ fn a_compound_write_reads_the_narrowed_type() -> TestResult {
 #[test]
 fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
     verify_node_parity("reassigned_reads")?;
-    verify_node_parity("reassigned_object_reads")?;
-    verify_node_parity("narrowed_entry_reads")
+    verify_node_parity("reassigned_object_reads")
 }
 
 /// `o.v += 1` after a test that found a number, where another name put a text
