@@ -1485,8 +1485,6 @@ fn scan_value_flows(
     parts: bool,
     mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    let strip = |ty| strip_optionals(mir, ty);
-    let local_ty = declared_local_type;
     let mut scan = |locals: &[smelt_mir::LocalDecl],
                     blocks: &[smelt_mir::BasicBlock],
                     return_ty: smelt_hir::TypeId| {
