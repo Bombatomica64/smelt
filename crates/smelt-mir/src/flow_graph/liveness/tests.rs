@@ -53,8 +53,8 @@ fn statement(count: u32) -> impl Strategy<Value = Statement> {
             delegate: None,
         }
     });
-    let value = prop_oneof![3 => read().prop_map(Rvalue::Use), 1 => yielded];
-    (local(), value).prop_map(|(dest, value)| Statement::Assign { dest, value })
+    let computed = prop_oneof![3 => read().prop_map(Rvalue::Use), 1 => yielded];
+    (local(), computed).prop_map(|(dest, value)| Statement::Assign { dest, value })
 }
 
 /// An end of a block that leads to some of `count` blocks.
