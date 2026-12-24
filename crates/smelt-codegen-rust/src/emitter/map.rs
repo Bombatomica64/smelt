@@ -1444,7 +1444,7 @@ impl FunctionEmitter<'_> {
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
                     format!("(smelt_at as i64, {element})")
                 } else {
-                    element
+                    element.to_owned()
                 };
                 format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
             }
@@ -1458,7 +1458,7 @@ impl FunctionEmitter<'_> {
                 ),
             )
         } else {
-            source.cloned_value().delimited()
+            source.cloned_value().delimited().to_owned()
         };
         Ok(RustExpr::chain(format!(
             "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
