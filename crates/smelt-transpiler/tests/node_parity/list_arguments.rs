@@ -6,14 +6,16 @@ use crate::{verified_program, verify_node_parity};
 
 /// `fill([a, b])` in `make<T>` is a list of `make`'s own `T`.
 ///
-/// Type preservation, on the same source: the callers keep their parameter.
+/// Type preservation, on the same source: the callers keep their parameter. The
+/// bound `IntoSmeltUnknown` names a conversion, not an erased value.
 #[test]
 fn a_list_of_the_callers_type_parameter_is_typed() -> TestResult {
     let program = verified_program("forwarded_list_arguments", &[])?;
-    for name in ["make", "pick", "forward"] {
+    for name in ["make", "pick", "nested"] {
         let function = generated_fn(&program, name)?;
+        let mut words = function.split(|at: char| !at.is_alphanumeric() && at != '_');
         ensure(
-            !function.contains("SmeltUnknown"),
+            !words.any(|word| word == "SmeltUnknown"),
             format!("`{name}` erases the list it passes:\n{function}"),
         )?;
     }
