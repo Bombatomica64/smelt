@@ -249,10 +249,8 @@ fn forwardable(
         statement.reads(|read| {
             beside_getter |= matches!(read, Read::Operand(operand) if runs_getter(operand));
         });
-        if !accepts_forwarded_read(statement, temp)
-            || writes(statement, from)
-            || is_shared && beside_getter
-        {
+        let overtakes = writes(statement, from) || is_shared && beside_getter;
+        if overtakes || !accepts_forwarded_read(statement, temp) {
             return None;
         }
     } else {

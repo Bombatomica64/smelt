@@ -11,6 +11,11 @@
 //! carries a getter, and counting it would add an erased temporary to every read
 //! ahead of one.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "read by the lowering and by the optimizer, outside this private module"
+)]
+
 use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};

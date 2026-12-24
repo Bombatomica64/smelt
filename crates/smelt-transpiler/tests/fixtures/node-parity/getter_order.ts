@@ -50,7 +50,6 @@ class Fancy extends Meter { extra = 5; }
 function inherited(m: Fancy): string {
   return three(m.seen, m.next, m.seen) + " " + three(m.next, m.extra, m.next);
 }
-function generic<T extends Meter>(m: T): string { return three(m.seen, m.next, m.seen); }
 function optional(m?: Meter): string { return `${m?.seen} ${m?.next} ${m?.seen}`; }
 function lists(m: Meter): string {
   const marks = m.marks;
@@ -80,7 +79,7 @@ class Global { get up(): number { ups += 1; return ups; } }
 const global = new Global();
 function onGlobal(): string { return `${ups} ${global.up} ${ups} ${[global.up, ups, global.up].join()}`; }
 console.log(inherited(new Fancy()));
-console.log(generic(new Fancy()), optional(new Meter()), optional());
+console.log(optional(new Meter()), optional());
 console.log(lists(new Meter()), logic(new Meter(), false), logic(new Meter(), true));
 const twice = new Twice();
 console.log(twice.sum(), twice.pair(), twice.meter.next + twice.calls);

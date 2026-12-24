@@ -146,7 +146,8 @@ impl VolatileLocals {
                     groups: groups_of(body),
                     volatile: by_body.get(&body.id).unwrap_or(&no_locals),
                 };
-                let reads = early_reads(body, siblings, krate, &assigned_fields, &erased, &getters);
+                let reads =
+                    early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
                 (body.id, reads)
             })
             .collect();
@@ -512,8 +513,7 @@ fn early_reads(
     body: &Body,
     siblings: Siblings<'_>,
     krate: &smelt_hir::Crate,
-    assigned_fields: &FieldWrites,
-    erased: &ErasedReceivers,
+    (assigned_fields, erased): (&FieldWrites, &ErasedReceivers),
     getters: &GetterReads<'_>,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
