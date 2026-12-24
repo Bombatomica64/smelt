@@ -91,9 +91,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 negative,
                 bounds,
             } => {
-                let read = match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
+                let read = match self.proven_in_bounds_read_expr(*base, index, bounds)? {
                     Some(read) => read,
-                    None => self.index_place_expr(*base, index, *negative)?,
+                    None => self.index_place_expr(*base, index, *negative, bounds)?,
                 };
                 // Code in this statement may write the list: the copy ends
                 // its borrow before that code runs (`element_ref`).
@@ -791,6 +791,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 }
             },
         )
+    }
+
+    /// What a read of a list's element of type `item_ty` does when there is
+    /// none: throw, or answer the missing value ([`smelt_mir::IndexBounds`]).
+    pub(super) fn missing_element(
+        &self,
+        bounds: &smelt_mir::IndexBounds,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if let smelt_mir::IndexBounds::Required(message) = bounds {
+            self.context.note_emitted_need(Need::AbsentRead);
+            return Ok(RustExpr::chain(format!("smelt_throw_absent({message:?})")));
+        }
+        self.element_missing_value(item_ty)
     }
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
@@ -1965,6 +1979,7 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         index: &Operand,
         negative: NegativeIndex,
+        bounds: &smelt_mir::IndexBounds,
     ) -> Result<RustExpr, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
@@ -2010,7 +2025,7 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
-                let missing = self.element_missing_value(*item_ty)?;
+                let missing = self.missing_element(bounds, *item_ty)?;
                 let read_expr = list_read_expr(&base_text);
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then

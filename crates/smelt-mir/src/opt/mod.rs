@@ -11,6 +11,7 @@ use smelt_hir::Type;
 
 mod append_in_place;
 mod captured_operands;
+mod checked_element;
 mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
@@ -33,6 +34,7 @@ mod unobserved_receiver_bind;
 
 pub use append_in_place::AppendInPlace;
 pub use captured_operands::CapturedOperands;
+pub use checked_element::CheckedElement;
 pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
@@ -147,6 +149,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
         Box::<DictEntryUpdate>::default(),
         Box::<DictDefaultInsertElision>::default(),
         Box::<UnobservedReceiverBind>::default(),
+        Box::<CheckedElement>::default(),
     ]
 }
 

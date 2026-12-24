@@ -67,7 +67,7 @@ async fn main_ (FuncId(1)) -> None
   bb3:
     %4 = move %24
     %25 = len copy %4
-    %26 = copy %4[0.0]?.["a"]
+    %26 = copy %4[0.0]!req?.["a"]
     %27 = json_stringify copy %4[1.0]
     %28 = call @console_log(move %25, move %26, move %27) -> bb4
   bb4:

@@ -5577,7 +5577,7 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1.with(|smelt_value| smelt_value.borrow().clone()));
     let _smelt_tmp_7: (f64, SmeltList<(JsString, f64)>) = path_data.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
     let _smelt_tmp_8: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_7.1.clone());
-    let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), 0.0)).1.clone();
+    let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')")).1.clone();
     let _smelt_tmp_10: f64 = _smelt_tmp_6.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
     let _smelt_tmp_11: f64 = _smelt_tmp_10 + closure_arg_2 as f64;
     closure_arg_0.insert(key.clone(), _smelt_tmp_11);

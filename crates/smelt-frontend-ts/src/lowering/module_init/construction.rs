@@ -77,7 +77,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             claimed_optional_calls: Vec::new(),
             keep_enclosing_this: false,
             asymmetric_matchers_lowered: 0,
-            presence_widened_bindings: HashMap::new(),
+            presence_tests: super::super::presence_tested_locals::PresenceTests::default(),
             any_written_bindings: HashSet::new(),
             any_written_returns: HashSet::new(),
             hoisted_return_signatures: HashSet::new(),

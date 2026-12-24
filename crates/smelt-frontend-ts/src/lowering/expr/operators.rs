@@ -354,6 +354,14 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
+        // The same for any value the source tests.
+        if self
+            .presence_test_at(span)
+            .is_some_and(|test| self.test_needs_absence(non_null_ty, test))
+        {
+            self.note_asserted_present(value, body);
+            return value;
+        }
         let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value },
             ty: non_null_ty,
@@ -1045,24 +1053,69 @@ impl ModuleBuilder<'_> {
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
-            if body
-                .expr_at(operand)
-                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
-                || runs_code(&unary.argument)
-            {
-                self.push_stmt_to_sink(body, Stmt::Expr(operand));
-            }
-            return Ok(body.push_expr(Expr {
+            let name = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
-            }));
+            });
+            return Ok(Self::after_named_operand(
+                operand,
+                &unary.argument,
+                name,
+                body,
+            ));
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },
             ty,
             span: self.span(unary.span.start, unary.span.end),
         }))
+    }
+
+    /// `answer`, what the type of a `typeof` operand already says, after the
+    /// operand is evaluated where `answer` is: a call or a write in it still
+    /// runs, and so does a getter it reads. A read that can run none is dropped
+    /// where statements are lowered.
+    pub(in crate::lowering) fn after_named_operand(
+        operand: smelt_hir::ExprId,
+        source: &Expression<'_>,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let mut read = operand;
+        while let Some(ExprKind::TypeAssert { value }) = body.expr_at(read).map(|expr| &expr.kind) {
+            read = *value;
+        }
+        if body.expr_at(read).is_some_and(|value| {
+            matches!(
+                value.kind,
+                ExprKind::Block(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+            )
+        }) || runs_code(source)
+        {
+            Self::after_evaluating(operand, answer, body)
+        } else {
+            answer
+        }
+    }
+
+    /// `answer`, after `value` is evaluated for what it does.
+    pub(in crate::lowering) fn after_evaluating(
+        value: smelt_hir::ExprId,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((ty, span)) = body.expr_at(answer).map(|expr| (expr.ty, expr.span)) else {
+            return answer;
+        };
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, Stmt::Expr(value));
+        body.blocks[block.0 as usize].tail = Some(answer);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
     }
 
     /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`

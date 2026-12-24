@@ -49,7 +49,7 @@ fn describe_items (FuncId(0)) -> String
   bb4:
     %14 = "" + move %1
     %15 = move %14 + ":"
-    %16 = copy %0[1.0]
+    %16 = copy %0[1.0]!req
     %17 = move %15 + copy %16.field13
     %18 = move %17 + ":"
     %19 = len move %0

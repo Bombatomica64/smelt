@@ -59,7 +59,8 @@
 //!   base of an element write `xs[i] = v` (grown with `resize`, written
 //!   through `IndexMut`);
 //! * the base of an element read `xs[i]`, in any position but a callee
-//!   (rendered through [`super::list_read_expr`], which reads a `Vec` in place);
+//!   (rendered through [`super::list_read_expr`], which reads a `Vec` in place),
+//!   and the receiver of one that may find nothing ([`Rvalue::OptionalIndex`]);
 //! * a hand-off: the moved operand of a `return`, a tuple/list/struct
 //!   literal element, a pushed item, a stored element, or a plain
 //!   `let`/assignment. The
@@ -395,6 +396,10 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> ReadTally
     let (receivers, handed_off): (Vec<&Operand>, Vec<&Operand>) = match value {
         Rvalue::ListPush { list, item } => (vec![list], vec![item]),
         Rvalue::Len { operand } => (vec![operand], Vec::new()),
+        // `xs[i]` as an `Option`: `Vec::get` in place.
+        Rvalue::OptionalIndex {
+            receiver, index, ..
+        } if !index.reads_local(local) => (vec![receiver], Vec::new()),
         Rvalue::Use(operand) => (Vec::new(), vec![operand]),
         Rvalue::List(items) | Rvalue::Tuple(items) => (Vec::new(), items.iter().collect()),
         Rvalue::Struct { fields, .. } => {

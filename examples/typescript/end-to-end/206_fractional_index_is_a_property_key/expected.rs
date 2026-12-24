@@ -5221,7 +5221,7 @@ pub(crate) fn char_at(s: JsString, i: f64) -> Option<JsString> {
 }
 
 pub(crate) fn read_optional(xs: Option<SmeltList<f64>>, i: f64) -> Option<f64> {
-    let _smelt_tmp_2: Option<f64> = xs.as_ref().and_then(|_smelt_value| (usize::try_from({ let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned()));
+    let _smelt_tmp_2: Option<f64> = xs.as_ref().and_then(|_smelt_value| (usize::try_from({ let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value))));
     return _smelt_tmp_2;
 }
 

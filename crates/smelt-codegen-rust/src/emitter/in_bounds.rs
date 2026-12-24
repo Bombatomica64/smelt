@@ -26,9 +26,9 @@ impl FunctionEmitter<'_> {
         &self,
         base: LocalId,
         index: &Operand,
-        bounds: IndexBounds,
+        bounds: &IndexBounds,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if bounds != IndexBounds::ProvenInBounds {
+        if !bounds.is_proven() {
             return Ok(None);
         }
         let Some(Type::List(element)) = self.mir.types.get(self.local_decl(base)?.ty) else {

@@ -533,7 +533,11 @@ impl ModuleBuilder<'_> {
                     return Ok(expr);
                 }
                 let read = self.computed_member(member, body)?;
-                Ok(self.keyed_read_into_optional_slot(read, type_hint, body))
+                let read = self.keyed_read_into_optional_slot(read, type_hint, body);
+                if type_hint.is_some_and(|hint| self.is_nullishable_type(hint)) {
+                    return Ok(read);
+                }
+                Ok(self.tested_element_read(read, body))
             }
             Expression::CallExpression(call) => {
                 // An untyped `JSON.parse` flowing into a declared type is a

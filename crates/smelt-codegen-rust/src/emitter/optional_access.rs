@@ -186,7 +186,16 @@ impl FunctionEmitter<'_> {
         from_end: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let (receiver_text, inner_ty, is_optional) = self.optional_receiver_parts(receiver)?;
+        let (receiver_text, inner_ty, is_optional) = if matches!(
+            self.mir.types.get(self.operand_ty(receiver)?),
+            Some(Type::List(_))
+        ) {
+            // One element of the list is copied out, never the list.
+            let list = self.operand_value_place_expr(receiver)?;
+            (list, self.operand_ty(receiver)?, false)
+        } else {
+            self.optional_receiver_parts(receiver)?
+        };
         let result_ty = if let Some(Type::Optional(inner, _)) = self.mir.types.get(dest_ty) {
             *inner
         } else {
@@ -822,7 +831,15 @@ impl FunctionEmitter<'_> {
                     )))
                 } else {
                     Ok(RustExpr::atom(format!(
-                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned())",
+                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned(){present})",
+                        present = if self.indexes_utf16()
+                            && matches!(self.mir.types.get(*item_ty), Some(Type::Float))
+                        {
+                            // The hole of a `number[]` is `undefined` too.
+                            ".filter(|smelt_value| !smelt_is_number_hole(*smelt_value))"
+                        } else {
+                            ""
+                        },
                         index_text = index_text.delimited(),
                         read_expr = read_expr.tight()
                     )))

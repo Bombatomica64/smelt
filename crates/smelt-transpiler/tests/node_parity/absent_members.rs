@@ -38,3 +38,74 @@ fn asserted_absent_uses() -> TestResult {
 fn asserted_absent_write() -> TestResult {
     verified_program("asserted_absent_write", &[]).map(drop)
 }
+
+/// Behaviour, against Node: an assertion changes the static type and never the
+/// value. An element, a `Map` entry, a record's key and the answers of `find`
+/// and `pop` are `undefined` where they are missing, so a test, a comparison and
+/// a function that tests its parameter see that, `let p!: P` is absent until it
+/// is assigned, and the first use as an object throws Node's `TypeError`. The
+/// calls and getters in a condition whose outcome is known still run.
+///
+/// Type preservation, on the same source: an element used at once is one read
+/// that throws, with no `Option`; a tested one is an `Option<P>`. Neither erases
+/// anything.
+#[test]
+fn asserted_reads_keep_absence() -> TestResult {
+    let program = verified_program("asserted_reads_keep_absence", &[])?;
+    let body = |name: &str| {
+        program
+            .split_once(&format!("fn {name}("))
+            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .map_or("", |(body, _)| body)
+    };
+    let at_once = body("initials");
+    ensure(
+        at_once.matches("smelt_throw_absent").count() == 1
+            && !at_once.contains("Option<")
+            && !at_once.contains("SmeltUnknown"),
+        format!("an element used at once is not one checked read:\n{at_once}"),
+    )?;
+    let tested = body("described");
+    ensure(
+        tested.contains("Option<P>") && !tested.contains("SmeltUnknown"),
+        format!("a tested element is not an `Option<P>`:\n{tested}"),
+    )?;
+    let either = body("either");
+    ensure(
+        either.matches("smelt_throw_absent").count() == 1 && either.contains(".or("),
+        format!("the second key is not read as the default of the first:\n{either}"),
+    )?;
+    let defaulted = body("defaulted");
+    ensure(
+        !defaulted.contains("Option<"),
+        format!("an element with a default is held as an `Option`:\n{defaulted}"),
+    )?;
+    let several = body("several");
+    ensure(
+        several.contains("len()") && !several.contains("Option<"),
+        format!("a test of a place reads the element:\n{several}"),
+    )
+}
+
+/// Behaviour, against Node: `const view = x as T` is `x`, so a member it lacks is
+/// missing also in an arrow, a nested arrow, a function expression and a
+/// function declaration that capture the view, and for a view that is a
+/// parameter. A member read of an asserted `null` throws Node's `TypeError`.
+#[test]
+fn captured_assertion_views() -> TestResult {
+    verified_program("captured_assertion_views", &[]).map(drop)
+}
+
+/// Behaviour, against Node: reading a property that has a getter runs it, also as
+/// a statement, in a test whose outcome the type fixes and under `typeof`.
+#[test]
+fn getter_values_not_needed() -> TestResult {
+    verified_program("getter_values_not_needed", &[]).map(drop)
+}
+
+/// Behaviour, against Node: two reads that may find nothing are `===` when they
+/// give the same object or are both absent. Two equal records are not the same.
+#[test]
+fn same_object_of_two_reads() -> TestResult {
+    verified_program("same_object_of_two_reads", &[]).map(drop)
+}

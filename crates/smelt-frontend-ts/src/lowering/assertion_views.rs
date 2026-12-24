@@ -27,7 +27,9 @@
 //! value and `T` is a structural object type (an interface or object type
 //! literal: a generated struct, or a record) rather than a class, is
 //! an *assertion view*: the local holds the erased value itself, and the
-//! scope remembers `T` ([`crate::lowering::state::local_scope::LocalScope::mark_assertion_view`]).
+//! asserted `T` is remembered by the declaration
+//! ([`crate::context::RecordReadFacts::assertion_views`]), so a closure that
+//! captures the view, and one nested in it, reads it as a view too.
 //!
 //! * A read of the view as a value stands for `T`: it is the same checked
 //!   `UnknownCast` the declaration used to perform, moved to the use
@@ -57,6 +59,7 @@
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::record_reads::source_span;
 use oxc::ast::ast::{
     BindingPattern, Expression, TSType, TSTypeName, VariableDeclarationKind, VariableDeclarator,
 };
@@ -122,8 +125,10 @@ impl ModuleBuilder<'_> {
             span: self.span(binding.span.start, binding.span.end),
         });
         self.scope.bind(binding.name.as_str().to_owned(), local);
-        self.scope
-            .mark_assertion_view(local, binding.name.as_str().to_owned(), asserted);
+        self.ctx.record_reads.assertion_views.insert(
+            source_span(self.span(binding.span.start, binding.span.end)),
+            asserted,
+        );
         let pat = body.push_pattern(Pattern::Binding(local));
         body.push_stmt_to_block(
             block,
@@ -134,6 +139,23 @@ impl ModuleBuilder<'_> {
             },
         );
         Ok(true)
+    }
+
+    /// The type the assertion view `local` stands for; `None` for any other
+    /// local of `body`.
+    pub(in crate::lowering) fn assertion_view(
+        &self,
+        local: smelt_hir::LocalId,
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        let decl = body.local_at(local)?;
+        let asserted = self
+            .ctx
+            .record_reads
+            .assertion_views
+            .get(&source_span(decl.span))?;
+        // The declaration may have been lowered again as an ordinary local.
+        matches!(self.ctx.krate.types.get(decl.ty), Some(Type::Unknown)).then_some(*asserted)
     }
 
     /// The erased value behind `expression` when it names an assertion view
@@ -148,8 +170,7 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let local = self.scope.lookup(identifier.name.as_str())?;
-        body.local_at(local)?;
-        self.scope.assertion_view(local, identifier.name.as_str())?;
+        self.assertion_view(local, body)?;
         Some(body.push_expr(Expr {
             kind: ExprKind::Local(local),
             ty: Self::local_ty(body, local),

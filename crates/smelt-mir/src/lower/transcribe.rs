@@ -177,6 +177,10 @@ impl LoweringCtx<'_> {
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
+                    | Rvalue::Use(Operand::Copy(Place::Index {
+                        bounds: crate::IndexBounds::Required(_),
+                        ..
+                    }))
                     | Rvalue::ListResize {
                         length_checked: true,
                         ..

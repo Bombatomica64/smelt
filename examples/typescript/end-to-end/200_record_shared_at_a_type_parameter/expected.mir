@@ -33,15 +33,17 @@ fn main_ (FuncId(3)) -> None
     %8 temp: List<Point>
     %9 temp: Point
     %10 temp: Point
-    %11 temp: Bool
-    %12 temp: None
-    %13 temp: Point
-    %14 temp: Float
+    %11 temp: Optional<Point>
+    %12 temp: Optional<Point>
+    %13 temp: Bool
+    %14 temp: None
     %15 temp: Point
-    %16 temp: Bool
-    %17 temp: None
-    %18 temp: String
+    %16 temp: Float
+    %17 temp: Point
+    %18 temp: Bool
     %19 temp: None
+    %20 temp: String
+    %21 temp: None
   bb0:
     %0 = {"x": 1.0, "label": "a"}
     %4 = call fn0<#3 = type 2147483648>(copy %0) -> bb1
@@ -56,23 +58,25 @@ fn main_ (FuncId(3)) -> None
     %8 = call fn1<#5 = type 2147483648>(copy %0) -> bb4
   bb4:
     %2 = move %8
-    %9 = copy %2[0.0]
+    %9 = copy %2[0.0]!req
     %9.field2 = "first"
-    %10 = copy %2[1.0]
-    %11 = copy %2[0.0] == copy %2[1.0]
-    %12 = call @console_log(copy %10.field2, copy %0.field2, move %11) -> bb5
+    %10 = copy %2[1.0]!req
+    %11 = copy %2?.[0.0]
+    %12 = copy %2?.[1.0]
+    %13 = move %11 == move %12
+    %14 = call @console_log(copy %10.field2, copy %0.field2, move %13) -> bb5
   bb5:
     %0.field1 = 4.0
-    %13 = call fn2<#7 = type 2147483648>(copy %2) -> bb6
+    %15 = call fn2<#7 = type 2147483648>(copy %2) -> bb6
   bb6:
-    %14 = copy %13.field1
-    %15 = call fn2<#7 = type 2147483648>(move %2) -> bb7
+    %16 = copy %15.field1
+    %17 = call fn2<#7 = type 2147483648>(move %2) -> bb7
   bb7:
-    %16 = move %15 == copy %0
-    %17 = call @console_log(move %14, move %16) -> bb8
+    %18 = move %17 == copy %0
+    %19 = call @console_log(move %16, move %18) -> bb8
   bb8:
-    %18 = json_stringify move %0
-    %19 = call @console_log(move %18) -> bb9
+    %20 = json_stringify move %0
+    %21 = call @console_log(move %20) -> bb9
   bb9:
     return undefined
 

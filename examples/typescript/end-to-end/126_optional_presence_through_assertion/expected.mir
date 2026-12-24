@@ -30,19 +30,22 @@ fn lookup (FuncId(1)) -> List<String>
     %6 temp: List<String>
     %7 temp: usize
     %8 temp: Bool
-    %9 temp: List<Dict<String, HandlerSet>>
-    %10 temp: Optional<HandlerSet>
+    %9 temp: Optional<Dict<String, HandlerSet>>
+    %10 temp: Dict<String, HandlerSet>
     %11 temp: Optional<HandlerSet>
-    %12 temp: Optional<HandlerSet>
-    %13 temp: Optional<HandlerParamsSet>
-    %14 temp: Bool
-    %15 temp: HandlerParamsSet
-    %16 temp: String
+    %12 temp: Dict<String, HandlerSet>
+    %13 temp: Optional<HandlerSet>
+    %14 temp: Optional<HandlerSet>
+    %15 temp: Optional<HandlerParamsSet>
+    %16 temp: Bool
     %17 temp: HandlerParamsSet
     %18 temp: String
-    %19 temp: Float
-    %20 temp: Float
-    %21 temp: HandlerParamsSet
+    %19 temp: HandlerParamsSet
+    %20 temp: String
+    %21 temp: Float
+    %22 temp: Float
+    %23 temp: HandlerParamsSet
+    %24 temp: List<Dict<String, HandlerSet>>
   bb0:
     %2 = []
     %3 = 0
@@ -52,24 +55,24 @@ fn lookup (FuncId(1)) -> List<String>
     %8 = copy %3 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %9 = copy %0.field6
-    %4 = copy %9[copy %3]
-    %10 = copy %4?.[copy %1]
-    %11 = move %4?.["ALL"]
-    %12 = move %10 ?? move %11
-    %5 = move %12
-    %14 = copy %5 != none
-    switch move %14 ? bb5 : bb6
+    %24 = copy %0.field6
+    %4 = copy %24[copy %3]!req
+    %11 = copy %4?.[copy %1]
+    %13 = move %4?.["ALL"]
+    %14 = move %11 ?? move %13
+    %5 = move %14
+    %16 = copy %5 != none
+    switch move %16 ? bb5 : bb6
   bb3:
     %3 = move %3 + 1
     goto bb1
   bb4:
     return move %2
   bb5:
-    %21 = move %5
-    %16 = copy %21.field2 + ":"
-    %18 = move %16 + copy %21.field3
-    %19 = list_push copy %2, move %18
+    %23 = move %5
+    %18 = copy %23.field2 + ":"
+    %20 = move %18 + copy %23.field3
+    %21 = list_push copy %2, move %20
     goto bb6
   bb6:
     goto bb3
