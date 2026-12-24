@@ -11,11 +11,10 @@
 //! should a fact ever be wrong, the program panics; it never reads a wrong
 //! element and never reaches undefined behavior (no `get_unchecked`).
 //!
-//! Only a plain `List` base with a `FixedInt` or constant index is rewritten; every other
-//! shape (an optional list, a typed array, a union, a `match` receiver) keeps
-//! its own total read, so the mark is ignored there.
+//! Only a plain `List` base with a `FixedInt` or constant index is rewritten;
+//! every other shape (an optional list, a typed array, a union, a `match`
+//! receiver) keeps its own total read, so the mark is ignored there.
 
-use super::place::JS_MAX_SAFE_INTEGER;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_mir::IndexBounds;
@@ -62,18 +61,11 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// The element a constant index names, as a Rust integer literal: `0` for
-/// `xs[0]` and for `xs[-0]`, which is the same property. `None` for a constant
-/// that names no element (`1.5`, `-1`), and for an index that is no constant.
+/// The slot a constant index names, as a Rust integer literal. `None` for a
+/// constant that names no slot, and for an index that is no constant.
 pub(super) fn constant_index_text(index: &Operand) -> Option<String> {
-    if let Operand::Const(Constant::Int(position)) = index {
-        return u64::try_from(*position).ok().map(|slot| slot.to_string());
-    }
-    if let Operand::Const(Constant::Float(key)) = index
-        && key.fract() == 0.0_f64
-        && (0.0_f64..=JS_MAX_SAFE_INTEGER).contains(key)
-    {
-        return Some(format!("{:.0}", key + 0.0_f64));
-    }
-    None
+    let Operand::Const(constant) = index else {
+        return None;
+    };
+    constant.list_slot().map(|slot| slot.to_string())
 }

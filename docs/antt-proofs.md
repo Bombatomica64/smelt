@@ -230,6 +230,8 @@ Planted defects (2026-12-23, each restored after):
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
+| `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
+| `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
 
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 

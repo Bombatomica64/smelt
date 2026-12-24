@@ -172,29 +172,31 @@ mod tests {
 
     /// Optimize `function f(<param>): boolean { return <test>; }` and check
     /// that the returned test reads `expected`.
-    fn assert_test(param: &str, test: &str, expected: &str) -> Result<(), String> {
+    fn check_test(param: &str, test: &str, expected: &str) -> Result<(), String> {
         let source = format!("export function f({param}): boolean {{ return {test}; }}\n");
         let mut ctx = HirCtx::new();
         to_hir(&source, FileId(0), &mut ctx).map_err(|error| format!("{error:?}"))?;
         let mut mir = lower_hir(&ctx.krate).map_err(|errors| format!("{errors:?}"))?;
         opt::try_optimize(&mut mir).map_err(|error| error.to_string())?;
         let text = format_compact(&mir);
-        assert!(text.contains(expected), "{param}: {test}\n{text}");
-        Ok(())
+        if text.contains(expected) {
+            Ok(())
+        } else {
+            Err(format!("no `{expected}` for `{param}`: {test}\n{text}"))
+        }
     }
 
     #[test]
     fn length_compared_with_nothing_asks_is_empty() -> Result<(), String> {
         for param in ["v: number[]", "v: string"] {
             for test in ["v.length === 0", "v.length < 1", "0 >= v.length"] {
-                assert_test(param, test, "is_empty ")?;
+                check_test(param, test, "is_empty ")?;
             }
             for test in ["v.length !== 0", "v.length > 0", "1 <= v.length"] {
-                assert_test(param, test, "is_not_empty ")?;
+                check_test(param, test, "is_not_empty ")?;
             }
         }
-        assert_test("v: Set<number>", "v.size === 0", "is_empty ")?;
-        Ok(())
+        check_test("v: Set<number>", "v.size === 0", "is_empty ")
     }
 
     #[test]
@@ -206,15 +208,14 @@ mod tests {
             "v.length <= 1",
             "0 < v.length - 1",
         ] {
-            assert_test("v: number[]", test, "= len ")?;
+            check_test("v: number[]", test, "= len ")?;
         }
         Ok(())
     }
 
     #[test]
     fn types_that_cannot_be_asked_keep_the_length() -> Result<(), String> {
-        assert_test("v: Map<string, number>", "v.size === 0", "= len ")?;
-        assert_test("v: [number, number?]", "v.length > 0", "= len ")?;
-        Ok(())
+        check_test("v: Map<string, number>", "v.size === 0", "= len ")?;
+        check_test("v: [number, number?]", "v.length > 0", "= len ")
     }
 }

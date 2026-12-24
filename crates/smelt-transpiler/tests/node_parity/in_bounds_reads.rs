@@ -103,6 +103,28 @@ fn index_guard_in_a_shared_flag() -> TestResult {
     ensure_marks("index_guard_in_a_shared_flag", &[("fn outer", 0)])
 }
 
+/// Behaviour, against Node: a constant index behind a test of the length reads
+/// its element, and stays total where the test no longer holds or says too little.
+#[test]
+fn constant_index_behind_a_length_test() -> TestResult {
+    verified_program("constant_index_behind_a_length_test", &[])?;
+    ensure_marks(
+        "constant_index_behind_a_length_test",
+        &[
+            ("fn first", 1),
+            ("fn early", 1),
+            ("fn pair", 2),
+            ("fn second", 1),
+            ("fn wanted", 1),
+            ("fn past", 0),
+            ("fn either", 0),
+            ("fn cut", 0),
+            ("fn cut_through_alias", 0),
+            ("fn cut_in_callback", 0),
+        ],
+    )
+}
+
 /// Checks how many reads of each body of a fixture are proven in bounds. A body
 /// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
 fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {
