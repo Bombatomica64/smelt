@@ -3148,6 +3148,25 @@ fn smelt_unknown_iterator_take(source: SmeltUnknown, limit: usize) -> Vec<SmeltU
 fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
     match receiver {
         SmeltUnknown::Function(function) => {
+            if method == "bind" {
+                return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
+                    let mut args = args.into_iter();
+                    let this_arg = args.next().unwrap_or(SmeltUnknown::Undefined);
+                    let bound_arguments: Vec<SmeltUnknown> = args.collect();
+                    let argument_count: f64 = bound_arguments.iter().map(|_| 1.0).sum();
+                    let target = function.clone();
+                    let bound = SmeltUnknown::Function(::std::rc::Rc::new(move |rest: Vec<SmeltUnknown>| { let mut all = bound_arguments.clone(); all.extend(rest); target(all) }));
+                    let _ = this_arg;
+                    if let SmeltUnknown::Function(callable) = &bound {
+                        let target_identity = smelt_canonical_function_identity(&function);
+                        let length = target_identity.0.length.get().unwrap_or(0.0);
+                        smelt_register_function_length(callable, (length - argument_count).max(0.0));
+                        let name = format!("bound {}", target_identity.0.name.borrow().as_deref().unwrap_or_default());
+                        smelt_register_function_name_once(callable, &name);
+                    }
+                    Ok(bound)
+                }));
+            }
             let method = method.to_owned();
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
@@ -5223,7 +5242,7 @@ fn main() {
     _smelt_tmp_22 = explicit.get(1).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22))); };
     tagged = SmeltUnion10::M0(JsString::from("label"));
-    _smelt_tmp_24 = tagged.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::String("label".into()));
+    _smelt_tmp_24 = matches!(&tagged, SmeltUnion10::M0(smelt_held) if *smelt_held == JsString::from("label"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
     let _smelt_tmp_27: Option<JsString> = first_item(_smelt_tmp_26);

@@ -33,6 +33,8 @@ pub(in crate::lowering) struct ThisType {
     /// Whether `this` is left open as a type parameter, for a member being
     /// recorded, instead of being the class at its own type parameters.
     open: bool,
+    /// Whether a `this` annotation has been lowered since this was last cleared.
+    read: bool,
 }
 
 impl ModuleBuilder<'_> {
@@ -47,13 +49,15 @@ impl ModuleBuilder<'_> {
             class,
             params: params.iter().map(|param| param.name).collect(),
             open: false,
+            read: false,
         })
     }
 
     /// The type of a `this` annotation, `None` outside a class.
     pub(in crate::lowering) fn this_annotation_type(&mut self) -> Option<TypeId> {
-        self.this_type_read = true;
-        let this = self.this_type.clone()?;
+        let this = self.this_type.as_mut()?;
+        this.read = true;
+        let this = this.clone();
         if this.open {
             let name = self.this_parameter();
             return Some(self.ctx.krate.types.intern(Type::TypeParam { name }));
@@ -82,7 +86,7 @@ impl ModuleBuilder<'_> {
                     && *name == this.class
                     && args.len() == this.params.len()
                     && args.iter().zip(this.params.iter()).all(|(arg, param)| {
-                        matches!(types.get(*arg), Some(Type::TypeParam { name }) if name == param)
+                        matches!(types.get(*arg), Some(Type::TypeParam { name: own }) if own == param)
                     })
             }
             _ => false,
@@ -126,15 +130,23 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Whether a `this` annotation of the class being lowered has been read, which
+    /// is `read` from here on.
+    fn this_type_read(&mut self, read: bool) -> bool {
+        self.this_type
+            .as_mut()
+            .is_some_and(|this| std::mem::replace(&mut this.read, read))
+    }
+
     /// What `lower` answers, and what it answers with `this` left open as a type
     /// parameter, when it lowers a `this` annotation in a class at all.
     fn lowered_with_open_this<T, E>(
         &mut self,
         mut lower: impl FnMut(&mut Self) -> Result<T, E>,
     ) -> Result<(T, Option<T>), E> {
-        let read_before = std::mem::replace(&mut self.this_type_read, false);
+        let read_before = self.this_type_read(false);
         let lowered = lower(self);
-        let mentions_this = std::mem::replace(&mut self.this_type_read, read_before);
+        let mentions_this = self.this_type_read(read_before);
         let lowered = lowered?;
         let Some(own) = self.this_type.clone().filter(|_| mentions_this) else {
             return Ok((lowered, None));
@@ -146,7 +158,6 @@ impl ModuleBuilder<'_> {
         });
         let open = lower(self).ok();
         self.this_type = Some(own);
-        self.this_type_read = read_before;
         self.ctx.krate.erasures.truncate(records);
         Ok((lowered, open))
     }
@@ -171,10 +182,10 @@ impl ModuleBuilder<'_> {
         receiver_ty: TypeId,
         member: Symbol,
     ) -> Result<TypeId, SmeltError> {
-        match self.this_member_type(receiver_ty, member) {
-            Some(ty) => Ok(ty),
-            None => self.class_field_type(receiver_ty, member),
+        if let Some(ty) = self.this_member_type(receiver_ty, member) {
+            return Ok(ty);
         }
+        self.class_field_type(receiver_ty, member)
     }
 
     /// `value`, a member read or call just lowered, at the type its receiver
@@ -241,10 +252,9 @@ impl ModuleBuilder<'_> {
         member: Symbol,
         body: &mut Body,
     ) -> ExprId {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(own) else {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(own) else {
             return value;
         };
-        let name = *name;
         let base = self.base_at(name, &HashMap::new());
         let Some((base, args)) = base else {
             return value;

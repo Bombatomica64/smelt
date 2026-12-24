@@ -216,6 +216,18 @@ impl ModuleBuilder<'_> {
         self.items.iter().any(|(name, bound)| *bound == item && !self.module_single_binding.contains(name))
     }
 
+    /// The argument `optional`, or `fallback` when the caller left it out, at the
+    /// declared type `ty`. A type parameter's argument may be `None` itself, which
+    /// is not one left out.
+    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
+        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
+            ExprKind::OptionalDefault { optional, fallback }
+        } else {
+            ExprKind::OptionalCoalesce { optional, fallback }
+        }
+    }
+
     /// Rebind `name` at the top of the body to the argument, or the default
     /// when the caller left it out.
     #[expect(clippy::too_many_arguments, reason = "the parameter, its default and where the prologue goes")]
@@ -234,7 +246,7 @@ impl ModuleBuilder<'_> {
             None => self.expression_with_hint(default, body, Some(defaulted.declared_ty))?,
         };
         let value = body.push_expr(HirExpr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
+            kind: self.argument_or_default(optional, fallback, defaulted.declared_ty),
             ty: defaulted.declared_ty,
             span,
         });

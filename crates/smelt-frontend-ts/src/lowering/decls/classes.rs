@@ -507,8 +507,8 @@ impl ModuleBuilder<'_> {
                             }
                             let name = this.property_key_symbol(&property.key)?;
                             let mut ty = if let Some(annotation) = &property.type_annotation {
-                                this.property_type_in_class(name, |class| {
-                                    class.ts_type_to_hir(&annotation.type_annotation)
+                                this.property_type_in_class(name, |builder| {
+                                    builder.ts_type_to_hir(&annotation.type_annotation)
                                 })?
                             } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
                                 ty
@@ -1063,20 +1063,20 @@ impl ModuleBuilder<'_> {
                                             // code that has no erased value at all.
                                             let read_ty = match method.value.return_type.as_ref() {
                                                 Some(annotation) => {
-                                                    this.property_type_in_class(name, |class| {
-                                                        class.ts_type_to_hir(
+                                                    this.property_type_in_class(name, |builder| {
+                                                        builder.ts_type_to_hir(
                                                             &annotation.type_annotation,
                                                         )
                                                     })?
                                                 }
                                                 None => this.property_type_in_class(
                                                     name,
-                                                    |class| {
+                                                    |builder| {
                                                         Ok::<_, SmeltError>(
-                                                            class
+                                                            builder
                                                                 .checker_method_return_type(method)
                                                                 .unwrap_or_else(|| {
-                                                                    class.erase(ErasureReason::MissingAnnotation)
+                                                                    builder.erase(ErasureReason::MissingAnnotation)
                                                                 }),
                                                         )
                                                     },

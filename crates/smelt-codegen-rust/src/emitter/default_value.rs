@@ -102,9 +102,10 @@ impl FunctionEmitter<'_> {
             Type::JsMap(_, _) => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltJsMap::new()")))
             }
-            // The slot has a layer more than the type spells
-            // (`super::instance_absence`), and says so itself.
-            Type::Optional(..) if self.settled_absences(ty).is_some() => Ok(RustExpr::path("None")),
+            // The slot has a layer more than the type spells.
+            Type::Optional(..) if self.settled_absences(ty).is_some() => {
+                self.absent_in_every_layer(ty)
+            }
             Type::Optional(inner, absence) => Ok(RustExpr::opaque(format!(
                 "None::<{}>",
                 self.rendered_type(self.optional_payload(*inner, *absence))?
