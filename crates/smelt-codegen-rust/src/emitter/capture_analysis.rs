@@ -628,7 +628,7 @@ impl FunctionEmitter<'_> {
             return false;
         }
         if self.local_is_assigned_after_capture(capture.source_local)
-            || self.python_local_reassigned_around_capture(capture.source_local)
+            || self.local_is_reassigned_around_capture(capture.source_local)
         {
             return true;
         }
@@ -699,79 +699,78 @@ impl FunctionEmitter<'_> {
         false
     }
 
-    /// Whether, in a Python function, `local` is assigned in a block reachable
-    /// from a block that creates a closure capturing it (in particular a loop
-    /// body assigning the variable before the closure is created, reached
-    /// again through the back edge).
+    /// Whether an assignment to the variable `local` can run after a closure
+    /// captured it, on some path that starts no new binding in between: the
+    /// closure must see it, so the two share a cell.
     ///
-    /// A Python variable is one binding per function, and a closure reads it
-    /// when called (late binding): a closure created in a loop sees the value
-    /// of the last iteration, not of its own. [`Self::local_is_assigned_after_capture`]
-    /// scans blocks in order and misses the write that comes back around
-    /// through the loop's back edge. TypeScript's `let` is a fresh binding per
-    /// iteration, which by-value capture already models, so the rule is
-    /// Python's alone.
-    fn python_local_reassigned_around_capture(&self, local: LocalId) -> bool {
-        // Only a Python variable (a named binding or a parameter) is one
-        // binding per function; a temporary is bound once per evaluation.
-        if self.function.language != smelt_hir::Language::Python
-            || self
-                .local_decl(local)
-                .is_ok_and(|decl| matches!(decl.kind, LocalKind::Temp))
+    /// A closure reads a variable when it is called. One made in a loop over a
+    /// variable declared outside it (`v = n; reads.push(() => v)`) reads what
+    /// the last iteration assigned, although the assignment stands before the
+    /// closure: it comes back around through the loop's back edge.
+    /// [`Statement::StorageLive`] is where a declaration inside the loop starts
+    /// the next iteration's own variable, which the closure does not see. A
+    /// Python function has one variable per name and no such statement.
+    fn local_is_reassigned_around_capture(&self, local: LocalId) -> bool {
+        // A temporary is bound once per evaluation.
+        if self
+            .local_decl(local)
+            .is_ok_and(|decl| matches!(decl.kind, LocalKind::Temp))
         {
             return false;
         }
-        let assigns = |block: &BasicBlock| {
-            block.statements.iter().any(|statement| match statement {
-                Statement::Assign { dest, .. } => *dest == local,
+        let captures = |statement: &Statement| {
+            matches!(statement, Statement::Assign { value: Rvalue::Closure { id, .. }, .. }
+            if self.mir.closures.get(usize::try_from(id.0).unwrap_or(usize::MAX)).is_some_and(|closure| {
+                closure.captures.iter().any(|capture| capture.source_local == local)
+            }))
+        };
+        // What a run of statements does first: assign the variable (`true`),
+        // start a new one (`false`), or neither.
+        let first_effect = |statements: &[Statement]| {
+            statements.iter().find_map(|statement| match statement {
+                Statement::Assign { dest, .. } => (*dest == local).then_some(true),
                 Statement::AssignPlace {
                     place: Place::Local(candidate),
                     ..
-                } => *candidate == local,
-                Statement::AssignPlace { .. }
-                | Statement::DictEntryUpdate { .. }
-                | Statement::StorageLive(_) => false,
+                } => (*candidate == local).then_some(true),
+                Statement::StorageLive(started) => (*started == local).then_some(false),
+                Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. } => None,
             })
         };
-        let capturing: Vec<smelt_mir::BlockId> = self
-            .function
-            .blocks
-            .iter()
-            .filter(|block| {
-                block.statements.iter().any(|statement| {
-                    matches!(statement, Statement::Assign { value: Rvalue::Closure { id, .. }, .. }
-                        if self.mir.closures.get(usize::try_from(id.0).unwrap_or(usize::MAX)).is_some_and(|closure| {
-                            closure.captures.iter().any(|capture| capture.source_local == local)
-                        }))
-                })
-            })
-            .map(|block| block.id)
-            .collect();
-        let block_of =
-            |id: smelt_mir::BlockId| self.function.blocks.iter().find(|block| block.id == id);
+        let successors = |block: &BasicBlock| {
+            block
+                .terminator
+                .as_ref()
+                .map_or_default(Terminator::successors)
+        };
+        let mut pending: Vec<smelt_mir::BlockId> = Vec::new();
+        for block in &self.function.blocks {
+            for (at, _) in block
+                .statements
+                .iter()
+                .enumerate()
+                .filter(|(_, statement)| captures(statement))
+            {
+                match block.statements.get(at..).and_then(first_effect) {
+                    Some(true) => return true,
+                    Some(false) => {}
+                    None => pending.extend(successors(block)),
+                }
+            }
+        }
         let mut seen = HashSet::new();
-        let mut pending: Vec<smelt_mir::BlockId> = capturing
-            .iter()
-            .filter_map(|id| block_of(*id))
-            .filter_map(|block| block.terminator.as_ref())
-            .flat_map(Terminator::successors)
-            .collect();
         while let Some(next) = pending.pop() {
             if !seen.insert(next) {
                 continue;
             }
-            let Some(block) = block_of(next) else {
+            let Some(block) = self.function.blocks.iter().find(|block| block.id == next) else {
                 continue;
             };
-            if assigns(block) {
-                return true;
+            match first_effect(&block.statements) {
+                Some(true) => return true,
+                Some(false) => {}
+                None => pending.extend(successors(block)),
             }
-            pending.extend(
-                block
-                    .terminator
-                    .as_ref()
-                    .map_or_default(Terminator::successors),
-            );
         }
         false
     }

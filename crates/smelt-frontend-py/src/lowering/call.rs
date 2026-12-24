@@ -1568,7 +1568,7 @@ impl ModuleBuilder<'_> {
         if sources.is_empty() {
             return target;
         }
-        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources }, ty: dict_ty, span })
+        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources, merge: smelt_hir::RecordMerge::Assign }, ty: dict_ty, span })
     }
 
     /// Flushes pending named kwargs into one dictionary chunk for ordered merging.
