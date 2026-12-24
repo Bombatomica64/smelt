@@ -836,24 +836,12 @@ impl FunctionEmitter<'_> {
         // this render scope mistook an in-scope `R` list for an erased one
         // (E0277 `SmeltArray: From<SmeltList<R>>`).
         //
-        // A callable field keeps its DECLARED type: which of its parameters
-        // the stored `Rc<dyn Fn>` takes by shared reference is decided on the
-        // declaration (`&T`), and the erasure adapter must call it with that
-        // ABI whatever `T` is bound to here.
-        let declared_fields = self.class_or_interface_fields(*name);
-        let fields = match self.structural_record_fields(target) {
-            Some(substituted) if substituted.len() == declared_fields.len() => substituted
-                .into_iter()
-                .zip(&declared_fields)
-                .map(|(mut field, declared)| {
-                    if matches!(self.mir.types.get(declared.ty), Some(Type::Function(_))) {
-                        field.ty = declared.ty;
-                    }
-                    field
-                })
-                .collect(),
-            _ => declared_fields,
-        };
+        // A callable field stores its function at the ABI of the declared type
+        // (`&T`), whatever `T` is bound to here, so it is read through the
+        // bridge to the substituted one ([`Self::slot_read_at_substituted_abi`]).
+        let fields = self
+            .structural_record_fields(target)
+            .unwrap_or_else(|| self.class_or_interface_fields(*name));
 
         // A reference class stores its fields inside the shared `Rc<RefCell<Inner>>`
         // cell, so erasing one to a plain object must read each field through
@@ -1007,8 +995,9 @@ impl FunctionEmitter<'_> {
                             field.ty,
                         )?
                     } else {
+                        let stored = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
                         self.erase_rendered(
-                            &RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())),
+                            &self.slot_read_at_substituted_abi(stored, target, field.name)?,
                             field.ty,
                         )?
                     };
