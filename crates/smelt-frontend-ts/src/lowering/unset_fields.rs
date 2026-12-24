@@ -20,6 +20,7 @@ use std::collections::HashSet;
 use smelt_hir::{Body, ExprKind, Symbol, Type, TypeId};
 
 use crate::lowering::ModuleBuilder;
+use crate::lowering::body_arena::BodyArena as _;
 
 impl ModuleBuilder<'_> {
     /// Types `read`, a binding or a field about to be tested, as optional when it

@@ -324,7 +324,8 @@ impl Program {
         match value {
             Rvalue::Use(operand) => self.unset_field(types, locals, operand),
             Rvalue::BoundField { bound, field, .. } => {
-                present(types, self.record_field(types, *bound, &[], *field)?)
+                let found = self.record_field(types, *bound, &[], *field)?;
+                present(types, found)
             }
             _ => None,
         }
@@ -797,13 +798,13 @@ impl BodyReads<'_> {
             let value = statement
                 .value()
                 .filter(|_| !index.is_some_and(|found| std::ptr::eq(found, operand)));
-            let mut need = value.map_or_else(
-                || Need {
+            let mut need = match value {
+                Some(found) => self.value_need(locals, found, operand, slot),
+                None => Need {
                     accepts: false,
                     message: self.unset_message(operand, locals),
                 },
-                |found| self.value_need(locals, found, operand, slot),
-            );
+            };
             if let Statement::Assign { dest, .. } = statement
                 && let Some(message) = self.taken_out.get(dest)
             {
