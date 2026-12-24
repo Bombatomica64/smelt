@@ -1,3 +1,8 @@
+//! The type parameters of a function that carry JavaScript key equality.
+//!
+//! A parameter that keys a map the function is given carries it
+//! ([`parameters_keyed_by`]).
+//!
 //! Keep a callback-produced Map key generic when every caller can supply
 //! SameValueZero equality. A forwarding function needs the same bound, even
 //! though it never touches the Map. Commit the entire chain together so an
@@ -10,7 +15,7 @@ use crate::generic_bindings::{self, TypeParamBinding};
 /// A call inside a closure has its own local table, outside `static_callers`.
 /// Leave those chains unchanged until the binding analysis handles that table.
 pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
-    let mut bounds = HashSet::new();
+    let mut bounds = parameters_keyed_by(mir);
     let closure_calls: HashSet<_> = mir
         .closures
         .iter()
@@ -39,6 +44,32 @@ pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
         }
     }
     bounds
+}
+
+/// The type parameters by which a parameter of the function keys a map:
+/// `sizeOf<K, V>(m: Map<K, V>)`, or a class that holds such a map. Whoever made
+/// the argument compared its keys, so every instance has the equality.
+fn parameters_keyed_by(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
+    mir.functions
+        .iter()
+        .flat_map(|function| {
+            function
+                .type_params
+                .iter()
+                .map(|param| param.name)
+                .filter(|name| {
+                    function
+                        .params
+                        .iter()
+                        .filter_map(|id| usize::try_from(id.0).ok())
+                        .filter_map(|index| function.locals.get(index))
+                        .any(|local| {
+                            crate::map_key_params::type_param_in_dict_key(mir, local.ty, *name)
+                        })
+                })
+                .map(|name| (function.id, name))
+        })
+        .collect()
 }
 
 /// Walk backwards through actual call bindings. A repeated pair closes a

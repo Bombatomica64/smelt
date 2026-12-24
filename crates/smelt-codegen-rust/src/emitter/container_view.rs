@@ -99,8 +99,33 @@ impl FunctionEmitter<'_> {
         Ok(Some((read.cloned_value(), held.ty)))
     }
 
-    /// `value`, an instance of a class that extends `Map` or `Set`, at a slot of
-    /// that built-in type: the container it holds.
+    /// Whether an instance of the class `source` enters a slot of type `target`
+    /// as the container it holds: the slot is that built-in type, or optional
+    /// over it, or a union with an arm of it and none that takes the instance.
+    fn takes_the_container(&self, source: Symbol, target: TypeId) -> bool {
+        match self.mir.types.get(target) {
+            Some(Type::JsMap(..) | Type::Set(_)) => true,
+            Some(Type::Optional(inner, _)) => self.takes_the_container(source, *inner),
+            Some(Type::Union(arms)) => {
+                let takes_the_instance = |arm: &TypeId| match self.mir.types.get(*arm) {
+                    Some(Type::Class { name, .. }) => {
+                        self.class_extends_or_equals(source, *name)
+                            || self.mir.interface_named(*name).is_some()
+                    }
+                    Some(Type::Unknown | Type::TypeParam { .. }) => true,
+                    _ => false,
+                };
+                !arms.iter().any(takes_the_instance)
+                    && arms
+                        .iter()
+                        .any(|arm| self.takes_the_container(source, *arm))
+            }
+            _ => false,
+        }
+    }
+
+    /// `value`, an instance of a class that extends `Map` or `Set`, at a slot
+    /// that takes that built-in type: the container it holds.
     ///
     /// # Errors
     ///
@@ -112,10 +137,11 @@ impl FunctionEmitter<'_> {
         (source, target): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !matches!(
-            self.mir.types.get(target),
-            Some(Type::JsMap(..) | Type::Set(_))
-        ) {
+        let enters = matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.takes_the_container(*name, target)
+        );
+        if !enters {
             return Ok(None);
         }
         let Some((contents, held)) = self.held_container(value, source)? else {

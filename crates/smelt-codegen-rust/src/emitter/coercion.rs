@@ -487,6 +487,11 @@ impl FunctionEmitter<'_> {
         {
             return self.value_truthy_expr(value_text, source);
         }
+        if let Some(container) =
+            self.container_from_instance(value_text, (source, target), scope)?
+        {
+            return Ok(container);
+        }
         if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
             return Ok(injected);
         }
@@ -572,10 +577,6 @@ impl FunctionEmitter<'_> {
         }
         if let Some(view) = self.match_array_view_expr(value_text, source, target, scope)? {
             return Ok(view);
-        }
-        if let Some(container) = self.container_from_instance(value_text, (source, target), scope)?
-        {
-            return Ok(container);
         }
         // A concrete host value cast to a RECORD or a COLLECTION goes through
         // its erasure adapter first.
