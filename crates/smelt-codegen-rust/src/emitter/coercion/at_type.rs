@@ -437,7 +437,9 @@ impl FunctionEmitter<'_> {
                     self.value_at_type_in(operand, *inner, scope)?.delimited()
                 )));
             }
-            if self.can_coerce_to_optional_inner(operand_ty, *inner) {
+            if self.can_coerce_to_optional_inner(operand_ty, *inner)
+                || self.is_payload_value(operand_ty, *inner)?
+            {
                 return Ok(RustExpr::chain(format!(
                     "Some({})",
                     self.value_at_type_in(operand, *inner, scope)?.delimited()
@@ -465,6 +467,18 @@ impl FunctionEmitter<'_> {
             }
         }
         self.value_at_callable_or_list(operand, target, scope, source_ty, operand_expr)
+    }
+
+    /// Whether a value of type `source` already has the Rust type of an optional
+    /// slot's `payload`, so it is present there: a `File` for a `Blob | null`.
+    /// An erased value is not, since it may hold an absence.
+    fn is_payload_value(&self, source: TypeId, payload: TypeId) -> Result<bool, EmitError> {
+        Ok(!self.has_dynamic_shape(source)
+            && !matches!(
+                self.mir.types.get(source),
+                Some(Type::Optional(..) | Type::None(_))
+            )
+            && self.rendered_type(source)? == self.rendered_type(payload)?)
     }
 
     /// Scalar, function and list rules of [`Self::value_at_type_in`].
@@ -1415,7 +1429,9 @@ impl FunctionEmitter<'_> {
             if let Some(absence) = self.mir.types.get(source).and_then(Type::bare_absence) {
                 return self.absent_value_at(target, absence);
             }
-            if self.can_coerce_to_optional_inner(source, *inner) {
+            if self.can_coerce_to_optional_inner(source, *inner)
+                || self.is_payload_value(source, *inner)?
+            {
                 let mapped_value = self.rendered_at_type(value_text, source, *inner, scope)?;
                 return Ok(RustExpr::chain(format!(
                     "Some({mapped_value})",
