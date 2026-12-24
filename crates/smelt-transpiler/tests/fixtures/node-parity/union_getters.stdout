@@ -13,7 +13,7 @@ optionalChain 0 1 1 5 100 5 undefined undefined undefined
 chainedArguments 0|1|1 5|100|5 undefined|undefined|undefined
 chainedBoth 0|1|1 10|20|20 undefined|undefined|undefined
 chainedShape 0|1|1 1|3|1 undefined|undefined|undefined
-shapes 1|2|2 3|4|3
+shapes 0|5|5 1 5|4|5 3
 pick 1 1
 shaped 0|1|1 1|2|1
 bounded 0|1|1 5|100|5

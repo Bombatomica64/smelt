@@ -21,7 +21,8 @@ function chainedArguments(x: A | C | undefined): string { return show(x?.n, x?.v
 function chainedBoth(x: A | B | undefined): string { return show(x?.n, x?.v, x?.n); }
 function chainedShape(x: A | HasNext | undefined): string { return show(x?.n, x?.v, x?.n); }
 interface HasMore { n: number; v: number; more: boolean; }
-function shapes(x: HasNext | HasMore): string { return three(x.n, x.v, x.n); }
+let ticks = 0;
+function shapes(x: HasNext | HasMore): string { return `${three(ticks, x.v, ticks)} ${x.n}`; }
 let picks = 0;
 function pick(): A | C { picks += 1; return new A(); }
 function shaped(x: A | HasNext): string { return three(x.n, x.v, x.n); }
@@ -61,8 +62,7 @@ console.log("optionalChain", optionalChain(new A()), optionalChain(new C()), opt
 console.log("chainedArguments", chainedArguments(new A()), chainedArguments(new C()), chainedArguments(undefined));
 console.log("chainedBoth", chainedBoth(new A()), chainedBoth(new B()), chainedBoth(undefined));
 console.log("chainedShape", chainedShape(new A()), chainedShape({ n: 1, get v() { return 3; } }), chainedShape(undefined));
-const box: HasNext = { n: 1, get v() { box.n += 1; return box.n; } };
-console.log("shapes", shapes(box), shapes({ n: 3, v: 4, more: true }));
+console.log("shapes", shapes({ n: 1, get v() { ticks += 5; return ticks; } }), shapes({ n: 3, v: 4, more: true }));
 console.log("pick", pick().v, picks);
 console.log("shaped", shaped(new A()), shaped({ n: 1, v: 2 }));
 console.log("bounded", bounded(new A()), bounded(new C()));
