@@ -878,16 +878,19 @@ fn list_that_is_returned_is_private_until_then() {
     );
 }
 
-/// `i in xs` is `0 <= i && i < xs.length` in one value, which says both where it
+/// `Object.hasOwn(xs, i)` is `0 <= i && i < xs.length` in one value, which says both where it
 /// holds and neither where it does not.
 #[test]
 fn joined_comparison_is_a_guard() {
     for (test, proven) in [
-        ("if (!(i in xs)) continue; out.push(xs[i]);", 1),
-        ("if (i in xs) out.push(xs[i]);", 1),
-        ("if (!(i in xs)) out.push(xs[i]);", 0),
-        ("if (i in xs) continue; out.push(xs[i]);", 0),
-        ("if (i in xs) { xs.pop(); out.push(xs[i]); }", 0),
+        ("if (!(Object.hasOwn(xs, i))) continue; out.push(xs[i]);", 1),
+        ("if (Object.hasOwn(xs, i)) out.push(xs[i]);", 1),
+        ("if (!(Object.hasOwn(xs, i))) out.push(xs[i]);", 0),
+        ("if (Object.hasOwn(xs, i)) continue; out.push(xs[i]);", 0),
+        (
+            "if (Object.hasOwn(xs, i)) { xs.pop(); out.push(xs[i]); }",
+            0,
+        ),
     ] {
         assert_proven(
             &format!(

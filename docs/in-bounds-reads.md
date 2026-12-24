@@ -61,7 +61,7 @@ Such a store keeps every length known, so reads after it are marked too.
    its last use, such as `return xs`) can only change length through a statement naming it. An alias `const ys = xs` makes both non-confined.
    A store asks whether its index is in bounds after what its value does (`xs[i] = xs.pop()`), as
    JavaScript finds the slot last. If it is, it writes in place and no list changes length.
-4. **Flags.** `!(i in xs)` computes a flag `a && b` in one block, and where it holds both do. `if (a && b)` computes a flag in one of two blocks and tests it in a third. An edge into a
+4. **Flags.** `Object.hasOwn(xs, i)` computes a flag `a && b` in one block, and where it holds both do. `if (a && b)` computes a flag in one of two blocks and tests it in a third. An edge into a
    block that only tests such a flag leads on to the side the flag selects, so what `a` and `b` say is
    kept. A flag that a closure captures is no guard: any call may set it.
 5. **Merges and loops.** A merge keeps what every incoming state gives. A loop head keeps the facts of
