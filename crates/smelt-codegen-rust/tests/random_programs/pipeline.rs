@@ -328,8 +328,10 @@ pub(crate) fn run_in_node(text: &str) -> Transcript {
     let file: PathBuf = root.path().join("main.ts");
     std::fs::write(&file, text).expect("write the program");
     let mut command = Command::new("node");
+    // Not `--experimental-transform-types`: it prints the program anew, and
+    // turns `~(-(0 / 0))` into `~-0 / 0`.
     command
-        .args(["--experimental-transform-types", "--no-warnings"])
+        .args(["--experimental-strip-types", "--no-warnings"])
         .arg(&file)
         .env("TZ", "UTC")
         .env_remove(ONLY)

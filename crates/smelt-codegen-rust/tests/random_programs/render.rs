@@ -162,6 +162,8 @@ struct Frame {
     nested: bool,
     /// How many blocks of the function enclose this place.
     blocks: usize,
+    /// Whether the function has built a closure, which may read its parameters.
+    closed: bool,
     /// The number of variables that belong to enclosing functions.
     outer: usize,
     /// What the function does.
@@ -418,6 +420,7 @@ impl Renderer {
         let result = render(self);
         let effects = self.frame.effects;
         self.frame = saved_frame;
+        self.frame.closed = true;
         for (var, saved) in self.vars.iter_mut().zip(saved_vars) {
             var.ty = saved.ty;
         }
@@ -540,7 +543,7 @@ impl Renderer {
                 if op.ends_with("==") {
                     left = widened(&left, &right);
                 }
-                format!("({left} {op} {right})")
+                format!("({})", infix(&left, op, &right))
             }
             Cond::Var(pick) => choose(&self.names(Ty::Cond), *pick)
                 .cloned()
@@ -632,7 +635,7 @@ impl Renderer {
                     return "[6]".to_owned();
                 };
                 let body = self.callback(|renderer, item| {
-                    format!("{item} {} {}", constant(&OPS, *op), renderer.num(operand))
+                    infix(item, constant(&OPS, *op), &renderer.num(operand))
                 });
                 format!("{list}.filter({body})")
             }
@@ -677,8 +680,7 @@ impl Renderer {
             }
             Maybe::Find(pick, bound) => {
                 let list = self.place(Ty::List, *pick)?;
-                let body =
-                    self.callback(|renderer, item| format!("{item} < {}", renderer.num(bound)));
+                let body = self.callback(|renderer, item| infix(item, "<", &renderer.num(bound)));
                 Some(format!("{list}.find({body})"))
             }
         }
@@ -802,8 +804,12 @@ impl Renderer {
                         Writers::Anyone => true,
                         Writers::Closures => *index < self.frame.outer,
                     }
-                    // See `crate::known::PARAMETER_IN_CELL`.
-                    && (!var.parameter || (*index >= self.frame.outer && self.frame.blocks == 0))
+                    // See `crate::known::PARAMETER_IN_CELL` and
+                    // `PARAMETER_ASSIGNED_LATER`.
+                    && (!var.parameter
+                        || (*index >= self.frame.outer
+                            && self.frame.blocks == 0
+                            && !self.frame.closed))
             })
             .map(|(index, _)| index)
             .collect();
@@ -1178,6 +1184,17 @@ impl Renderer {
     }
 }
 
+/// `left op right`, unparenthesized. TypeScript tries `<` and `<<` before a
+/// parenthesis as the start of type arguments, and takes a later `>` for their
+/// end; adding zero keeps it from that and changes no comparison or shift.
+fn infix(left: &str, op: &str, right: &str) -> String {
+    if matches!(op, "<" | "<<") && right.starts_with("((") {
+        format!("{left} {op} (0 + {right})")
+    } else {
+        format!("{left} {op} {right}")
+    }
+}
+
 /// `left op right`.
 fn binary(op: Pick, left: &str, right: &str) -> String {
     const OPS: [&str; 13] = [
@@ -1186,11 +1203,7 @@ fn binary(op: Pick, left: &str, right: &str) -> String {
     let op = constant(&OPS, op);
     if op.starts_with("Math") {
         format!("{op}({left}, {right})")
-    } else if op == "<<" && right.starts_with("((") {
-        // TypeScript tries `<<` as the start of type arguments, and takes a
-        // later `>` for their end. Adding zero changes no shift.
-        format!("({left} << (0 + {right}))")
     } else {
-        format!("({left} {op} {right})")
+        format!("({})", infix(left, op, right))
     }
 }
