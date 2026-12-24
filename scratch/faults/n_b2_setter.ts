@@ -1,0 +1,1 @@
+class C { m = 1; get n(): number { return this.m; } set n(x: number) { this.m = x; } } function g(): void { const v = new C(); const w = v; const f = (a: number): number => { v.n = 5; return a; }; console.log(f(w.n), v.n); w.n = v.n; } g();

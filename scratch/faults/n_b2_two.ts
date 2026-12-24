@@ -1,0 +1,1 @@
+interface One { n: number; s: string; k?: One } function g(): void { const v: One = { n: 1, s: 'a' }; const w: One = v; const f = (a: number, b: string): string => { v.n = 5; v.s = 'z'; return a + b; }; console.log(f(w.n, w.s), v.s); } g();

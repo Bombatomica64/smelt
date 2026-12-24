@@ -1,0 +1,1 @@
+function g(): void { const f = ({ a, k = 2 }: { a: number; k?: number }): string => { const h = (): number => a * 10 + k; a = a + 1; k = k + 1; return String(h()); }; console.log(f({ a: 5 }), f({ a: 1, k: 7 })); } g();

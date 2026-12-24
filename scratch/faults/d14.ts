@@ -1,0 +1,1 @@
+const f = (h: H): string => { h.tags.push('b'); h.on = !h.on; return h.tags.join('') + h.on + h.m.size + h.d.a; }; class H { tags = ['a']; on = false; m = new Map<string, number>(); d = { a: 1 }; } console.log(f(new H()));

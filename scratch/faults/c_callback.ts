@@ -1,0 +1,1 @@
+console.log([1, 2].map((a) => { try { } catch (e) { throw new Error('x'); } return a + 1; }).join(), [1, 2].map((a) => { try { console.log(a); } catch (e) { throw e; } finally { return a * 2; } }).join());

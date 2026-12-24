@@ -1,0 +1,1 @@
+function g(): void { const make = (a: number) => { const read = (): number => a; const bump = (): void => { a += 1; }; a = a * 2; return { read, bump }; }; const m = make(5); m.bump(); m.bump(); console.log(m.read()); const n = make(1); console.log(n.read(), m.read()); } g();
