@@ -372,7 +372,7 @@ impl StrayProperties {
     /// Adds to `written` the properties whose type is only an absence, when the
     /// program has a value of no static type: an object it is converted from may
     /// hold anything there.
-    fn keep_absences(&mut self, written: &mut WiderTypes<TypeId>) {
+    fn keep_absences(&self, written: &mut WiderTypes<TypeId>) {
         let Some(erased) = self.types.lookup(&Type::Unknown) else {
             return;
         };

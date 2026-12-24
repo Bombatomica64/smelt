@@ -144,7 +144,7 @@ impl FunctionEmitter<'_> {
         let Place::Field { base, field } = place else {
             return Ok(false);
         };
-        let base_ty = self.local(*base)?.ty;
+        let base_ty = self.local_decl(*base)?.ty;
         let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0;
         Ok(match self.mir.types.get(payload) {
             Some(Type::Union(arms)) => arms
