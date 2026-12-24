@@ -2424,7 +2424,7 @@ impl FunctionEmitter<'_> {
             let already_primitive = matches!(
                 self.mir.types.get(ty),
                 Some(
-                    Type::Number
+                    Type::Float
                         | Type::Int
                         | Type::FixedInt(_)
                         | Type::BigInt
