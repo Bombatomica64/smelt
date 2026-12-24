@@ -1,0 +1,8 @@
+box 3
+map1 u
+2 a,c 3 a,b,c 4 4
+box 8 map2 w
+2 3 -1
+list1 text2 null undefined
+map2 AB null
+a b+c

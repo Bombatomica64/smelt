@@ -5,6 +5,7 @@ use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use oxc::syntax::operator::BinaryOperator;
 use smelt_hir::{Body, Type};
+use smelt_ts_model::TsTypeKind;
 
 impl ModuleBuilder<'_> {
     /// Recognize `value instanceof Class` and retain matching concrete class arms.
@@ -46,15 +47,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(inner, _)) => *inner,
             _ => ty,
         };
-        if let Some(retained) = self.filtered_union_members(ty, |member| {
-            matches!(
-                member,
-                Type::Class {
-                    name: class_symbol,
-                    ..
-                } if self.ctx.krate.symbols.get(*class_symbol) == Some(class_name)
-            )
-        }) {
+        if let Some(retained) =
+            self.filtered_union_members(ty, |member| self.is_instance_arm(member, class_name))
+        {
             let narrowed = self.intern_filtered_union(retained)?;
             return Some((local_name.to_owned(), narrowed));
         }
@@ -145,6 +140,25 @@ impl ModuleBuilder<'_> {
         None
     }
 
+    /// Whether every value of the union arm `member` is an instance of `class_name`:
+    /// an instance of the class itself, or a typed container of the builtin it
+    /// names, unless the program declares its own class of that name.
+    fn is_instance_arm(&self, member: &Type, class_name: &str) -> bool {
+        if let Type::Class { name, .. } = member {
+            return self.ctx.krate.symbols.get(*name) == Some(class_name);
+        }
+        let builtin = if matches!(member, Type::JsMap(..)) {
+            "Map"
+        } else if matches!(member, Type::Set(_)) {
+            "Set"
+        } else if matches!(member, Type::List(_) | Type::Tuple(_)) {
+            "Array"
+        } else {
+            return false;
+        };
+        class_name == builtin && !self.source_shadows_global(class_name)
+    }
+
     /// Filter a union through a structural flow fact.
     pub(in crate::lowering) fn filtered_union_members(
         &self,
@@ -190,24 +204,77 @@ impl ModuleBuilder<'_> {
         let ty = self
             .narrowed_type(local_name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        let (union_ty, optional) = match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(inner, _)) => (*inner, true),
-            _ => (ty, false),
+        if class.name == "Array" && !self.array_test_excludes_arrays(identifier.span, ty) {
+            return None;
+        }
+        let narrowed = self.without_instance_arms(ty, class.name.as_str())?;
+        Some((local_name.to_owned(), narrowed))
+    }
+
+    /// Whether a failed array test on the reference at `span`, a local of type
+    /// `ty`, leaves none of its array arms, as `tsc` decides it.
+    ///
+    /// Both array tests prove `any[]`, which a `readonly T[]` or an
+    /// `ArrayLike<T>` is not: `tsc` keeps those arms on the failed side, and an
+    /// `ArrayLike` that is no array does get there. Each is a list here, so the
+    /// checker's type tells them from the arrays that leave.
+    pub(in crate::lowering) fn array_test_excludes_arrays(
+        &self,
+        span: oxc::span::Span,
+        ty: smelt_hir::TypeId,
+    ) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
         };
-        let class_name = class.name.as_str();
+        let tested = facts
+            .type_id_at(&self.path, span.start, span.end)
+            .and_then(|id| facts.types.get(id));
+        let Some(TsTypeKind::Union { members, .. }) = tested.map(|held| &held.kind) else {
+            return false;
+        };
+        let arrays = members
+            .iter()
+            .filter_map(
+                |member| match facts.types.get(*member).map(|held| &held.kind) {
+                    Some(
+                        TsTypeKind::Array { readonly, .. } | TsTypeKind::Tuple { readonly, .. },
+                    ) => Some(*readonly),
+                    _ => None,
+                },
+            )
+            .collect::<Vec<_>>();
+        let union_ty = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty) else {
+            return false;
+        };
+        let lists = arms
+            .iter()
+            .filter(|arm| {
+                matches!(
+                    self.ctx.krate.types.get(**arm),
+                    Some(Type::List(_) | Type::Tuple(_))
+                )
+            })
+            .count();
+        lists <= arrays.len() && !arrays.contains(&true)
+    }
+
+    /// `ty`, a union or an optional one, without the arms that are instances of
+    /// `class_name`: what a failed test for it leaves. `None` when that proves
+    /// nothing a reader can use.
+    pub(in crate::lowering) fn without_instance_arms(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        class_name: &str,
+    ) -> Option<smelt_hir::TypeId> {
+        let (union_ty, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty) else {
             return None;
         };
         let arm_count = arms.len();
-        let retained = self.filtered_union_members(union_ty, |member| {
-            !matches!(
-                member,
-                Type::Class {
-                    name: class_symbol,
-                    ..
-                } if self.ctx.krate.symbols.get(*class_symbol) == Some(class_name)
-            )
-        })?;
+        let retained = self
+            .filtered_union_members(union_ty, |member| !self.is_instance_arm(member, class_name))?;
         // Narrowing to an erased remainder proves nothing a reader can use and
         // only copies the value into an erased local, so it declines.
         if retained.len() == arm_count
@@ -218,15 +285,12 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let narrowed = self.intern_filtered_union(retained)?;
-        let narrowed = if optional {
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(narrowed, smelt_hir::Absence::Undefined))
-        } else {
-            narrowed
-        };
-        Some((local_name.to_owned(), narrowed))
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            narrowed,
+            undefined,
+            null,
+        ))
     }
 
     /// Intern the canonical type produced by a non-empty union filter.

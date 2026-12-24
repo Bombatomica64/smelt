@@ -987,7 +987,7 @@ impl FunctionEmitter<'_> {
     /// union arm by coercing its elements, rather than requiring an exact type
     /// match. Only collection, object, callback and promise shapes are considered so
     /// that unrelated scalar members are never selected.
-    fn union_member_shape_matches_source(&self, source: TypeId, member: TypeId) -> bool {
+    pub(super) fn union_member_shape_matches_source(&self, source: TypeId, member: TypeId) -> bool {
         if source == member {
             return false;
         }
@@ -2973,6 +2973,7 @@ impl FunctionEmitter<'_> {
                     ArmReadWrap::Some => format!(
                         "{union_enum_name}::M{index}(smelt_union_arm) => Some({read}.clone())"
                     ),
+                    ArmReadWrap::Absent => format!("{union_enum_name}::M{index}(_) => None"),
                     ArmReadWrap::Variant(variant) => format!(
                         "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read}.clone())",
                         read_union = union_name(read_ty)
@@ -3463,6 +3464,9 @@ impl FunctionEmitter<'_> {
     /// The type a READ of `field` through a generated union has, and how each
     /// arm's value reaches it ([`ArmReadWrap`]).
     ///
+    /// An arm that stores `undefined` alone beside arms that store `T` reads as
+    /// the absent `Option<T>`.
+    ///
     /// [`Self::concrete_union_field_ty`] when every arm stores one type
     /// (nothing wraps). Otherwise, when the arms store `T` and one
     /// `Option<T>` (`{ mode?: "one" } | { mode: "two" }`), the read is
@@ -3497,7 +3501,8 @@ impl FunctionEmitter<'_> {
                 }
             }
         }
-        let Some((optional_ty, inner)) = optional else {
+        let Some((optional_ty, inner)) = optional.or_else(|| self.absent_arm_read(&field_tys))
+        else {
             return self.field_read_union(&field_tys);
         };
         let wrapped = field_tys
@@ -3505,6 +3510,8 @@ impl FunctionEmitter<'_> {
             .map(|ty| {
                 if *ty == optional_ty {
                     Some(ArmReadWrap::Plain)
+                } else if matches!(self.mir.types.get(*ty), Some(Type::None(_))) {
+                    Some(ArmReadWrap::Absent)
                 } else if *ty == inner {
                     Some(ArmReadWrap::Some)
                 } else {
@@ -3513,6 +3520,26 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Option<Vec<_>>>()?;
         Some((optional_ty, wrapped))
+    }
+
+    /// `Option<T>` and `T`, for `field_tys` that are one type `T` and `undefined`
+    /// (`{ ok: true; value: T } | { ok: false; value: undefined }`).
+    fn absent_arm_read(&self, field_tys: &[TypeId]) -> Option<(TypeId, TypeId)> {
+        let absence = field_tys
+            .iter()
+            .find_map(|ty| match self.mir.types.get(*ty) {
+                Some(Type::None(absence)) => Some(*absence),
+                _ => None,
+            })?;
+        let mut present = field_tys
+            .iter()
+            .copied()
+            .filter(|ty| self.mir.types.get(*ty) != Some(&Type::None(absence)));
+        let inner = present.next()?;
+        present.all(|ty| ty == inner).then(|| {
+            let optional = self.mir.types.intern_late(Type::Optional(inner, absence));
+            (optional, inner)
+        })
     }
 
     /// The generated union whose members are exactly the distinct
@@ -4145,6 +4172,8 @@ pub(super) enum ArmReadWrap {
     Plain,
     /// The arm stores `T` and the read is `Option<T>`.
     Some,
+    /// The arm stores `undefined` alone and the read is `Option<T>`.
+    Absent,
     /// The read is a generated union and the arm's value is its member at
     /// this variant index.
     Variant(usize),
