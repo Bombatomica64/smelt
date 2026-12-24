@@ -2931,8 +2931,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5115,6 +5117,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5133,20 +5166,20 @@ fn main() {
     let _smelt_tmp_0: JsString = pick(JsString::from("/a/b"));
     let _smelt_tmp_1: JsString = pick(JsString::from("/a/c"));
     let _smelt_tmp_2: JsString = pick(JsString::from("/x"));
-    let _ = { println!("{} {} {}", _smelt_tmp_0, _smelt_tmp_1, _smelt_tmp_2); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_0, _smelt_tmp_1, _smelt_tmp_2)); };
     let _ = describe(JsString::from("12-"));
     let _ = describe(JsString::from("3-4"));
     let _ = describe(JsString::from("x"));
     let _smelt_tmp_7: JsString = digits(JsString::from("a1b22"));
     let _smelt_tmp_8: JsString = digits(JsString::from("ab"));
-    let _ = { println!("{} {}", _smelt_tmp_7, _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_7, _smelt_tmp_8)); };
     _smelt_tmp_10 = SmeltRegExp::new(JsString::from("([a-z])(\\d)?"), JsString::new());
     let _smelt_tmp_11: JsString = first_two(JsString::from("a1"), _smelt_tmp_10);
     _smelt_tmp_12 = SmeltRegExp::new(JsString::from("([a-z])(\\d)?"), JsString::new());
     let _smelt_tmp_13: JsString = first_two(JsString::from("b"), _smelt_tmp_12);
     _smelt_tmp_14 = SmeltRegExp::new(JsString::from("z"), JsString::new());
     let _smelt_tmp_15: JsString = first_two(JsString::from("b"), _smelt_tmp_14);
-    let _ = { println!("{} {} {}", _smelt_tmp_11, _smelt_tmp_13, _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_11, _smelt_tmp_13, _smelt_tmp_15)); };
     return;
 }
 
@@ -5221,7 +5254,7 @@ pub(crate) fn describe(text: JsString) -> () {
     let m: Option<SmeltMatch> = _smelt_tmp_6.match_string(&text);
     let _smelt_tmp_8: bool = !(m.clone().is_some());
     if _smelt_tmp_8 {
-    let _ = { println!("{}", JsString::from("no match")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("no match"))); };
     return;
     }
     _smelt_tmp_44 = m.expect("optional value was absent after narrowing");
@@ -5240,7 +5273,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_18; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_13), _smelt_tmp_16, _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_13), _smelt_tmp_16, _smelt_tmp_21)); };
     _smelt_tmp_24 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
     _smelt_tmp_25 = 0;
     loop {
@@ -5254,7 +5287,7 @@ pub(crate) fn describe(text: JsString) -> () {
     } else {
     _smelt_tmp_29 = group.expect("optional value was absent after narrowing");
     }
-    let _ = { println!("{}", _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
     _smelt_tmp_25 = _smelt_tmp_25 + 1;
     continue;
     }
@@ -5265,7 +5298,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_38 = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_37.into_owned_vec(); let mut smelt_concat = _smelt_tmp_36.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_39 = _smelt_tmp_38.len() as f64;
     _smelt_tmp_42 = second.is_none();
-    let _ = { println!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(_smelt_tmp_44.index()), _smelt_tmp_44.input_owned().clone(), match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_42); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(_smelt_tmp_44.index()), _smelt_tmp_44.input_owned().clone(), match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_42)); };
     return;
 }
 

@@ -2897,8 +2897,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4399,7 +4401,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -5694,6 +5698,80 @@ impl SmeltFromUnknown for SmeltRequest {
     }
 }
 
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -5763,16 +5841,16 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_14: SmeltHeaders = copied.clone().headers();
     let _smelt_tmp_15: Option<JsString> = (_smelt_tmp_14.get(&JsString::from("x-tag"))).map(JsString::from);
     let _smelt_tmp_16: JsString = _smelt_tmp_15.unwrap_or(JsString::from("null"));
-    let _ = { println!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_16)); };
     _smelt_tmp_18 = source.clone().body_used();
     _smelt_tmp_19 = copied.clone().body_used();
-    let _ = { println!("{} {}", _smelt_tmp_18, _smelt_tmp_19); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_18, _smelt_tmp_19)); };
     let _smelt_tmp_21: SmeltFuture<JsString> = { let smelt_request = copied.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_request.take_text()?)) })) };
     _smelt_tmp_22 = _smelt_tmp_21.await?;
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = source.body_used();
     _smelt_tmp_25 = copied.body_used();
-    let _ = { println!("{} {}", _smelt_tmp_24, _smelt_tmp_25); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_24, _smelt_tmp_25)); };
     _smelt_tmp_27 = SmeltRecord::from([(JsString::from("x-tag"), JsString::from("u"))]);
     _smelt_tmp_28 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/two"), (JsString::from("PUT")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_27.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     overridden = SmeltRequest::from_parts_with_init(&_smelt_tmp_28.url(), (JsString::from("DELETE")).to_string(), _smelt_tmp_28.headers(), SmeltBody::take_from_source(&_smelt_tmp_28.body()), { let mut smelt_request_init = _smelt_tmp_28.init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
@@ -5781,7 +5859,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_32 = overridden.headers();
     _smelt_tmp_33 = (_smelt_tmp_32.get(&JsString::from("x-tag"))).map(JsString::from);
     _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(JsString::from("null"));
-    let _ = { println!("{} {} {}", _smelt_tmp_30, _smelt_tmp_31, _smelt_tmp_34); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_30, _smelt_tmp_31, _smelt_tmp_34)); };
     _smelt_tmp_36 = SmeltRecord::from([(JsString::from("a"), JsString::from("1"))]);
     template = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/three"), (JsString::from("PATCH")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_36.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_38 = JsString::from(template.clone().method());
@@ -5792,27 +5870,27 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_43 = both.headers();
     _smelt_tmp_44 = (_smelt_tmp_43.get(&JsString::from("a"))).map(JsString::from);
     _smelt_tmp_45 = _smelt_tmp_44.unwrap_or(JsString::from("null"));
-    let _ = { println!("{} {} {}", _smelt_tmp_41, _smelt_tmp_42, _smelt_tmp_45); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_41, _smelt_tmp_42, _smelt_tmp_45)); };
     bare = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/four"), (JsString::from("HEAD")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     bare_copy = SmeltRequest::from_parts_with_init(&bare.clone().url(), (JsString::from(bare.clone().method())).to_string(), bare.clone().headers(), SmeltBody::take_from_source(&bare.clone().body()), { let mut smelt_request_init = bare.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_49 = JsString::from(bare_copy.clone().method());
     _smelt_tmp_50 = bare_copy.clone().body_used();
     _smelt_tmp_51 = bare.body_used();
-    let _ = { println!("{} {} {}", _smelt_tmp_49, _smelt_tmp_50, _smelt_tmp_51); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_49, _smelt_tmp_50, _smelt_tmp_51)); };
     _smelt_tmp_53 = { let smelt_body = bare_copy.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_54 = _smelt_tmp_53.is_none();
-    let _ = { println!("{}", _smelt_tmp_54); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_54)); };
     _smelt_tmp_56 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/five"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("from source")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     replaced = SmeltRequest::from_parts_with_init(&_smelt_tmp_56.url(), (JsString::from(_smelt_tmp_56.method())).to_string(), _smelt_tmp_56.headers(), SmeltBody::from_text(&JsString::from("from init")), { let mut smelt_request_init = _smelt_tmp_56.init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_58 = JsString::from(replaced.clone().url());
     let _smelt_tmp_59: SmeltFuture<JsString> = { let smelt_request = replaced.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_request.take_text()?)) })) };
     _smelt_tmp_60 = _smelt_tmp_59.await?;
-    let _ = { println!("{} {}", _smelt_tmp_58, _smelt_tmp_60); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_58, _smelt_tmp_60)); };
     let _smelt_tmp_62: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://a.test/six?q=1"), None)?;
     _smelt_tmp_63 = JsString::from(_smelt_tmp_62.href());
     from_url = SmeltRequest::from_parts_with_init(&_smelt_tmp_63, (JsString::from("PUT")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_65 = JsString::from(from_url.clone().url());
     _smelt_tmp_66 = JsString::from(from_url.method());
-    let _ = { println!("{} {}", _smelt_tmp_65, _smelt_tmp_66); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_65, _smelt_tmp_66)); };
     return Ok(());
 }

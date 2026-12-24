@@ -2871,8 +2871,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5060,6 +5062,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5300,11 +5333,10 @@ fn main() {
     let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Session) -> JsString>;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_19: f64;
-    let _smelt_tmp_21: Route;
     let _smelt_tmp_4: Route = Route::new(JsString::from("/users"));
     route = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = route.describe();
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     let _smelt_tmp_7: Session = Session::new(JsString::from("s1"));
     session = _smelt_tmp_7;
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: Session| {
@@ -5313,22 +5345,21 @@ fn main() {
     });
     session.0.borrow_mut().renew = Some(_smelt_tmp_8.clone());
     let _smelt_tmp_9: JsString = session.label();
-    let _ = { println!("{}", _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     _smelt_tmp_11 = session.0.borrow().renew.clone().unwrap_or_else(|| smelt_throw_absent("session.renew is not a function"));
     _smelt_tmp_12 = (_smelt_tmp_11)(session);
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: Cell<JsString> = Cell::new(JsString::from("held"));
     cell = _smelt_tmp_14;
     let _smelt_tmp_15: JsString = cell.get();
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     let _smelt_tmp_17: Pair<f64> = Pair::new(41.0, JsString::from("/posts"));
     pair = _smelt_tmp_17;
     let _smelt_tmp_18: f64 = pair.carried();
     _smelt_tmp_19 = _smelt_tmp_18 + 1.0;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
-    _smelt_tmp_21 = pair.right.clone();
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     let _smelt_tmp_22: JsString = pair.right.describe();
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     return;
 }
 
@@ -5399,7 +5430,6 @@ impl<Carried: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> P
     return this;
     }
     fn carried(&self) -> Carried {
-    let _smelt_tmp_1: Cell<Carried> = self.left.clone();
     let _smelt_tmp_2: Carried = <Carried as SmeltFromUnknown>::smelt_from_unknown((self.left.get()).into_smelt_unknown());
     return _smelt_tmp_2;
     }

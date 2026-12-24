@@ -2956,8 +2956,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5128,6 +5130,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5284,12 +5317,12 @@ fn main() {
     _smelt_tmp_6 = (_smelt_tmp_5)(JsString::from("a"), SmeltUnion2::M1(301.0));
     _smelt_tmp_7 = respond.__smelt_call.clone();
     _smelt_tmp_8 = (_smelt_tmp_7)(JsString::from("b"), SmeltUnion2::M0(JsString::from("gone")));
-    let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_6, _smelt_tmp_8)); };
     one = vec![JsString::from("c")];
     two = vec![JsString::from("d"), JsString::from("e")];
-    let _smelt_tmp_12: JsString = ctx.direct(one.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), one.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
-    let _smelt_tmp_13: JsString = ctx.direct(two.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), two.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
-    let _ = { println!("{} {}", _smelt_tmp_12, _smelt_tmp_13); };
+    let _smelt_tmp_12: JsString = ctx.direct(one[0].clone(), one.get(1).cloned());
+    let _smelt_tmp_13: JsString = ctx.direct(two[0].clone(), two.get(1).cloned());
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_12, _smelt_tmp_13)); };
     return;
 }
 

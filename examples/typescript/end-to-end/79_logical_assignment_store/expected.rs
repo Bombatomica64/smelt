@@ -1140,6 +1140,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -1326,7 +1357,7 @@ fn main() {
     let _smelt_tmp_35: JsString = _smelt_tmp_34 + &JsString::from(" ");
     let _smelt_tmp_36: JsString = JsString::from(smelt_number_to_string(local));
     let _smelt_tmp_37: JsString = _smelt_tmp_35 + &_smelt_tmp_36;
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner { field: 0.0 })));
     holder.0.borrow_mut().field = 5.0;
     field_value = 5.0;
@@ -1335,7 +1366,7 @@ fn main() {
     _smelt_tmp_42 = _smelt_tmp_41 + &JsString::from(" ");
     _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.0.borrow().field.clone()));
     _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
-    let _ = { println!("{}", _smelt_tmp_44); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
     numbers = SmeltRecord::from([]);
     numbers.insert(JsString::from("a"), 5.0);
     element_value = 5.0;
@@ -1349,7 +1380,7 @@ fn main() {
     _smelt_tmp_54 = numbers.get(&JsString::from("a"));
     _smelt_tmp_55 = JsString::from(_smelt_tmp_54.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_56 = _smelt_tmp_53 + &_smelt_tmp_55;
-    let _ = { println!("{}", _smelt_tmp_56); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_56)); };
     falsy_local = 0.0;
     __smelt_logical_7 = smelt_number_hole();
     _smelt_tmp_58 = falsy_local != 0.0;
@@ -1370,7 +1401,7 @@ fn main() {
     _smelt_tmp_65 = _smelt_tmp_64 + &JsString::from(" ");
     _smelt_tmp_66 = JsString::from(smelt_number_to_string(falsy_local));
     _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
-    let _ = { println!("{}", _smelt_tmp_67); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
     falsy_holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner { field: 0.0 })));
     __smelt_logical_11 = smelt_number_hole();
     _smelt_tmp_70 = falsy_holder.0.borrow().field.clone() != 0.0;
@@ -1391,7 +1422,7 @@ fn main() {
     _smelt_tmp_77 = _smelt_tmp_76 + &JsString::from(" ");
     _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.0.borrow().field.clone()));
     _smelt_tmp_79 = _smelt_tmp_77 + &_smelt_tmp_78;
-    let _ = { println!("{}", _smelt_tmp_79); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     leaves = SmeltRecord::from([]);
     __smelt_logical_15 = Default::default();
     _smelt_tmp_82 = leaves.contains_key(&JsString::from("a"));
@@ -1410,7 +1441,7 @@ fn main() {
     _smelt_tmp_87 = Into::<SmeltList<_>>::into(leaves.clone().keys().collect::<Vec<_>>());
     _smelt_tmp_88 = JsString::join(_smelt_tmp_87.borrow().iter(), &JsString::from(","));
     _smelt_tmp_89 = _smelt_tmp_86 + &_smelt_tmp_88;
-    let _ = { println!("{}", _smelt_tmp_89); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_89)); };
     __smelt_logical_18 = Default::default();
     _smelt_tmp_91 = leaves.contains_key(&JsString::from("a"));
     _smelt_tmp_92 = !(_smelt_tmp_91);
@@ -1428,7 +1459,7 @@ fn main() {
     _smelt_tmp_96 = Into::<SmeltList<_>>::into(leaves.keys().collect::<Vec<_>>());
     _smelt_tmp_97 = JsString::join(_smelt_tmp_96.borrow().iter(), &JsString::from(","));
     _smelt_tmp_98 = _smelt_tmp_95 + &_smelt_tmp_97;
-    let _ = { println!("{}", _smelt_tmp_98); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_98)); };
     nullish = SmeltRecord::from([]);
     _smelt_tmp_101 = nullish.clone().get(&JsString::from("a"));
     _smelt_tmp_102 = _smelt_tmp_101.is_none();
@@ -1443,7 +1474,7 @@ fn main() {
     _smelt_tmp_107 = nullish.get(&JsString::from("a"));
     _smelt_tmp_108 = JsString::from(_smelt_tmp_107.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_109 = _smelt_tmp_106 + &_smelt_tmp_108;
-    let _ = { println!("{}", _smelt_tmp_109); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_109)); };
     conjunction = SmeltRecord::from([]);
     _smelt_tmp_112 = conjunction.clone().get(&JsString::from("a"));
     _smelt_tmp_113 = _smelt_tmp_112.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
@@ -1455,7 +1486,7 @@ fn main() {
     _smelt_tmp_115 = _smelt_tmp_114.len() as f64;
     _smelt_tmp_116 = JsString::from(smelt_number_to_string(_smelt_tmp_115));
     _smelt_tmp_117 = JsString::from("and absent: ") + &_smelt_tmp_116;
-    let _ = { println!("{}", _smelt_tmp_117); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_117)); };
     present = SmeltRecord::from([(JsString::from("a"), 3.0)]);
     _smelt_tmp_120 = present.clone().get(&JsString::from("a"));
     _smelt_tmp_121 = _smelt_tmp_120.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
@@ -1466,7 +1497,7 @@ fn main() {
     _smelt_tmp_122 = present.get(&JsString::from("a"));
     _smelt_tmp_123 = JsString::from(_smelt_tmp_122.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_124 = JsString::from("and present: ") + &_smelt_tmp_123;
-    let _ = { println!("{}", _smelt_tmp_124); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_124)); };
     absent_local = None::<f64>;
     _smelt_tmp_126 = absent_local.is_none();
     if _smelt_tmp_126 {
@@ -1475,7 +1506,7 @@ fn main() {
     }
     _smelt_tmp_127 = JsString::from(absent_local.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_128 = JsString::from("nullish local: ") + &_smelt_tmp_127;
-    let _ = { println!("{}", _smelt_tmp_128); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_128)); };
     optional = SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4c1fc0a993eec0c2Inner { field: None::<f64> })));
     _smelt_tmp_131 = optional.0.borrow().field.clone().is_none();
     if _smelt_tmp_131 {
@@ -1484,7 +1515,7 @@ fn main() {
     }
     _smelt_tmp_132 = JsString::from(optional.0.borrow().field.clone().map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_133 = JsString::from("nullish field: ") + &_smelt_tmp_132;
-    let _ = { println!("{}", _smelt_tmp_133); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_133)); };
     truthy = 1.0;
     _smelt_tmp_135 = truthy != 0.0;
     _smelt_tmp_136 = truthy.is_nan();
@@ -1497,7 +1528,7 @@ fn main() {
     }
     _smelt_tmp_140 = JsString::from(smelt_number_to_string(truthy));
     _smelt_tmp_141 = JsString::from("or truthy: ") + &_smelt_tmp_140;
-    let _ = { println!("{}", _smelt_tmp_141); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_141)); };
     return;
 }
 

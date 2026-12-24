@@ -3109,8 +3109,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5921,6 +5923,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -6768,12 +6801,12 @@ fn main() {
     let _smelt_tmp_7: bool = drop_note(Annotated(draft.clone().0.clone()));
     _smelt_tmp_8 = draft.0.borrow().note.clone().is_none();
     _smelt_tmp_9 = JsString::from(smelt_json_text(&draft.clone()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9)); };
     annotated = Annotated(draft.clone().0.clone());
     (*annotated.0.note_mut()) = Some(JsString::from("again"));
     _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(annotated).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(draft.clone()).0) as *const () as usize);
     _smelt_tmp_12 = JsString::from(smelt_json_text(&draft.clone()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", match &draft.0.borrow().note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_11, _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", match &draft.0.borrow().note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_11, _smelt_tmp_12)); };
     return;
 }
 
@@ -6919,88 +6952,88 @@ pub(crate) fn main__10() -> () {
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("a"), tags: _smelt_tmp_11 })));
     let _smelt_tmp_13: Named = rename(Named(point.clone().0.clone()), JsString::from("renamed"));
     named = _smelt_tmp_13;
-    let _ = { println!("{}", point.0.borrow().label.clone()); };
+    let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
     point.0.borrow_mut().label = JsString::from("later");
     _smelt_tmp_15 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {}", (*_smelt_tmp_15.0.label()).clone(), (*named.0.label()).clone()); };
+    let _ = { smelt_console_log(format_args!("{} {}", (*_smelt_tmp_15.0.label()).clone(), (*named.0.label()).clone())); };
     _smelt_tmp_17 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     (*_smelt_tmp_17.0.label_mut()) = JsString::from("through");
-    let _ = { println!("{}", point.0.borrow().label.clone()); };
+    let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
     _smelt_tmp_19 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_20 = (::std::rc::Rc::as_ptr(&(named.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_19).0) as *const () as usize);
     _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<PointInner>>() { Ok(smelt_cell) => Some(Point(smelt_cell)), Err(_) => None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 0.0, label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
     _smelt_tmp_22 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_21).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
-    let _ = { println!("{} {}", _smelt_tmp_20, _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_20, _smelt_tmp_22)); };
     let _smelt_tmp_24: JsString = describe(Named(point.clone().0.clone()));
     _smelt_tmp_25 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(named.clone())).expect("JSON serialization failed"));
-    let _ = { println!("{} {}", _smelt_tmp_24, _smelt_tmp_25); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_24, _smelt_tmp_25)); };
     let _smelt_tmp_27: Spot = move_(Spot(point.clone().0.clone()), 4.0);
     spot = _smelt_tmp_27;
-    let _ = { println!("{} {}", smelt_console_number(point.0.borrow().x.clone()), point.0.borrow().label.clone()); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), point.0.borrow().label.clone())); };
     point.0.borrow_mut().x = 40.0;
     _smelt_tmp_29 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {}", smelt_console_number((*_smelt_tmp_29.0.x()).clone()), smelt_console_number((*spot.0.x()).clone())); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number((*_smelt_tmp_29.0.x()).clone()), smelt_console_number((*spot.0.x()).clone()))); };
     _smelt_tmp_31 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_32 = (*_smelt_tmp_31.0.x()).clone() + 2.0;
     (*_smelt_tmp_31.0.x_mut()) = _smelt_tmp_32;
-    let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x.clone()))); };
     _smelt_tmp_34 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_35 = (::std::rc::Rc::as_ptr(&(spot.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_34).0) as *const () as usize);
     _smelt_tmp_36 = { let smelt_struct_value = spot.clone(); match { let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<PointInner>>() { Ok(smelt_cell) => Some(Point(smelt_cell)), Err(_) => None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: (*smelt_struct_value.0.x()).clone(), label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
     _smelt_tmp_37 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_36).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
-    let _ = { println!("{} {}", _smelt_tmp_35, _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_35, _smelt_tmp_37)); };
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(spot)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_39); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
     let _smelt_tmp_41: Marker = tag(Marker(point.clone().0.clone()), JsString::from("second"));
     marker = _smelt_tmp_41;
     _smelt_tmp_42 = JsString::join(point.0.borrow().tags.clone().borrow().iter(), &JsString::from(","));
-    let _ = { println!("{} {}", smelt_console_number(point.0.borrow().x.clone()), _smelt_tmp_42); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), _smelt_tmp_42)); };
     _smelt_tmp_44 = Into::<SmeltList<_>>::into(point.0.borrow().tags.clone());
     _smelt_tmp_45 = { let smelt_push_item = JsString::from("third"); _smelt_tmp_44.borrow_mut().push(smelt_push_item); _smelt_tmp_44.len() as f64 };
     _smelt_tmp_46 = (*marker.0.tags()).clone().len() as f64;
     _smelt_tmp_47 = Marker(point.clone().0.clone());
     _smelt_tmp_48 = (::std::rc::Rc::as_ptr(&(marker.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_47).0) as *const () as usize);
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_46), _smelt_tmp_48); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_46), _smelt_tmp_48)); };
     _smelt_tmp_50 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(marker)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_50); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
     let _smelt_tmp_52: Named = through_named(Named(point.clone().0.clone()));
     titled = _smelt_tmp_52;
     _smelt_tmp_53 = (::std::rc::Rc::as_ptr(&(titled).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(named).0) as *const () as usize);
-    let _ = { println!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_53); };
+    let _ = { smelt_console_log(format_args!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_53)); };
     _smelt_tmp_55 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_56 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("p"), tags: _smelt_tmp_55 })));
     _smelt_tmp_57 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_58 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 2.0, label: JsString::from("q"), tags: _smelt_tmp_57 })));
     points = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56.clone(), _smelt_tmp_58.clone()]; smelt_list_items }));
     let _ = shout({ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(smelt_value.0.clone())).collect::<Vec<_>>()) });
-    _smelt_tmp_61 = points.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
-    _smelt_tmp_62 = points.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
-    let _ = { println!("{} {}", _smelt_tmp_61.0.borrow().label.clone(), _smelt_tmp_62.0.borrow().label.clone()); };
+    _smelt_tmp_61 = points.borrow().get(0).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_62 = points.borrow().get(1).cloned().unwrap_or_else(|| Default::default());
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_61.0.borrow().label.clone(), _smelt_tmp_62.0.borrow().label.clone())); };
     let _smelt_tmp_64: f64 = enroll(Named(point.clone().0.clone()));
-    let _smelt_tmp_65: f64 = enroll(Named(points.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default()).0.clone()));
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65)); };
+    let _smelt_tmp_65: f64 = enroll(Named(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone()));
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
     _smelt_tmp_67 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
-    first = _smelt_tmp_67.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    first = _smelt_tmp_67.borrow().get(0).cloned().unwrap_or_else(|| Default::default());
     (*first.0.label_mut()) = JsString::from("enrolled");
     _smelt_tmp_68 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
-    _smelt_tmp_69 = Named(points.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default()).0.clone());
-    _smelt_tmp_70 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_68.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_69).0) as *const () as usize);
-    let _ = { println!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_70); };
+    _smelt_tmp_69 = Named(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone());
+    _smelt_tmp_70 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_68.borrow().get(1).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_69).0) as *const () as usize);
+    let _ = { smelt_console_log(format_args!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_70)); };
     reading = Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner { value: 20.0, unit: JsString::from("C") })));
     let _smelt_tmp_73: Sample = calibrate(Sample(reading.clone().0.clone().smelt_as_Sample()));
     sample = _smelt_tmp_73;
     let _ = relabel(Reading(sample.clone().0.clone().smelt_as_Reading()));
     _smelt_tmp_75 = Reading(sample.clone().0.clone().smelt_as_Reading());
     _smelt_tmp_76 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_75).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(reading.clone()).0) as *const () as usize);
-    let _ = { println!("{} {} {}", smelt_console_number((*reading.0.value()).clone()), (*reading.0.unit()).clone(), _smelt_tmp_76); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number((*reading.0.value()).clone()), (*reading.0.unit()).clone(), _smelt_tmp_76)); };
     _smelt_tmp_78 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(sample)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_78); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_78)); };
     own = Named(::std::rc::Rc::new(::std::cell::RefCell::new(NamedInner { label: JsString::from("own") })));
     let _smelt_tmp_81: Named = rename(own.clone(), JsString::from("mine"));
     renamed = _smelt_tmp_81;
     _smelt_tmp_82 = (::std::rc::Rc::as_ptr(&(renamed).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(own.clone()).0) as *const () as usize);
     _smelt_tmp_83 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(own.clone())).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {} {}", (*own.0.label()).clone(), _smelt_tmp_82, _smelt_tmp_83, point.0.borrow().label.clone()); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", (*own.0.label()).clone(), _smelt_tmp_82, _smelt_tmp_83, point.0.borrow().label.clone())); };
     return;
 }
 

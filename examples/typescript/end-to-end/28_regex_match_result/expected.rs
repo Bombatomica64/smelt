@@ -1083,6 +1083,38 @@ impl SmeltMatch {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut found: SmeltMatch;
@@ -1115,17 +1147,17 @@ fn main() {
     _smelt_tmp_17 = found.clone();
     letter = _smelt_tmp_17.named_group_owned("letter").clone();
     digit = found.clone().group_owned(2.0 as usize);
-    let _ = { println!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", smelt_console_number(found.index())); };
-    let _ = { println!("{}", found.input_owned().clone()); };
+    let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(found.index()))); };
+    let _ = { smelt_console_log(format_args!("{}", found.input_owned().clone())); };
     full = found.clone().group_owned(0.0 as usize);
     first = found.clone().group_owned(1.0 as usize);
     second = found.group_owned(2.0 as usize);
-    let _ = { println!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &second { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &second { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_13 = _smelt_tmp_13 + 1;
     }
     single = SmeltRegExp::new(JsString::from("(?<year>\\d{4})-(\\d{2})"), JsString::new());
@@ -1134,14 +1166,14 @@ fn main() {
     if _smelt_tmp_32 {
     _smelt_tmp_47 = found_1.expect("optional value was absent after narrowing");
     _smelt_tmp_34 = _smelt_tmp_47.clone().group_owned(0.0 as usize);
-    let _ = { println!("{}", match &_smelt_tmp_34 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_34 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_37 = _smelt_tmp_47.clone();
-    let _ = { println!("{}", match &_smelt_tmp_37.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_37.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_40 = _smelt_tmp_47.clone().group_owned(1.0 as usize);
-    let _ = { println!("{}", match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_43 = _smelt_tmp_47.clone().group_owned(2.0 as usize);
-    let _ = { println!("{}", match &_smelt_tmp_43 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_47.index())); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_43 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_47.index()))); };
     }
     return;
 }

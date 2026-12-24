@@ -2882,8 +2882,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5054,6 +5056,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5129,8 +5162,8 @@ fn main() {
     let _smelt_tmp_7: SmeltList<f64> = drop_while(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) });
     numbers = Into::<SmeltList<_>>::into(_smelt_tmp_7);
     _smelt_tmp_8 = JsString::join(numbers.clone().borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
-    _smelt_tmp_9 = numbers.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
-    let _ = { println!("{} {}", _smelt_tmp_8, smelt_console_number(_smelt_tmp_9)); };
+    _smelt_tmp_9 = numbers.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_8, smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("bb"), JsString::from("ccc")]; smelt_list_items }));
     _smelt_tmp_12 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
@@ -5149,7 +5182,7 @@ fn main() {
     _smelt_tmp_1
     }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(" "));
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 1.0, 7.0]; smelt_list_items }));
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: bool = closure_arg_0 > 3.0;
@@ -5158,11 +5191,11 @@ fn main() {
     let _smelt_tmp_20: Vec<f64> = Into::<Vec<_>>::into(drop_while(_smelt_tmp_18, &mut { let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) }));
     explicit = _smelt_tmp_20;
     _smelt_tmp_21 = explicit.len() as f64;
-    _smelt_tmp_22 = explicit.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22)); };
+    _smelt_tmp_22 = explicit.get(1).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22))); };
     tagged = SmeltUnion10::M0(JsString::from("label"));
     _smelt_tmp_24 = tagged.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::String("label".into()));
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
     let _smelt_tmp_27: Option<JsString> = first_item(_smelt_tmp_26);
     first = _smelt_tmp_27;
@@ -5174,7 +5207,7 @@ fn main() {
     _smelt_tmp_30 = first.expect("optional value was absent after narrowing");
     _smelt_tmp_29 = _smelt_tmp_30.repeat(2.0 as usize);
     }
-    let _ = { println!("{}", _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
     return;
 }
 
@@ -5222,5 +5255,5 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
 }
 
 pub(crate) fn first_item<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> Option<T> {
-    return items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
+    return items.borrow().get(0).cloned();
 }

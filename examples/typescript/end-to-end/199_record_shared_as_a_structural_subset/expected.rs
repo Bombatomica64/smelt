@@ -725,6 +725,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -833,19 +864,19 @@ pub(crate) fn main__2() -> () {
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, y: 2.0 })));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(point.clone().0.clone()));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(point.clone().0.clone()));
-    let _ = { println!("{} {}", smelt_console_number(point.0.borrow().x.clone()), smelt_console_number(point.0.borrow().y.clone())); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), smelt_console_number(point.0.borrow().y.clone()))); };
     let _smelt_tmp_7: SmeltRecord4accbc50f2f669fd = remember(SmeltRecord4accbc50f2f669fd(point.clone().0.clone()));
     returned = _smelt_tmp_7;
     point.0.borrow_mut().x = 40.0;
     _smelt_tmp_8 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {}", smelt_console_number((*_smelt_tmp_8.0.x()).clone()), smelt_console_number((*returned.0.x()).clone())); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number((*_smelt_tmp_8.0.x()).clone()), smelt_console_number((*returned.0.x()).clone()))); };
     _smelt_tmp_10 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_11 = (*_smelt_tmp_10.0.x()).clone() + 2.0;
     (*_smelt_tmp_10.0.x_mut()) = _smelt_tmp_11;
-    let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x.clone()))); };
     other = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 100.0, y: 0.0 })));
     let _ = nudge(SmeltRecord4accbc50f2f669fd(other.clone().0.clone()));
     _smelt_tmp_15 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {} {}", smelt_console_number(other.0.borrow().x.clone()), smelt_console_number(point.0.borrow().x.clone()), smelt_console_number((*_smelt_tmp_15.0.x()).clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(other.0.borrow().x.clone()), smelt_console_number(point.0.borrow().x.clone()), smelt_console_number((*_smelt_tmp_15.0.x()).clone()))); };
     return;
 }

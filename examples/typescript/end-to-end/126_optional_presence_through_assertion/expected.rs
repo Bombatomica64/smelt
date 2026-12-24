@@ -3081,8 +3081,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5517,6 +5519,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5776,13 +5809,13 @@ fn main() {
     let _ = table.add(JsString::from("ALL"), JsString::from("any"), 3.0);
     let _smelt_tmp_9: SmeltList<JsString> = table.lookup(JsString::from("get"));
     _smelt_tmp_10 = JsString::join(_smelt_tmp_9.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: SmeltList<JsString> = table.lookup(JsString::from("post"));
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: SmeltList<JsString> = table.lookup(JsString::from("put"));
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: JsString::from("first"), score: 1.0 })));
     entries = SmeltRecord::from([(JsString::from("a"), _smelt_tmp_18)]);
     _smelt_tmp_20 = entries.clone().get(&JsString::from("missing"));
@@ -5796,7 +5829,7 @@ fn main() {
     } else {
     _smelt_tmp_24 = JsString::from("none");
     }
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_27 = entries.clone().get(&JsString::from("missing"));
     _smelt_tmp_28 = entries.get(&JsString::from("other"));
     absent = _smelt_tmp_27.or(_smelt_tmp_28);
@@ -5808,7 +5841,7 @@ fn main() {
     } else {
     _smelt_tmp_31 = JsString::from("none");
     }
-    let _ = { println!("{}", _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     SMELT_GLOBAL_BASE_0.with(|_| ());
     _smelt_tmp_35 = SMELT_GLOBAL_BASE_0.with(|smelt_value| smelt_value.borrow().clone());
     full = { let smelt_struct_value = _smelt_tmp_35.clone(); HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) };
@@ -5817,7 +5850,7 @@ fn main() {
     _smelt_tmp_38 = full.0.borrow().params.clone();
     _smelt_tmp_38.insert(JsString::from("k"), JsString::from("v"));
     _smelt_tmp_39 = full.0.borrow().params.clone().get(&JsString::from("k"));
-    let _ = { println!("{} {} {}", full.0.borrow().handler.clone(), smelt_console_number(full.0.borrow().score.clone()), match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", full.0.borrow().handler.clone(), smelt_console_number(full.0.borrow().score.clone()), match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return;
 }
 

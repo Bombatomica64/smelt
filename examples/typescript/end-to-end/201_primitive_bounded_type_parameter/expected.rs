@@ -2933,8 +2933,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5668,6 +5670,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5742,13 +5775,13 @@ fn main() {
     let _smelt_tmp_9: JsString = echo(mode.clone());
     same = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = describe(same);
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = echo(JsString::from("a"));
     let _smelt_tmp_13: JsString = describe(_smelt_tmp_12);
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: JsString = pick(JsString::from("a"), JsString::from("b"), false);
     let _smelt_tmp_16: JsString = describe(_smelt_tmp_15);
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: SmeltList<JsString> = wrap(mode.clone());
     modes = Into::<SmeltList<_>>::into(_smelt_tmp_18);
     _smelt_tmp_19 = __smelt_fn_typed_13_0();
@@ -5757,50 +5790,50 @@ fn main() {
     _smelt_tmp_1
     }); modes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     let _smelt_tmp_23: SmeltRecord55750ecd7df14898 = tagged(mode);
     t = _smelt_tmp_23;
     let _smelt_tmp_24: JsString = describe(t.tag.clone());
-    let _ = { println!("{} {}", _smelt_tmp_24, smelt_console_number(t.size)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_24, smelt_console_number(t.size))); };
     let _smelt_tmp_26: JsString = echo(JsString::from("green"));
     color = _smelt_tmp_26;
     let _smelt_tmp_27: JsString = paint(color.clone());
-    let _ = { println!("{} {}", _smelt_tmp_27, color); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_27, color)); };
     let _smelt_tmp_29: JsString = pick(JsString::from("red"), JsString::from("green"), true);
     let _smelt_tmp_30: JsString = paint(_smelt_tmp_29);
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     let _smelt_tmp_32: f64 = keep(2.0);
     level = _smelt_tmp_32;
     let _smelt_tmp_33: JsString = rank(level);
     _smelt_tmp_34 = level + 1.0;
-    let _ = { println!("{} {}", _smelt_tmp_33, smelt_console_number(_smelt_tmp_34)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_33, smelt_console_number(_smelt_tmp_34))); };
     let _smelt_tmp_36: bool = flag(true);
     yes = _smelt_tmp_36;
     let _smelt_tmp_37: JsString = if yes { JsString::from("yes") } else { JsString::from("no") };
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     let _smelt_tmp_39: JsString = with_default(None::<JsString>);
     let _smelt_tmp_40: JsString = with_default(Some(JsString::from("y")));
-    let _ = { println!("{} {}", _smelt_tmp_39, _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_39, _smelt_tmp_40)); };
     _smelt_tmp_42 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     let _smelt_tmp_43: SmeltPropKeyRecord<f64> = counts(_smelt_tmp_42);
     by_mode = _smelt_tmp_43.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.storage_key(), smelt_value)).collect::<SmeltRecord<JsString, f64>>();
     _smelt_tmp_44 = JsString::from(smelt_json_stringify(&by_mode.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", smelt_console_number(by_mode.get(&JsString::from("a")).expect("missing field")), smelt_console_number(by_mode.get(&JsString::from("b")).expect("missing field")), _smelt_tmp_44); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(by_mode.get(&JsString::from("a")).expect("missing field")), smelt_console_number(by_mode.get(&JsString::from("b")).expect("missing field")), _smelt_tmp_44)); };
     let _smelt_tmp_46: JsString = echo(JsString::from("lit"));
     literal = _smelt_tmp_46;
     _smelt_tmp_47 = literal.to_upper_case();
     let _smelt_tmp_48: f64 = keep(3.0);
     _smelt_tmp_49 = _smelt_tmp_48 + 1.0;
-    let _ = { println!("{} {}", _smelt_tmp_47, smelt_console_number(_smelt_tmp_49)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_47, smelt_console_number(_smelt_tmp_49))); };
     let _smelt_tmp_51: JsString = shout(JsString::from("hi"));
     let _smelt_tmp_52: f64 = double(21.0);
     let _smelt_tmp_53: bool = negate(true);
     let _smelt_tmp_54: ::num_bigint::BigInt = bump(::num_bigint::BigInt::from(41_i64));
-    let _ = { println!("{} {} {} {}n", _smelt_tmp_51, smelt_console_number(_smelt_tmp_52), _smelt_tmp_53, _smelt_tmp_54); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}n", _smelt_tmp_51, smelt_console_number(_smelt_tmp_52), _smelt_tmp_53, _smelt_tmp_54)); };
     _smelt_tmp_56 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
     let _smelt_tmp_57: SmeltList<JsString> = tag_all(_smelt_tmp_56, JsString::from("n"));
     _smelt_tmp_58 = JsString::join(_smelt_tmp_57.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_58); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_58)); };
     return;
 }
 

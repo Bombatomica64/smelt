@@ -2900,8 +2900,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5157,6 +5159,38 @@ impl<H: SmeltEmitterHandle> SmeltWeakEmitter<H> {
     fn smelt_emitter(&self) -> H { H::smelt_upgrade(&self.0).expect("a listener ran after the emitter it was registered on was dropped") }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 /// A reference-class handle seen through its shared cell (see `SmeltWeakReceiver`).
 trait SmeltReferenceHandle: Clone + 'static {
     type Cell: ?Sized;
@@ -5327,15 +5361,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     c = _smelt_tmp_4;
     let _smelt_tmp_5: f64 = c.pump(2.0)?;
     let _smelt_tmp_6: f64 = c.pump(3.0)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = { let smelt_emitter = c.0.borrow().em.clone(); smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
-    let _ = { println!("{}", smelt_console_number(c.0.borrow().hits.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.borrow().hits.clone()))); };
     let _smelt_tmp_10: SmeltEventEmitter = detached(JsString::from("b"))?;
     e = _smelt_tmp_10;
     _smelt_tmp_11 = { let smelt_emitter = e.clone(); smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
     _smelt_tmp_12 = { let smelt_emitter = e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
     _smelt_tmp_13 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_13)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
     i = 0;
     loop {
     _smelt_tmp_15 = i < 1000;
@@ -5346,7 +5380,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     i = i + 1;
     }
     _smelt_tmp_19 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_19)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     return Ok(());
 }
 

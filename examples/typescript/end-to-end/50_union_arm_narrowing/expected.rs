@@ -2952,8 +2952,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5736,6 +5738,38 @@ impl SmeltFromUnknown for SmeltBlob {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -5889,16 +5923,16 @@ fn main() {
     let _smelt_tmp_7: JsString = label(_smelt_tmp_6);
     let _smelt_tmp_8: SmeltUnion2 = pick(false);
     let _smelt_tmp_9: JsString = label(_smelt_tmp_8);
-    let _ = { println!("{} {}", _smelt_tmp_7, _smelt_tmp_9); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_7, _smelt_tmp_9)); };
     let _smelt_tmp_11: SmeltUnion2 = branches(true);
     let _smelt_tmp_12: JsString = label(_smelt_tmp_11);
     let _smelt_tmp_13: SmeltUnion2 = branches(false);
     let _smelt_tmp_14: JsString = label(_smelt_tmp_13);
-    let _ = { println!("{} {}", _smelt_tmp_12, _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_12, _smelt_tmp_14)); };
     let _smelt_tmp_16: SmeltUnion2 = pick(true);
     chosen = _smelt_tmp_16;
     let _smelt_tmp_17: JsString = label(chosen);
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     form = SmeltFormData::new();
     _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items }));
     _smelt_tmp_21 = SmeltBlob::from_string_parts((_smelt_tmp_20).clone().into(), (JsString::from("text/plain")).clone(), Some((JsString::from("note.txt")).clone()), None);
@@ -5916,23 +5950,23 @@ fn main() {
     _smelt_tmp_32 = entry.expect("optional value was absent after narrowing");
     _smelt_tmp_33 = match _smelt_tmp_32 { SmeltUnion14::M1(value) => value, SmeltUnion14::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_34 = _smelt_tmp_33.size();
-    let _ = { println!("{} {} {}", _smelt_tmp_28, _smelt_tmp_31, smelt_console_number(_smelt_tmp_34)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_28, _smelt_tmp_31, smelt_console_number(_smelt_tmp_34))); };
     } else {
-    let _ = { println!("{}", JsString::from("not a file")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
     }
     text = form.clone().get(&JsString::from("text")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) });
     _smelt_tmp_38 = match &text { Some(SmeltUnion14::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_38 {
-    let _ = { println!("{}", JsString::from("unexpectedly a file")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };
     } else {
-    let _ = { println!("{}", JsString::from("not a file")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
     }
     missing = form.clone().get(&JsString::from("absent")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) });
     _smelt_tmp_42 = match &missing { Some(SmeltUnion14::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_42 {
-    let _ = { println!("{}", JsString::from("unexpectedly a file")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };
     } else {
-    let _ = { println!("{}", JsString::from("absent is not a file")); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("absent is not a file"))); };
     }
     _smelt_tmp_45 = Into::<Vec<_>>::into(SmeltList::new(form.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_46 = 0;
@@ -5945,10 +5979,10 @@ fn main() {
     if _smelt_tmp_49 {
     _smelt_tmp_50 = match value { SmeltUnion14::M1(value) => value, SmeltUnion14::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_51 = JsString::from(_smelt_tmp_50.file_name());
-    let _ = { println!("{} {}", JsString::from("file"), _smelt_tmp_51); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("file"), _smelt_tmp_51)); };
     } else {
     _smelt_tmp_53 = match value { SmeltUnion14::M0(value) => value, SmeltUnion14::M1(_) => smelt_throw_union_arm("string", "File") };
-    let _ = { println!("{} {}", JsString::from("text"), _smelt_tmp_53); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("text"), _smelt_tmp_53)); };
     }
     _smelt_tmp_46 = _smelt_tmp_46 + 1;
     continue;

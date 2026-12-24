@@ -326,7 +326,7 @@ impl ModuleBuilder<'_> {
             if name == "console" {
                 let ty = self.erase_with(ErasureReason::ByName, "console");
                 return Ok(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
+                    kind: ExprKind::ConsoleValue,
                     ty,
                     span: self.span(start, end),
                 }));
@@ -1435,8 +1435,27 @@ impl ModuleBuilder<'_> {
         });
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
+        let mut entries = vec![version_entry, (versions_key, versions)];
+        let streams: &[(&str, bool)] = if self.ctx.names_process_streams {
+            &[("stdout", false), ("stderr", true)]
+        } else {
+            &[]
+        };
+        for &(field, stderr) in streams {
+            let key = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(field.to_owned())),
+                ty: string_ty,
+                span,
+            });
+            let stream = body.push_expr(Expr {
+                kind: ExprKind::ProcessStream { stderr },
+                ty: unknown_ty,
+                span,
+            });
+            entries.push((key, stream));
+        }
         let object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![version_entry, (versions_key, versions)]),
+            kind: ExprKind::DictLit(entries),
             ty: dict_ty,
             span,
         });
@@ -2865,9 +2884,14 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Creates a new `console_log` stub item in the HIR on each call.
-    pub(in crate::lowering) fn ensure_console_log_item(&mut self, span: Span) -> smelt_hir::ItemId {
-        let name = self.ctx.krate.symbols.intern(smelt_hir::CONSOLE_LOG_SYMBOL);
+    /// Creates a new stub item for the console builtin `symbol`
+    /// (`CONSOLE_LOG_SYMBOL` or `CONSOLE_ERROR_SYMBOL`) on each call.
+    pub(in crate::lowering) fn ensure_console_item(
+        &mut self,
+        symbol: &str,
+        span: Span,
+    ) -> smelt_hir::ItemId {
+        let name = self.ctx.krate.symbols.intern(symbol);
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.push_item(Item::Function(Function {
             name,

@@ -1918,6 +1918,14 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
+        if let Some(stderr) = self.process_stream_member(member) {
+            let ty = self.erase_with(ErasureReason::ByName, "process stream");
+            return Some(body.push_expr(Expr {
+                kind: ExprKind::ProcessStream { stderr },
+                ty,
+                span: self.span(member.span.start, member.span.end),
+            }));
+        }
         if self.is_process_env_member(member) {
             // `process.env.X` is `string | undefined` in TypeScript, typed here
             // as `Optional(String)` so `process.env.PORT ?? 3000` keeps both
@@ -1956,6 +1964,21 @@ impl ModuleBuilder<'_> {
         };
         matches!(&member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
             && member.property.name == "version"
+    }
+
+    /// Whether `member` is `process.stdout` (`Some(false)`) or
+    /// `process.stderr` (`Some(true)`).
+    pub(in crate::lowering) fn process_stream_member(
+        &self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+    ) -> Option<bool> {
+        let stderr = match member.property.name.as_str() {
+            "stdout" => false,
+            "stderr" => true,
+            _ => return None,
+        };
+        matches!(&member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
+            .then_some(stderr)
     }
 
     /// Return true for any static `process.env.<field>` member expression.

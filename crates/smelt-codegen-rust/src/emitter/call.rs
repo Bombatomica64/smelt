@@ -139,8 +139,8 @@ impl FunctionEmitter<'_> {
         dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         match callee {
-            Callee::Builtin(BuiltinFn::ConsoleLog { absent }) => {
-                self.console_log_call(*absent, args)
+            Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr }) => {
+                self.console_log_call(*absent, *stderr, args)
             }
             Callee::Builtin(BuiltinFn::ErasedListWriteBack) => {
                 let [receiver, list] = args else {
@@ -888,31 +888,37 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// `console.log`.
+    /// `console.log`, or with `stderr` `console.error`.
     fn console_log_call(
         &self,
         absent: AbsentSpelling,
+        stderr: bool,
         args: &[Operand],
     ) -> Result<RenderedCall, EmitError> {
         let rendered_args = args
             .iter()
             .map(|arg| self.console_arg(arg, absent))
             .collect::<Result<Vec<_>, _>>()?;
-        if rendered_args.is_empty() {
-            Ok("{ println!(); }".to_owned().into())
-        } else {
-            let format = rendered_args
-                .iter()
-                .map(|(format, _)| *format)
-                .collect::<Vec<_>>()
-                .join(" ");
-            let arg_values = rendered_args
-                .into_iter()
-                .map(|(_, value)| value)
-                .collect::<Vec<_>>()
-                .join(", ");
-            Ok(RustExpr::atom(format!("{{ println!(\"{format}\", {arg_values}); }}")).into())
+        let format = rendered_args
+            .iter()
+            .map(|(format, _)| *format)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut line = format!("\"{format}\"");
+        for (_, value) in &rendered_args {
+            line.push_str(", ");
+            line.push_str(value);
         }
+        // Python's `print` fails when the reader is gone; `console` does not.
+        let call = match (absent == AbsentSpelling::None, stderr) {
+            (true, false) if rendered_args.is_empty() => "println!()".to_owned(),
+            (true, true) if rendered_args.is_empty() => "eprintln!()".to_owned(),
+            (true, false) => format!("println!({line})"),
+            (true, true) => format!("eprintln!({line})"),
+            (false, false) => format!("smelt_console_log(format_args!({line}))"),
+            (false, true) => format!("smelt_console_error(format_args!({line}))"),
+        };
+        Ok(RustExpr::atom(format!("{{ {call}; }}")).into())
     }
 
     /// A direct call of a function this program defines.

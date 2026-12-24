@@ -82,12 +82,10 @@ fn describe (FuncId(6)) -> String
     %7 temp: Float
     %8 temp: String
   bb0:
-    %1 = copy %0.field11
     %2 = call fn3(copy %0.field11) -> bb1
   bb1:
     %3 = string_upper move %2
     %4 = move %3 + ":"
-    %5 = copy %0.field11
     %6 = call fn4(copy %0.field11) -> bb2
   bb2:
     %7 = move %6 + 1.0

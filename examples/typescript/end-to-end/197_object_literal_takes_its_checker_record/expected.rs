@@ -3132,8 +3132,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5944,6 +5946,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
 #[derive(Default)]
@@ -6937,21 +6970,21 @@ fn main() {
     let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     let person: SmeltRecorddb69fa9d0b776f56 = SmeltRecorddb69fa9d0b776f56 { name: JsString::from("mike"), age: 20.0, tags: _smelt_tmp_5 };
     let _smelt_tmp_7: JsString = describe_items();
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _ = aliases_share_the_record();
     _smelt_tmp_10 = JsString::from(smelt_json_text(&swapped.clone()).expect("JSON serialization failed"));
-    let _ = { println!("{} {}", SmeltInspect::smelt_console_text(&swapped), _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&swapped), _smelt_tmp_10)); };
     _smelt_tmp_12 = person.name.clone().to_upper_case();
     _smelt_tmp_13 = person.age + 1.0;
     _smelt_tmp_14 = person.tags.len() as f64;
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(person.tags.clone());
-    let _ = { println!("{} {} {} {}", _smelt_tmp_12, smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_14), _smelt_tmp_15.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new())); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_12, smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_14), _smelt_tmp_15.borrow().get(1).cloned().unwrap_or_else(|| JsString::new()))); };
     _smelt_tmp_17 = JsString::from(smelt_json_text(&person).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = config.label.len() as f64;
     _smelt_tmp_20 = _smelt_tmp_19 + config.times;
     let _smelt_tmp_21: JsString = if config.verbose { JsString::from("loud") } else { JsString::from("quiet") };
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_20), _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_20), _smelt_tmp_21)); };
     return;
 }
 
@@ -7002,7 +7035,7 @@ pub(crate) fn describe_items() -> JsString {
     }
     _smelt_tmp_14 = JsString::new() + &JsString::from(smelt_number_to_string(total));
     _smelt_tmp_15 = _smelt_tmp_14 + &JsString::from(":");
-    _smelt_tmp_16 = items.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_16 = items[1].clone();
     _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.borrow().id.clone()));
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(":");
     _smelt_tmp_19 = items.len() as f64;
@@ -7032,9 +7065,9 @@ pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_6: () = (bump)();
     let _smelt_tmp_7: SmeltRecorda086cf5c99222122 = alias.0.borrow().inner.clone();
     let _smelt_tmp_8: SmeltRecorda086cf5c99222122 = ((*smelt_capture_point.borrow()).0.borrow().inner).clone();
-    let _ = { println!("{} {} {} {}", smelt_console_number(((*smelt_capture_point.borrow()).0.borrow().b).clone()), smelt_console_number(alias.0.borrow().b.clone()), smelt_console_number(_smelt_tmp_7.0.borrow().depth.clone()), _smelt_tmp_8.0.borrow().name.clone()); };
-    let _ = { println!("{}", SmeltInspect::smelt_console_text(&((*smelt_capture_point.borrow())).clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(((*smelt_capture_point.borrow()).0.borrow().b).clone()), smelt_console_number(alias.0.borrow().b.clone()), smelt_console_number(_smelt_tmp_7.0.borrow().depth.clone()), _smelt_tmp_8.0.borrow().name.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&((*smelt_capture_point.borrow())).clone()))); };
     _smelt_tmp_11 = JsString::from(smelt_json_text(&alias).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     return;
 }
