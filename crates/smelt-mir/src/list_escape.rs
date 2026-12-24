@@ -108,7 +108,7 @@
 //! [`Rvalue::ListClear`], [`Rvalue::ListSort`], [`Rvalue::ListPop`],
 //! [`Rvalue::ListShift`], [`Rvalue::ListRemove`], [`Rvalue::ListFill`],
 //! [`Rvalue::ListCopyWithin`], [`Rvalue::ListSplice`] with `mutate: true`,
-//! [`Rvalue::ListNext`] (it advances the iteration cursor), and
+//! [`Rvalue::ListResize`], [`Rvalue::ListNext`] (it advances the iteration cursor), and
 //! `AssignPlace { place: Place::Index { .. } }` (`arr[i] = v`).
 //!
 //! An immutable `Local` list is the cheapest possible win — it needs neither a
@@ -1385,6 +1385,7 @@ macro_rules! define_list_facts {
                 // and answering `false` keeps its verdict a conservative
                 // `Escaping` rather than a silently wrong `Local`.
                 Rvalue::Use(..)
+                | Rvalue::StoreBack(..)
                 | Rvalue::DictEntryPush { .. }
                 | Rvalue::GeneratorYield { .. }
                 | Rvalue::Set(..)
@@ -1421,6 +1422,7 @@ macro_rules! define_list_facts {
                     }
                 )*
                 Rvalue::Use(..)
+                | Rvalue::StoreBack(..)
                 | Rvalue::DictEntryPush { .. }
                 | Rvalue::GeneratorYield { .. }
                 | Rvalue::List(..)
@@ -1486,7 +1488,9 @@ macro_rules! define_list_facts {
                 Rvalue::Struct { fields, .. } => {
                     fields.iter().map(|(_, field)| (field, STORED)).collect()
                 }
-                Rvalue::GlobalSet { value: stored, .. } => vec![(stored, STORED)],
+                Rvalue::GlobalSet { value: stored, .. } | Rvalue::StoreBack(stored) => {
+                    vec![(stored, STORED)]
+                }
                 Rvalue::Closure { captures, .. } => captures
                     .iter()
                     .map(|capture| (capture, OperandRole::Escapes(EscapeReason::Captured)))

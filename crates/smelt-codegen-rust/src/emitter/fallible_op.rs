@@ -491,19 +491,6 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.typed_structured_clone_expr(operand, true)?),
                 self.operand_ty(operand)?,
             ),
-            Rvalue::NumericFormat {
-                method,
-                operand,
-                digits,
-                ..
-            } => (
-                RenderedCall::propagating(self.numeric_format_call(
-                    *method,
-                    operand,
-                    digits.as_ref(),
-                )?),
-                self.type_id(Type::String)?,
-            ),
             Rvalue::InstanceOf {
                 value,
                 class,
@@ -547,6 +534,26 @@ impl FunctionEmitter<'_> {
                 self.binding_check_call(binding, *unbound)?
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
+            Rvalue::PropertyWriteCheck { receiver, key } => {
+                let key_text = self
+                    .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
+                let receiver_text = self.operand_borrow_expr(receiver)?;
+                (
+                    RenderedCall::plain(RustExpr::atom(format!(
+                        "smelt_check_property_write(&{receiver_text}, {key_text})",
+                        receiver_text = receiver_text.tight(),
+                        key_text = key_text.delimited()
+                    ))),
+                    self.none_ty,
+                )
+            }
+            Rvalue::PropertyReadCheck { read } => (
+                RenderedCall::plain(RustExpr::atom(format!(
+                    "drop({})",
+                    self.operand_expr(read)?.delimited()
+                ))),
+                self.none_ty,
+            ),
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {

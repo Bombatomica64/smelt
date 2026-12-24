@@ -14,7 +14,7 @@ fn add (FuncId(0)) -> None
   bb0:
     %4 = copy %0.field7
     %5 = list_push copy %4, move %3
-    %0.field7 = move %4
+    %0.field7 = store_back move %4
     return undefined
 
 fn match (FuncId(1)) -> List<T>

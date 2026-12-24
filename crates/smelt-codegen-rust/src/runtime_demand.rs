@@ -79,10 +79,17 @@ declare_needs! {
     PanicRaise,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
+    /// The `TypeError` of a method an erased receiver lacks (`smelt_check_method`).
+    MethodCheck,
     /// The `TypeError` of a union value in an arm its target type excludes
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
+    /// The `TypeError` of a union value that could only enter its target type
+    /// as a copy (`smelt_throw_union_copy`), recorded like the one above.
+    UnionArmCopied,
+    /// `xs.length = n` on a typed list (`smelt_array_length`).
+    ListLength,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -188,6 +195,10 @@ declare_needs! {
     TypedArrayViewChecked,
     /// A string repeated a count of times JavaScript may reject.
     StringRepeatChecked,
+    /// A number formatted with a digit count JavaScript may reject.
+    NumberFormatChecked,
+    /// A string normalized to a form only known at run time.
+    StringNormalizeTo,
     /// `TextEncoder`.
     TextEncoder,
     /// `TextDecoder`.
@@ -231,6 +242,8 @@ declare_needs! {
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
+    /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
+    IntBools,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// Python's format-spec mini-language (`py_format.rs`).
@@ -372,6 +385,12 @@ declare_needs! {
     /// A record that keeps the properties of a typed JSON decode its type
     /// does not declare (`SmeltJsonExtras`, `crate::json_extras`).
     JsonExtras,
+    /// A value a view left in a property whose field cannot hold it
+    /// (`crate::stray_storage`).
+    Strays,
+    /// The conversions of an `i32` that is a type argument
+    /// ([`converts_int32_values`]).
+    Int32Values,
     /// Python's number formatting.
     PythonNumberFormat,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
@@ -439,6 +458,7 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -472,6 +492,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
+    (Need::IntBools, &[Need::PyInt]),
     (Need::PyStrMethods, &[Need::PyException]),
     (
         Need::PyValue,
@@ -536,7 +557,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::UnionArmCopied, &[Need::PanicRaise]),
+    (Need::ListLength, &[Need::PanicRaise]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -580,6 +604,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::StringRepeatChecked,
         &[Need::PanicRaise, Need::JsString],
+    ),
+    (
+        Need::NumberFormatChecked,
+        &[Need::PanicRaise, Need::NumberMethods],
+    ),
+    (
+        Need::StringNormalizeTo,
+        &[Need::PanicRaise, Need::DepUnicodeNormalization],
     ),
     (
         Need::DataViewAccess,
@@ -705,8 +737,9 @@ pub(crate) fn has_generic_items(mir: &Mir) -> bool {
 }
 
 /// Whether a body asks something only the type argument of a type parameter
-/// knows (`SmeltPyTyped`): which class a value is of, or how it is stored as a
-/// value of no static type, which it may be where the body holds both.
+/// knows (`SmeltPyTyped`): which class a value is of, what its Python text is,
+/// or how it is stored as a value of no static type, which it may be where the
+/// body holds both.
 fn asks_type_argument(
     mir: &Mir,
     locals: &[LocalDecl],
@@ -725,7 +758,9 @@ fn asks_type_argument(
             })
     };
     holds(|ty| matches!(ty, Type::TypeParam { .. }))
-        && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
+        && (holds(|ty| matches!(ty, Type::PyValue))
+            || asks_python_class(blocks)
+            || writes_type_param_text(mir, locals, blocks))
 }
 
 /// Whether a body asks which class a value is of when it runs.
@@ -737,6 +772,33 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
                 | Rvalue::PyValueTypeName { .. }
                 | Rvalue::PyValueRead { .. }
         )
+    })
+}
+
+/// Whether a body asks the Python text of a value that is, or holds, one of a
+/// type parameter.
+fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    let holds_param = |operand: &Operand| {
+        let local = match operand.place() {
+            Some(
+                Place::Local(local)
+                | Place::Field { base: local, .. }
+                | Place::Index { base: local, .. },
+            ) => local,
+            Some(Place::Global { .. }) | None => return false,
+        };
+        local_type(locals, *local)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(|ty| type_holds(mir, ty, |found| matches!(found, Type::TypeParam { .. })))
+    };
+    assigned_values(blocks).any(|value| {
+        if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
+            return holds_param(text_of);
+        }
+        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args } = value {
+            return args.iter().any(holds_param);
+        }
+        false
     })
 }
 
@@ -784,8 +846,12 @@ pub(crate) struct CarrierUse {
 /// settles the prelude once the program is written, so a need here may gate
 /// runtime items only: no rendering choice reads it, and its `requires`
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
-pub(crate) const EMITTED_NEEDS: &[Need] =
-    &[Need::UnionArmExcluded, Need::PanicRaise, Need::PanicRoute];
+pub(crate) const EMITTED_NEEDS: &[Need] = &[
+    Need::UnionArmExcluded,
+    Need::UnionArmCopied,
+    Need::PanicRaise,
+    Need::PanicRoute,
+];
 
 /// The closed set of everything one program demands of the runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -793,6 +859,52 @@ pub(crate) struct RuntimeDemand {
     /// One bit per [`Need`] (see [`word`] and [`bit`]), closed over
     /// [`REQUIRES`].
     needs: [u128; DEMAND_WORDS],
+}
+
+/// Whether the program converts an `int32` where only a trait can say how: as
+/// the type argument of a record (`Cell<int32>`), written or because a generic
+/// record sees an `int32` property, as a value kept beside such a property, or
+/// because a view declares the property as another type and may write it.
+fn converts_int32_values(
+    mir: &Mir,
+    views: &crate::structural_views::StructuralViews,
+    demand: &RuntimeDemand,
+) -> bool {
+    let Some(int32) = mir.types.lookup(&Type::FixedInt(smelt_hir::IntWidth::I32)) else {
+        return false;
+    };
+    demand.has(Need::Strays)
+        || mir
+            .types
+            .all()
+            .iter()
+            .any(|ty| matches!(ty, Type::Class { args, .. } if args.contains(&int32)))
+        || views.participants().any(|source| {
+            views.targets(source).iter().any(|target| {
+                crate::structural_views::instance_args(mir, source, *target)
+                    .is_some_and(|args| args.contains(&int32))
+                    || views_at_another_type(mir, source, *target, int32)
+            })
+        })
+}
+
+/// Whether the record `target` declares a property that `source` stores as
+/// `held`, optional or not, at another type.
+fn views_at_another_type(
+    mir: &Mir,
+    source: smelt_hir::Symbol,
+    target: smelt_hir::Symbol,
+    held: smelt_hir::TypeId,
+) -> bool {
+    let properties =
+        |record| crate::structural_views::view_source_fields(mir, record).unwrap_or_default();
+    let wanted = properties(target);
+    properties(source).iter().any(|field| {
+        smelt_hir::type_normalize::peel_optional(&mir.types, field.ty).0 == held
+            && wanted
+                .iter()
+                .any(|seen| seen.name == field.name && seen.ty != field.ty)
+    })
 }
 
 impl RuntimeDemand {
@@ -816,8 +928,18 @@ impl RuntimeDemand {
         // A structural view that converts a property stores a value the
         // object's field cannot hold through the erased carrier's checked
         // extraction (`smelt_view_store`).
-        if crate::structural_views::StructuralViews::plan(mir).has_converted_fields() {
+        let views = crate::structural_views::StructuralViews::plan(mir);
+        let unnamed = views
+            .participants()
+            .any(|name| views.holds_unnamed_cells(mir, name));
+        if views.has_converted_fields() || unnamed {
             demand.add(Need::Unknown);
+        }
+        if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
+            demand.add(Need::Strays);
+        }
+        if converts_int32_values(mir, &views, &demand) {
+            demand.add(Need::Int32Values);
         }
         // A typed list handed to an `unknown[]` slot shares its elements
         // through a link (`crate::list_links`), which reads and writes them
@@ -829,6 +951,9 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::int_bools::int_holds_bool(mir) {
+            demand.add(Need::IntBools);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);
@@ -943,7 +1068,7 @@ impl RuntimeDemand {
         // A dict whose key space is neither a JS map's nor a record's renders as
         // `indexmap::IndexMap`: a leaf need, added after the closure.
         if reachable.ids().any(|id| {
-            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if crate::emitter::dict_renders_as_index_map(mir, *key))
+            matches!(mir.types.get(id), Some(Type::Dict(key, _)) if smelt_mir::shared_storage::dict_renders_as_index_map(&mir.types, *key))
         }) || demand.has(Need::PyCollections)
         {
             // The `collections` mappings and `Counter` keep their entries in
@@ -1170,7 +1295,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper.
-            if self.has(Need::JsonExtras) && self.has(Need::StructuredCloneTyped) {
+            if (self.has(Need::JsonExtras) || self.has(Need::Strays))
+                && self.has(Need::StructuredCloneTyped)
+            {
                 self.add(Need::StructuredClone);
             }
             if self.needs == before {
@@ -1337,12 +1464,12 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
-                Type::Dict(key, _) if crate::emitter::dict_key_uses_smelt_record(mir, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
                 // of typed keys and values.
-                Type::Dict(key, _) if crate::emitter::dict_key_uses_js_key_map(mir, *key) => {
+                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_js_key_map(&mir.types, *key) => {
                     self.add(if crate::emitter::js_map_key_is_typed(mir, *key) {
                         Need::JsKeyed
                     } else {
@@ -1496,13 +1623,33 @@ impl RuntimeDemand {
         let Some(value) = statement.value() else {
             return;
         };
+        let dest = match statement {
+            Statement::Assign { dest, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                ..
+            } => Some(*dest),
+            Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        };
+        self.scan_value(mir, locals, dest, value);
+    }
+
+    /// Records what evaluating `value` demands, whether a statement holds it or
+    /// a call terminator does because it can throw. `dest` is the local it is
+    /// assigned to, if it is one.
+    fn scan_value(
+        &mut self,
+        mir: &Mir,
+        locals: &[LocalDecl],
+        dest: Option<LocalId>,
+        value: &Rvalue,
+    ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::Use(operand),
-        } = statement
-            && let Some(dest_ty) = local_type(locals, *dest)
+        if let Rvalue::Use(operand) = value
+            && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
             && host_value_coerces_to_collection(mir, locals, operand, dest_ty)
         {
             self.add(Need::Unknown);
@@ -1529,10 +1676,7 @@ impl RuntimeDemand {
         // A `length` read off a function value may reach it through an adapter
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
-        if let Statement::Assign {
-            value: Rvalue::Len { operand },
-            ..
-        } = statement
+        if let Rvalue::Len { operand } = value
             && operand
                 .local()
                 .and_then(|local| local_type(locals, local))
@@ -1544,57 +1688,37 @@ impl RuntimeDemand {
         // nested shape is only known at run time (an erased receiver, a list
         // of `unknown`, a union with array arms). A statically shaped flat
         // never calls it; demanding it there only emits an unused function.
-        if let Statement::Assign {
-            value: Rvalue::ListFlat { .. },
-            ..
-        } = statement
-        {
+        if matches!(value, Rvalue::ListFlat { .. }) {
             self.add(Need::ErasedFlat);
         }
         // A Python sort with a key, or over items Python orders only
         // partially (floats), runs `CPython`'s own algorithm (`py_sort.rs`).
-        if let Statement::Assign {
-            dest: sort_dest,
-            value: sort_value,
-        } = statement
-            && python_sort_follows_cpython(mir, locals, *sort_dest, sort_value)
+        if let Some(sort_dest) = dest
+            && python_sort_follows_cpython(mir, locals, sort_dest, value)
         {
             self.add(Need::PySort);
         }
         // A `JSON.stringify` typed `string | undefined` answers through the
         // helper that maps a value with no JSON text to `undefined`.
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::JsonStringify { .. },
-        } = statement
-            && usize::try_from(dest.0)
-                .ok()
-                .and_then(|index| locals.get(index))
-                .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Optional(..))))
+        if matches!(value, Rvalue::JsonStringify { .. })
+            && dest
+                .and_then(|local| local_type(locals, local))
+                .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Optional(..))))
         {
             self.add(Need::JsonStringifyValue);
         }
-        if let Statement::Assign {
-            value: Rvalue::DictAssign { target, .. },
-            ..
-        } = statement
+        if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)
         {
             self.add(Need::UnknownAssign);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::Use(read),
-        }
-        | Statement::AssignPlace {
-            place: Place::Local(dest),
-            value: Rvalue::Use(read),
-        } = statement
+        if let Rvalue::Use(read) = value
+            && let Some(narrowed) = dest
             && read
                 .local()
-                .is_some_and(|source| reads_optional_at_type_param(mir, locals, *dest, source))
+                .is_some_and(|source| reads_optional_at_type_param(mir, locals, narrowed, source))
         {
             self.add(Need::OptionalUnknownRead);
         }
@@ -1663,13 +1787,6 @@ impl RuntimeDemand {
         else {
             return;
         };
-        // A sort whose key can raise is a call: it needs `py_sort.rs` as the
-        // statement form does.
-        if let Callee::Op(op, _) = callee
-            && python_sort_follows_cpython(mir, locals, *dest, op)
-        {
-            self.add(Need::PySort);
-        }
         if let Callee::Indirect(operand) = callee
             && operand_may_read_prototype_method(mir, locals, operand)
         {
@@ -1687,8 +1804,7 @@ impl RuntimeDemand {
             self.add(Need::PanicRoute);
         }
         if let Callee::Op(op, _) = callee {
-            self.scan_rvalue(op);
-            self.scan_loose_equality(mir, locals, op);
+            self.scan_value(mir, locals, Some(*dest), op);
         }
         if matches!(
             callee,

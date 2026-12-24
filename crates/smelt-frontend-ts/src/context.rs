@@ -440,8 +440,11 @@ pub struct HirCtx {
     /// `undefined` until assigned (`lowering::absent_reads`).
     pub unassigned_module_slots: HashSet<ItemId>,
     /// Which reads of those slots each module makes are proven to find them
-    /// assigned, by the walk over the whole program (`find_assignment_proofs`).
+    /// assigned, by the walk over the whole program (`analyze_program`).
     pub(crate) assignment_proofs: HashMap<ModuleKey, crate::lowering::AssignmentProofs>,
+    /// What the modules of the program do with the object literals others
+    /// export (`lowering::literal_record_uses`), found by the same pass.
+    pub(crate) exported_literals: crate::lowering::ExportedLiterals,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -492,6 +495,10 @@ pub struct HirCtx {
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
     pub reassignable_globals: HashSet<ItemId>,
+    /// Module bindings lifted from their declaration to a mutable global and
+    /// written inside a container they hold (`conf.pair[0] = v`); see
+    /// `lowering::module_init::tuple_writes`.
+    pub nested_written_globals: HashSet<ItemId>,
     /// The struct of each module namespace used as a value, with its keys in
     /// the namespace's order (`lowering::namespace_value`).
     pub namespace_structs: HashMap<smelt_hir::Symbol, Vec<String>>,
@@ -788,6 +795,7 @@ impl HirCtx {
             absent_static_storage: HashSet::new(),
             unassigned_module_slots: HashSet::new(),
             assignment_proofs: HashMap::new(),
+            exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
@@ -800,6 +808,7 @@ impl HirCtx {
             identity_slot_log: Vec::new(),
             source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
+            nested_written_globals: HashSet::new(),
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
             const_collections: Published::default(),
@@ -967,6 +976,7 @@ impl HirCtx {
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
+        self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
         self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {

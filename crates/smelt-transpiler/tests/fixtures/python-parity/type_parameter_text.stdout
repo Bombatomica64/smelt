@@ -1,0 +1,54 @@
+True
+2.0
+2
+a
+None
+[1.0, 2.0]
+{'a': True}
+(1, 'b', 2.5)
+Point(x=1, y=2.0)
+<n>
+True|True|True|True|True True 2.0|2.0|2.0|2.0|2.0 2.0 2|2|2|2|2 2 a'b|"a'b"|a'b|"a'b"|a'b "a'b" <q>|Named('q')|<q>|Named('q')|<q> Named('q')
+[True, None]|[True, None]|[True, None]|[True, None]|[True, None] [True, None] (1.0,)|(1.0,)|(1.0,)|(1.0,)|(1.0,) (1.0,) {1: 2.0}|{1: 2.0}|{1: 2.0}|{1: 2.0}|{1: 2.0} {1: 2.0}
+True/1.0!
+True 1.0
+a/None!
+a None
+True True 3.0 3.0 s 's'
+[True, False]
+[1.0]
+['a']
+[Named('z')]
+[True, False] [1.0] ['a'] [Named('z')]
+(True, 2.0)
+('a', Named('k'))
+(True, 2.0) ('a', Named('k'))
+{'a': True}
+{'b': 2.0}
+{'a': True} {'b': 2.0}
+1 ValueError(1) (1,)
+2 ValueError(2) (2,)
+True ValueError(True)
+x ValueError('x')
+(2.0, 'k') KeyError(2.0, 'k')
+[True] [4.0] True 5.0
+True-False 1.0-2.5 1-2
+'a', 'b' 1.0 True
+['<True>'] ['<2.0>']
+1 -> 1.0
+2 -> 2.0
+1 -> False
+3 -> True
+[1.0, 2.0] [False, True]
+a=True
+b=1.0
+outer=2.0
+outer=None
+True 1.0 2.0 None
+True no 2.0
+[[1.0], [2.0, 3.0]] [[True]]
+got 3.0
+got True
+got [3, None]
+3.0 True [3, None]
+  True|True  |    2.0|2.0   |      a|'a'   |

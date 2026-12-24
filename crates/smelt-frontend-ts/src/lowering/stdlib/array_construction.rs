@@ -94,7 +94,10 @@ impl ModuleBuilder<'_> {
             );
             let ty = self.ctx.krate.types.intern(Type::List(item_ty));
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::ListFromLength { length },
+                kind: ExprKind::ListFromLength {
+                    length,
+                    length_checked: false,
+                },
                 ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -493,12 +496,27 @@ impl ModuleBuilder<'_> {
                         span: self.span(start, end),
                     })
                 };
+                // The length of a list and a whole constant are array lengths;
+                // any other may be the `RangeError`.
+                let length_checked = !match body.expr_at(length).map(|expr| &expr.kind) {
+                    Some(ExprKind::Len { .. }) => true,
+                    Some(ExprKind::Literal(smelt_hir::Literal::Float(value))) => {
+                        (0.0_f64..=f64::from(u32::MAX)).contains(value) && value.fract() == 0.0_f64
+                    }
+                    Some(ExprKind::Literal(smelt_hir::Literal::Int(value))) => {
+                        u32::try_from(*value).is_ok()
+                    }
+                    _ => false,
+                };
                 let item_ty = annotated_item_ty.unwrap_or_else(|| {
                     self.erase_with(ErasureReason::MissingAnnotation, "Array(n)")
                 });
                 let ty = self.ctx.krate.types.intern(Type::List(item_ty));
                 return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListFromLength { length },
+                    kind: ExprKind::ListFromLength {
+                        length,
+                        length_checked,
+                    },
                     ty,
                     span: self.span(start, end),
                 }));
