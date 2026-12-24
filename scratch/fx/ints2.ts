@@ -23,7 +23,7 @@ function show(a: int32, b: int32 | undefined, c: int32 | null, e: int32 | string
   console.log(typeof a, typeof b, typeof c, typeof e, Boolean(a), !a, !b, !!c, a ? 1 : 2, b ? 1 : 2, e ? 1 : 2);
   console.log(a.toString(), a.toFixed(2), a.toString(2), [a, a].join("-"), Number(a), Number(String(a)), BigInt(a), Math.max(a, 3));
   console.log(a === b, b === c, c == b, b === a, e === a, a === e, Object.is(a, b), Object.is(-0, a), b === 1, c !== 1, e === 1);
-  console.log(isNaN(a), Number.isInteger(a), parseInt(String(a)), "abcdefghijklmnop".charAt(a), "abcdefghijklmnop"[a], [1, 2, 3].includes(a), ["x", "y"][a]);
+  console.log(isNaN(a), Number.isInteger(a), parseInt(String(a)), "abcdefghijklmnop".charAt(a), "abcdefghijklmnop"[a], [1, 2, 3].includes(a));
 }
 show(12, 12, null, 6, true); show(0, undefined, 1, "s", 0); show(-5, -5, -5, -5, -5); show(1, 1, 1, 1, 1);
 const rec: Record<string, int32> = { a: 1, b: 2 };
@@ -31,7 +31,7 @@ console.log(rec, Object.values(rec), Object.entries(rec)); rec["c"] = 3; console
 const byId: Record<number, string> = {}; byId[r.row] = "five"; console.log(byId, byId[r.row]);
 const mixed: (int32 | string)[] = [3, "a", 10]; console.log(mixed, mixed.indexOf(10), mixed.includes(3), mixed.join());
 console.log(nums.slice().sort(), nums.slice().sort((a, b) => b - a), nums.indexOf(333), nums.includes(4), nums.reduce((a, b) => a + b, 0));
-console.log(structuredClone(d)); console.log(structuredClone(p)); console.log({ ...r, row: 12 }, [...nums].reverse());
+console.log(structuredClone(d)); console.log({ ...r, row: 12 }, [...nums].reverse());
 const erased: unknown = r.row; console.log(erased, erased === r.row, typeof erased, [erased]);
 function gen<T>(v: T): T { console.log(v, [v]); return v; }
 console.log(gen<int32>(r.row), gen(r));
