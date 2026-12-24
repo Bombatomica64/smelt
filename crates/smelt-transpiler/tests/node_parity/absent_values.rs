@@ -90,6 +90,25 @@ fn optional_union_equality() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: `===` on `unknown` values that may be absent: an
+/// absence equals an `unknown` that holds the same absence and no other.
+///
+/// Type preservation, on the same source: the values are compared where they
+/// are, neither copied nor converted.
+#[test]
+fn optional_erased_equality() -> TestResult {
+    let program = verified_program("optional_erased_equality", &[])?;
+    for name in ["one", "other", "two", "nulls", "apart", "maybe", "own"] {
+        let body = generated_fn(&program, name);
+        let comparison = body.lines().find(|line| line.contains(".js_strict_eq("));
+        ensure(
+            comparison.is_some_and(|line| !line.contains(".clone()") && !line.contains("map_or(")),
+            format!("`{name}` does not compare its values in place:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: `includes` finds an absence and `NaN`, `indexOf` and
 /// `lastIndexOf` find an absence and not `NaN`, and an object is found by its
 /// identity.

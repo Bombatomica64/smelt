@@ -33,6 +33,24 @@ enum PresentEquality {
 /// Which absences a value may have: `undefined`, then `null`.
 type Absences = (bool, bool);
 
+/// The patterns of a value that has these absences: `{}` stands for the name a
+/// present value is bound to, and an absent one carries the runtime test that
+/// tells whether an erased value is that absence.
+fn absence_patterns(held: Absences) -> Vec<(&'static str, Option<&'static str>)> {
+    const UNDEFINED: Option<&str> = Some("smelt_unknown_is_undefined");
+    const NULL: Option<&str> = Some("smelt_unknown_is_null");
+    match held {
+        PRESENT => vec![("", None)],
+        (true, false) => vec![("Some({})", None), ("None", UNDEFINED)],
+        (false, true) => vec![("Some({})", None), ("None", NULL)],
+        BOTH => vec![
+            ("Some(Some({}))", None),
+            ("Some(None)", NULL),
+            ("None", UNDEFINED),
+        ],
+    }
+}
+
 /// No absence.
 const PRESENT: Absences = (false, false);
 /// Both absences.
@@ -68,6 +86,12 @@ impl FunctionEmitter<'_> {
         // `==` between two unions crosses their arms (`1 == "1"`).
         if !strict && !scalar {
             return Ok(None);
+        }
+        // Two values that are erased already compare as they are.
+        if strict && self.renders_erased(left_base)? && self.renders_erased(right_base)? {
+            return self
+                .carrier_pair_equality((lhs, left), (rhs, right), negated)
+                .map(Some);
         }
         // A present value of one arm of the other side's union is compared as
         // that union. A literal keeps the form it has.
@@ -148,6 +172,69 @@ impl FunctionEmitter<'_> {
                 )),
             ),
         }))
+    }
+
+    /// `lhs === rhs`, or its negation, over two values whose present form is the
+    /// carrier, at least one of which may be absent: two present values compare
+    /// by reference, and an absent one equals a present one that holds the same
+    /// absence.
+    fn carrier_pair_equality(
+        &self,
+        lhs: (&Operand, Absences),
+        rhs: (&Operand, Absences),
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let mut scrutinees = Vec::new();
+        // The reference each present value is read through.
+        let mut reference = |(operand, held): (&Operand, Absences), name: &str| {
+            let place = format!("&{}", self.operand_value_place_expr(operand)?.tight());
+            Ok::<_, EmitError>(if held == PRESENT {
+                place
+            } else {
+                scrutinees.push(place);
+                name.to_owned()
+            })
+        };
+        let (left, right) = (reference(lhs, LEFT)?, reference(rhs, RIGHT)?);
+        let receiver = left.strip_prefix('&').unwrap_or(&left);
+        let mut arms = Vec::new();
+        let mut never = false;
+        for (left_pattern, left_absence) in absence_patterns(lhs.1) {
+            for (right_pattern, right_absence) in absence_patterns(rhs.1) {
+                let test = match (left_absence, right_absence) {
+                    (None, None) => self.carrier_format(
+                        self.carrier()?,
+                        format_args!("{receiver}.js_strict_eq({right})"),
+                    ),
+                    (None, Some(is_absent)) => format!("{is_absent}({left})"),
+                    (Some(is_absent), None) => format!("{is_absent}({right})"),
+                    (Some(one), Some(other)) if one == other => "true".to_owned(),
+                    (Some(_), Some(_)) => {
+                        never = true;
+                        continue;
+                    }
+                };
+                let patterns = [
+                    left_pattern.replace("{}", LEFT),
+                    right_pattern.replace("{}", RIGHT),
+                ];
+                arms.push(match &patterns {
+                    [only, none] | [none, only] if none.is_empty() => format!("{only} => {test}"),
+                    [one, other] => format!("({one}, {other}) => {test}"),
+                });
+            }
+        }
+        if never {
+            arms.push("_ => false".to_owned());
+        }
+        let scrutinee = match scrutinees.as_slice() {
+            [only] => only.clone(),
+            several => format!("({})", several.join(", ")),
+        };
+        Ok(Self::negated_if(
+            negated,
+            RustExpr::atom(format!("match {scrutinee} {{ {} }}", arms.join(", "))),
+        ))
     }
 
     /// `lhs === rhs`, or its negation, over the erased values.
