@@ -27,7 +27,7 @@ fn proven_reads_under_writes() -> TestResult {
             ("fn replace_numbers", 1),
             ("fn replace_boxes", 1),
             ("fn follow", 1),
-            ("fn follow_and_store", 1),
+            ("fn follow_and_store", 2),
             ("fn push_as_argument", 1),
             ("fn push_box_as_argument", 1),
             ("fn add_popped", 1),
@@ -203,7 +203,7 @@ fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {
             .unwrap_or_default();
         ensure(
             body.matches("!inb").count() == *marks,
-            format!("`{name}` must have {marks} proven reads:\n{body}"),
+            format!("`{name}` must have {marks} proven reads and stores:\n{body}"),
         )?;
     }
     Ok(())

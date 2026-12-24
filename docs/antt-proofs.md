@@ -258,6 +258,22 @@ Planted defects (2026-12-23, each restored after):
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
 
+In `Shrink` and `Store` (2026-12-24):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| `%` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 2; 3 |
+| `%` two below the divisor | `limits_sound` | 1 |
+| `/` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 1; 1 |
+| `>>` of a value that may be negative | `limits_sound` | 1 |
+| `&` with a mask that may be negative | `limits_sound` | 4 |
+| `at_least` with the sign of the offset swapped | `at_least_sound` | 16 |
+| a limit on `x` itself, applied after `x` changed | `tighten_sound` | 0, so `mask_of_itself_and_one_less_is_reached` was added |
+| a result above 0 | `below_sound` | 2 |
+| `x` not taken first among the limits, which is sound | `own_first_sound`, a lemma about the order | 2 |
+| a cast of a value that may be below `int32`; of one that may be one above it | `cut_sound`, both | 1; 1 |
+| a store at `i <= len` that changes no length | `longer_same`, `store_grows` | 0: the unit tests cover it |
+
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 
 | Planted | Refused at | Cases |
