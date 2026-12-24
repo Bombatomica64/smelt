@@ -137,8 +137,14 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
-        let ty =
-            self.operator_value_type(op, Self::expr_ty(body, lhs), Self::expr_ty(body, rhs), span);
+        let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
+        // The checker types the whole expression; one arm of it may still add two
+        // numbers where the others join text.
+        let ty = if self.is_countable(lhs_ty) && self.is_countable(rhs_ty) {
+            self.binary_result_type(op, lhs_ty, rhs_ty)
+        } else {
+            self.operator_value_type(op, lhs_ty, rhs_ty, span)
+        };
         self.bigint_fallible_binary(op, lhs, rhs, at, body)
             .unwrap_or_else(|| {
                 body.push_expr(Expr {
@@ -262,32 +268,36 @@ impl ModuleBuilder<'_> {
     ) -> Option<ExprId> {
         let at = self.span(place.span.start, place.span.end);
         let mut values = self.absent_arm_values(place, operation, absences, body);
-        let mut complete = values.len() == usize::from(absences.0) + usize::from(absences.1);
+        let complete = values.len() == usize::from(absences.0) + usize::from(absences.1);
         let mut beyond_test = !values.is_empty();
         let kept = self.arms_of(place.narrowed);
+        let mut refused_guards = Vec::new();
+        let mut untested = Vec::new();
         for arm in &place.arms {
             let projected = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: held },
                 ty: *arm,
                 span: at,
             });
-            let guard = self.union_arm_guard(*arm);
-            let value = if matches!(guard, ArmGuard::None) {
-                None
-            } else {
-                self.arm_value(place, projected, operation, body)
-            };
-            if let Some(value) = value {
-                beyond_test |= !kept.contains(arm);
-                values.push((guard, value));
-            } else {
-                complete = false;
+            let value = self.arm_value(place, projected, operation, body);
+            beyond_test |= value.is_some() && !kept.contains(arm);
+            match (self.union_arm_guard(*arm), value) {
+                (ArmGuard::None, answer) => untested.push(answer),
+                (guard, Some(answer)) => values.push((guard, answer)),
+                (guard, None) => refused_guards.push(guard),
             }
         }
         if !beyond_test {
             return None;
         }
-        if !complete {
+        // One arm without a test (a record) is what the tests of all others leave.
+        if complete && let [Some(answer)] = *untested.as_slice() {
+            for guard in refused_guards {
+                let refused = self.refused_arm(place, held, operation, body);
+                values.push((guard, refused));
+            }
+            values.push((ArmGuard::None, answer));
+        } else if !(complete && untested.is_empty() && refused_guards.is_empty()) {
             let refused = self.refused_arm(place, held, operation, body);
             values.push((ArmGuard::None, refused));
         }
@@ -401,6 +411,9 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let at = self.span(place.span.start, place.span.end);
+        // Each arm's value reads `left`, and only one of them runs.
+        let mut statements = Vec::new();
+        let left = self.held_once(left, place.span, &mut statements, body);
         let mut values = Vec::new();
         for arm in self.arms_of(right_ty) {
             let projected = body.push_expr(Expr {
@@ -414,8 +427,11 @@ impl ModuleBuilder<'_> {
             }
             values.push((self.union_arm_guard(arm), value));
         }
+        // An arm without a test is what the tests of the others leave.
+        values.sort_by_key(|(guard, _)| matches!(guard, ArmGuard::None));
         let result = self.joined_type(place, &values, body)?;
-        self.union_arm_chain(right, values, result, at, body)
+        let value = self.union_arm_chain(right, values, result, at, body)?;
+        Some(self.evaluated_in_place(body, at, statements, value))
     }
 
     /// The type of a chain of `values`: their one type, else that of `place`.
@@ -490,6 +506,11 @@ impl ModuleBuilder<'_> {
         let Ok((return_ty, _)) = self.resolve_method(ty, method, span) else {
             return Some(value);
         };
+        // A record without a `valueOf` of its own answers itself, as
+        // `Object.prototype.valueOf` does, and its text is used.
+        if return_ty == ty {
+            return Some(value);
+        }
         self.is_primitive(return_ty).then(|| {
             body.push_expr(Expr {
                 kind: ExprKind::Method {
