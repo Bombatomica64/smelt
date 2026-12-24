@@ -72,6 +72,21 @@ fn two_instantiations_share_the_generic_declaration() -> TestResult {
     ensure_unions(&verified_program("recursive_alias_generic", &[])?, 2)
 }
 
+/// Behaviour, against Node: a write through one and through two arms of
+/// `T | { l: R<T>; r: R<T> }` lands in the object that was put there.
+///
+/// Type preservation: `R<number>` and `R<string>` are one generic enum, and the
+/// fields hold it.
+#[test]
+fn a_write_through_an_arm_reaches_the_object() -> TestResult {
+    let program = verified_program("recursive_alias_writes", &[])?;
+    ensure_unions(&program, 1)?;
+    ensure(
+        program.contains("\n    l: SmeltUnion") && !program.contains("\n    l: SmeltUnknown"),
+        format!("an arm's field is stored erased:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: `Extract`, `Exclude`, an indexed access, `Partial`,
 /// a literal passed without an annotation, and a round trip through `unknown`.
 #[test]

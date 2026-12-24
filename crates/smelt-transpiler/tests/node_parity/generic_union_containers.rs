@@ -26,13 +26,17 @@ fn generic_union_containers() -> TestResult {
 /// answers a union of containers of `T`, called off an instance, bound to it,
 /// or read into a local.
 ///
-/// Type preservation: the call converts the slot's erased result to the enum
-/// of the instance (it did not compile when the slot's type was read as stored).
+/// Type preservation: the function read off an instance answers the generic enum
+/// at the instance's argument, and its result is not converted (it did not
+/// compile when the slot's type was read as stored).
 #[test]
 fn a_function_slot_answers_the_union_of_its_instance() -> TestResult {
     let generated = verified_program("generic_slot_answers_a_union", &[])?;
+    let main = generated.split("\nfn main").nth(1).unwrap_or_default();
     ensure(
-        generated.contains("::from_smelt_unknown((smelt_bound_callee)("),
+        main.contains("let found: SmeltUnion")
+            && main.contains("let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> SmeltUnion")
+            && !main.contains("from_smelt_unknown((smelt_bound_callee)("),
         format!("the slot's result is not the instance's union:\n{generated}"),
     )
 }
@@ -68,16 +72,68 @@ fn absent_values_survive_at_any_depth() -> TestResult {
     )
 }
 
-/// Behaviour, against Node: a field of a generic record that holds a list or a
-/// tuple of `T | string` stays one object, whatever writes to it: the field, a
-/// name read from it, an index write or a push.
+/// Behaviour, against Node: what is read from a field `T | string` of a generic
+/// record is the object the record holds, whatever writes to it, also when the
+/// record was built by a function that has returned, is a constant of the module
+/// read in a function, or was never named. The same for a list of `T | string`.
 ///
-/// Type preservation: the list read from the field has the instance's enum.
+/// Type preservation: the fields hold the generic enum, and no read of one is
+/// converted from the carrier. What the program does convert is the argument of
+/// a function that `JSON.stringify` erased, and the value written back in the
+/// arm that a narrowing has excluded.
 #[test]
 fn a_union_field_of_a_generic_record_stays_one_object() -> TestResult {
     let generated = verified_program("generic_record_union_fields", &[])?;
+    let main = generated.split("\nfn main").nth(1).unwrap_or_default();
+    let reads_are_typed = main.split("from_smelt_unknown(").skip(1).all(|converted| {
+        converted.starts_with("(smelt_args.get(") || converted.starts_with("smelt_erased)")
+    });
     ensure(
-        generated.contains("smelt_narrow_linked_list("),
-        format!("the list is not narrowed through its link:\n{generated}"),
+        generated.contains("held: SmeltUnion") && !main.is_empty() && reads_are_typed,
+        format!("a field is read through the carrier:\n{generated}"),
     )
+}
+
+/// Behaviour, against Node: the field `T | string` at a generic record, a `Map`,
+/// a `Set`, a dictionary and a function is the value that was stored, also for a
+/// generic function that writes to it.
+///
+/// Type preservation: one generic enum stores the field at every instance.
+#[test]
+fn a_union_field_shares_every_kind_of_object() -> TestResult {
+    let generated = verified_program("generic_union_field_instances", &[])?;
+    let held = generated
+        .split("struct SlotInner<")
+        .nth(1)
+        .and_then(|record| record.split("held: ").nth(1))
+        .unwrap_or_default();
+    ensure(
+        held.starts_with("SmeltUnion"),
+        format!("the field is not the generic enum:\n{generated}"),
+    )
+}
+
+/// Behaviour, against Node: an element that is not there reads as `undefined`
+/// in a generic function and in a method of a generic class, for a list of
+/// `Dog | T`, `T | string` and `T[] | string`.
+///
+/// Type preservation: the union of a record's field keeps its enum in a generic
+/// function, where the arm of the erased parameter holds `undefined`.
+#[test]
+fn a_missing_element_of_a_union_reads_as_undefined() -> TestResult {
+    verified_program("generic_union_missing_elements", &[])?;
+    let generated = verified_program("generic_union_missing_field_elements", &[])?;
+    ensure(
+        generated.contains("(SmeltUnknown::Undefined))")
+            && generated.contains("many: SmeltList<SmeltUnion"),
+        format!("the field's enum does not say `undefined`:\n{generated}"),
+    )
+}
+
+/// Behaviour, against Node: a list, a `Map` and a `Set` that a generic function
+/// hands to an `unknown` parameter are the caller's, whoever writes to them, and
+/// so is the list in an optional `T[] | string` field.
+#[test]
+fn a_container_a_generic_body_erases_stays_one_object() -> TestResult {
+    verified_program("generic_body_shares_containers", &[]).map(drop)
 }
