@@ -176,3 +176,47 @@ fn bare_alias_does_not_capture_the_functions_parameter() -> TestResult {
         "the alias's `T` is not the function's",
     )
 }
+
+/// The first diagnostic of a function giving its parameter, of type `given`, to
+/// one declared to take `taken`, or `None` where that is accepted.
+fn refusal_of_argument(given: &str, taken: &str) -> Result<Option<String>, String> {
+    let source = format!(
+        "def show(x: {taken}) -> None:\n    print(x)\n\ndef run(v: {given}) -> None:\n    show(v)\n"
+    );
+    let mut ctx = HirCtx::new();
+    if lower_module(&source, &mut ctx).is_ok() {
+        return Ok(None);
+    }
+    let errors = lower_errors(&source, &mut HirCtx::new())?;
+    Ok(Some(first_error(&errors)?.message.clone()))
+}
+
+/// A union goes into a union arm by arm: an `int` or a `bool` where `float` is
+/// declared, any other arm where it is declared itself.
+#[test]
+fn a_union_argument_is_taken_arm_by_arm() -> TestResult {
+    for (given, taken) in [
+        ("int | str", "float | str"),
+        ("bool | str", "float | str"),
+        ("bool | str", "int | str"),
+        ("int | str | None", "float | str | None"),
+        ("int | str", "float | str | None"),
+    ] {
+        ensure_eq(
+            &refusal_of_argument(given, taken)?,
+            &None,
+            &format!("`{given}` given as `{taken}`"),
+        )?;
+    }
+    for (given, taken) in [
+        ("int | bytes", "float | str"),
+        ("int | list[int]", "float | str"),
+        ("float | str", "int | str"),
+    ] {
+        ensure(
+            refusal_of_argument(given, taken)?.is_some(),
+            format!("`{given}` given as `{taken}` is refused"),
+        )?;
+    }
+    Ok(())
+}
