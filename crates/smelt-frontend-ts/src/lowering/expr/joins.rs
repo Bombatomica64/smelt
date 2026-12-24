@@ -8,11 +8,12 @@
 //! types `a || b` over operands Smelt had to erase as what they really are, and
 //! a value of that type needs no conversion.
 
-use crate::lowering::{ModuleBuilder, Type};
-use oxc::ast::ast::LogicalExpression;
+use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::{Expression, ModuleBuilder, Type};
+use oxc::ast::ast::{LogicalExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
-use smelt_hir::TypeId;
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
+use smelt_hir::{Absence, Field, FunctionOwner, Item, Symbol, TypeId};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 impl ModuleBuilder<'_> {
@@ -116,7 +117,10 @@ impl ModuleBuilder<'_> {
         if base == present || !self.is_other_kind(present, base) {
             return None;
         }
-        if self.checker_admits_absence(logical.left.span()) {
+        // The checker reduces `Point ?? Named` to one of the two by their
+        // members, which does not make them one Rust type.
+        let two_records = self.declared_class_type(present) && self.declared_class_type(base);
+        if !two_records && self.checker_admits_absence(logical.left.span()) {
             if self.checker_type_of(logical.span, present).is_some() {
                 return None;
             }
@@ -138,9 +142,41 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The type of `left || right` where `left`, once truthy, is a `present`
+    /// and both are objects: `present` where it holds the fallback as it is,
+    /// else the union. `None` when one of them has no Rust type of its own.
+    pub(in crate::lowering) fn object_join(
+        &mut self,
+        present: TypeId,
+        fallback: TypeId,
+    ) -> Option<TypeId> {
+        let base = peel_optional(&self.ctx.krate.types, fallback).0;
+        if !self.is_record(present) || !self.is_record(base) {
+            return None;
+        }
+        Some(if self.is_other_kind(present, base) {
+            self.either_type(present, fallback)
+        } else {
+            self.admitting_absences_of(present, fallback)
+        })
+    }
+
+    /// Whether every value of `ty` is an object of a declared type, or a
+    /// record literal typed by its own properties.
+    fn is_record(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_record(*arm)),
+            Some(Type::Dict(..)) => !self.type_contains_unknown(ty),
+            _ => self.declared_class_type(ty),
+        }
+    }
+
     /// Whether a value of type `other`, not an absent one, can be something
     /// that `ty` does not hold.
     fn is_other_kind(&mut self, ty: TypeId, other: TypeId) -> bool {
+        if self.is_record(ty) && self.is_record(other) {
+            return !self.holds_record(ty, other);
+        }
         if self.type_contains_unknown(other)
             || self.erased_or_union_surface(other) && !self.is_structural_object_surface(ty)
         {
@@ -154,6 +190,165 @@ impl ModuleBuilder<'_> {
             || !self.nullish_fallback_types_are_structurally_compatible(ty, other)
                 && !self.type_assignable_to(other, ty)
                 && !self.numeric_type_compatible(ty, other)
+    }
+
+    /// Whether every object of type `value` is a `slot` as it is, two types
+    /// [`Self::is_record`] accepts: nothing is converted, added or dropped.
+    ///
+    /// An interface holds what has each of its members at the member's own
+    /// type; one it declares optional may be missing. A class holds its own
+    /// instances and those of the classes that extend it.
+    fn holds_record(&self, slot: TypeId, value: TypeId) -> bool {
+        if slot == value {
+            return true;
+        }
+        let types = &self.ctx.krate.types;
+        match (types.get(slot), types.get(value)) {
+            (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.holds_record(slot, *arm)),
+            (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.holds_record(*arm, value)),
+            (
+                Some(Type::Class { name, args }),
+                Some(Type::Class {
+                    name: held,
+                    args: held_args,
+                }),
+            ) => {
+                if name == held {
+                    return args == held_args;
+                }
+                if self.record_ancestors(*held).contains(name) {
+                    return true;
+                }
+                let wanted = self.record_members(*name);
+                if self.class_by_symbol(*name).is_some() || wanted.is_empty() {
+                    return false;
+                }
+                let own = self.record_members(*held);
+                args == held_args
+                    && wanted.iter().all(|member| {
+                        own.iter()
+                            .find(|candidate| candidate.name == member.name)
+                            .map_or(member.optional, |found| self.holds_member(member, found))
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the member `wanted` of a record holds what `found` stores.
+    fn holds_member(&self, wanted: &RecordMember, found: &RecordMember) -> bool {
+        let (Some(slot), Some(value)) = (wanted.ty, found.ty) else {
+            // A method takes a method, or a field holding a function.
+            return true;
+        };
+        let types = &self.ctx.krate.types;
+        slot == value
+            || types.get(slot) == Some(&Type::Unknown)
+            || matches!(types.get(slot), Some(Type::Optional(item, _)) if *item == value)
+            || matches!(types.get(slot), Some(Type::Union(arms)) if arms.contains(&value))
+    }
+
+    /// The declared type named `name` and every one it extends or implements.
+    fn record_ancestors(&self, name: Symbol) -> Vec<Symbol> {
+        let mut found = vec![name];
+        let mut next = 0;
+        while let Some(current) = found.get(next).copied() {
+            next += 1;
+            let mut parents = Vec::new();
+            if let Some(class) = self.class_by_symbol(current) {
+                parents.extend(class.base);
+                parents.extend(class.implements.iter().map(|parent| parent.parent));
+            }
+            if let Some(interface) = self.find_interface(current) {
+                parents.extend(interface.extends.iter().map(|parent| parent.parent));
+            }
+            parents.retain(|parent| !found.contains(parent));
+            found.extend(parents);
+        }
+        found
+    }
+
+    /// The members of the declared type named `name`, inherited ones included,
+    /// an own one before the one it overrides.
+    fn record_members(&self, name: Symbol) -> Vec<RecordMember> {
+        let mut members = Vec::new();
+        let field = |field: &Field| RecordMember {
+            name: field.name,
+            ty: Some(field.ty),
+            optional: field.optional
+                || matches!(
+                    self.ctx.krate.types.get(field.ty),
+                    Some(Type::Optional(_, Absence::Undefined))
+                ),
+        };
+        let method = |name| RecordMember {
+            name,
+            ty: None,
+            optional: false,
+        };
+        for record in self.record_ancestors(name) {
+            if let Some(class) = self.class_by_symbol(record) {
+                members.extend(class.fields.iter().map(field));
+                members.extend(class.descriptors.iter().map(|accessor| RecordMember {
+                    name: accessor.name,
+                    ty: Some(accessor.read_ty),
+                    optional: false,
+                }));
+                members.extend(class.abstract_methods.iter().map(|sig| method(sig.name)));
+                members.extend(class.methods.iter().filter_map(|id| {
+                    match self.ctx.krate.items.get(id.0 as usize) {
+                        Some(Item::Function(function)) => match function.owner {
+                            FunctionOwner::ClassMethod { method: name, .. } => Some(method(name)),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }));
+            }
+            if let Some(interface) = self.find_interface(record) {
+                members.extend(interface.methods.iter().map(|sig| method(sig.name)));
+                members.extend(interface.fields.iter().map(field));
+            }
+        }
+        members
+    }
+
+    /// The type an operand is asked for beside one of type `other`: `other`,
+    /// except for an object literal with a property no `other` declares
+    /// (`point ?? { x: 1, label: "a" }`), which would lose it.
+    pub(in crate::lowering) fn operand_hint(
+        &self,
+        operand: &Expression<'_>,
+        other: TypeId,
+    ) -> Option<TypeId> {
+        let Expression::ObjectExpression(object) = peel(operand, Wrappers::Parens) else {
+            return Some(other);
+        };
+        let types = &self.ctx.krate.types;
+        let arms = match types.get(peel_optional(types, other).0) {
+            Some(Type::Union(arms)) => arms.clone(),
+            _ => vec![peel_optional(types, other).0],
+        };
+        let declares_all = |arm: &TypeId| {
+            let Some(Type::Class { name, .. }) = types.get(*arm) else {
+                return true;
+            };
+            if !self.declared_class_type(*arm) || self.interfaces.index_value(*name).is_some() {
+                return true;
+            }
+            let members = self.record_members(*name);
+            object.properties.iter().all(|property| {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    return true;
+                };
+                property.key.static_name().is_none_or(|key| {
+                    members
+                        .iter()
+                        .any(|member| self.ctx.krate.symbols.get(member.name) == Some(&*key))
+                })
+            })
+        };
+        arms.iter().any(declares_all).then_some(other)
     }
 
     /// The type holding every value of `left` and of `right`: their union, or
@@ -190,6 +385,16 @@ impl ModuleBuilder<'_> {
                 && !self.declared_class_type(ty)
                 && !self.concrete_stdlib_class_type(ty)
     }
+}
+
+/// A member of a declared type.
+struct RecordMember {
+    /// Its name.
+    name: Symbol,
+    /// The type of a field or an accessor; `None` for a method.
+    ty: Option<TypeId>,
+    /// Whether an object of the type may lack it.
+    optional: bool,
 }
 
 /// Whether checker type `id` names `null` or `undefined`.

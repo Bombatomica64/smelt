@@ -140,7 +140,7 @@ impl ModuleBuilder<'_> {
             // a match.
             Some(self.match_array_view_type())
         } else {
-            Some(then_ty)
+            self.operand_hint(&conditional.alternate, then_ty)
         };
         let else_narrowing = self.inverse_guard_narrowing(&conditional.test, body);
         let else_expr = self.with_narrowing(else_narrowing, |this| {

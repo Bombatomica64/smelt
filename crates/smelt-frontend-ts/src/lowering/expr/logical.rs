@@ -515,7 +515,8 @@ impl ModuleBuilder<'_> {
             MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
             MatchArrayFallback::NotArray(fallback) => fallback,
             MatchArrayFallback::NotMatch => {
-                self.expression_with_hint(&logical.right, body, Some(ty))?
+                let hint = self.operand_hint(&logical.right, ty);
+                self.expression_with_hint(&logical.right, body, hint)?
             }
         };
         let fallback_ty = Self::expr_ty(body, fallback);
@@ -573,6 +574,8 @@ impl ModuleBuilder<'_> {
             // An operand already holds `unknown`; a concrete other operand is
             // erased here, and recorded as such.
             self.erased_join(&[ty, fallback_ty])
+        } else if let Some(joined) = self.object_join(ty, fallback_ty) {
+            joined
         } else if self.is_structural_object_surface(ty) {
             // Object values are always truthy in JavaScript; keep the selected
             // runtime value when their fallback widens the expression surface.
@@ -704,11 +707,16 @@ impl ModuleBuilder<'_> {
         if !self.is_structural_object_surface(value_ty) {
             return Ok(None);
         }
-        let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
+        let hint = self.operand_hint(&logical.right, value_ty);
+        let fallback = self.expression_with_hint(&logical.right, body, hint)?;
         let fallback_ty = Self::expr_ty(body, fallback);
         if !self.is_structural_object_surface(fallback_ty) {
             return Ok(None);
         }
+        let ty = match self.object_join(value_ty, fallback_ty) {
+            Some(joined) => joined,
+            None => self.erase_with(ErasureReason::DynamicOperator, "|| over objects"),
+        };
         let cond = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
@@ -723,7 +731,7 @@ impl ModuleBuilder<'_> {
                 then_expr: value,
                 else_expr: fallback,
             },
-            ty: self.erase_with(ErasureReason::DynamicOperator, "|| over objects"),
+            ty,
             span: self.span(logical.span.start, logical.span.end),
         })))
     }
@@ -1198,7 +1206,7 @@ impl ModuleBuilder<'_> {
             {
                 type_hint
             }
-            _ => Some(ty),
+            right => self.operand_hint(right, ty),
         };
         let mut fallback =
             match self.match_or_array_fallback_expression(logical, body, optional, ty)? {

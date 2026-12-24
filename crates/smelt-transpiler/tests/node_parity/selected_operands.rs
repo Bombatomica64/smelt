@@ -12,3 +12,12 @@ use crate::verified_program;
 fn selected_operands() -> TestResult {
     verified_program("selected_operands", &[]).map(drop)
 }
+
+/// Behaviour, against Node: `??`, `||`, `&&` and `?:` over two declared types,
+/// or one and an object literal, answer the operand's own object. It keeps its
+/// members (none added, dropped or converted), it is `===` to the operand, and
+/// a write through the result reaches it.
+#[test]
+fn selected_records() -> TestResult {
+    verified_program("selected_records", &[]).map(drop)
+}
