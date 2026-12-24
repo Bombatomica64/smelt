@@ -44,17 +44,14 @@ find(o, undefined, k);
 
 function hello(): void {}
 function bye(): void {}
-const asNamed: Named = hello;
-let maybeFn: (() => void) | undefined = undefined;
-let maybeNull: (() => void) | null = null;
-let maybeNamed: Named | undefined = undefined;
-function fns(): void {
-  console.log(asNamed === maybeFn, maybeFn === asNamed, maybeNamed === maybeFn, maybeNamed !== maybeFn, maybeNamed === hello, asNamed === maybeNull, asNamed == maybeNull, maybeNamed == maybeNull, Object.is(maybeNamed, maybeFn));
+function fns(n: Named, f: (() => void) | undefined, g: (() => void) | null, m: Named | undefined): void {
+  console.log(n === f, f === n, m === f, m !== f, m === hello, n === g, n == g, m == g, m === g, Object.is(m, f), n !== m);
+  console.log([n].includes(hello), [m].includes(hello), [m, n].indexOf(f as () => void));
 }
-fns();
-maybeFn = hello; maybeNull = hello; fns();
-maybeNamed = hello; fns();
-maybeFn = bye; maybeNull = bye; fns();
+fns(hello, undefined, null, undefined);
+fns(hello, hello, hello, undefined);
+fns(hello, hello, hello, hello);
+fns(hello, bye, bye, hello);
 
 // Records and classes that never turn into each other compare by identity too.
 interface Point { x: number }

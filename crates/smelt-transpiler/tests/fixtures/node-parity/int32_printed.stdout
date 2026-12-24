@@ -1,6 +1,6 @@
 P { x: 3, y: undefined, z: null, t: 'a' }
 P { x: 3, y: 4, z: -1, t: 'a' }
-{ row: 5, tag: 'q' } [ { row: 5, tag: 'q' } ] [ [ { row: 5, tag: 'q' } ] ] { r: { row: 5, tag: 'q' } }
+{ row: 5, tag: 'q' } [ { row: 5, tag: 'q' } ] { r: { row: 5, tag: 'q' } }
 [
       1, 22, 333,
       4,  5,   6,
@@ -76,7 +76,9 @@ false true 1 b b true y
   pair: [ 7, 'z' ],
   u: 9,
   at: Map(2) { 'a' => 1, 'b' => 30 }
-} { x: 3, y: 4, z: -1, t: 'a' } { row: 12, tag: 'q' } [
+}
+{ x: 3, y: 4, z: -1, t: 'a' }
+{ row: 12, tag: 'q' } [
   10000,   9,  8,
       7,   6,  5,
       4, 333, 22,

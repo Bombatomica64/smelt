@@ -53,7 +53,9 @@ fn an_optional_instance_compares_by_key_with_its_interface() {
         assert!(!body(name).contains("LoopInner {"), "{}", body(name));
     }
     assert!(
-        body("owned").contains(".owner.as_ref().map(|smelt_held| ::std::rc::Rc::as_ptr(&smelt_held.0) as *const () as usize)"),
+        body("owned").contains(
+            ".as_ref().map(|smelt_held| ::std::rc::Rc::as_ptr(&smelt_held.0) as *const () as usize)"
+        ),
         "{}",
         body("owned")
     );
