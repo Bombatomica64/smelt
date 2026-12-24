@@ -20,3 +20,4 @@ jobs:
       - uses: ./.github/actions/setup-test-tools
       # round 1
       - run: cargo test -p smelt-transpiler --test node_parity_tests -- instance_view nested_record undeclared_optional class_instance_views
+# round 2

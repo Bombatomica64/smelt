@@ -34,13 +34,4 @@ const tag: Bare = new Tag(5);
 const tv: TagView = new Tag(6);
 console.log(tag.id, tv.note?.(), tv.note!());
 
-// The static side.
-class Config { static version = 1; }
-interface Versioned { version: number }
-interface Tagged { version: number; tag?: string }
-const c: Versioned = Config;
-const c2: Tagged = c;
-c2.version = 2;
-console.log(c.version, Config.version, c2.tag);
 export {};
-// again
