@@ -33,7 +33,8 @@ console.log(found.includes(pick(1)!), [link.next].includes(other), found[1] === 
 // A member of a set and a key of a map.
 const members = new Set<Ring>([link, link.next, other]);
 console.log(members.size, members.has(link), members.has(new Link(3)));
-const names = new Map<Ring, string>([[link, "link"]]);
+const names = new Map<Ring, string>();
+names.set(link, "link");
 console.log(names.get(link.next), names.get(other), names.has(seen));
 
 // An optional property, an inherited getter, a getter that answers the class.
