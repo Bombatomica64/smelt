@@ -94,6 +94,12 @@ pub struct Crate {
     /// `isConstructor`).
     #[serde(default)]
     pub constructible_functions: Vec<ItemId>,
+    /// Function items that only their own module can call: it exports them under
+    /// no name. Every direct call of one is in the program, so its signature may
+    /// follow from those calls. A function a frontend does not list may be called
+    /// from outside.
+    #[serde(default)]
+    pub private_functions: Vec<ItemId>,
     /// The JavaScript `Function.prototype.name` of function items whose item
     /// symbol is not that name (a module-private `const f = () => ..` lifted to
     /// a crate-unique `f__module_<id>` item reports `"f"`).

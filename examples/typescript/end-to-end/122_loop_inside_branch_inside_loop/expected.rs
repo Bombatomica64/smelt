@@ -813,7 +813,7 @@ fn main() {
     let mut _smelt_tmp_27: f64;
     let mut _smelt_tmp_29: JsString;
     let mut _smelt_tmp_31: bool;
-    let mut _smelt_tmp_32: f64;
+    let mut _smelt_tmp_32: usize;
     let mut _smelt_tmp_33: bool;
     let mut _smelt_tmp_34: usize;
     let mut _smelt_tmp_35: bool;
@@ -833,7 +833,6 @@ fn main() {
     let mut _smelt_tmp_60: JsString;
     let mut _smelt_tmp_62: f64;
     let mut _smelt_tmp_63: f64;
-    let mut _smelt_tmp_64: f64;
     let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let mut i: usize = 0;
     let len: usize = 3;
@@ -865,17 +864,16 @@ fn main() {
     loop {
     _smelt_tmp_31 = k < 3;
     if !(_smelt_tmp_31) { break; }
-    _smelt_tmp_63 = k as f64;
-    _smelt_tmp_32 = _smelt_tmp_63 % 2.0;
-    _smelt_tmp_33 = _smelt_tmp_32 == 0.0;
+    _smelt_tmp_32 = k % 2;
+    _smelt_tmp_33 = _smelt_tmp_32 == 0;
     if _smelt_tmp_33 {
     j = 0;
     loop {
     _smelt_tmp_34 = k + 1;
     _smelt_tmp_35 = j < _smelt_tmp_34;
     if !(_smelt_tmp_35) { break; }
-    _smelt_tmp_64 = j as f64;
-    total = total + _smelt_tmp_64;
+    _smelt_tmp_63 = j as f64;
+    total = total + _smelt_tmp_63;
     j = j + 1;
     }
     } else {

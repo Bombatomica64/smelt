@@ -28,6 +28,7 @@ mod generic_value_text;
 mod in_bounds_reads;
 mod instance_printing;
 mod int32_slots;
+mod integers;
 mod json_records;
 mod keyof_records;
 mod list_identity;

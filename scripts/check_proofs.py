@@ -41,7 +41,7 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "int32")
+CASE_FILES = ("zones", "intervals", "calls", "int32", "integers")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 CALL_ANSWERS = ("writes", "keeps")
@@ -49,6 +49,10 @@ INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
 INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and", "larger", "smaller")
 INT32_SHIFTS = ("shr", "ushr")
+# The operations of integers.json, by what follows `left`.
+INTEGER_PAIRS = ("quotient", "imul")
+INTEGER_BITS = ("or", "xor")
+INTEGER_SHIFTS = ("shifted_left", "shifted_right")
 CONNECTIVES = {"&&": ("conjunction", 2), "||": ("disjunction", 2), "!": ("negation", 1), "?": ("choice", 3)}
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
@@ -319,6 +323,34 @@ def render_int32(case):
     return f"{call} ≡ {result}"
 
 
+def render_integers(case):
+    """The AnTT type of one case of integers.json."""
+    operation = case["op"]
+    left = f"({int32_range(case['left'])})"
+    result = int32_range(case["result"]) if case["result"] is not None else None
+    if operation in INTEGER_PAIRS:
+        only_keys(case, ("name", "op", "left", "right", "result"))
+        call = f"Integers.{operation} {left} ({int32_range(case['right'])})"
+    elif operation in INTEGER_BITS:
+        only_keys(case, ("name", "op", "left", "right", "bits", "result"))
+        # One rule for both. The model takes the number of bits that the Rust has to find.
+        if type(case["bits"]) is not int or case["bits"] < 0:
+            raise CaseError(f"{case['bits']!r} is not a number of bits")
+        call = f"Integers.either_bits {case['bits']} {left} ({int32_range(case['right'])})"
+    elif operation in INTEGER_SHIFTS:
+        only_keys(case, ("name", "op", "left", "shift", "result"))
+        # `<<` by an unknown count has no rule of its own: it gives an int32.
+        shift = f"({integer(case['shift'])})" if operation == "shifted_left" else optional(case["shift"], integer)
+        call = f"Integers.{operation} {shift} {left}"
+    else:
+        raise CaseError(f"unknown operation `{operation}`")
+    if operation == "quotient":
+        result = f"some ({result})" if result else "none"
+    elif result is None:
+        raise CaseError(f"`{operation}` always has a range")
+    return f"{call} ≡ {result}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -331,6 +363,7 @@ use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
+use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
@@ -341,16 +374,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Differ.runs Int32.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Differ.runs Int32.runs Integers.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, int32s):
+def render(zones, intervals, calls, int32s, integers):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
-             ("int32", int32s, render_int32))
+             ("int32", int32s, render_int32), ("integers", integers, render_integers))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

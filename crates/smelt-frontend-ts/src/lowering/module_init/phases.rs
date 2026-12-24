@@ -291,7 +291,8 @@ impl ModuleBuilder<'_> {
         (SignaturesDeclared { _sealed: () }, facts)
     }
 
-    /// Closing step: publish the module's exported bindings.
+    /// Closing step: publish the module's exported bindings, and list the functions
+    /// that only the module can call.
     ///
     /// Takes the [`SignaturesDeclared`] token by value, the last use of the
     /// typestate: a binding is read off the module scope once everything the
@@ -299,9 +300,11 @@ impl ModuleBuilder<'_> {
     /// and the statement lowering that follows it.
     pub(in crate::lowering) fn record_module_exports(
         &mut self,
+        program: &Program<'_>,
         module: &Module,
         _lowered: SignaturesDeclared,
     ) {
         self.publish_module_bindings(&module.items);
+        self.record_private_functions(program, &module.items);
     }
 }

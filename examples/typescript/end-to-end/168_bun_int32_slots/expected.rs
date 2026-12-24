@@ -1183,7 +1183,7 @@ fn main() {
     let _smelt_tmp_58: f64;
     let _smelt_tmp_60: f64;
     let _smelt_tmp_63: f64;
-    let _smelt_tmp_64: f64;
+    let _smelt_tmp_64: i64;
     let _smelt_tmp_66: f64;
     let _smelt_tmp_3: Cursor = Cursor::new();
     c = _smelt_tmp_3;
@@ -1247,9 +1247,9 @@ fn main() {
     let _smelt_tmp_59: i32 = count(JsString::new(), JsString::from("a"));
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_58), smelt_console_number(_smelt_tmp_60)); };
-    let _smelt_tmp_62: i32 = wrap_around(7.0);
+    let _smelt_tmp_62: i32 = wrap_around(7);
     _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    _smelt_tmp_64 = -2147483648.0;
+    _smelt_tmp_64 = -2147483648;
     let _smelt_tmp_65: i32 = wrap_around(_smelt_tmp_64);
     _smelt_tmp_66 = _smelt_tmp_65 as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_66)); };
@@ -1329,9 +1329,10 @@ pub(crate) fn bits(n: f64) -> i32 {
     let _smelt_tmp_23: f64 = zeros as f64;
     let _smelt_tmp_24: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (_smelt_tmp_22 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (_smelt_tmp_23 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as f64 });
     let _smelt_tmp_25: f64 = flipped as f64;
-    let _smelt_tmp_26: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (_smelt_tmp_24 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (_smelt_tmp_25 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as f64 });
-    let _smelt_tmp_27: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (_smelt_tmp_26 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
-    let _smelt_tmp_28: i32 = _smelt_tmp_27 as i32;
+    let _smelt_tmp_26: i64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (_smelt_tmp_24 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (_smelt_tmp_25 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as i64 });
+    let _smelt_tmp_27: i64 = _smelt_tmp_26;
+    let _smelt_tmp_29: f64 = _smelt_tmp_27 as f64;
+    let _smelt_tmp_28: i32 = _smelt_tmp_29 as i32;
     return _smelt_tmp_28;
 }
 
@@ -1374,8 +1375,9 @@ pub(crate) fn count(text: JsString, needle: JsString) -> i32 {
     return _smelt_tmp_19;
 }
 
-pub(crate) fn wrap_around(n: f64) -> i32 {
-    let _smelt_tmp_1: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (n as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
-    let _smelt_tmp_2: i32 = _smelt_tmp_1 as i32;
+pub(crate) fn wrap_around(n: i64) -> i32 {
+    let _smelt_tmp_1: i64 = n;
+    let _smelt_tmp_3: f64 = _smelt_tmp_1 as f64;
+    let _smelt_tmp_2: i32 = _smelt_tmp_3 as i32;
     return _smelt_tmp_2;
 }

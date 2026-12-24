@@ -612,7 +612,7 @@ impl ModuleBuilder<'_> {
         }
         module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
-        self.record_module_exports(&module, signatures);
+        self.record_module_exports(program, &module, signatures);
 
         self.fn_ctx = outer_fn_ctx;
         // The body needs the async runtime when it awaits, or when it starts

@@ -5782,14 +5782,14 @@ fn main() {
     let _smelt_tmp_50: Vec<SmeltUnion40>;
     let _smelt_tmp_51: f64;
     let _smelt_tmp_7: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
-    let _smelt_tmp_8: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_7, 2.0));
+    let _smelt_tmp_8: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_7, 2));
     numbers = _smelt_tmp_8;
     _smelt_tmp_9 = numbers.len() as f64;
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.get(2).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
     _smelt_tmp_11 = _smelt_tmp_10.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_14: Vec<SmeltList<JsString>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_13, 2.0));
+    let _smelt_tmp_14: Vec<SmeltList<JsString>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_13, 2));
     words = _smelt_tmp_14;
     _smelt_tmp_15 = JsString::join(words.get(0).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
     _smelt_tmp_16 = JsString::join(words.get(1).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
@@ -5876,20 +5876,24 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(arr: SmeltList<T>, size: f64) -> SmeltList<SmeltList<T>> {
-    let mut _smelt_tmp_5: f64;
+pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(arr: SmeltList<T>, size: usize) -> SmeltList<SmeltList<T>> {
+    let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: f64;
+    let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: SmeltList<T>;
     let mut _smelt_tmp_9: f64;
+    let mut _smelt_tmp_11: f64;
+    let mut _smelt_tmp_12: f64;
     let mut out: Vec<SmeltList<T>> = Vec::new();
-    let mut i: f64 = 0.0;
+    let mut i: usize = 0;
     loop {
-    _smelt_tmp_5 = arr.len() as f64;
+    _smelt_tmp_5 = arr.len();
     _smelt_tmp_6 = i < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     _smelt_tmp_7 = i + size;
-    _smelt_tmp_8 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = arr.len() as i64; let smelt_index = i as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = { let smelt_len = arr.len() as i64; let smelt_index = _smelt_tmp_7 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = arr.len() as i64; let smelt_index = i as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); arr.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
+    _smelt_tmp_11 = i as f64;
+    _smelt_tmp_12 = _smelt_tmp_7 as f64;
+    _smelt_tmp_8 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = arr.len() as i64; let smelt_index = _smelt_tmp_11 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = { let smelt_len = arr.len() as i64; let smelt_index = _smelt_tmp_12 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = arr.len() as i64; let smelt_index = _smelt_tmp_11 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); arr.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
     _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.push(smelt_push_item); out.len() as f64 };
     i = i + size;
     }

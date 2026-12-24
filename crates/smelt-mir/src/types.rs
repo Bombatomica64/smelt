@@ -18,7 +18,7 @@ use smelt_hir::{BodyId, Language, Span, Symbol, TypeId, Visibility};
 /// only by [`Mir::push_function`] and the lowering's reserved function slots,
 /// both of which make `mir.functions[id.0].id == id` true by construction.
 /// [`FuncId::SYNTHETIC`] names a body that is not in the table at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct FuncId(pub u32);
 
@@ -143,6 +143,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::constructible_functions`].
     #[serde(default)]
     pub constructible_function_items: std::collections::BTreeSet<usize>,
+    /// Functions no other module can name, from
+    /// [`smelt_hir::Crate::private_functions`].
+    #[serde(default)]
+    pub private_functions: std::collections::BTreeSet<FuncId>,
     /// How each test module's tests run, carried from
     /// [`smelt_hir::Crate::test_plans`]: its bodies are the
     /// [`HirOrigin::Body`] of the functions it names.
@@ -212,6 +216,7 @@ impl Mir {
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            private_functions: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),

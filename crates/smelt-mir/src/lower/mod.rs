@@ -359,6 +359,11 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
 
     let mut slots = function_slots::FunctionSlots::default();
     let item_functions = assign_function_ids(krate, &mut slots)?;
+    mir.private_functions = krate
+        .private_functions
+        .iter()
+        .filter_map(|item| item_functions.get(item).copied())
+        .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
