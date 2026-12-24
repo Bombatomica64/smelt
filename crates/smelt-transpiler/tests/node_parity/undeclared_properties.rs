@@ -1,0 +1,63 @@
+//! An object seen at a type with an optional property that its own does not declare.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Rule: `{ a: number }` handed to a slot of `{ a: number; b?: string }` is the
+/// same object, and a `b` written there is the object's.
+///
+/// Behaviour, against Node: writes on both sides, a missing, an `undefined` and a
+/// deleted `b`, `in`, keys, JSON and printing of the object, a list written there
+/// and grown later, a class instance, an optional, a union arm and a second, wider
+/// view. Type preservation: neither record gets a field, nor an erased one.
+#[test]
+fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
+    let program = verified_program("record_view_absent_property", &[])?;
+    for (record, fields) in [
+        ("Bare", "a: f64"),
+        ("Six", "n: f64"),
+        ("Sized", "size: f64"),
+    ] {
+        ensure(
+            program.contains(&format!("struct {record}Inner {{\n    {fields},\n}}")),
+            format!("`{record}` stores what it declares"),
+        )?;
+    }
+    for record in ["Item", "Options", "Named"] {
+        ensure(
+            program.contains(&format!(
+                "struct {record}(::std::rc::Rc<dyn {record}SmeltView>)"
+            )),
+            format!("`{record}` holds the caller's object"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Such an object may hold the property at another type, which the type in between
+/// hides: it was built so, or came through `any`, a cast, `JSON.parse`, a spread, a
+/// generic function or a list. A test of the property answers what it does in Node,
+/// and never throws.
+#[test]
+fn a_property_held_at_another_type_is_not_read_as_declared() -> TestResult {
+    let program = verified_program("record_view_property_held_otherwise", &[])?;
+    ensure(
+        program.contains("struct Opt {\n    a: f64,\n    b: Option<JsString>,"),
+        "`Opt` is a record of its own",
+    )
+}
+
+/// So is one that untyped code or a second view gives the property at another type.
+#[test]
+fn a_property_given_at_another_type_is_not_read_as_declared() -> TestResult {
+    let program = verified_program("record_view_property_added_elsewhere", &[])?;
+    for (record, ty) in [("Text", "JsString"), ("Count", "f64")] {
+        ensure(
+            program.contains(&format!(
+                "struct {record} {{\n    a: f64,\n    b: Option<{ty}>,"
+            )),
+            format!("`{record}` is a record of its own"),
+        )?;
+    }
+    Ok(())
+}

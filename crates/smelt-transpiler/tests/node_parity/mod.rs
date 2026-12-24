@@ -44,6 +44,7 @@ mod repeated_container_arguments;
 mod selected_callbacks;
 mod stated_type_arguments;
 mod subclass_slots;
+mod undeclared_properties;
 mod union_arms;
 mod union_type_arguments;
 mod union_writes;
