@@ -12,6 +12,7 @@ use crate::lowering::{ModuleBuilder, Type};
 use oxc::span::Span;
 use smelt_hir::TypeId;
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 impl ModuleBuilder<'_> {
     /// Whether every present value of `ty` is a string.
@@ -38,9 +39,13 @@ impl ModuleBuilder<'_> {
         span: Span,
         present: TypeId,
     ) -> Option<TypeId> {
-        let id = self
-            .ts_facts?
-            .type_id_at(&self.path, span.start, span.end)?;
+        let facts = self.ts_facts?;
+        let id = facts.type_id_at(&self.path, span.start, span.end)?;
+        // Spelling a type declares the records in it, so one that cannot be a
+        // string is not spelled just to be compared with `string`.
+        if self.ctx.krate.types.get(present) == Some(&Type::String) && !may_be_string(facts, id) {
+            return None;
+        }
         let ty = self.checker_type_spelled(id)?;
         (peel_optional(&self.ctx.krate.types, ty).0 == present).then_some(ty)
     }
@@ -114,4 +119,31 @@ impl ModuleBuilder<'_> {
                 && !self.declared_class_type(ty)
                 && !self.concrete_stdlib_class_type(ty)
     }
+}
+
+/// Whether checker type `id` can come out as `string`, absences aside, when
+/// spelled in Smelt's terms: `false` for any type with another kind of value.
+fn may_be_string(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    let Some(ty) = facts.types.get(id) else {
+        return false;
+    };
+    if let TsTypeKind::Union { members, .. } = &ty.kind {
+        return members.iter().all(|member| may_be_string(facts, *member));
+    }
+    // A branded string: `string & { __brand: "id" }`.
+    if let TsTypeKind::Intersection(members) = &ty.kind {
+        return members.iter().any(|member| may_be_string(facts, *member));
+    }
+    if let TsTypeKind::EnumMember { value, .. } = &ty.kind {
+        return may_be_string(facts, *value);
+    }
+    matches!(
+        ty.kind,
+        TsTypeKind::String
+            | TsTypeKind::StringLiteral(_)
+            | TsTypeKind::Undefined
+            | TsTypeKind::Null
+            | TsTypeKind::Void
+            | TsTypeKind::Deferred(_)
+    )
 }
