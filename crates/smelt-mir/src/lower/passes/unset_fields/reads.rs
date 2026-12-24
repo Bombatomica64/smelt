@@ -635,7 +635,8 @@ impl BodyReads<'_> {
         }
         let mut written: HashMap<LocalId, usize> = HashMap::new();
         for local in body.statements().filter_map(Statement::defs) {
-            *written.entry(local).or_default() += 1;
+            let count = written.entry(local).or_default();
+            *count = count.saturating_add(1);
         }
         for (local, message) in uses.first {
             if uses.open.contains(&local) || written.get(&local) != Some(&1) {
