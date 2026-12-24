@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::specialization::StaticWriteTarget;
+use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::ast::ast::{AssignmentTarget, Expression, SimpleAssignmentTarget};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{AssignmentOperator, UpdateOperator};
@@ -800,109 +801,85 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower a plain array destructuring assignment statement.
-    ///
-    /// JavaScript evaluates the right-hand side before writing any targets, so
-    /// Smelt stores that value in a compiler local and then emits one ordinary
-    /// assignment per destructured element. This keeps swaps like
-    /// `[data[i], data[j]] = [data[j], data[i]]` from observing their own writes.
-    pub(in crate::lowering) fn array_destructuring_assignment_statement(
+    /// Lower a destructuring assignment statement (`[a, b] = [b, a]`,
+    /// `({ x, ...rest } = point)`): one store per place, in source order.
+    pub(in crate::lowering) fn destructuring_assignment_statement(
         &mut self,
         assign: &oxc::ast::ast::AssignmentExpression<'_>,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<bool, SmeltError> {
-        if assign.operator != AssignmentOperator::Assign {
-            return Ok(false);
-        }
-        let AssignmentTarget::ArrayAssignmentTarget(array) = &assign.left else {
+        let Some(pattern) = DestructuringPattern::assigned(&assign.left) else {
             return Ok(false);
         };
         let value = self.expression(&assign.right, body)?;
-        let value = self.erased_destructuring_source(
-            value,
-            array.rest.is_none().then_some(array.elements.len()),
-            body,
-            block,
-            self.span(assign.right.span().start, assign.right.span().end),
-        );
-        let value_ty = Self::expr_ty(body, value);
-        let value_local = body.push_local(LocalDecl {
-            name: Some(
-                self.ctx
-                    .krate
-                    .symbols
-                    .intern_synthesized(&smelt_hir::SynthesizedName::new("__smelt_destructure")),
-            ),
-            ty: value_ty,
-            mutable: false,
-            span: self.span(assign.right.span().start, assign.right.span().end),
-        });
-        let value_pat = body.push_pattern(Pattern::Binding(value_local));
-        body.push_stmt_to_block(
-            block,
-            Stmt::Let {
-                pat: value_pat,
-                ty: value_ty,
-                value: Some(value),
-            },
-        );
-
-        for (index, target) in array.elements.iter().enumerate() {
-            let Some(target) = target else {
-                continue;
-            };
-            let target = self.assignment_maybe_default_target_expr(target, body)?;
-            let receiver = body.push_expr(Expr {
-                kind: ExprKind::Local(value_local),
-                ty: value_ty,
-                span: self.span(assign.right.span().start, assign.right.span().end),
-            });
-            let index_ty = self.ctx.krate.types.intern(Type::Float);
-            let index_value = u32::try_from(index).map_or(f64::INFINITY, f64::from);
-            let index_expr = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Float(index_value)),
-                ty: index_ty,
-                span: self.span(assign.left.span().start, assign.left.span().end),
-            });
-            let (kind, ty) = match self.ctx.krate.types.get(value_ty) {
-                Some(Type::Tuple(items)) => {
-                    let Some(ty) = items.get(index).copied() else {
-                        return Err(SmeltError::unsupported(
-                            self.span(assign.left.span().start, assign.left.span().end),
-                            "array assignment index is outside tuple type",
-                        ));
-                    };
-                    (
-                        ExprKind::TupleIndex {
-                            tuple: receiver,
-                            index,
-                        },
-                        ty,
-                    )
-                }
-                _ => (
-                    ExprKind::Index {
-                        receiver,
-                        index: index_expr,
-                    },
-                    self.index_type(value_ty)?,
-                ),
-            };
-            let element_value = body.push_expr(Expr {
-                kind,
-                ty,
-                span: self.span(assign.left.span().start, assign.left.span().end),
-            });
-            body.push_stmt_to_block(
-                block,
-                Stmt::Assign {
-                    target,
-                    value: element_value,
-                },
-            );
-        }
+        self.destructure(pattern, Some(value), None, false, body, block)?;
         Ok(true)
+    }
+
+    /// Lower a destructuring assignment used as a value: the stores, then the
+    /// value that was taken apart.
+    fn destructuring_assignment_value(
+        &mut self,
+        pattern: DestructuringPattern<'_, '_>,
+        assign: &oxc::ast::ast::AssignmentExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(assign.span.start, assign.span.end);
+        let block = body.push_block(span);
+        let value = self.with_stmt_block(block, |this| {
+            let source = this.expression(&assign.right, body)?;
+            let value = this.held_value(source, span, body, block);
+            this.destructure(pattern, Some(value), None, false, body, block)?;
+            Ok::<_, SmeltError>(value)
+        })?;
+        if let Some(entry) = body.block_at_mut(block) {
+            entry.tail = Some(value);
+        }
+        let ty = Self::expr_ty(body, value);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        }))
+    }
+
+    /// `value` in a compiler local of `block`, read from there.
+    pub(in crate::lowering) fn held_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let local = self.evaluated_once("__smelt_destructure", value, span, body, block);
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty,
+            span,
+        })
+    }
+
+    /// Store the part `value` of a destructured value into `place`.
+    pub(in crate::lowering) fn store_destructured(
+        &mut self,
+        place: &AssignmentTarget<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let store = if let Some(storage) = self.assignment_target_mutable_global(place) {
+            let ty = Self::expr_ty(body, value);
+            let span = self.span(place.span().start, place.span().end);
+            Stmt::Expr(self.static_target_store(storage, value, ty, span, body)?)
+        } else {
+            let target = self.assignment_target_expr(place, body)?;
+            self.store_statement(target, value, body)
+        };
+        body.push_stmt_to_block(block, store);
+        self.apply_assignment_observed_type(place, Self::expr_ty(body, value), body);
+        Ok(())
     }
 
     /// Record the observed type produced by assigning into an unknown local.
@@ -1525,6 +1502,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(value);
         }
+        if let Some(pattern) = DestructuringPattern::assigned(&assign.left) {
+            return self.destructuring_assignment_value(pattern, assign, body);
+        }
         let (target, value) = self.assignment_parts(assign, body)?;
         // The stored value expression is what the surrounding expression
         // evaluates to. One expression id, referenced by the store and by the
@@ -1566,15 +1546,6 @@ impl ModuleBuilder<'_> {
                 let span = self.span(member.span.start, member.span.end);
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
-            }
-            AssignmentTarget::ArrayAssignmentTarget(array) => {
-                let Some(Some(first)) = array.elements.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(array.span.start, array.span.end),
-                        "array assignment targets require at least one element",
-                    ));
-                };
-                self.assignment_maybe_default_target_expr(first, body)
             }
             _ => Err(SmeltError::unsupported(
                 self.span(target.span().start, target.span().end),
@@ -1623,20 +1594,6 @@ impl ModuleBuilder<'_> {
             index,
             body,
         )
-    }
-
-    /// Convert an array destructuring assignment element to its target expression.
-    pub(in crate::lowering) fn assignment_maybe_default_target_expr(
-        &mut self,
-        target: &oxc::ast::ast::AssignmentTargetMaybeDefault<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match target {
-            oxc::ast::ast::AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => {
-                self.assignment_target_expr(&default.binding, body)
-            }
-            _ => self.assignment_target_expr(target.to_assignment_target(), body),
-        }
     }
 
     /// Convert simple assignment target to expression.

@@ -2,6 +2,7 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_literal;
+use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::span::GetSpan;
 
 use crate::lowering::{
@@ -25,6 +26,16 @@ pub(in crate::lowering) struct CollectionWalk {
     pub(in crate::lowering) span: smelt_hir::Span,
     /// The span of the loop body.
     pub(in crate::lowering) body_span: smelt_hir::Span,
+}
+
+/// What the head of a loop over values does with each item.
+pub(in crate::lowering) struct LoopHead<'a> {
+    /// The names it declares, or the places it writes.
+    pub(in crate::lowering) pattern: DestructuringPattern<'a, 'a>,
+    /// The item's declared type.
+    pub(in crate::lowering) annotated_ty: Option<smelt_hir::TypeId>,
+    /// Whether the names can be written.
+    pub(in crate::lowering) mutable: bool,
 }
 
 impl ModuleBuilder<'_> {
@@ -308,6 +319,9 @@ impl ModuleBuilder<'_> {
                     self.lower_logical_assignment(assign, body, Some(loop_body), false)?;
                     return Ok(());
                 }
+                if self.destructuring_assignment_statement(assign, body, loop_body)? {
+                    return Ok(());
+                }
                 let (target, value) = self.assignment_parts(assign, body)?;
                 let store = self.store_statement(target, value, body);
                 body.push_stmt_to_block(loop_body, store);
@@ -397,27 +411,11 @@ impl ModuleBuilder<'_> {
         loop_statement: &Statement<'_>,
         iter_ty: smelt_hir::TypeId,
         body: &mut Body,
-    ) -> Result<
-        Option<(
-            smelt_hir::PatternId,
-            smelt_hir::ExprId,
-            &'a BindingPattern<'a>,
-            Option<smelt_hir::TypeId>,
-            bool,
-        )>,
-        SmeltError,
-    > {
-        let ForStatementLeft::VariableDeclaration(decl) = left else {
-            return Ok(None);
-        };
-        if decl.declarations.len() != 1 {
-            return Ok(None);
-        }
-        let Some(declarator) = decl.declarations.first() else {
-            return Ok(None);
-        };
-        if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-            && !(decl.kind == oxc::ast::ast::VariableDeclarationKind::Let
+    ) -> Result<Option<(smelt_hir::PatternId, smelt_hir::ExprId, LoopHead<'a>)>, SmeltError> {
+        let head = self.loop_head(left)?;
+        if let DestructuringPattern::Declared(BindingPattern::BindingIdentifier(binding)) =
+            head.pattern
+            && !(head.mutable
                 && crate::lowering::scoped_references::statement_uses_captured(
                     loop_statement,
                     binding.name.as_str(),
@@ -425,30 +423,67 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let item_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?
-            .unwrap_or(self.index_type(iter_ty)?);
+        let item_ty = match head.annotated_ty {
+            Some(annotated) => annotated,
+            None => self.index_type(iter_ty)?,
+        };
+        let head_span = head.pattern.span();
         let symbol = self.intern_synthesized_name("__smelt_for_item");
         let local = body.push_local(LocalDecl {
             name: Some(symbol),
             ty: item_ty,
             mutable: true,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span: self.span(head_span.start, head_span.end),
         });
         let value = body.push_expr(Expr {
             kind: ExprKind::Local(local),
             ty: item_ty,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span: self.span(head_span.start, head_span.end),
         });
         let pat = body.push_pattern(Pattern::Binding(local));
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
-        Ok(Some((pat, value, &declarator.id, Some(item_ty), mutable)))
+        let annotated_ty = Some(item_ty);
+        Ok(Some((
+            pat,
+            value,
+            LoopHead {
+                annotated_ty,
+                ..head
+            },
+        )))
     }
 
-    /// Lower a `for…of` over a synchronous generator via the resume protocol.
+    /// What the head of a `for...of` or `for...in` loop does with each item:
+    /// declares it (`for (const [k, v] of ..)`), or writes places that exist
+    /// (`for (i of ..)`, `for ([a, box.b] of ..)`).
+    fn loop_head<'a>(
+        &mut self,
+        left: &'a ForStatementLeft<'a>,
+    ) -> Result<LoopHead<'a>, SmeltError> {
+        let ForStatementLeft::VariableDeclaration(decl) = left else {
+            return Ok(LoopHead {
+                pattern: DestructuringPattern::Assigned(left.to_assignment_target()),
+                annotated_ty: None,
+                mutable: false,
+            });
+        };
+        let [declarator] = decl.declarations.as_slice() else {
+            return Err(SmeltError::unsupported(
+                self.span(decl.span.start, decl.span.end),
+                "for...of currently supports exactly one loop binding",
+            ));
+        };
+        Ok(LoopHead {
+            pattern: DestructuringPattern::Declared(&declarator.id),
+            annotated_ty: declarator
+                .type_annotation
+                .as_ref()
+                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .transpose()?,
+            mutable: decl.kind == oxc::ast::ast::VariableDeclarationKind::Let,
+        })
+    }
+
+    /// Lower a `for…of` over a generator via the resume protocol.
     ///
     /// A generator has no indexable Rust representation, so the ordinary
     /// index-based [`Stmt::For`] lowering cannot drive it. Instead desugar the
@@ -461,8 +496,8 @@ impl ModuleBuilder<'_> {
     /// `WhileUpdate` makes the `continue` target — keeps `continue` advancing
     /// the generator rather than spinning on a stale step.
     ///
-    /// Only concrete `Generator` receivers reach here; async generators keep the
-    /// existing unsupported path because their resume returns a future.
+    /// Only concrete `Generator` receivers reach here. `for await` over an async
+    /// generator is the same loop with each resume awaited.
     pub(in crate::lowering) fn lower_generator_for_of(
         &mut self,
         for_stmt: &oxc::ast::ast::ForOfStatement<'_>,
@@ -472,24 +507,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let ForStatementLeft::VariableDeclaration(decl) = &for_stmt.left else {
-            return Err(SmeltError::unsupported(
-                self.span(for_stmt.left.span().start, for_stmt.left.span().end),
-                "for...of targets must be variable declarations for now",
-            ));
-        };
-        let [declarator] = decl.declarations.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(decl.span.start, decl.span.end),
-                "for...of currently supports exactly one loop binding",
-            ));
-        };
-        let annotated_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?;
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
+        let head = self.loop_head(&for_stmt.left)?;
 
         let iter_span = self.expression_span(&for_stmt.right);
         let generator_ty = Self::expr_ty(body, iter);
@@ -553,11 +571,11 @@ impl ModuleBuilder<'_> {
         });
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.binding_declaration(
-                &declarator.id,
+            this.destructure(
+                head.pattern,
                 Some(value_expr),
-                annotated_ty,
-                mutable,
+                head.annotated_ty,
+                head.mutable,
                 body,
                 loop_body,
             )?;
@@ -737,15 +755,13 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span: iter_span,
         });
-        let returned = body.push_expr(Expr {
-            kind: ExprKind::GeneratorNext {
-                generator: generator_expr,
-                value: None,
-                kind: smelt_hir::GeneratorResumeKind::Return,
-            },
-            ty: result_ty,
-            span: iter_span,
-        });
+        let returned = self.awaited_resume(
+            generator_expr,
+            smelt_hir::GeneratorResumeKind::Return,
+            result_ty,
+            iter_span,
+            body,
+        );
         body.push_stmt_to_block(returning, Stmt::Expr(returned));
         body.push_stmt_to_block(
             close,
@@ -826,24 +842,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let ForStatementLeft::VariableDeclaration(decl) = &for_stmt.left else {
-            return Err(SmeltError::unsupported(
-                self.span(for_stmt.left.span().start, for_stmt.left.span().end),
-                "for...of targets must be variable declarations for now",
-            ));
-        };
-        let [declarator] = decl.declarations.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(decl.span.start, decl.span.end),
-                "for...of currently supports exactly one loop binding",
-            ));
-        };
-        let annotated_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?;
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
+        let head = self.loop_head(&for_stmt.left)?;
         let span = self.expression_span(&for_stmt.right);
         let walk = CollectionWalk {
             collection: self.evaluated_once("__smelt_collection", collection, span, body, block),
@@ -856,11 +855,11 @@ impl ModuleBuilder<'_> {
         self.collection_positional_loop(&walk, body, block, |this, item, arena, loop_body| {
             // The body's flow facts stay inside the loop (see `for_binding_and_body`).
             this.with_narrowing(Some(std::collections::HashMap::default()), |scoped| {
-                scoped.binding_declaration(
-                    &declarator.id,
+                scoped.destructure(
+                    head.pattern,
                     Some(item),
-                    annotated_ty,
-                    mutable,
+                    head.annotated_ty,
+                    head.mutable,
                     arena,
                     loop_body,
                 )?;
@@ -1059,12 +1058,47 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span,
         });
-        body.push_expr(Expr {
+        self.awaited_resume(
+            generator_expr,
+            smelt_hir::GeneratorResumeKind::Next,
+            result_ty,
+            span,
+            body,
+        )
+    }
+
+    /// Resume `generator`, and await the step when it is an async generator.
+    fn awaited_resume(
+        &mut self,
+        generator: smelt_hir::ExprId,
+        kind: smelt_hir::GeneratorResumeKind,
+        result_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let is_async = matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, generator)),
+            Some(Type::Generator { is_async: true, .. })
+        );
+        let ty = if is_async {
+            self.ctx.krate.types.intern(Type::Future(result_ty))
+        } else {
+            result_ty
+        };
+        let resumed = body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
-                generator: generator_expr,
+                generator,
                 value: None,
-                kind: smelt_hir::GeneratorResumeKind::Next,
+                kind,
             },
+            ty,
+            span,
+        });
+        if !is_async {
+            return resumed;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::Await(resumed),
             ty: result_ty,
             span,
         })

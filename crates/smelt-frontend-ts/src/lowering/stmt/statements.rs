@@ -434,17 +434,17 @@ impl ModuleBuilder<'_> {
                     let right_span =
                         this.span(for_stmt.right.span().start, for_stmt.right.span().end);
                     iter = this.iterated_value(iter, right_span, body)?;
-                    // A synchronous generator receiver has no indexable Rust
+                    // A generator receiver has no indexable Rust
                     // representation, so it cannot flow through the index-based
                     // `Stmt::For` lowering. Drain it through the resume protocol
-                    // instead. Async generators keep the existing path (their
-                    // resume returns a future).
+                    // instead. An async one is iterated by `for await` alone.
                     if let Some(Type::Generator {
-                        is_async: false,
+                        is_async,
                         yield_ty,
                         return_ty,
                         ..
                     }) = this.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned()
+                        && (!is_async || for_stmt.r#await)
                     {
                         this.lower_generator_for_of(
                             for_stmt, iter, yield_ty, return_ty, body, block,
@@ -693,14 +693,21 @@ impl ModuleBuilder<'_> {
         // `while` body gets the same scope.
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             let iter_ty = Self::expr_ty(body, iter);
-            let Some((pat, value, binding, annotated_ty, mutable)) =
+            let Some((pat, value, head)) =
                 this.for_left_destructuring(left, loop_statement, iter_ty, body)?
             else {
                 let pat = this.for_left_pattern(left, iter_ty, body)?;
                 return Ok((pat, this.block_from_statement(loop_statement, body)?));
             };
             let loop_body = body.push_block(this.statement_span(loop_statement));
-            this.binding_declaration(binding, Some(value), annotated_ty, mutable, body, loop_body)?;
+            this.destructure(
+                head.pattern,
+                Some(value),
+                head.annotated_ty,
+                head.mutable,
+                body,
+                loop_body,
+            )?;
             if let Statement::BlockStatement(block_stmt) = loop_statement {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
@@ -789,7 +796,7 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.array_destructuring_assignment_statement(assign, body, block)?
+                || self.destructuring_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
                 return Ok(());
@@ -997,6 +1004,14 @@ impl ModuleBuilder<'_> {
     }
 }
 
+/// The identifiers an assignment to `target` writes: the target itself, or the
+/// leaves of a destructuring pattern.
+pub(in crate::lowering) fn assigned_names(target: &AssignmentTarget<'_>) -> Vec<String> {
+    let mut assigned = AssignedNames::default();
+    oxc::ast_visit::Visit::visit_assignment_target(&mut assigned, target);
+    assigned.names
+}
+
 /// Every identifier an AST subtree assigns or updates, at any depth.
 #[derive(Default)]
 struct AssignedNames {
@@ -1005,27 +1020,18 @@ struct AssignedNames {
 }
 
 impl<'a> oxc::ast_visit::Visit<'a> for AssignedNames {
-    /// Records the identifier an assignment writes.
-    fn visit_assignment_expression(&mut self, assign: &oxc::ast::ast::AssignmentExpression<'a>) {
-        if let AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left {
-            let name = target.name.to_string();
+    /// Records the identifier an assignment, an update (`x++`), an element of a
+    /// destructuring assignment or a loop head writes.
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &oxc::ast::ast::SimpleAssignmentTarget<'a>,
+    ) {
+        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(written) = target {
+            let name = written.name.to_string();
             if !self.names.contains(&name) {
                 self.names.push(name);
             }
         }
-        oxc::ast_visit::walk::walk_assignment_expression(self, assign);
-    }
-
-    /// Records the identifier an update (`x++`) writes.
-    fn visit_update_expression(&mut self, update: &oxc::ast::ast::UpdateExpression<'a>) {
-        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(target) =
-            &update.argument
-        {
-            let name = target.name.to_string();
-            if !self.names.contains(&name) {
-                self.names.push(name);
-            }
-        }
-        oxc::ast_visit::walk::walk_update_expression(self, update);
+        oxc::ast_visit::walk::walk_simple_assignment_target(self, target);
     }
 }
