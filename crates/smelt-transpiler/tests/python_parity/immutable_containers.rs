@@ -30,3 +30,10 @@ fn variable_tuples() -> TestResult {
 fn join_iterables() -> TestResult {
     verified_program("join_iterables").map(|_sources| ())
 }
+
+/// An enum member or a plain instance is one dict key and one set member, also
+/// as an item of a tuple or a frozen set.
+#[test]
+fn instance_keys() -> TestResult {
+    verified_program("instance_keys").map(|_sources| ())
+}
