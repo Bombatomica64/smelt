@@ -15,6 +15,10 @@ use oxc::ast_visit::{VisitMut, walk_mut};
 use crate::module_shapes::inner_expression;
 
 /// Take the type assertions off every assignment target of `program`.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's entry points call it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) fn unwrap<'a>(program: &mut Program<'a>, allocator: &'a Allocator) {
     AssertedTargets {
         builder: AstBuilder::new(allocator),
