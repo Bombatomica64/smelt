@@ -1,7 +1,7 @@
 //! Object types written in place (`{ length: number }`) and the literals that
 //! give them.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: a value passed or stored at an object type written
