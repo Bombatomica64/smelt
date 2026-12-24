@@ -1,0 +1,19 @@
+none none other short short
+off off undefined off
+none other 
+none
+7 7 other short short
+off off 7 7
+undefined undefined 7
+undefined
+7 7 7:8 8 undefined
+off off 7 7
+7 other 8,7
+undefined
+7 7 other 8 9
+9 off 7 7
+7 other 8,7,9
+9
+true,true,false,true,false,true,false,true,false,true
+false,false,true,false,true,false,true,false,true,true
+false,false,true,false,true,false,true,true,false,false

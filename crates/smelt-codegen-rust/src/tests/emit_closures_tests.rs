@@ -626,8 +626,8 @@ export function run(): string {
 ",
     );
     assert!(
-        source.contains("smelt_rest_items.extend(smelt_arg1.borrow().iter().cloned().map("),
-        "the slot's rest list must be spread into the callable's rest: {source}"
+        source.contains("smelt_l.into_iter().map(|smelt_value| SmeltUnion"),
+        "each element of the slot's rest list must be converted to the callable's: {source}"
     );
     assert!(
         !source.contains("SmeltList::from(vec![smelt_arg1])"),

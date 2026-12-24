@@ -755,6 +755,15 @@ impl ModuleBuilder<'_> {
                 self.infer_overload_type(expected_key, actual_key, substitutions)
                     && self.infer_overload_type(expected_value, actual_value, substitutions)
             }
+            // A record of one value type is a dictionary of its properties:
+            // TypeScript spells `Record<K, V>` at `K = "a" | "b"` with its keys
+            // (`zip(["a", "b"], [1, 2])` answers `{ a: number; b: number }`)
+            // and infers `V` from each property of an object it is given.
+            (Some(Type::Dict(..)), Some(Type::Class { .. })) => {
+                self.uniform_dictionary(actual).is_some_and(|dictionary| {
+                    self.infer_overload_type(expected, dictionary, substitutions)
+                })
+            }
             (Some(Type::Tuple(expected_items)), Some(Type::Tuple(actual_items))) => {
                 expected_items.len() == actual_items.len()
                     && expected_items.into_iter().zip(actual_items).all(

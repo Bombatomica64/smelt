@@ -209,7 +209,39 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(element_ty), Some(Type::Never)) {
             return Ok(None);
         }
-        Ok(Some(self.ctx.krate.types.intern(Type::List(element_ty))))
+        // The fixed elements before the rest are items of the same array, so
+        // the list holds their types too: `[{ a: number }, ...{ b: number }[]]`
+        // is not a list of `{ b: number }`.
+        let mut members = vec![element_ty];
+        for item in &tuple.element_types {
+            if matches!(item, TSTupleElement::TSRestType(_)) {
+                continue;
+            }
+            let item_ty = self.tuple_element_type_to_hir(item)?;
+            if matches!(self.ctx.krate.types.get(item_ty), Some(Type::Unknown)) {
+                return Ok(Some(self.ctx.krate.types.intern(Type::List(item_ty))));
+            }
+            if !members.contains(&item_ty) {
+                members.push(item_ty);
+            }
+        }
+        let element = self.tuple_items_type(members, element_ty);
+        Ok(Some(self.ctx.krate.types.intern(Type::List(element))))
+    }
+
+    /// The type of the items of an array holding every type in `members`,
+    /// which starts with `first`: `first` when it is the only one, or an
+    /// erased one already; else their union.
+    fn tuple_items_type(
+        &mut self,
+        members: Vec<smelt_hir::TypeId>,
+        first: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if members.len() == 1 || matches!(self.ctx.krate.types.get(first), Some(Type::Unknown)) {
+            first
+        } else {
+            self.ctx.krate.types.intern(Type::Union(members))
+        }
     }
 
     /// Lower a tuple whose single rest element is NOT last (e.g. `[...T[], U]`)
@@ -264,12 +296,7 @@ impl ModuleBuilder<'_> {
                 members.push(item_ty);
             }
         }
-        let element = if let Some(member) = members.first().copied().filter(|_| members.len() == 1)
-        {
-            member
-        } else {
-            self.ctx.krate.types.intern(Type::Union(members))
-        };
+        let element = self.tuple_items_type(members, element_ty);
         Ok(Some(self.ctx.krate.types.intern(Type::List(element))))
     }
 

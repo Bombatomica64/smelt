@@ -16,9 +16,9 @@
 
 use std::{
     fs::File,
-    io,
+    io::Read as _,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Command, ExitStatus, Output, Stdio},
     time::{Duration, Instant},
 };
 
@@ -95,7 +95,7 @@ pub(crate) fn generated_targets_root() -> PathBuf {
 /// `cargo test`) or by the working directory (a generated crate in the temp
 /// directory: the default toolchain), so the same tier built its dependencies
 /// with two compilers depending on how it was started.
-fn nested_rustc() -> std::ffi::OsString {
+pub(crate) fn nested_rustc() -> std::ffi::OsString {
     std::env::var_os("RUSTC").unwrap_or_else(|| {
         let beside = Path::new(env!("CARGO")).with_file_name("rustc");
         if beside.exists() {
@@ -230,12 +230,17 @@ fn cargo_test(crate_dir: &Path, target_dir: &Path) -> Command {
     command
 }
 
-/// Reads `pipe` to its end on its own thread; `None` reads nothing.
-fn drain<R: io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+/// The most output kept of one pipe. A program looping around a print fills
+/// memory within its time limit otherwise; past this it gets a closed pipe.
+const OUTPUT_LIMIT: u64 = 16 << 20;
+
+/// Reads `pipe` to its end, or to [`OUTPUT_LIMIT`], on its own thread; `None`
+/// reads nothing.
+fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut reader) = pipe {
-            drop(reader.read_to_end(&mut bytes));
+        if let Some(reader) = pipe {
+            drop(reader.take(OUTPUT_LIMIT).read_to_end(&mut bytes));
         }
         bytes
     })
@@ -244,6 +249,20 @@ fn drain<R: io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHand
 /// Runs `command` to completion, or kills it after `limit` and returns `None`.
 /// Both pipes are drained on their own threads so a full pipe cannot stall it.
 fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
+    let (exit, stdout, stderr) = output_until(command, limit);
+    exit.map(|status| Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// What a command printed: its exit status, `None` when it was killed, then its
+/// stdout and stderr.
+pub(crate) type PartialOutput = (Option<ExitStatus>, Vec<u8>, Vec<u8>);
+
+/// [`output_within`], with what a killed command had printed.
+pub(crate) fn output_until(command: &mut Command, limit: Duration) -> PartialOutput {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -266,11 +285,7 @@ fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
     };
     let stdout = stdout_reader.join().unwrap_or_default();
     let stderr = stderr_reader.join().unwrap_or_default();
-    exit.map(|status| Output {
-        status,
-        stdout,
-        stderr,
-    })
+    (exit, stdout, stderr)
 }
 
 /// What one run of a generated crate's `cargo test` reported.
@@ -455,7 +470,7 @@ pub(crate) struct NodeVerdict {
 
 /// Whether a `node` that runs TypeScript (`--experimental-transform-types`,
 /// Node 22.7 or later) is on `PATH`.
-fn node_runs_typescript() -> bool {
+pub(crate) fn node_runs_typescript() -> bool {
     static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PROBE.get_or_init(|| {
         let Ok(output) = Command::new("node").arg("--version").output() else {

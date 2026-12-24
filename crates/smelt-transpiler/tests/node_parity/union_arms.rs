@@ -1,6 +1,6 @@
 //! A value of one union in a slot of another.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn, generated_method};
 use crate::{build_fixture, run_in_zone, verified_program};
 
 /// Behaviour, against Node: an object enters the arm of another union that
@@ -63,4 +63,58 @@ fn an_object_that_would_be_copied_says_so() -> TestResult {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         "{\"k\":\"n\",\"v\":1}\nTypeError Smelt union cast: S1 would have to be copied to become N | S2: S1 has no property extra\n",
     )
+}
+
+/// Behaviour, against Node: a class body names a class that is declared further
+/// down, or its own. `c ? new Step("b") : d ? new Stop() : undefined` there is
+/// the object it makes: it was joined at a string, and `new Step("a").next?.name`
+/// printed `undefined`. One, two and three such reads follow each other, from
+/// either class and from `undefined`.
+///
+/// Type preservation: the annotation is the union it is after both classes.
+#[test]
+fn classes_ahead_of_their_declaration() -> TestResult {
+    let program = verified_program("classes_ahead", &[])?;
+    for name in ["own", "pair", "far", "step"] {
+        let text = generated_method(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown"),
+            format!("`{name}` answers an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a generator and an async generator method called
+/// through a union of two classes, in one module and across an import cycle that
+/// lowers the caller before the classes.
+///
+/// Type preservation: each class's method is called on its arm.
+#[test]
+fn generator_methods_of_a_union() -> TestResult {
+    let files = ["later.ts", "outcomes.ts", "result.ts"];
+    let program = verified_program("union_generators", &files)?;
+    let listed = generated_fn(&program, "listed")?;
+    ensure(
+        listed.contains(".items()") && !listed.contains("into_smelt_unknown"),
+        format!("`listed` calls the method of an erased value:\n{listed}"),
+    )
+}
+
+/// Behaviour, against Node: `"respondWith" in this.#ctx` after a presence test
+/// asks the arm the value holds, and a class for its method.
+///
+/// Type preservation: the optional value is read as present, so the union
+/// answers from its arms instead of from an erased copy.
+#[test]
+fn present_receivers_of_in() -> TestResult {
+    let program = verified_program("present_in_receivers", &[])?;
+    for name in ["__smelt_get_event", "kind", "has"] {
+        let text = generated_method(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown") && !text.contains("smelt_has_property"),
+            format!("`{name}` asks an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
 }

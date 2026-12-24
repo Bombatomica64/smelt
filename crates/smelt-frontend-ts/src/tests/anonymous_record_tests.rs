@@ -146,9 +146,11 @@ fn a_heterogeneous_inline_object_type_lowers_to_a_struct_with_typed_fields() -> 
 }
 
 #[test]
-fn a_homogeneous_inline_object_type_stays_a_string_dict() -> Result<(), String> {
-    // One value type describes every field, so the `Dict` layout is faithful
-    // and the rule leaves it alone.
+fn an_inline_object_type_of_one_value_type_is_a_record() -> Result<(), String> {
+    // Named properties are a struct's fields whatever their types share.
+    // Old requirement: "one value type describes every field, so the `Dict`
+    // layout is faithful". It is a copy of the object's entries, so a write
+    // through the parameter was lost (`node-parity/inline_object_types.ts`).
     let mut ctx = HirCtx::new();
     lower_ok(
         ts!(
@@ -160,37 +162,16 @@ fn a_homogeneous_inline_object_type_stays_a_string_dict() -> Result<(), String> 
     )?;
     let options_ty = param_type(&ctx, "pick", 0)?;
     ensure!(
-        matches!(ctx.krate.types.get(options_ty), Some(Type::Dict(_, _))),
-        "expected a dict, got {:?}",
+        matches!(ctx.krate.types.get(options_ty), Some(Type::Class { .. })),
+        "expected a record, got {:?}",
         ctx.krate.types.get(options_ty)
     );
-    Ok(())
-}
-
-#[test]
-fn an_inline_type_declaring_a_member_of_a_builtin_value_is_a_struct() -> Result<(), String> {
-    // A string or an array is a value of these types and owns no dictionary
-    // entry of that name. A member no builtin value has at that type
-    // (`length: string`, `width: number`) leaves the dictionary.
-    for (members, is_struct) in [
-        ("length: number", true),
-        ("length?: number; size?: number", true),
-        ("toFixed: (digits: number) => string", true),
-        ("length: string", false),
-        ("width: number", false),
-    ] {
-        let mut ctx = HirCtx::new();
-        lower_ok(
-            &format!("export function read(value: {{ {members} }}): void {{}}"),
-            &mut ctx,
-        )?;
-        let value_ty = param_type(&ctx, "read", 0)?;
-        let stored = ctx.krate.types.get(value_ty);
-        ensure!(
-            matches!(stored, Some(Type::Class { .. })) == is_struct,
-            "`{members}`: {stored:?}"
-        );
-    }
+    let mut names: Vec<_> = interface_fields(&ctx, options_ty)?
+        .into_iter()
+        .map(|(name, ..)| name)
+        .collect();
+    names.sort();
+    ensure!(names == ["delay", "times"], "fields: {names:?}");
     Ok(())
 }
 
