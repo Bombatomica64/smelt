@@ -823,13 +823,11 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let value = self.expression(&assign.right, body)?;
-        let value = self.erased_destructuring_source(
-            value,
-            array.rest.is_none().then_some(array.elements.len()),
-            body,
-            block,
-            self.span(assign.right.span().start, assign.right.span().end),
-        );
+        let count = array.rest.is_none().then_some(array.elements.len());
+        let right_span = self.span(assign.right.span().start, assign.right.span().end);
+        // An iterator gives the elements the pattern stores.
+        let value = self.destructured_iterable(value, count, right_span, body)?;
+        let value = self.erased_destructuring_source(value, count, body, block, right_span);
         let value_ty = Self::expr_ty(body, value);
         let value_local = body.push_local(LocalDecl {
             name: Some(

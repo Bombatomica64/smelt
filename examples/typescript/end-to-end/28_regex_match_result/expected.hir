@@ -2,18 +2,16 @@ module examples/typescript/end-to-end/28_regex_match_result/input.ts (ModuleId(0
   body BodyId(0)
   locals
     %0 const pattern: RegExp
-    %1 const matches: Generator<__SmeltMatch, None, None>
-    %2 const __smelt_generator: Generator<__SmeltMatch, None, None>
-    %3 let __smelt_generator_step: GeneratorResult<__SmeltMatch, None>
-    %4 const found: __SmeltMatch
-    %5 const whole: Optional<String>
-    %6 const letter: Optional<String>
-    %7 const digit: Optional<String>
-    %8 const full: Optional<Optional<String>>
-    %9 const first: Optional<Optional<String>>
-    %10 const second: Optional<Optional<String>>
-    %11 const single: RegExp
-    %12 const found: Nullable<__SmeltMatch>
+    %1 const matches: List<__SmeltMatch>
+    %2 let found: __SmeltMatch
+    %3 const whole: Optional<String>
+    %4 const letter: Optional<String>
+    %5 const digit: Optional<String>
+    %6 const full: Optional<Optional<String>>
+    %7 const first: Optional<Optional<String>>
+    %8 const second: Optional<Optional<String>>
+    %9 const single: RegExp
+    %10 const found: Nullable<__SmeltMatch>
   exprs
     #0: String = "(?<letter>[a-z])(\d)?"
     #1: String = "g"
@@ -22,121 +20,109 @@ module examples/typescript/end-to-end/28_regex_match_result/input.ts (ModuleId(0
     #4: RegExp = %0
     #5: List<__SmeltMatch> = regex_match_all #4, #3
     #6: Generator<__SmeltMatch, None, None> = list_iterator values #5
-    #7: Generator<__SmeltMatch, None, None> = %1
-    #8: Generator<__SmeltMatch, None, None> = %2
-    #9: GeneratorResult<__SmeltMatch, None> = Next #8 builtin
-    #10: GeneratorResult<__SmeltMatch, None> = %3
-    #11: __SmeltMatch = value #10
-    #12: __SmeltMatch = %4
-    #13: Float = 0.0
-    #14: Optional<String> = #12[#13]
-    #15: __SmeltMatch = %4
-    #16: __SmeltMatchGroups = #15.groups
-    #17: Optional<String> = #16.letter
-    #18: __SmeltMatch = %4
-    #19: Float = 2.0
-    #20: Optional<String> = #18[#19]
-    #21: Optional<String> = %5
-    #22: None = @0(console_log)
+    #7: List<__SmeltMatch> = %1
+    #8: Generator<__SmeltMatch, None, None> = list_iterator values #7
+    #9: __SmeltMatch = %2
+    #10: Float = 0.0
+    #11: Optional<String> = #9[#10]
+    #12: __SmeltMatch = %2
+    #13: __SmeltMatchGroups = #12.groups
+    #14: Optional<String> = #13.letter
+    #15: __SmeltMatch = %2
+    #16: Float = 2.0
+    #17: Optional<String> = #15[#16]
+    #18: Optional<String> = %3
+    #19: None = @0(console_log)
+    #20: None = call #19(#18)
+    #21: Optional<String> = %4
+    #22: None = @1(console_log)
     #23: None = call #22(#21)
-    #24: Optional<String> = %6
-    #25: None = @1(console_log)
+    #24: Optional<String> = %5
+    #25: None = @2(console_log)
     #26: None = call #25(#24)
-    #27: Optional<String> = %7
-    #28: None = @2(console_log)
-    #29: None = call #28(#27)
-    #30: __SmeltMatch = %4
-    #31: Float = #30.index
-    #32: None = @3(console_log)
-    #33: None = call #32(#31)
-    #34: __SmeltMatch = %4
-    #35: String = #34.input
-    #36: None = @4(console_log)
-    #37: None = call #36(#35)
-    #38: __SmeltMatch = %4
-    #39: Float = 0.0
-    #40: Optional<Optional<String>> = #38[#39]
-    #41: Float = 1.0
-    #42: Optional<Optional<String>> = #38[#41]
-    #43: Float = 2.0
-    #44: Optional<Optional<String>> = #38[#43]
-    #45: Optional<Optional<String>> = %8
-    #46: None = @5(console_log)
+    #27: __SmeltMatch = %2
+    #28: Float = #27.index
+    #29: None = @3(console_log)
+    #30: None = call #29(#28)
+    #31: __SmeltMatch = %2
+    #32: String = #31.input
+    #33: None = @4(console_log)
+    #34: None = call #33(#32)
+    #35: __SmeltMatch = %2
+    #36: Float = 0.0
+    #37: Optional<Optional<String>> = #35[#36]
+    #38: Float = 1.0
+    #39: Optional<Optional<String>> = #35[#38]
+    #40: Float = 2.0
+    #41: Optional<Optional<String>> = #35[#40]
+    #42: Optional<Optional<String>> = %6
+    #43: None = @5(console_log)
+    #44: None = call #43(#42)
+    #45: Optional<Optional<String>> = %7
+    #46: None = @6(console_log)
     #47: None = call #46(#45)
-    #48: Optional<Optional<String>> = %9
-    #49: None = @6(console_log)
+    #48: Optional<Optional<String>> = %8
+    #49: None = @7(console_log)
     #50: None = call #49(#48)
-    #51: Optional<Optional<String>> = %10
-    #52: None = @7(console_log)
-    #53: None = call #52(#51)
-    #54: GeneratorResult<__SmeltMatch, None> = %3
-    #55: Bool = done #54
-    #56: Bool = Not #55
-    #57: GeneratorResult<__SmeltMatch, None> = %3
-    #58: Generator<__SmeltMatch, None, None> = %2
-    #59: GeneratorResult<__SmeltMatch, None> = Next #58 builtin
-    #60: String = "(?<year>\d{4})-(\d{2})"
-    #61: String = ""
-    #62: RegExp = new RegExp(#60, #61)
-    #63: RegExp = %11
-    #64: String = "2024-07"
-    #65: Nullable<__SmeltMatch> = regex_exec #63, #64
-    #66: Nullable<__SmeltMatch> = %12
-    #67: None = none
-    #68: Bool = JsStrictNotEq #66, #67
-    #69: __SmeltMatch = %12
-    #70: Float = 0.0
-    #71: Optional<String> = #69[#70]
-    #72: None = @8(console_log)
-    #73: None = call #72(#71)
-    #74: __SmeltMatch = %12
-    #75: __SmeltMatchGroups = #74.groups
-    #76: Optional<String> = #75.year
-    #77: None = @9(console_log)
-    #78: None = call #77(#76)
-    #79: __SmeltMatch = %12
-    #80: Float = 1.0
-    #81: Optional<String> = #79[#80]
-    #82: None = @10(console_log)
+    #51: String = "(?<year>\d{4})-(\d{2})"
+    #52: String = ""
+    #53: RegExp = new RegExp(#51, #52)
+    #54: RegExp = %9
+    #55: String = "2024-07"
+    #56: Nullable<__SmeltMatch> = regex_exec #54, #55
+    #57: Nullable<__SmeltMatch> = %10
+    #58: None = none
+    #59: Bool = JsStrictNotEq #57, #58
+    #60: __SmeltMatch = %10
+    #61: Float = 0.0
+    #62: Optional<String> = #60[#61]
+    #63: None = @8(console_log)
+    #64: None = call #63(#62)
+    #65: __SmeltMatch = %10
+    #66: __SmeltMatchGroups = #65.groups
+    #67: Optional<String> = #66.year
+    #68: None = @9(console_log)
+    #69: None = call #68(#67)
+    #70: __SmeltMatch = %10
+    #71: Float = 1.0
+    #72: Optional<String> = #70[#71]
+    #73: None = @10(console_log)
+    #74: None = call #73(#72)
+    #75: __SmeltMatch = %10
+    #76: Float = 2.0
+    #77: Optional<String> = #75[#76]
+    #78: None = @11(console_log)
+    #79: None = call #78(#77)
+    #80: __SmeltMatch = %10
+    #81: Float = #80.index
+    #82: None = @12(console_log)
     #83: None = call #82(#81)
-    #84: __SmeltMatch = %12
-    #85: Float = 2.0
-    #86: Optional<String> = #84[#85]
-    #87: None = @11(console_log)
-    #88: None = call #87(#86)
-    #89: __SmeltMatch = %12
-    #90: Float = #89.index
-    #91: None = @12(console_log)
-    #92: None = call #91(#90)
   stmts
     s0: let %0: RegExp = #2
-    s1: let %1: Generator<__SmeltMatch, None, None> = #6
-    s2: let %2: Generator<__SmeltMatch, None, None> = #7
-    s3: let %3: GeneratorResult<__SmeltMatch, None> = #9
-    s4: let %4: __SmeltMatch = #11
-    s5: let %5: Optional<String> = #14
-    s6: let %6: Optional<String> = #17
-    s7: let %7: Optional<String> = #20
-    s8: #23
-    s9: #26
-    s10: #29
-    s11: #33
-    s12: #37
-    s13: let %8: Optional<Optional<String>> = #40
-    s14: let %9: Optional<Optional<String>> = #42
-    s15: let %10: Optional<Optional<String>> = #44
-    s16: #47
-    s17: #50
-    s18: #53
-    s19: while #56 BlockId(1) update #57 = #59
-    s20: let %11: RegExp = #62
-    s21: let %12: Nullable<__SmeltMatch> = #65
-    s22: #73
-    s23: #78
-    s24: #83
-    s25: #88
-    s26: #92
-    s27: if #68 then BlockId(2)
+    s1: let %1: List<__SmeltMatch> = #5
+    s2: let %3: Optional<String> = #11
+    s3: let %4: Optional<String> = #14
+    s4: let %5: Optional<String> = #17
+    s5: #20
+    s6: #23
+    s7: #26
+    s8: #30
+    s9: #34
+    s10: let %6: Optional<Optional<String>> = #37
+    s11: let %7: Optional<Optional<String>> = #39
+    s12: let %8: Optional<Optional<String>> = #41
+    s13: #44
+    s14: #47
+    s15: #50
+    s16: for %2 in #7 BlockId(1)
+    s17: let %9: RegExp = #53
+    s18: let %10: Nullable<__SmeltMatch> = #56
+    s19: #64
+    s20: #69
+    s21: #74
+    s22: #79
+    s23: #83
+    s24: if #59 then BlockId(2)
 
 interned types
   t0 = RegExp
@@ -146,9 +132,8 @@ interned types
   t4 = None
   t5 = Generator<__SmeltMatch, None, None>
   t6 = Nullable<__SmeltMatch>
-  t7 = GeneratorResult<__SmeltMatch, None>
-  t8 = Bool
-  t9 = Float
-  t10 = Optional<String>
-  t11 = __SmeltMatchGroups
-  t12 = Optional<Optional<String>>
+  t7 = Float
+  t8 = Optional<String>
+  t9 = __SmeltMatchGroups
+  t10 = Optional<Optional<String>>
+  t11 = Bool
