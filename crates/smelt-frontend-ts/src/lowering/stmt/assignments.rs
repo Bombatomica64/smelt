@@ -1265,6 +1265,12 @@ impl ModuleBuilder<'_> {
             return target;
         };
         let span = target_expr.span;
+        // `record.key ??= v` reads the key as `record["key"] ??= v` does.
+        if matches!(target_expr.kind, ExprKind::Field { .. }) {
+            let read = target_expr.clone();
+            let read = body.push_expr(read);
+            return self.record_lookup(read, body);
+        }
         let ExprKind::Index { receiver, index } = target_expr.kind else {
             return target;
         };
