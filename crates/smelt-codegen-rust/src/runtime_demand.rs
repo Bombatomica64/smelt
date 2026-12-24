@@ -110,9 +110,10 @@ declare_needs! {
     /// JavaScript `symbol` values and property-key records (`SmeltSymbol`,
     /// `SmeltPropKey`).
     Symbol,
-    /// The iterator-result enum a list's `next()` answers with.
+    /// The typed iterator a generator or a built-in iterator is held as, and
+    /// the step its `next()` answers with.
     IteratorResult,
-    /// Generator state machines.
+    /// Generator bodies, hand-written iterators and asynchronous generators.
     Generator,
     /// The timer queue and promise task queue.
     Timers,
@@ -613,12 +614,15 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::Unknown,
         ],
     ),
-    // These are emitted inside the carrier's block, or carry its values.
-    (Need::IteratorResult, &[Need::Unknown]),
+    // A step nobody can catch a throw of unwinds. The state machine itself is
+    // typed: only its erased views, compiled in with the carrier, name it.
+    (Need::IteratorResult, &[Need::PanicRoute]),
+    // A body throws the carrier's values.
     (
         Need::Generator,
         &[Need::Unknown, Need::IteratorResult, Need::DepGenawaiter],
     ),
+    // These are emitted inside the carrier's block, or carry its values.
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
@@ -1596,7 +1600,11 @@ impl RuntimeDemand {
                         self.add(Need::FunctionIdentity);
                     }
                 }
-                Type::Generator { .. } => self.add(Need::Generator),
+                Type::Generator { is_async, .. } => self.add(if *is_async {
+                    Need::Generator
+                } else {
+                    Need::IteratorResult
+                }),
                 Type::Optional(inner, absence) => {
                     if *absence == smelt_hir::Absence::Null {
                         self.add(Need::NullCodec);

@@ -628,17 +628,23 @@ impl RuntimeDemand {
             Rvalue::BoundMethod { .. } | Rvalue::BoundField { .. } => {
                 self.add(Need::ErasedAnswer);
             }
-            Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            // A step of anything but a built-in iterator can throw.
+            Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
+            | Rvalue::GeneratorFromProtocol { .. }
+            | Rvalue::GeneratorDelegate { .. } => {
+                self.add(Need::Generator);
+            }
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
             | Rvalue::PyWrite { .. }
             | Rvalue::GeneratorValue { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorFromProtocol { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ClosureCallSpread { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::OptionalField { .. }
