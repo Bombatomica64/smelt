@@ -359,13 +359,7 @@ impl FunctionEmitter<'_> {
     /// callable has no `IntoSmeltUnknown`: a `Set` compares it by its `Rc`
     /// (`SmeltJsMember`), and its erasure is the adapter the emitter writes.
     pub(super) fn holds_bare_function(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Function(_)) => true,
-            Some(Type::Class { .. } | Type::Union(_)) | None => false,
-            Some(other) => other
-                .children()
-                .any(|child| self.holds_bare_function(child)),
-        }
+        crate::generic_lifting::holds_bare_function(self.mir, ty)
     }
 
     /// The adapter-taking form of a container erasure `method`

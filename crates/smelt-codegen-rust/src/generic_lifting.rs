@@ -1958,12 +1958,12 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 }
                 // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
                 // which has none of the traits a lifted parameter is bounded
-                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`): no
-                // `T` exists for it, so it crosses as the erased carrier.
-                if generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
-                    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-                    matches!(mir.types.get(payload), Some(Type::Function(_)))
-                }) {
+                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
+                // a list or a map of functions has them only when its elements
+                // do: no `T` exists for it, so it crosses as the erased carrier.
+                if generic_bindings::operand_type(mir, caller, arg)
+                    .is_ok_and(|ty| holds_bare_function(mir, ty))
+                {
                     return true;
                 }
                 // A calling free function forwarding its OWN type parameter,
@@ -2007,6 +2007,20 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         }
     }
     false
+}
+
+/// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a
+/// type that converts by its own impl (a class, a union enum). A callable has
+/// neither `IntoSmeltUnknown` nor `SmeltFromUnknown`: its erasure is the adapter
+/// the emitter writes.
+pub(crate) fn holds_bare_function(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(_)) => true,
+        Some(Type::Class { .. } | Type::Union(_)) | None => false,
+        Some(other) => other
+            .children()
+            .any(|child| holds_bare_function(mir, child)),
+    }
 }
 
 /// Whether argument `arg` of a call from `caller` into position `position` of

@@ -137,3 +137,20 @@ fn a_missing_element_of_a_union_reads_as_undefined() -> TestResult {
 fn a_container_a_generic_body_erases_stays_one_object() -> TestResult {
     verified_program("generic_body_shares_containers", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a list of lists, of maps and of records that hold
+/// functions, handed to generic functions, next to containers a generic body
+/// shares: each stays the caller's object and each function keeps its identity.
+///
+/// Type preservation: the containers hold the function type, not the carrier.
+#[test]
+fn a_list_of_function_containers_stays_the_callers() -> TestResult {
+    let generated = verified_program("function_containers_shared", &[])?;
+    ensure(
+        generated
+            .contains("let mut groups: SmeltList<SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>>")
+            && generated
+                .contains("SmeltList<SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(f64) -> f64>>>"),
+        format!("the containers do not hold functions:\n{generated}"),
+    )
+}

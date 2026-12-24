@@ -1239,6 +1239,14 @@ fn match_types_in(
         {
             match_types_in(mir, declared, *present, scope, bindings);
         }
+        // A present value fills an optional slot: `Box<T> | null` given a
+        // `Box<number>` binds `T = number`.
+        (Type::Optional(present, _), _)
+            if !matches!(actual_ty, Type::None(_))
+                && !actual_type_is_erased(mir, actual, scope.unions) =>
+        {
+            match_types_in(mir, *present, actual, scope, bindings);
+        }
         (Type::Union(_), _) | (_, Type::Union(_)) => bindings.observe_occurrences(
             mir,
             declared,

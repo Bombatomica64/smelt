@@ -102,3 +102,53 @@ fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
         "the argument is not a `Parser<f64>`",
     )
 }
+
+/// `T | null` is an `Option<T>`: a body that answers `null` moves its `T`, and
+/// no value of it goes through the erased carrier.
+#[test]
+fn a_function_that_answers_null_keeps_its_item_type() -> TestResult {
+    let program = verified_program("null_from_generic_bodies", &[])?;
+    for (name, signature) in [
+        ("draw", "(items: SmeltList<T>) -> Option<T> {"),
+        ("find", "(items: SmeltList<T>, test: &F0) -> Option<T> {"),
+        ("either", "(a: Option<T>, b: T) -> T {"),
+    ] {
+        let declared = declarations(&program, name);
+        ensure_eq(&declared.len(), &1, "declarations of one generic function")?;
+        ensure(
+            declared.iter().all(|line| line.ends_with(signature)),
+            format!("`{name}` erases its item: {declared:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_method_that_answers_null_keeps_its_item_type() -> TestResult {
+    verified_program("null_from_generic_methods", &[]).map(drop)
+}
+
+#[test]
+fn a_null_result_stays_apart_from_an_absent_item() -> TestResult {
+    verified_program("null_beside_absent_items", &[]).map(drop)
+}
+
+#[test]
+fn a_nullable_parameter_binds_the_type_argument() -> TestResult {
+    verified_program("null_type_argument_results", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a generic function that may answer `null`, given the
+/// union field of a generic record, answers the object the record holds.
+///
+/// Type preservation: the result is the union, in the enum that stores the field,
+/// under one `Option`.
+#[test]
+fn a_nullable_result_holds_the_union_of_a_generic_record() -> TestResult {
+    let program = verified_program("null_beside_a_stored_union", &[])?;
+    let main = program.split("\nfn main").nth(1).unwrap_or_default();
+    ensure(
+        main.contains("let got: Option<SmeltUnion"),
+        format!("the result is not the record's union:\n{main}"),
+    )
+}
