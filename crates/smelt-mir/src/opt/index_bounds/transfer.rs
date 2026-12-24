@@ -51,8 +51,7 @@
 //! `else` edge. `a < b` becomes `a - b <= -1`: both sides are integers, so the
 //! strict inequality and the shifted one agree. `a != b` adds `a < b` where
 //! `a <= b` is known, and the same the other way round. An integer tested by
-//! itself (`!xs.length`) is compared with 0. A test of `a && b` says what both say
-//! where it holds, and one of `a || b` where it does not. Unproven `number` operands never
+//! itself (`!xs.length`) is compared with 0. Where a test of `a && b` holds, both do. Unproven `number` operands never
 //! produce a fact.
 //!
 //! `a && b` is computed into a flag that a block of its own tests. An edge into
@@ -957,8 +956,7 @@ impl Vars {
     /// number of `!`) of two integer operands that nothing after the
     /// comparison in the block redefines, and any local on the way to it must
     /// be out of every closure's reach (`ok = i < n; f(); if (ok)`, where `f`
-    /// sets `ok`); otherwise it says nothing. Where `a && b` holds, both do, and
-    /// where `a || b` does not, neither does.
+    /// sets `ok`); otherwise it says nothing. Where `a && b` holds, both do.
     pub(super) fn apply_guard(
         &self,
         block: &BasicBlock,
@@ -967,7 +965,7 @@ impl Vars {
         facts: &mut Facts,
     ) -> Reached {
         let mut tests = Vec::new();
-        self.guards(block, block.statements.len(), cond, sense, &mut tests);
+        self.guards(block, block.statements.len(), (cond, sense), &mut tests);
         tests.into_iter().try_for_each(|(tested, lhs, rhs)| {
             let (Some(left), Some(right)) = (self.term(&lhs), self.term(&rhs)) else {
                 return Ok(());
@@ -992,14 +990,13 @@ impl Vars {
     /// the first `cursor` statements of `block`, is `sense`.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "only a copy, `!`, `&&`, `||` and a comparison define a guard; any other or future Rvalue defines none"
+        reason = "only a copy, `!`, `&&` and a comparison define a guard; any other or future Rvalue defines none"
     )]
     fn guards(
         &self,
         block: &BasicBlock,
         mut cursor: usize,
-        cond: &Operand,
-        mut sense: bool,
+        (cond, mut sense): (&Operand, bool),
         tests: &mut Vec<Comparison>,
     ) {
         let statements = &block.statements;
@@ -1038,11 +1035,14 @@ impl Vars {
                     sense = !sense;
                     operand.local()
                 }
-                Rvalue::Binary { op, lhs, rhs }
-                    if *op == (if sense { BinOp::And } else { BinOp::Or }) =>
-                {
-                    self.guards(block, position, lhs, sense, tests);
-                    self.guards(block, position, rhs, sense, tests);
+                Rvalue::Binary {
+                    op: BinOp::And,
+                    lhs,
+                    rhs,
+                } if sense => {
+                    for joined in [lhs, rhs] {
+                        self.guards(block, position, (joined, true), tests);
+                    }
                     return;
                 }
                 Rvalue::Binary { op, lhs, rhs } if op.is_comparison() => {

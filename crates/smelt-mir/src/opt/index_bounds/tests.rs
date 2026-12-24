@@ -866,40 +866,28 @@ fn list_that_is_returned_is_private_until_then() {
             "export function run(xs: number[], f: (zs?: number[]) => void): number[] {{ const m = xs.length; const zs = new Array<number>(m); {body} return zs; }}\n"
         )
     };
-    let stores = "for (let i = 0; i < m; i++) { f(); zs[i] = i; }";
+    // From 0 up, another pass makes this a loop of pushes.
+    let stores = "for (let i = 1; i < m; i++) { f(); zs[i] = i; }";
     assert_proven(&program(stores), "run", 1);
     // The callback has seen `zs`, and may have kept it.
     assert_proven(&program(&format!("f(zs); {stores}")), "run", 0);
     assert_proven(
-        &program("for (let i = 0; i < m; i++) { f(zs); zs[i] = i; }"),
+        &program("for (let i = 1; i < m; i++) { f(zs); zs[i] = i; }"),
         "run",
         0,
     );
 }
 
-/// `a && b` computed as one value says both where it holds, and `a || b`
-/// neither where it does not.
+/// `i in xs` is `0 <= i && i < xs.length` in one value, which says both where it
+/// holds and neither where it does not.
 #[test]
 fn joined_comparison_is_a_guard() {
     for (test, proven) in [
-        ("const ok = i >= 0 && i < xs.length; if (ok) n += xs[i];", 1),
-        (
-            "const ok = i >= 0 && i < xs.length; if (!ok) continue; n += xs[i];",
-            1,
-        ),
-        (
-            "const no = i < 0 || i >= xs.length; if (no) continue; n += xs[i];",
-            1,
-        ),
-        (
-            "const ok = i >= 0 && i < xs.length; if (!ok) n += xs[i];",
-            0,
-        ),
-        ("const ok = i >= 0 || i < xs.length; if (ok) n += xs[i];", 0),
-        (
-            "const ok = i >= 0 && i < xs.length; ys = xs; ys.pop(); if (ok) n += xs[i];",
-            0,
-        ),
+        ("if (!(i in xs)) continue; n += xs[i];", 1),
+        ("if (i in xs) n += xs[i];", 1),
+        ("if (!(i in xs)) n += xs[i];", 0),
+        ("if (i in xs) continue; n += xs[i];", 0),
+        ("if (i in xs) { xs.pop(); n += xs[i]; }", 0),
     ] {
         assert_marks(
             &format!("for (let i = -9; i < 9; i++) {{ {test} }}"),

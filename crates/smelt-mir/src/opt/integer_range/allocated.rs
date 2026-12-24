@@ -111,7 +111,7 @@ impl Equal {
 
     /// What both `self` and `other` know.
     pub(super) fn merge(&self, other: &Self) -> Self {
-        let mut firsts: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut firsts = HashMap::new();
         Self(
             self.0
                 .iter()

@@ -29,7 +29,7 @@ fn walk(path: &Value, names: &mut HashMap<String, usize>) -> Option<Equal> {
     }
     for step in path["then"].as_array()? {
         if let Some(copied) = step.get("assign") {
-            if copied[2] != Value::from(0_i64) || copied[1] == "zero" {
+            if copied[2].as_i64() != Some(0) || copied[1] == "zero" {
                 return None;
             }
             let (to, from) = (number(&copied[0])?, number(&copied[1])?);
@@ -60,7 +60,7 @@ fn equalities_answer_the_shared_cases() {
         let asked = [&query[0], &query[1]]
             .map(|name| name.as_str().and_then(|known| names.get(known)).copied());
         let (Some(ends), [Some(left), Some(right)], true) =
-            (ends, asked, query[2] == Value::from(0_i64))
+            (ends, asked, query[2].as_i64() == Some(0))
         else {
             continue;
         };
