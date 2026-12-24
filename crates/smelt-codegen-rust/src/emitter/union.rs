@@ -3220,8 +3220,7 @@ impl FunctionEmitter<'_> {
             if matches!(self.mir.types.get(joined), Some(Type::Optional(..))) {
                 joined
             } else {
-                let Some(optional) =
-                    self.find_type_id(&Type::Optional(joined, Absence::Undefined))
+                let Some(optional) = self.find_type_id(&Type::Optional(joined, Absence::Undefined))
                 else {
                     return Ok(None);
                 };
