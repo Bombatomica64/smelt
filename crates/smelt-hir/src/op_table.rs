@@ -442,6 +442,16 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
             }
                 => (format!("len {operand}"));
+            /// Whether a string, list or set has no element. No frontend
+            /// produces it: MIR's `EmptyTests` rewrites a comparison of a
+            /// [`Len`](Self::Len) with zero into it.
+            IsEmpty {
+                /// The value tested.
+                operand: one @RECV,
+                /// Whether the test is for at least one element instead.
+                negated: [bool],
+            }
+                => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             /// Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
                 /// The function whose name is read.
@@ -843,6 +853,19 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@erased_{method}"))
                 => (format!("erased_{method} {receiver}, {pattern} ({callee})"));
+            /// The pattern of `replaceAll` or `matchAll`, as it is, unless it holds
+            /// a `RegExp` without the `g` flag: that throws a catchable `TypeError`.
+            ///
+            /// Only a pattern whose flags the program does not fix needs it.
+            GlobalPattern {
+                /// The method the pattern is given to.
+                method: [$crate::GlobalPatternMethod],
+                /// The pattern: a `RegExp`, or a value that may hold one.
+                pattern: one,
+            }
+                fallible(true)
+                call(format!("@global_pattern_{method}"))
+                => (format!("global_pattern_{method} {pattern}"));
             /// Test whether a regex pattern matches a string.
             RegexIsMatch {
                 /// Regex match shape to apply.
@@ -1336,6 +1359,27 @@ macro_rules! op_group_transcribed {
             ProcessArgv
                 fresh(true)
                 => ("process_argv".to_owned());
+            /// The global `console` read as a value (`.catch(console.error)`),
+            /// one erased object for the whole run. A call written
+            /// `console.log(..)` is the console builtin instead.
+            ConsoleValue
+                => ("console_value".to_owned());
+            /// `process.stdout` or `process.stderr` read as a value, one erased
+            /// object each for the whole run.
+            ProcessStream {
+                /// Whether it is standard error.
+                stderr: [bool],
+            }
+                => (format!("process_stream stderr {stderr}"));
+            /// `process.stdout.write(text)` of a string: write it as it is, at
+            /// once, and answer `true`.
+            StreamWrite {
+                /// The text to write.
+                text: one @READ,
+                /// Whether it goes to standard error.
+                stderr: [bool],
+            }
+                => (format!("stream_write {text}, stderr {stderr}"));
             /// An `EventEmitter` member operation on a concrete emitter receiver.
             ///
             /// The receiver is any value whose class
@@ -2142,6 +2186,36 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("string_chars {haystack}"));
+            /// The UTF-8 length of a Python `str`: where a walk over its
+            /// characters ends, and how far one character moves it (see
+            /// `PyStrCharAt`).
+            PyStrByteLen {
+                /// The text.
+                text: one @READ,
+            }
+                => (format!("py_str_byte_len {text}"));
+            /// The one-character string that starts at a byte offset of a
+            /// Python `str`. A walk reads it from offset 0 and moves by the
+            /// `PyStrByteLen` of what it read, so every step costs one
+            /// character and never a count from the start.
+            PyStrCharAt {
+                /// The text.
+                text: one @READ,
+                /// The offset of a character, a `usize` below the byte length.
+                byte: one @READ,
+            }
+                => (format!("py_str_char_at {text}[byte {byte}]"));
+            /// Python's `text[start:end]`: the code points between two bounds,
+            /// each clamped to the text, a negative one counted from its end.
+            PyStrSlice {
+                /// The text.
+                text: one @READ,
+                /// The first code point, `None` for the start.
+                start: opt @READ,
+                /// The code point after the last, `None` for the end.
+                end: opt @READ,
+            }
+                => (format!("py_str_slice {text}, {}, {}", opt(&start), opt(&end)));
             /// Join a list of strings with a separator string.
             StringJoin {
                 /// String items to join.
@@ -2700,7 +2774,9 @@ macro_rules! op_group_transcribed {
                 // field read or write and the class value do not.
                 fallible(matches!(
                     member,
-                    $crate::StaticMember::Construct | $crate::StaticMember::Call(_)
+                    $crate::StaticMember::Construct
+                        | $crate::StaticMember::Call(_)
+                        | $crate::StaticMember::Super(_)
                 ))
                 call(format!("@static_dispatch_{member:?}"))
                 => (format!(

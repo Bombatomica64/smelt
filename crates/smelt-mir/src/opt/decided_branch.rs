@@ -36,12 +36,8 @@
 //! Python bodies are left alone: an empty list, and an instance with `__bool__`,
 //! can be false there.
 //!
-//! # The test itself
-//!
-//! The temporaries that computed a settled test have no other reader and go with
-//! it: every form `truth` looks through only reads its operands, so dropping it
-//! drops no effect. The exit test of an infinite loop stays, with its operands
-//! ([`crate::reachability::settle_body`]).
+//! The temporaries that computed a settled test have no other reader;
+//! [`super::MoveOnLastUse`] drops the ones whose computation does nothing else.
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,7 +48,9 @@ use smelt_hir::{
 use super::Pass;
 use crate::definite_assignment::yield_edges;
 use crate::reachability::settle_body;
-use crate::{Body, Constant, LocalId, Mir, MirBodyMut, Operand, Rvalue, Statement, Terminator};
+use crate::{
+    BlockId, Body, Constant, LocalId, Mir, MirBodyMut, Operand, Rvalue, Statement, Terminator,
+};
 
 /// See the module docs.
 #[derive(Debug, Default)]
@@ -72,108 +70,32 @@ impl Pass for DecidedBranch {
             .filter(|closure| closure.language == Language::TypeScript)
             .map(crate::MirClosure::as_mir_body_mut);
         let mut changed = false;
-        for mut body in functions.chain(closures) {
-            changed |= run_body(&mut body, types);
+        for body in functions.chain(closures) {
+            changed |= run_body(body, types);
         }
         changed
     }
 }
 
 /// Settles the decided branches of one body. Returns whether there were any.
-fn run_body(body: &mut MirBodyMut<'_>, types: &TypeInterner) -> bool {
-    let mut decided = HashMap::new();
-    let mut tested = Vec::new();
-    {
-        let view = Body {
-            locals: body.locals,
-            blocks: body.blocks,
-        };
-        let tests = Tests::of(view, types);
-        for block in view.blocks {
-            if let Some(Terminator::Switch { cond, .. }) = &block.terminator
-                && let Some(holds) = tests.truth(cond)
-            {
-                decided.insert(block.id, holds);
-                tested.extend(cond.local().map(|local| (block.id, local)));
-            }
-        }
-    }
-    if decided.is_empty()
-        || !settle_body(body.blocks, body.entry, |at, _| decided.get(&at).copied())
-    {
-        return false;
-    }
-    let mut unread: Vec<LocalId> = tested
-        .into_iter()
-        .filter(|(at, _)| {
-            body.blocks
-                .get(at.index())
-                .is_some_and(|block| matches!(block.terminator, Some(Terminator::Goto(_))))
-        })
-        .map(|(_, local)| local)
-        .collect();
-    while let Some(local) = unread.pop() {
-        drop_test(&mut unread, body.locals, body.blocks, local);
-    }
-    true
-}
-
-/// Removes the one assignment of the temporary `local` if it computed part of a
-/// test and nothing reads it now, and queues what it read in `unread`.
-fn drop_test(
-    unread: &mut Vec<LocalId>,
-    locals: &[crate::LocalDecl],
-    blocks: &mut [crate::BasicBlock],
-    local: LocalId,
-) {
-    let view = Body { locals, blocks };
-    if !view.is_temp(local) || view.assignment_count(local) != 1 || view.read_count(local) != 0 {
-        return;
-    }
-    for block in blocks {
-        let found = block
-            .statements
+fn run_body(body: MirBodyMut<'_>, types: &TypeInterner) -> bool {
+    let MirBodyMut {
+        locals,
+        blocks,
+        entry,
+        ..
+    } = body;
+    let decided: HashMap<BlockId, bool> = {
+        let tests = Tests::of(Body { locals, blocks }, types);
+        blocks
             .iter()
-            .position(|statement| statement.defs() == Some(local));
-        let Some(position) = found else { continue };
-        let is_test = matches!(
-            block.statements.get(position),
-            Some(Statement::Assign { value, .. }) if only_tests(value)
-        );
-        if is_test {
-            block
-                .statements
-                .remove(position)
-                .read_locals(|read| unread.push(read));
-        }
-        return;
-    }
-}
-
-/// Whether `value` is one of the forms [`Tests::truth`] looks through, on
-/// values already read. Each only reads its operands: it cannot throw, allocate
-/// or run source code. An operand that reads a field or an element can, when a
-/// getter answers it.
-fn only_tests(value: &Rvalue) -> bool {
-    let mut read_already = true;
-    value.reads(|operand| {
-        read_already &= matches!(operand, Operand::Const(_)) || operand.local().is_some();
-    });
-    let looked_through = matches!(
-        value,
-        Rvalue::Use(_)
-            | Rvalue::UnknownIs { .. }
-            | Rvalue::Len { .. }
-            | Rvalue::Unary {
-                op: UnaryOp::Not,
-                ..
-            }
-            | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToBool,
-                ..
-            }
-    ) || matches!(value, Rvalue::Binary { op, .. } if equality(*op).is_some());
-    read_already && looked_through
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Switch { cond, .. }) => Some((block.id, tests.truth(cond)?)),
+                _ => None,
+            })
+            .collect()
+    };
+    !decided.is_empty() && settle_body(blocks, entry, |at, _| decided.get(&at).copied())
 }
 
 /// Whether `op` is an equality (`Some(true)`) or an inequality (`Some(false)`)

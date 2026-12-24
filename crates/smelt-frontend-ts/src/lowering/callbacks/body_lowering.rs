@@ -1515,7 +1515,8 @@ impl ModuleBuilder<'_> {
         captures: &mut Vec<String>,
     ) {
         match expression {
-            Expression::ThisExpression(_) => {
+            // `super.label` and `super.run()` run on `this`.
+            Expression::ThisExpression(_) | Expression::Super(_) => {
                 if !param_names.contains("this") && self.scope.is_bound("this") {
                     captures.push("this".to_owned());
                 }

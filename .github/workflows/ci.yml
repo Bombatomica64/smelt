@@ -513,6 +513,43 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
+  # Random TypeScript programs held to Node, the large run
+  # (crates/smelt-codegen-rust/tests/random_programs): a fixed range of seeds,
+  # each compared with Node, a wrong one shrunk and traced to its MIR pass. The
+  # `test` shards run the same harness over a small range on every pull request.
+  random-programs:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.full == 'true' && needs.build.outputs.archived == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Unpack test archive
+        uses: ./.github/actions/test-archive
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          cache: false
+
+      - name: Read the Node pin
+        id: node-pin
+        run: echo "node=$(python3 scripts/ci_pin.py tool node)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-pin.outputs.node }}
+
+      - name: Compare random programs with Node
+        env:
+          SMELT_REQUIRE_SANDBOX: "1"
+        run: |
+          cargo nextest run $NEXTEST_META --run-ignored only --no-capture \
+            -E 'binary_id(smelt-codegen-rust::random_programs)'
+
   # Slow tier: compile the emitted-Rust corpus, plus the gates that need only
   # the smelt binary. Both from build's archive.
   corpus:
@@ -576,7 +613,7 @@ jobs:
             --fail-on-regression
 
       # Blocking Python typedness ratchet: the Python end-to-end examples and
-      # the Python parity fixtures, each lowered in-process. Four fixtures
+      # the Python parity fixtures, each lowered in-process. Six fixtures
       # need definition-time specialization (the host-Python guest `smelt
       # build` runs), which in-process lowering does not run, so they are
       # not measured here; their parity tests still run in the suite.
@@ -586,7 +623,7 @@ jobs:
         run: |
           shopt -s extglob
           target/debug/smelt typedness-report examples/python/end-to-end/*/input.py \
-            crates/smelt-transpiler/tests/fixtures/python-parity/!(functools_basics|module_entry_and_definition_output|sweep_semantics|writes_through_module_globals).py \
+            crates/smelt-transpiler/tests/fixtures/python-parity/!(functools_basics|module_entry_and_definition_output|super_propert*|sweep_semantics|writes_through_module_globals).py \
             --baseline blocker-logs/typedness-baseline-python.json \
             --fail-on-regression
 

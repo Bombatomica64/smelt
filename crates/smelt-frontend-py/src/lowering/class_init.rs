@@ -241,6 +241,10 @@ impl ModuleBuilder<'_> {
                 }
             }
 
+            // The attributes only the class has, and those a base gives.
+            let inherited = this.instance_defaults(class_sym).into_iter().filter(|default| !fields.iter().any(|field| field.name == default.value.name)).collect::<Vec<_>>();
+            this.store_instance_defaults(&inherited, &mut fn_body)?;
+
             // Body: `self.field = param` for each field.
             let root_block = fn_body.root;
             for (field, param_local) in fields.iter().zip(field_locals.iter().copied()) {
@@ -378,7 +382,8 @@ return_ty: none_ty,
         class_sym: Symbol,
         class_ty: TypeId,
         span: Span,
-    ) -> ItemId {
+    ) -> Result<ItemId, SmeltError> {
+        let defaults = self.instance_defaults(class_sym);
         let fn_body = self.with_fn_scope(FnKind::Sync, |this| {
             let mut fn_body = Body::new(None, span);
             let self_sym = this.intern_name("self");
@@ -389,17 +394,18 @@ return_ty: none_ty,
                 span,
             });
             this.scope.locals.insert("self".to_owned(), self_local);
+            this.store_instance_defaults(&defaults, &mut fn_body)?;
             let self_expr = fn_body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
                 span,
             });
             fn_body.blocks[usize::try_from(fn_body.root.0).unwrap_or(0)].tail = Some(self_expr);
-            fn_body
-        });
+            Ok::<_, SmeltError>(fn_body)
+        })?;
         let body_id = self.ctx.krate.push_body(fn_body);
         let init_sym = self.intern_name("__init__");
-        self.ctx.krate.push_item(Item::Function(Function {
+        Ok(self.ctx.krate.push_item(Item::Function(Function {
             name: init_sym,
             span,
             // Constructors take generics from the owning class.
@@ -413,7 +419,7 @@ return_ty: class_ty,
             is_test: false,
             body: Some(body_id),
             owner: FunctionOwner::Constructor { class: class_sym },
-        }))
+        })))
     }
 
     /// Whether a constructor takes no arguments and runs no statements, so a
@@ -489,7 +495,8 @@ return_ty: class_ty,
 
             let mut params = Vec::with_capacity(base_constructor.params.len());
             let mut args = Vec::with_capacity(base_constructor.params.len());
-            for inherited in &base_constructor.params {
+            let own_params = base_constructor.params.iter().filter(|param| !this.ctx.krate.symbols.get(param.name).is_some_and(|name| name.starts_with(CLASS_VALUE_PARAM)));
+            for inherited in own_params {
                 let local = body.push_local(LocalDecl {
                     name: Some(inherited.name),
                     ty: inherited.ty,
@@ -508,6 +515,8 @@ return_ty: class_ty,
                 }));
             }
 
+            this.declare_class_value_params(class_sym, &mut params, &mut body)?;
+            this.pass_class_values(class_sym, base_sym, &mut args, span, &mut body)?;
             let base_ty = this.intern_type(Type::Class {
                 name: base_sym,
                 args: Vec::new(),
@@ -536,7 +545,8 @@ return_ty: class_ty,
                 },
             );
 
-            for field in this.inherited_base_fields(&base_name) {
+            let kept = this.fields_kept_from_base(class_sym, base_sym);
+            for field in this.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
                 let receiver = body.push_expr(HirExpr {
                     kind: ExprKind::Local(self_local),
                     ty: class_ty,
@@ -565,14 +575,17 @@ return_ty: class_ty,
                 });
                 body.push_stmt_to_block(root, HirStmt::Assign { target, value });
             }
+            let mut own = this.instance_defaults(class_sym);
+            own.retain(|default| kept.contains(&default.value.name) || !this.declares_default(base_sym, default.value.name));
+            this.store_instance_defaults(&own, &mut body)?;
             let result = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
                 span,
             });
             body.blocks[usize::try_from(root.0).unwrap_or(0)].tail = Some(result);
-            (body, params)
-        });
+            Ok::<_, SmeltError>((body, params))
+        })?;
 
         let body_id = self.ctx.krate.push_body(body);
         let item = Function {

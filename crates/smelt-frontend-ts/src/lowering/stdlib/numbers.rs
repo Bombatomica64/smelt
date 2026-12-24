@@ -65,7 +65,8 @@ impl ModuleBuilder<'_> {
                 format!("{source_name} requires exactly one number argument"),
             ));
         };
-        let mut operand = self.argument(argument, body)?;
+        let operand = self.argument(argument, body)?;
+        let mut operand = self.inspected_value(body, operand);
         let operand_ty = Self::expr_ty(body, operand);
         // The `Number.*` predicates never coerce: ECMAScript answers `false`
         // for every argument that is not a Number, so `Number.isInteger("5")`

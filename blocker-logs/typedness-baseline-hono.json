@@ -4,17 +4,17 @@
     "values": {
       "concrete": 13682,
       "generic": 334,
-      "erased": 4002
+      "erased": 3999
     },
     "reads": {
-      "concrete": 2175,
+      "concrete": 2181,
       "generic": 115,
-      "erased": 690
+      "erased": 681
     },
     "calls": {
-      "concrete": 2064,
+      "concrete": 2065,
       "generic": 19,
-      "erased": 1501
+      "erased": 1492
     }
   },
   "test_files": [
@@ -81,14 +81,14 @@
     },
     "src/context.ts": {
       "values": {
-        "concrete": 253,
+        "concrete": 255,
         "generic": 47,
         "erased": 26
       },
       "reads": {
-        "concrete": 52,
+        "concrete": 57,
         "generic": 8,
-        "erased": 18
+        "erased": 13
       },
       "calls": {
         "concrete": 19,
@@ -183,19 +183,19 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 275,
+        "concrete": 278,
         "generic": 69,
-        "erased": 102
+        "erased": 99
       },
       "reads": {
-        "concrete": 59,
+        "concrete": 62,
         "generic": 7,
-        "erased": 62
+        "erased": 59
       },
       "calls": {
-        "concrete": 35,
+        "concrete": 36,
         "generic": 7,
-        "erased": 18
+        "erased": 17
       }
     },
     "src/hono.ts": {
@@ -387,7 +387,7 @@
     },
     "src/middleware/pretty-json/index.ts": {
       "values": {
-        "concrete": 37,
+        "concrete": 36,
         "generic": 0,
         "erased": 7
       },
@@ -698,7 +698,7 @@
         "erased": 4
       },
       "reads": {
-        "concrete": 34,
+        "concrete": 32,
         "generic": 0,
         "erased": 0
       },
@@ -853,7 +853,7 @@
       "reads": {
         "concrete": 85,
         "generic": 0,
-        "erased": 397
+        "erased": 396
       },
       "calls": {
         "concrete": 238,
@@ -960,7 +960,7 @@
       "calls": {
         "concrete": 2,
         "generic": 0,
-        "erased": 65
+        "erased": 57
       }
     },
     "src/utils/body.ts": {
@@ -1050,7 +1050,7 @@
     },
     "src/utils/cookie.ts": {
       "values": {
-        "concrete": 221,
+        "concrete": 218,
         "generic": 0,
         "erased": 25
       },
@@ -1186,7 +1186,7 @@
     },
     "src/utils/html.ts": {
       "values": {
-        "concrete": 134,
+        "concrete": 133,
         "generic": 0,
         "erased": 32
       },

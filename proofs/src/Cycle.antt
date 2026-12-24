@@ -1,0 +1,226 @@
+-- Which reference-counted types can be on a cycle, and so need the cycle collector.
+-- A link is early when it is made while nothing points to its source yet: a constructor storing its
+-- arguments, a literal's fields, a closure's captures. Every other link is late. Early links alone
+-- never close a cycle (`early_only`), so an object is on a cycle only if a late link can stay inside
+-- the component of its type (`plain_sound`).
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- an owning reference: between two objects of a heap, or between two types of the program
+pub record Link : Type 0 where
+  pub source : ℕ
+  pub target : ℕ
+  pub late : Bool
+
+abbrev pub link : ℕ → ℕ → Bool → Link
+link a b l = record { source = a; target = b; late = l }
+
+-- the list holds a link from x to y, late or not as l says
+abbrev pub Has : List Link → ℕ → ℕ → Bool → Type 0
+Has [] x y l = ⊥
+Has (k ∷ h) x y l = ((k.source ≡ x) × (k.target ≡ y) × (k.late ≡ l)) ⊎ Has h x y l
+
+-- the heaps a run can make
+pub data Built : List Link → Type 0 where
+  empty : Built []
+  -- an object that nothing points to yet gets a reference to another one
+  early : {h : List Link} (a b : ℕ) → Built h
+      → ((x : ℕ) (l : Bool) → ¬ Has h x a l)
+      → a ≢ b
+      → Built (link a b false ∷ h)
+  -- a write at any time, of anything
+  write : {h : List Link} (a b : ℕ) → Built h → Built (link a b true ∷ h)
+  -- references go away: overwritten, or their object freed
+  drop : {h : List Link} (k : List Link) → Built h
+      → ((x y : ℕ) (l : Bool) → Has k x y l → Has h x y l)
+      → Built k
+
+-- one or more links from x to y
+pub data Path (h : List Link) (x : ℕ) : ℕ → Type 0 where
+  one : {y : ℕ} (l : Bool) → Has h x y l → Path h x y
+  more : {y z : ℕ} (l : Bool) → Path h x y → Has h y z l → Path h x z
+
+-- every early link leads to an older object
+abbrev Aged : List Link → (ℕ → ℕ) → Type 0
+Aged h age = (x y : ℕ) → Has h x y false → age y < age x
+
+-- `a` becomes younger than `b`
+raise : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+raise age a b x = cond (eqb x a) (age a + suc (age b)) (age x)
+
+raised : (age : ℕ → ℕ) (a b : ℕ) → a ≢ b → raise age a b b < raise age a b a
+unfolding raise
+raised age a b n = grind n
+
+kept : (age : ℕ → ℕ) (a b x y : ℕ) → y ≢ a → age y < age x → raise age a b y < raise age a b x
+unfolding raise
+kept age a b x y n p = grind (n, p)
+
+ages : {h : List Link} → Built h → (age : ℕ → ℕ) × Aged h age
+ages empty = (λ x. 0, λ x y e. absurd e)
+ages (early {h = h} a b r fresh apart) = go (ages r)
+  where
+    go : ((age : ℕ → ℕ) × Aged h age) → (age : ℕ → ℕ) × Aged (link a b false ∷ h) age
+    go (age, old) = (raise age a b, step)
+      where
+        step : Aged (link a b false ∷ h) (raise age a b)
+        step x y (inl (p, q, _)) = rw (sym p, sym q) (raised age a b apart)
+        step x y (inr e) =
+            kept age a b x y (λ q. fresh x false (rw (sym q) e)) (old x y e)
+ages (write {h = h} a b r) = go (ages r)
+  where
+    go : ((age : ℕ → ℕ) × Aged h age) → (age : ℕ → ℕ) × Aged (link a b true ∷ h) age
+    go (age, old) = (age, step)
+      where
+        step : Aged (link a b true ∷ h) age
+        step x y (inl (_, _, q)) = absurd (cc q)
+        step x y (inr e) = old x y e
+ages (drop {h = h} k r less) = go (ages r)
+  where
+    go : ((age : ℕ → ℕ) × Aged h age) → (age : ℕ → ℕ) × Aged k age
+    go (age, old) = (age, λ x y e. old x y (less x y false e))
+
+-- does a late edge stay inside component c?
+unfoldable pub late_inside : List ℕ → ℕ → List Link → Bool
+late_inside comps c [] = false
+late_inside comps c (e ∷ g) =
+    cond (e.late && (eqb (get_or comps e.source 0) c && eqb (get_or comps e.target 0) c)) true
+      (late_inside comps c g)
+
+-- no edge leads to a component of a higher number
+unfoldable pub ordered : List ℕ → List Link → Bool
+ordered comps [] = true
+ordered comps (e ∷ g) =
+    cond (ltb (get_or comps e.source 0) (get_or comps e.target 0)) false (ordered comps g)
+
+pub data Collection : Type 0 where
+  plain : Collection  -- no object of the type is ever on a cycle
+  traced : Collection  -- a late reference can close a cycle through the type
+  malformed : Collection  -- the components are not in the order of the edges
+
+-- `comps` numbers the component of each type
+unfoldable pub collection : List Link → List ℕ → ℕ → Collection
+collection g comps t = cond (ordered comps g)
+    (cond (late_inside comps (get_or comps t 0) g) traced plain)
+    malformed
+
+-- every reference in the heap is one the type graph has; the graph may call an early one late
+abbrev pub Typed : List Link → (ℕ → ℕ) → List Link → Type 0
+Typed g type h = (x y : ℕ) (l : Bool) → Has h x y l
+    → Has g (type x) (type y) l ⊎ Has g (type x) (type y) true
+
+ordered_sound : (comps : List ℕ) (g : List Link) → ordered comps g ≡ true
+    → (x y : ℕ) (l : Bool) → Has g x y l
+    → get_or comps y 0 ≤ get_or comps x 0
+unfolding ordered
+ordered_sound comps [] o x y l e = absurd e
+ordered_sound comps (e ∷ g) o x y l (inl (p, q, _)) = rw (sym p, sym q) (grind o)
+ordered_sound comps (e ∷ g) o x y l (inr r) =
+    ordered_sound comps g (grind_qf o) x y l r
+
+inside_sound : (comps : List ℕ) (c : ℕ) (g : List Link) → late_inside comps c g ≡ false
+    → (x y : ℕ) → Has g x y true
+    → get_or comps x 0 ≡ c
+    → get_or comps y 0 ≡ c
+    → ⊥
+unfolding late_inside
+inside_sound comps c [] n x y e p q = e
+inside_sound comps c (e ∷ g) n x y (inl (a, b, l)) p q =
+    grind (n, l, subst (λ i. get_or comps i 0 ≡ c) (sym a) p,
+      subst (λ i. get_or comps i 0 ≡ c) (sym b) q)
+inside_sound comps c (e ∷ g) n x y (inr r) p q = inside_sound comps c g (grind_qf n) x y r p q
+
+-- a path of early links leads to an older object
+older : (h : List Link) (age : ℕ → ℕ) → Aged h age
+    → (x : ℕ) {y : ℕ} → Path h x y
+    → ((u v : ℕ) (l : Bool) → Has h u v l → l ≡ false)
+    → age y < age x
+older h age old x (one {y = y} l e) all = old x y (subst (Has h x y) (all x y l e) e)
+older h age old x (more {y = y} {z = z} l p e) all =
+    omega (older h age old x p all, old y z (subst (Has h y z) (all y z l e) e))
+
+-- a heap of early links has no cycle
+pub early_only : (h : List Link) → Built h
+    → ((x y : ℕ) (l : Bool) → Has h x y l → l ≡ false)
+    → (x : ℕ) → ¬ Path h x x
+early_only h r all x p = absurd (omega (older h (ages r).0 (ages r).1 x p all))
+
+mod _ (g : List Link) (comps : List ℕ) (type : ℕ → ℕ) (h : List Link)
+    (order : ordered comps g ≡ true) (typed : Typed g type h) where
+  component : ℕ → ℕ
+  component x = get_or comps (type x) 0
+
+  link_down : (x y : ℕ) (l : Bool) → Has h x y l → component y ≤ component x
+  unfolding component
+  link_down x y l e = go (typed x y l e)
+    where
+      go : Has g (type x) (type y) l ⊎ Has g (type x) (type y) true
+          → get_or comps (type y) 0 ≤ get_or comps (type x) 0
+      go (inl i) = ordered_sound comps g order (type x) (type y) l i
+      go (inr i) = ordered_sound comps g order (type x) (type y) true i
+
+  path_down : (x : ℕ) {y : ℕ} → Path h x y → component y ≤ component x
+  path_down x (one {y = y} l e) = link_down x y l e
+  path_down x (more {y = y} {z = z} l p e) = omega (path_down x p, link_down y z l e)
+
+  link_early : (c x y : ℕ) (l : Bool) → late_inside comps c g ≡ false
+      → Has h x y l
+      → component x ≡ c
+      → component y ≡ c
+      → l ≡ false
+  unfolding component
+  link_early c x y false n e p q = refl
+  link_early c x y true n e p q = go (typed x y true e)
+    where
+      go : Has g (type x) (type y) true ⊎ Has g (type x) (type y) true → true ≡ false
+      go (inl i) = absurd (inside_sound comps c g n (type x) (type y) i p q)
+      go (inr i) = absurd (inside_sound comps c g n (type x) (type y) i p q)
+
+  -- a path that stays in a component without late edges leads to an older object
+  inside_older : (age : ℕ → ℕ) → Aged h age
+      → (c : ℕ) → late_inside comps c g ≡ false
+      → (x : ℕ) {y : ℕ} → Path h x y
+      → component x ≡ c
+      → component y ≡ c
+      → age y < age x
+  inside_older age old c n x (one {y = y} l e) p q =
+      old x y (subst (Has h x y) (link_early c x y l n e p q) e)
+  inside_older age old c n x (more {y = y} {z = z} l r e) p q =
+      let m : component y ≡ c = omega (path_down x r, link_down y z l e, p, q) in
+      omega (inside_older age old c n x r p m,
+        old y z (subst (Has h y z) (link_early c y z l n e m q) e))
+
+split : (g : List Link) (comps : List ℕ) (t : ℕ) → collection g comps t ≡ plain
+    → (ordered comps g ≡ true) × (late_inside comps (get_or comps t 0) g ≡ false)
+unfolding collection
+split g comps t e = grind_qf e
+
+-- an object of a plain type is on no cycle, in any heap a run can make
+pub plain_sound : (g : List Link) (comps : List ℕ) (type : ℕ → ℕ) (h : List Link)
+    → Built h
+    → Typed g type h
+    → (x : ℕ) → collection g comps (type x) ≡ plain
+    → ¬ Path h x x
+unfolding component
+plain_sound g comps type h r typed x e p =
+    let s = split g comps (type x) e in
+    absurd (omega (
+      inside_older g comps type h s.0 typed (ages r).0 (ages r).1 (get_or comps (type x) 0) s.1 x p
+        refl refl))
+
+-- the rule is about something: one late link closes a cycle
+pub late_closes : (h : List Link) × Built h × Path h 0 0
+late_closes = (
+    link 1 0 true ∷ link 0 1 false ∷ [],
+    write 1 0 (early 0 1 empty (λ x l e. e) (λ e. absurd (omega e))),
+    more true (one false (inr (inl (refl, refl, refl)))) (inl (refl, refl, refl)))
+
+-- to unfold this is to unfold the functions above
+unfoldable pub runs : Unit {0}
+unfolding late_inside ordered collection
+runs = tt

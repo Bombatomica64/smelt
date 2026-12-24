@@ -1,0 +1,6 @@
+a1 1
+a2 { name: 'a', size: 2, tags: [ 't', 'u' ], extra: true }
+true false true yes
+{ name: 'f', size: 3, tags: [] } a2
+a 2 [ 't', 'u' ]
+Cannot read properties of undefined (reading '0') [ 3, 4 ]

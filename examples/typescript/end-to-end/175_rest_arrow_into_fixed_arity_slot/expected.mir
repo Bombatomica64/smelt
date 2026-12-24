@@ -97,9 +97,9 @@ fn main (FuncId(4)) -> None
   bb2:
     %2 = ["c"]
     %3 = ["d", "e"]
-    %12 = call fn1(copy %0, copy %2[0], copy %2[1]) -> bb3
+    %12 = call fn1(copy %0, copy %2[0]!inb, copy %2[1]) -> bb3
   bb3:
-    %13 = call fn1(move %0, copy %3[0], copy %3[1]) -> bb4
+    %13 = call fn1(move %0, copy %3[0]!inb, copy %3[1]!inb) -> bb4
   bb4:
     %14 = call @console_log(move %12, move %13) -> bb5
   bb5:

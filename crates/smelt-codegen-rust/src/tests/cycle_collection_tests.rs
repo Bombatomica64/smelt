@@ -1,7 +1,7 @@
 //! Emission tests for the cycle plan (`crate::cycle_collection`): which
 //! programs carry the cycle collector, and which values it traces.
 
-use super::source_for;
+use super::{source_for, source_for_py};
 
 /// A program with no possible reference cycle carries no collector at all:
 /// its output is what it was before the collector existed.
@@ -19,6 +19,138 @@ console.log(run());
 ",
     );
     assert!(!source.contains("SmeltCcTrace"), "{source}");
+}
+
+/// A record whose references only its constructor stores is built from older
+/// values alone, so it is on no cycle: a tree, and a list grown at its head with
+/// a field cleared later.
+#[test]
+fn a_record_built_once_carries_no_collector() {
+    for program in [
+        r"
+class Tree { left: Tree | null; right: Tree | null; constructor(l: Tree | null, r: Tree | null) { this.left = l; this.right = r; } }
+function make(depth: number): Tree { return depth === 0 ? new Tree(null, null) : new Tree(make(depth - 1), make(depth - 1)); }
+function count(tree: Tree | null): number { return tree === null ? 0 : 1 + count(tree.left) + count(tree.right); }
+const tree = make(3);
+console.log(count(tree), tree === tree.left);
+",
+        r"
+class Cell { next: Cell | null = null; value = 0; constructor(value: number, next: Cell | null) { this.value = value; this.next = next; } bump(): void { this.value += 1; } }
+let head: Cell | null = null;
+for (let i = 0; i < 3; i++) head = new Cell(i, head);
+if (head) { head.bump(); head.next = null; console.log(head.value); }
+",
+    ] {
+        let source = source_for(program);
+        assert!(!source.contains("SmeltCcTrace"), "{source}");
+    }
+}
+
+/// A reference stored when something may already point to the record can close a
+/// cycle, however it is written.
+#[test]
+fn a_reference_stored_later_is_traced() {
+    let class = "class Peer { peer: Peer | null; size = 0; constructor(peer: Peer | null) { this.peer = peer; } bump(): void { this.size += 1; } }\nconst a = new Peer(null); const b = new Peer(a); a.bump();\n";
+    for write in [
+        "a.peer = b;",
+        "[a.peer, b.peer] = [b, a];",
+        "Object.assign(a, { peer: b });",
+        "const key: 'peer' = 'peer' as 'peer'; const keys: 'peer'[] = [key]; for (const k of keys) a[k] = b;",
+        "const view: any = a; view.peer = b;",
+        "interface Linked { peer: Linked | null; size: number } const view: Linked = a; view.peer = b;",
+        "const store = (x: Peer, y: Peer): void => { x.peer = y; }; store(a, b);",
+        "class Other { peer: Peer | null = null; other = 1; } function put(x: Peer | Other): void { x.peer = b; } put(a);",
+        "function put(x: { peer: Peer | null }): void { x.peer = b; } put(a);",
+        "const pair: [Peer, Peer] = [a, b]; pair[0].peer = b;",
+        "class Hold { static only: Peer = a; } Hold.only.peer = b;",
+        "a.peer ??= b;",
+    ] {
+        let source = source_for(&format!(
+            "{class}{write}\nconsole.log(a.size, b.peer === a);"
+        ));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{write}` is not traced:\n{source}"
+        );
+    }
+}
+
+/// A record literal is private until it is used: a field added before that is
+/// early, one added after is not.
+#[test]
+fn a_record_literal_is_traced_only_when_written_after_it_is_shared() {
+    let program = |body: &str| {
+        source_for(&format!(
+            "interface Item {{ next: Item | null; size: number }}\nfunction make(next: Item | null): Item {{ {body} }}\nlet head: Item | null = null;\nfor (let i = 0; i < 3; i++) head = make(head);\nif (head) {{ head.size = 7; console.log(head.size, head.next === head); }}"
+        ))
+    };
+    let early =
+        program("const item: Item = { next: null, size: 0 }; item.next = next; return item;");
+    assert!(!early.contains("SmeltCcTrace"), "{early}");
+    for body in [
+        "const item: Item = { next: null, size: 0 }; const kept = [item]; item.next = kept[0]; return item;",
+        "const item: Item = { next: null, size: 0 }; const get = (): Item => item; item.next = get(); return item;",
+        "const item: Item = { next: null, size: 0 }; if (next) next.next = item; return item;",
+        "const item: Item = { next: null, size: 0 }; const same = item; item.next = same; return item;",
+    ] {
+        let source = program(body);
+        assert!(
+            source.contains("impl SmeltCcTrace for ItemInner"),
+            "`{body}` is not traced:\n{source}"
+        );
+    }
+    // A parameter the function points at a new record later was the caller's.
+    let source = source_for(
+        "interface Item { next: Item | null; size: number }\nfunction tie(item: Item, to: Item): number { item.next = to; item = { next: null, size: 5 }; return item.size; }\nconst a: Item = { next: null, size: 0 }; const b: Item = { next: a, size: 0 };\nconst size = tie(a, b); a.size = 1; console.log(size, a.size, b.next === a);",
+    );
+    assert!(
+        source.contains("impl SmeltCcTrace for ItemInner"),
+        "a reassigned parameter is not traced:\n{source}"
+    );
+}
+
+/// The same rule reads Python classes: `__init__` stores early, an attribute
+/// assigned elsewhere is late, and so is one `__init__` assigns after it has
+/// stored `self` or through a base's `__init__` that has.
+#[test]
+fn python_attributes_follow_the_same_rule() {
+    let class = "class Peer:\n    def __init__(self, peer: \"Peer | None\") -> None:\n        self.peer = peer\n        self.size = 0\n    def bump(self) -> None:\n        self.size += 1\n";
+    let rest = "a = Peer(None)\nb = Peer(a)\na.bump()\n";
+    let early = source_for_py(&format!("{class}{rest}print(a.size, b.peer is a)\n"));
+    assert!(!early.contains("SmeltCcTrace"), "{early}");
+    for write in [
+        "a.peer = b\n",
+        "def store(x: Peer, y: Peer) -> None:\n    x.peer = y\nstore(a, b)\n",
+        "a.peer, b.peer = b, a\n",
+        "for x in [a]:\n    x.peer = b\n",
+    ] {
+        let source = source_for_py(&format!("{class}{rest}{write}print(a.size, b.peer is a)\n"));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{write}` is not traced:\n{source}"
+        );
+    }
+}
+
+/// A constructor that hands `this` out before it is done can store a reference
+/// that leads back.
+#[test]
+fn a_constructor_that_shares_this_is_traced() {
+    for constructor in [
+        "this.peer = this;",
+        "shelf.last = this; this.peer = shelf.last;",
+        "keep(this); this.peer = shelf.last;",
+        "const self = this; shelf.last = self; this.peer = shelf.last;",
+        "this.publish(); this.peer = shelf.last;",
+    ] {
+        let source = source_for(&format!(
+            "class Shelf {{ last: Peer | null = null; }}\nconst shelf = new Shelf();\nfunction keep(peer: Peer): void {{ shelf.last = peer; }}\nclass Peer {{ peer: Peer | null = null; size = 0; publish(): void {{ shelf.last = this; }} constructor() {{ {constructor} }} bump(): void {{ this.size += 1; }} }}\nconst a = new Peer(); a.bump(); console.log(a.peer === a, a.size);"
+        ));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{constructor}` is not traced:\n{source}"
+        );
+    }
 }
 
 /// Parent <-> child links make a record that reaches itself through a

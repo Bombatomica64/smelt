@@ -105,6 +105,7 @@ mod runtime {
     include!("runtime/clock.rs");
     include!("runtime/cycle_collector.rs");
     include!("runtime/console_inspect.rs");
+    include!("runtime/console_object.rs");
     include!("runtime/conversions.rs");
     include!("runtime/crypto.rs");
     include!("runtime/date.rs");
@@ -127,6 +128,7 @@ mod runtime {
     include!("runtime/identity.rs");
     include!("runtime/js_map.rs");
     include!("runtime/live_container.rs");
+    include!("runtime/list_link.rs");
     include!("runtime/js_set.rs");
     include!("runtime/js_string.rs");
     include!("runtime/js_null.rs");

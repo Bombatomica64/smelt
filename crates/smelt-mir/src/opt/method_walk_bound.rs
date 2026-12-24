@@ -30,6 +30,11 @@ use crate::{
 pub struct MethodWalkBound;
 
 impl Pass for MethodWalkBound {
+    /// The source reads the length once; the loop lowering builds does not.
+    fn is_required(&self) -> bool {
+        true
+    }
+
     fn run(&self, mir: &mut Mir) -> bool {
         let walks = method_walks_that_write(mir);
         for function in &mut mir.functions {
