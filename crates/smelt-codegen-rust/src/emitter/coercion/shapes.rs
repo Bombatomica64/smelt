@@ -350,19 +350,40 @@ impl FunctionEmitter<'_> {
 
     /// Whether the field type `ty` of a generic record is stored the same at
     /// every instantiation: the type parameters it mentions all stand inside a
-    /// union that is stored erased (`T | string`, `(E<T> | { leaf: T })[]`).
+    /// union that is stored erased (`T | string`, `(T | string)[]`).
+    ///
+    /// A read of the field converts it to the instance's type, so the conversion
+    /// must stay the object the record holds. A list of such a union does
+    /// ([`Self::narrows_list_through_link`]), and a tuple has no storage of its
+    /// own. Any other container would be read as a copy that loses the writes
+    /// made through it, and is not converted.
     fn is_stored_as_declared(&self, ty: TypeId) -> bool {
         if !crate::deep_equality::mentions_type_param(self.mir, ty, 0) {
             return false;
         }
         match self.mir.types.get(ty) {
             Some(Type::Union(_)) => self.is_erased_union(ty),
-            Some(Type::TypeParam { .. }) | None => false,
-            Some(container) => container.children().all(|child| {
-                !crate::deep_equality::mentions_type_param(self.mir, child, 0)
-                    || self.is_stored_as_declared(child)
+            Some(Type::List(item)) => self.is_erased_union(*item),
+            Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
+                self.is_stored_as_declared(*inner)
+            }
+            Some(Type::Tuple(items)) => items.iter().all(|item| {
+                !crate::deep_equality::mentions_type_param(self.mir, *item, 0)
+                    || self.is_stored_as_declared(*item)
+                    || self.is_function_over_erased_union(*item)
             }),
+            _ => false,
         }
+    }
+
+    /// Whether `ty` is a function whose type parameters all stand inside unions
+    /// that are stored erased. A callable is adapted, never written to.
+    fn is_function_over_erased_union(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Function(function))
+        if function.params.iter().chain([&function.return_ty]).all(|part| {
+            !crate::deep_equality::mentions_type_param(self.mir, *part, 0)
+                || self.is_stored_as_declared(*part)
+        }))
     }
 
     /// Whether `ty` is a union without a generated enum.

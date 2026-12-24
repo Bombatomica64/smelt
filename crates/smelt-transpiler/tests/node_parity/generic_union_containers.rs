@@ -67,3 +67,17 @@ fn absent_values_survive_at_any_depth() -> TestResult {
         format!("no erasure by the source type:\n{generated}"),
     )
 }
+
+/// Behaviour, against Node: a field of a generic record that holds a list or a
+/// tuple of `T | string` stays one object, whatever writes to it: the field, a
+/// name read from it, an index write or a push.
+///
+/// Type preservation: the list read from the field has the instance's enum.
+#[test]
+fn a_union_field_of_a_generic_record_stays_one_object() -> TestResult {
+    let generated = verified_program("generic_record_union_fields", &[])?;
+    ensure(
+        generated.contains("smelt_narrow_linked_list("),
+        format!("the list is not narrowed through its link:\n{generated}"),
+    )
+}
