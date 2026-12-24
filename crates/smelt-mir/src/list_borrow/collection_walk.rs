@@ -31,7 +31,10 @@ pub fn collection_walks_that_write(mir: &Mir, steps: &[&CollectionStep]) -> Vec<
     let resting: Vec<_> = steps
         .iter()
         .map(|step| {
-            let body = analysis.bodies.iter().find(|body| body.key == step.body)?;
+            let body = analysis
+                .bodies
+                .iter()
+                .find(|facts| facts.key == step.body)?;
             let mut effect = Effect::default();
             super::for_each_site(body.blocks, |(block, _), statement, terminator| {
                 if usize::try_from(block).is_ok_and(|index| step.blocks.contains(&index)) {
