@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::rust::RustExpr;
+use smelt_stdlib::StdlibClass;
 
 /// What a Python sort sorts.
 pub(super) enum PySortTarget {
@@ -40,8 +41,7 @@ impl FunctionEmitter<'_> {
         // sorts. The copy is of the backing `Vec`: cloning the `SmeltList` handle
         // shares the array, and `sorted` must leave its input alone.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
-        if key.is_some() || crate::runtime_demand::py_order_is_partial(self.mir, element_ty)
-        {
+        if key.is_some() || crate::runtime_demand::py_order_is_partial(self.mir, element_ty) {
             let (prefix, call) = self.py_sort_call(
                 &PySortTarget::Items("&mut smelt_sorted".to_owned()),
                 key,
@@ -60,37 +60,22 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.cloned_value().tight()
             )));
         }
-        match self.mir.types.get(element_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.cloned_value().tight()
-                )))
-            }
-            // Python's tuples order lexicographically, as Rust's do: `Ord`
-            // when no item is a float, `PartialOrd` otherwise.
-            Some(Type::Tuple(_)) if self.tuple_is_totally_ordered(element_ty) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.cloned_value().tight()
-                )))
-            }
-            _ => Err(EmitError::new(
-                "sorted() supports bool, int, float, and string lists",
-            )),
+        // Python's tuples order lexicographically, as Rust's and the runtime's do.
+        if !self.py_order_is_total(element_ty) {
+            return Err(EmitError::new(
+                "sorted() supports bool, int, float, string and tuple items",
+            ));
         }
+        Ok(RustExpr::atom(format!(
+            "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
+            list_text = list_text.cloned_value().tight()
+        )))
     }
 
-    /// Whether a Python tuple type orders totally in Rust (`Ord`): every item a
-    /// `bool`, `int`, `str` or such a tuple, no float.
-    fn tuple_is_totally_ordered(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Tuple(items)) => items
-                .iter()
-                .all(|item| self.tuple_is_totally_ordered(*item)),
-            _ => false,
-        }
+    /// Whether Python orders values of type `ty` and the Rust type orders them
+    /// totally (`Ord`): a `bool`, `int`, `str`, or a tuple of them, no float.
+    pub(super) fn py_order_is_total(&self, ty: TypeId) -> bool {
+        self.py_orders_natively(ty) && !crate::runtime_demand::py_order_is_partial(self.mir, ty)
     }
 
     /// The call that sorts what `target` reaches as `CPython`'s
@@ -165,12 +150,16 @@ impl FunctionEmitter<'_> {
 
     /// Whether Python's `<` on values of type `ty` is the Rust type's
     /// `PartialOrd`: a `bool`, `int`, `float`, `str`, or a tuple of them.
-    fn py_orders_natively(&self, ty: TypeId) -> bool {
+    pub(super) fn py_orders_natively(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
+            Some(Type::Class { .. }) => self.py_collection_class(ty).is_ok_and(|(class, items)| {
+                class == StdlibClass::PyTuple
+                    && items.iter().all(|item| self.py_orders_natively(*item))
+            }),
             _ => false,
         }
     }
@@ -180,12 +169,7 @@ impl FunctionEmitter<'_> {
     /// so equal items keep their original order, as Python's stable
     /// descending sort keeps them.
     pub(super) fn list_sort_by_reversed(&self, element_ty: TypeId) -> Result<String, EmitError> {
-        let totally_ordered = match self.mir.types.get(element_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Tuple(_)) => self.tuple_is_totally_ordered(element_ty),
-            _ => false,
-        };
-        if !totally_ordered {
+        if !self.py_order_is_total(element_ty) {
             return Err(EmitError::new(
                 "a reversed sort without a key needs totally ordered items",
             ));

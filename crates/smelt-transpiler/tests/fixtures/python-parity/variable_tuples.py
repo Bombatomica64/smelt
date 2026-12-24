@@ -69,6 +69,20 @@ def floats() -> None:
 known = primes(5)
 slices(known)
 reads(known)
+def ordered() -> None:
+    paths: list[tuple[int, ...]] = [(2,), (1, 5), (), (1,)]
+    print(sorted(paths), sorted(paths, reverse=True), min(paths))
+    paths.sort()
+    pairs = [(2, "b"), (1, "c"), (1, "a")]
+    pairs.sort()
+    print(paths, pairs)
+    pairs.sort(reverse=True)
+    halves: list[tuple[float, ...]] = [(0.5, 1.0), (0.5,), (-1.5,)]
+    halves.sort()
+    print(pairs, halves)
+
+
 compares()
 keys()
 floats()
+ordered()
