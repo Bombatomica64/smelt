@@ -443,7 +443,7 @@ impl StrayPlan {
     fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews) {
         let mut undeclared: Vec<(Symbol, Symbol)> = Vec::new();
         let targets = views.participants().filter(|name| views.is_target(*name));
-        for target in targets.collect::<BTreeSet<_>>() {
+        for target in targets.collect::<HashSet<_>>() {
             for source in views.implementors(target) {
                 let instance = structural_views::view_instance(mir, *source, target);
                 for field in instance.into_iter().flat_map(|found| found.fields) {

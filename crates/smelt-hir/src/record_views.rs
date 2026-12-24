@@ -15,22 +15,22 @@ use crate::{Absence, Type, TypeId, TypeInterner};
 /// property, and the type the record declares.
 ///
 /// A property the object lacks may be one the record says can be missing
-/// ([`may_lack`]): the object keeps what is written there. A record that declares
-/// nothing is not a view.
+/// ([`may_lack`]): the object keeps what is written there. A record it has no
+/// property of is not a view.
 #[must_use]
 pub fn seen_in_place(
     types: &TypeInterner,
     properties: impl IntoIterator<Item = (Option<TypeId>, TypeId)>,
 ) -> bool {
-    let mut properties = properties.into_iter().peekable();
-    properties.peek().is_some()
-        && properties.clone().any(|(held, _)| held.is_some())
-        && properties.all(|(held, wanted)| {
-            held.map_or_else(
-                || may_lack(types, wanted),
-                |held| held == wanted || property_widens(types, held, wanted),
-            )
-        })
+    let mut shared = false;
+    let fits = properties.into_iter().all(|(held, wanted)| {
+        shared |= held.is_some();
+        held.map_or_else(
+            || may_lack(types, wanted),
+            |stored| stored == wanted || property_widens(types, stored, wanted),
+        )
+    });
+    fits && shared
 }
 
 /// Whether an object with no property at all reads as a value of `ty`:

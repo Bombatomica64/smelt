@@ -41,7 +41,8 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults")
+CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
+              "undeclared")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -49,6 +50,7 @@ STORAGES = ("plain", "option")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 CAPTURE_ANSWERS = ("copied", "shared")
+UNDECLARED_ANSWERS = ("nothing", "kept")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -312,6 +314,25 @@ def render_captures(case):
     return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
 
 
+def render_undeclared(case):
+    """The AnTT type of one case of undeclared.json."""
+    only_keys(case, ("name", "handed", "written", "erased", "answer"))
+    if case["answer"] not in UNDECLARED_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {"built": 0}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    def items(values):
+        return f"[ {', '.join(values)} ]" if values else "[]"
+
+    handed = items([f"({number(source)}, {number(slot)})" for source, slot in case["handed"]])
+    written = items([str(number(name)) for name in case["written"]])
+    erased = items([str(number(name)) for name in case["erased"]])
+    return f"plan {len(numbers)} {handed} {written} {erased} 0 ≡ Undeclared.{case['answer']}"
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -448,6 +469,8 @@ use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+from smelt.Undeclared use plan
+use smelt.Undeclared
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from native.Int use computes, neg_of_nat, of_nat
@@ -457,17 +480,18 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs Undeclared.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, undeclared):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
-             ("cycle", cycles, render_cycle), ("default", defaults, render_default))
+             ("cycle", cycles, render_cycle), ("default", defaults, render_default),
+             ("undeclared", undeclared, render_undeclared))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -490,6 +514,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(STORAGES) - {case["answer"] for case in defaults}
     if missing:
         raise CaseError(f"no default case expects {sorted(missing)}")
+    missing = set(UNDECLARED_ANSWERS) - {case["answer"] for case in undeclared}
+    if missing:
+        raise CaseError(f"no undeclared case expects {sorted(missing)}")
     return "\n".join(text)
 
 

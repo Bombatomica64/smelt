@@ -1,0 +1,139 @@
+-- An optional property that the record an object was built as does not declare. The object has no field
+-- for it, and is seen through views that do declare it. When does an accessor of such a view have to ask
+-- what the object keeps beside its cell, and when may it answer that the property is absent?
+--
+-- `StrayPlan` in stray_storage.rs decides it from three facts of the whole program: which record type is
+-- seen as which, the types through which the property is written, and the types beside an erased value,
+-- whose holder may write anything. How the types an object is seen as were found does not matter:
+-- `closed` checks them.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from native.Int use ℤ
+from smelt.Default use In
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- an object of type `e.0` is handed to a slot of type `e.1`
+abbrev pub Edge : Type 0
+Edge = ℕ × ℕ
+
+-- the types some handle of an object built as b has
+pub data Seen (edges : List Edge) (b : ℕ) : ℕ → Type 0 where
+  own : Seen edges b b
+  handed : {s t : ℕ} → Seen edges b s → In (s, t) edges → Seen edges b t
+
+-- what the property holds
+pub data Property : Type 0 where
+  absent : Property
+  given : ℤ → Property
+
+-- what a program can do to the object, in any order and through any of its handles. A value may be
+-- `absent`, which is a `delete`.
+pub data Run (edges : List Edge) (written erased : List ℕ) (b : ℕ) : Property → Property → Type 0 where
+  stop : {σ : Property} → Run edges written erased b σ σ
+  writes : {σ τ : Property} {t : ℕ} (v : Property) → Seen edges b t → In t written
+      → Run edges written erased b v τ → Run edges written erased b σ τ
+  untyped : {σ τ : Property} {t : ℕ} (v : Property) → Seen edges b t → In t erased
+      → Run edges written erased b v τ → Run edges written erased b σ τ
+
+-- the types an object of type b is seen as, by rounds
+unfoldable pub arrives : (ℕ → Bool) → List Edge → ℕ → Bool
+arrives s [] k = false
+arrives s (e ∷ es) k = (s e.0 && eqb e.1 k) || arrives s es k
+
+unfoldable pub views : ℕ → List Edge → ℕ → ℕ → Bool
+views zero edges b k = eqb b k
+views (suc n) edges b k = views n edges b k || arrives (views n edges b) edges k
+
+unfoldable pub closed : (ℕ → Bool) → List Edge → Bool
+closed s [] = true
+closed s (e ∷ es) = (not (s e.0) || s e.1) && closed s es
+
+-- is none of these a type the object is seen as?
+unfoldable pub apart : (ℕ → Bool) → List ℕ → Bool
+apart s [] = true
+apart s (t ∷ ts) = not (s t) && apart s ts
+
+pub data Answer : Type 0 where
+  nothing : Answer  -- the property is absent, and an accessor says so
+  kept : Answer     -- an accessor asks the object
+
+unfoldable pub plan : ℕ → List Edge → List ℕ → List ℕ → ℕ → Answer
+plan n edges written erased b =
+    cond (views n edges b b && (closed (views n edges b) edges
+      && (apart (views n edges b) written && apart (views n edges b) erased))) nothing kept
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+crossed : (s : ℕ → Bool) (edges : List Edge) (e : Edge)
+    → closed s edges ≡ true → In e edges → s e.0 ≡ true → s e.1 ≡ true
+unfolding closed
+crossed s [] e c i h = absurd i
+crossed s (x ∷ xs) e c (inl p) h =
+    subst (λ y. s y.1 ≡ true) p
+      (implied (s x.0) (s x.1) (both (not (s x.0) || s x.1) (closed s xs) c).0
+        (subst (λ y. s y.0 ≡ true) (sym p) h))
+crossed s (x ∷ xs) e c (inr i) h =
+    crossed s xs e (both (not (s x.0) || s x.1) (closed s xs) c).1 i h
+
+-- every type a handle of the object has is among the checked ones
+seen_in : (s : ℕ → Bool) (edges : List Edge) (b : ℕ) → s b ≡ true → closed s edges ≡ true
+    → (t : ℕ) → Seen edges b t → s t ≡ true
+seen_in s edges b h c t own = h
+seen_in s edges b h c t (handed {s = from} v i) =
+    crossed s edges (from, t) c i (seen_in s edges b h c from v)
+
+not_among : (s : ℕ → Bool) (ts : List ℕ) (t : ℕ) → apart s ts ≡ true → In t ts → s t ≡ true → ⊥
+unfolding apart
+not_among s [] t a i h = i
+not_among s (x ∷ xs) t a (inl p) h =
+    let q : not (s x) ≡ true = (both (not (s x)) (apart s xs) a).0 in
+    let r : s x ≡ true = subst (λ y. s y ≡ true) (sym p) h in
+    absurd (grind_qf (q, r))
+not_among s (x ∷ xs) t a (inr i) h =
+    not_among s xs t (both (not (s x)) (apart s xs) a).1 i h
+
+untouched : (s : ℕ → Bool) (edges : List Edge) (written erased : List ℕ) (b : ℕ)
+    → s b ≡ true → closed s edges ≡ true → apart s written ≡ true → apart s erased ≡ true
+    → (σ τ : Property) → Run edges written erased b σ τ → τ ≡ σ
+untouched s edges written erased b h c w u σ τ stop = refl
+untouched s edges written erased b h c w u σ τ (writes {t = t} v k i r) =
+    absurd (not_among s written t w i (seen_in s edges b h c t k))
+untouched s edges written erased b h c w u σ τ (untyped {t = t} v k i r) =
+    absurd (not_among s erased t u i (seen_in s edges b h c t k))
+
+-- where the plan answers `nothing`, an object built without the property never has it, so an accessor
+-- that does not ask is right, and the write it does not have is never run
+pub nothing_sound : (n : ℕ) (edges : List Edge) (written erased : List ℕ) (b : ℕ)
+    → plan n edges written erased b ≡ nothing
+    → (τ : Property) → Run edges written erased b absent τ → τ ≡ absent
+unfolding plan
+nothing_sound n edges written erased b e τ r =
+    go (views n edges b b && (closed (views n edges b) edges
+      && (apart (views n edges b) written && apart (views n edges b) erased))) refl e
+  where
+    go : (a : Bool)
+        → (views n edges b b && (closed (views n edges b) edges
+          && (apart (views n edges b) written && apart (views n edges b) erased))) ≡ a
+        → cond a nothing kept ≡ nothing → τ ≡ absent
+    go false h k = absurd (grind_qf k)
+    go true h k =
+        let p = both (views n edges b b) (closed (views n edges b) edges
+          && (apart (views n edges b) written && apart (views n edges b) erased)) h in
+        let q = both (closed (views n edges b) edges)
+          (apart (views n edges b) written && apart (views n edges b) erased) p.1 in
+        let m = both (apart (views n edges b) written) (apart (views n edges b) erased) q.1 in
+        untouched (views n edges b) edges written erased b p.0 q.0 m.0 m.1 absent τ r
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding arrives views closed apart plan
+runs = tt

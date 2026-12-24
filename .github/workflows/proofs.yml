@@ -20,6 +20,7 @@ on:
       - 'crates/smelt-mir/src/opt/integer_range/**'
       - 'crates/smelt-codegen-rust/src/cycle_collection.rs'
       - 'crates/smelt-codegen-rust/src/cycle_collection/**'
+      - 'crates/smelt-codegen-rust/src/stray_storage.rs'
       - 'crates/smelt-mir/src/list_borrow.rs'
       - 'crates/smelt-mir/src/capture_paths.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32.rs'

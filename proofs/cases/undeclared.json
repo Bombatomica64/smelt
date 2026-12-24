@@ -1,0 +1,15 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "nobody_writes", "handed": [["built", "view"]], "written": [], "erased": [], "answer": "nothing"},
+    {"name": "written_through_the_view", "handed": [["built", "view"]], "written": ["view"], "erased": [], "answer": "kept"},
+    {"name": "written_through_another_view", "handed": [["built", "view"], ["built", "other"]], "written": ["other"], "erased": [], "answer": "kept"},
+    {"name": "written_two_views_on", "handed": [["built", "view"], ["view", "other"]], "written": ["other"], "erased": [], "answer": "kept"},
+    {"name": "handed_on_in_the_other_order", "handed": [["view", "other"], ["built", "view"]], "written": ["other"], "erased": [], "answer": "kept"},
+    {"name": "written_through_a_type_it_is_not_seen_as", "handed": [["built", "view"], ["other", "view"]], "written": ["other"], "erased": [], "answer": "nothing"},
+    {"name": "the_built_type_erased", "handed": [["built", "view"]], "written": [], "erased": ["built"], "answer": "kept"},
+    {"name": "a_view_erased", "handed": [["built", "view"]], "written": [], "erased": ["view"], "answer": "kept"},
+    {"name": "another_object_erased", "handed": [["built", "view"], ["other", "view"]], "written": [], "erased": ["other"], "answer": "nothing"},
+    {"name": "seen_in_a_circle", "handed": [["built", "view"], ["view", "other"], ["other", "view"]], "written": [], "erased": [], "answer": "nothing"}
+  ]
+}

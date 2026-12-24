@@ -19,3 +19,4 @@ pub mod Shrink
 pub mod Store
 pub mod Sum
 pub mod Table
+pub mod Undeclared

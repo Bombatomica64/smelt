@@ -56,6 +56,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
+| `Undeclared` | `StrayPlan` in `stray_storage.rs`: may an object have a property its record does not declare? | `nothing_sound`: where the plan answers `nothing`, no run of the program gives the property to an object built without it, in whatever order and through whichever of its handles the program writes. So the accessor may answer absent without asking, and the write it does not have is never run |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -118,6 +119,12 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Default`, what a default value makes**: that `walk_default` names every record the generated
   `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
   the place `construction.rs` calls its first use;
+- **for `Undeclared`, the three lists it is given**: which record is handed to a slot of which other one, the types
+  through which the program writes the property, and the types beside an erased value. **What the analysis cannot
+  follow has to be in the lists**: a key computed at run time and an operation that changes a dictionary in place name
+  every property, a write through a type parameter is one through every record, and an object beside an erased value,
+  a dictionary or a typed JSON decode may have any property. A write that is in none of them would be lost, so the
+  accessor the plan leaves without a place to write to stops the program instead;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -251,6 +258,21 @@ A block is its steps and the blocks that may run next. The closure is made just 
 
 The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
 
+### `undeclared.json`
+
+```json
+{"name": "written_two_views_on", "handed": [["built", "view"], ["view", "other"]], "written": ["other"], "erased": [], "answer": "kept"}
+```
+
+The object is built as a `built`, which does not declare the property.
+
+- `handed`: `[a, b]`, a value of type `a` is handed to a slot of type `b`.
+- `written`: the types the property is written through. `erased`: the types with a value beside an erased one.
+- `answer`: `"kept"` if an accessor has to ask the object, `"nothing"` if the property is always absent. `"nothing"`
+  where the file says `"kept"` is a program that stops, or a **wrong value**.
+
+The Rust test is `the_plan_answers_the_shared_cases` in `structural_view_tests.rs`.
+
 ### `int32.json`
 
 The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are three kinds of case.
@@ -321,6 +343,14 @@ Planted defects (2026-12-23, each restored after):
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
+
+In `Undeclared` (2026-12-24):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a written type the object is seen as, not looked at | `not_among` | 6 |
+| the types an object is seen as, not checked to be all of them | `crossed` | 0: the rounds find them |
+| no round that follows a slot; slots followed backwards, both of which are sound | none | 4; 4 |
 
 In `Shrink` and `Store` (2026-12-24):
 
