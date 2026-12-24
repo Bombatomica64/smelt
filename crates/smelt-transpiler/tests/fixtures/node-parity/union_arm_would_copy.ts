@@ -1,5 +1,6 @@
-// The slot declares an optional property the object has no place for, so the
-// object could only enter as a copy.
+// The slot's arm declares an optional property the object's type does not, and an
+// object of that type comes from `JSON.parse`, so it may have the property at any
+// type: it could only enter as a copy.
 interface S1 { k: "s"; w: string }
 interface S2 { k: "s"; w: string; extra?: number }
 interface N { k: "n"; v: number }
@@ -18,4 +19,5 @@ const run = (x: N | S1): void => {
   }
 };
 run({ k: "n", v: 1 });
-run({ k: "s", w: "a" });
+const parsed = (text: string): S1 => JSON.parse(text);
+run(parsed('{"k":"s","w":"a"}'));

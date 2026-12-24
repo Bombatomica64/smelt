@@ -250,6 +250,11 @@ fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
             "const o: Bare = { a: 1 }; use(o); console.log(o as unknown);",
             true,
         ),
+        // A property is read, also of a union: that hands on what it holds.
+        (
+            "const o: Bare = { a: 1 }; const u = pick(o); if (typeof u !== 'number') { const x: unknown = u.it; console.log(x); } use(o);",
+            true,
+        ),
         // The copy holds the objects in its properties.
         (
             "const h: Holder = { it: { a: 1 } }; const c = { ...h }; (c.it as { b?: unknown }).b = 5; use(h.it);",
@@ -282,6 +287,8 @@ fn an_undeclared_optional_property_is_a_view_unless_an_object_may_hide_one() {
     ] {
         let helper = if arrival.contains("hand(") {
             "function hand<T extends Bare>(value: T): Bare { return value; }"
+        } else if arrival.contains("pick(") {
+            "function pick(value: Bare): { it: string; of: Bare } | { it: number; of: Bare } | number { return { it: 'i', of: value }; }"
         } else if arrival.contains("fill(") {
             "function fill(value: unknown): void { (value as { b: number }).b = 5; }"
         } else {

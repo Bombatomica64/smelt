@@ -514,7 +514,8 @@ impl Scan<'_> {
         }
     }
 
-    /// The type of the property `field`, or of an element, of a value of `ty`.
+    /// The type of the property `field`, or of an element, of a value of `ty`: in
+    /// a union, that of each arm.
     fn projected(&self, ty: TypeId, field: Option<Symbol>) -> Vec<TypeId> {
         match (self.mir.types.get(strip_optionals(self.mir, ty)), field) {
             (Some(Type::Class { name, .. }), Some(field)) => {
@@ -526,6 +527,10 @@ impl Scan<'_> {
                     .collect()
             }
             (Some(Type::List(element) | Type::Dict(_, element)), None) => vec![*element],
+            (Some(Type::Union(arms)), _) => arms
+                .iter()
+                .flat_map(|arm| self.projected(*arm, field))
+                .collect(),
             _ => vec![ty],
         }
     }
