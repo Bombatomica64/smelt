@@ -16,156 +16,150 @@ fn main (FuncId(0)) -> None
     %13 user map: Map<String, Float>
     %14 user pairs: List<String>
     %15 user __smelt_collection: Map<String, Float>
-    %16 user __smelt_index: Float
-    %17 user __for_each_entry: (String, Float)
-    %18 user value: Float
-    %19 user key: String
-    %20 user map_size: Float
-    %21 user __smelt_collection: Map<String, Float>
-    %22 user __smelt_index: Float
-    %23 user __for_each_entry: (String, Float)
-    %24 user value: Float
-    %25 user key: String
-    %26 user parent: Map<String, Float>
-    %27 temp: FormData
+    %16 user __for_each_entry: (String, Float)
+    %17 user value: Float
+    %18 user key: String
+    %19 user map_size: Float
+    %20 user __smelt_collection: Map<String, Float>
+    %21 user __for_each_entry: (String, Float)
+    %22 user value: Float
+    %23 user key: String
+    %24 user parent: Map<String, Float>
+    %25 temp: FormData
+    %26 temp: None
+    %27 temp: None
     %28 temp: None
-    %29 temp: None
-    %30 temp: None
-    %31 temp: List<String>
-    %32 temp: List<(String, String | File)>
-    %33 temp: usize
-    %34 temp: usize
-    %35 temp: Bool
-    %36 temp: String | File
+    %29 temp: List<String>
+    %30 temp: List<(String, String | File)>
+    %31 temp: usize
+    %32 temp: usize
+    %33 temp: Bool
+    %34 temp: String | File
+    %35 temp: String
+    %36 temp: String
     %37 temp: String
     %38 temp: String
     %39 temp: String
     %40 temp: String
     %41 temp: String
     %42 temp: String
-    %43 temp: String
+    %43 temp: Bool
     %44 temp: String
-    %45 temp: Bool
+    %45 temp: Float
     %46 temp: String
-    %47 temp: Float
-    %48 temp: String
-    %49 temp: None
-    %50 temp: List<String>
-    %51 temp: List<String | File>
-    %52 temp: usize
-    %53 temp: usize
-    %54 temp: Bool
+    %47 temp: None
+    %48 temp: List<String>
+    %49 temp: List<String | File>
+    %50 temp: usize
+    %51 temp: usize
+    %52 temp: Bool
+    %53 temp: String
+    %54 temp: Float
     %55 temp: String
-    %56 temp: Float
-    %57 temp: String
-    %58 temp: None
-    %59 temp: List<(String, String | File)>
-    %60 temp: usize
-    %61 temp: usize
-    %62 temp: Bool
-    %63 temp: String | File
-    %64 temp: String
-    %65 temp: Bool
-    %66 temp: Float
-    %67 temp: None
-    %68 temp: Map<String, Float>
-    %69 temp: List<String>
+    %56 temp: None
+    %57 temp: List<(String, String | File)>
+    %58 temp: usize
+    %59 temp: usize
+    %60 temp: Bool
+    %61 temp: String | File
+    %62 temp: String
+    %63 temp: Bool
+    %64 temp: Float
+    %65 temp: None
+    %66 temp: Map<String, Float>
+    %67 temp: List<String>
+    %68 temp: usize
+    %69 temp: Bool
     %70 temp: Float
-    %71 temp: Bool
-    %72 temp: (String, Float)
-    %73 temp: Float
+    %71 temp: String
+    %72 temp: String
+    %73 temp: String
     %74 temp: String
-    %75 temp: String
+    %75 temp: Float
     %76 temp: String
-    %77 temp: String
-    %78 temp: Float
-    %79 temp: Float
-    %80 temp: String
-    %81 temp: None
+    %77 temp: None
+    %78 temp: usize
+    %79 temp: Bool
+    %80 temp: Float
+    %81 temp: String
     %82 temp: Float
-    %83 temp: Bool
-    %84 temp: (String, Float)
-    %85 temp: Float
-    %86 temp: String
-    %87 temp: Float
-    %88 temp: Float
-    %89 temp: None
+    %83 temp: None
   bb0:
     %0 = form_data_new
-    %28 = form_data_append copy %0, "a", "1"
-    %29 = form_data_append copy %0, "b[]", "2"
-    %30 = form_data_append copy %0, "b[]", "3"
+    %26 = form_data_append copy %0, "a", "1"
+    %27 = form_data_append copy %0, "b[]", "2"
+    %28 = form_data_append copy %0, "b[]", "3"
     %1 = []
-    %32 = form_data_entries copy %0
-    %33 = 0
+    %30 = form_data_entries copy %0
+    %31 = 0
     goto bb1
   bb1:
-    %34 = len copy %32
-    %35 = copy %33 < move %34
-    switch move %35 ? bb2 : bb4
+    %32 = len copy %30
+    %33 = copy %31 < move %32
+    switch move %33 ? bb2 : bb4
   bb2:
-    %2 = copy %32[copy %33]!inb
+    %2 = copy %30[copy %31]!inb
     %3 = tuple_index copy %2, 1
     %4 = tuple_index move %2, 0
-    %38 = "" + copy %4
-    %39 = move %38 + "="
-    %40 = primitive_cast_string move %3
-    %41 = move %39 + move %40
-    %42 = move %41 + ":"
-    %43 = copy %4
-    %44 = "[]"
-    %45 = string_ends_with move %4, move %44
-    %46 = move %42 + move %45
-    %47 = list_push copy %1, move %46
+    %36 = "" + copy %4
+    %37 = move %36 + "="
+    %38 = primitive_cast_string move %3
+    %39 = move %37 + move %38
+    %40 = move %39 + ":"
+    %41 = copy %4
+    %42 = "[]"
+    %43 = string_ends_with move %4, move %42
+    %44 = move %40 + move %43
+    %45 = list_push copy %1, move %44
     goto bb3
   bb3:
-    %33 = copy %33 + 1
+    %31 = copy %31 + 1
     goto bb1
   bb4:
-    %48 = string_join move %1, ","
-    %49 = call @console_log(move %48) -> bb5
+    %46 = string_join move %1, ","
+    %47 = call @console_log(move %46) -> bb5
   bb5:
     %5 = []
-    %51 = form_data_values copy %0
-    %52 = 0
+    %49 = form_data_values copy %0
+    %50 = 0
     goto bb6
   bb6:
-    %53 = len copy %51
-    %54 = copy %52 < move %53
-    switch move %54 ? bb7 : bb9
+    %51 = len copy %49
+    %52 = copy %50 < move %51
+    switch move %52 ? bb7 : bb9
   bb7:
-    %6 = copy %51[copy %52]!inb
-    %55 = primitive_cast_string move %6
-    %56 = list_push copy %5, move %55
+    %6 = copy %49[copy %50]!inb
+    %53 = primitive_cast_string move %6
+    %54 = list_push copy %5, move %53
     goto bb8
   bb8:
-    %52 = copy %52 + 1
+    %50 = copy %50 + 1
     goto bb6
   bb9:
-    %57 = string_join move %5, ","
-    %58 = call @console_log(move %57) -> bb10
+    %55 = string_join move %5, ","
+    %56 = call @console_log(move %55) -> bb10
   bb10:
     %7 = 0.0
     %8 = copy %0
-    %59 = form_data_entries copy %0
-    %60 = 0
+    %57 = form_data_entries copy %0
+    %58 = 0
     goto bb11
   bb11:
-    %61 = len copy %59
-    %62 = copy %60 < move %61
-    switch move %62 ? bb12 : bb14
+    %59 = len copy %57
+    %60 = copy %58 < move %59
+    switch move %60 ? bb12 : bb14
   bb12:
-    %9 = copy %59[copy %60]!inb
+    %9 = copy %57[copy %58]!inb
     %10 = tuple_index copy %9, 1
     %11 = tuple_index move %9, 0
     %12 = copy %0
-    %65 = form_data_has copy %0, move %11
-    switch move %65 ? bb15 : bb16
+    %63 = form_data_has copy %0, move %11
+    switch move %63 ? bb15 : bb16
   bb13:
-    %60 = copy %60 + 1
+    %58 = copy %58 + 1
     goto bb11
   bb14:
-    %67 = call @console_log(move %7) -> bb17
+    %65 = call @console_log(move %7) -> bb17
   bb15:
     %7 = move %7 + 1.0
     goto bb16
@@ -175,48 +169,46 @@ fn main (FuncId(0)) -> None
     %13 = {"x": 1.0, "y": 2.0}
     %14 = []
     %15 = copy %13
-    %16 = 0.0
+    %68 = collection_next set=false copy %13
     goto bb18
   bb18:
-    %70 = collection_len set=false copy %13
-    %71 = copy %16 < move %70
-    switch move %71 ? bb19 : bb21
+    %69 = walk_goes_on copy %68
+    switch move %69 ? bb19 : bb21
   bb19:
-    %17 = collection_at entries set=false copy %13[copy %16]
-    %18 = tuple_index copy %17, 1
-    %19 = tuple_index move %17, 0
-    %75 = "" + move %19
-    %76 = move %75 + ":"
-    %77 = move %76 + move %18
-    %78 = list_push copy %14, move %77
+    %16 = collection_at entries set=false copy %13[copy %68]
+    %17 = tuple_index copy %16, 1
+    %18 = tuple_index move %16, 0
+    %72 = "" + move %18
+    %73 = move %72 + ":"
+    %74 = move %73 + move %17
+    %75 = list_push copy %14, move %74
     goto bb20
   bb20:
-    %16 = move %16 + 1.0
+    %68 = collection_next set=false copy %13 after copy %68
     goto bb18
   bb21:
-    %80 = string_join move %14, ","
-    %81 = call @console_log(move %80) -> bb22
+    %76 = string_join move %14, ","
+    %77 = call @console_log(move %76) -> bb22
   bb22:
-    %20 = 0.0
-    %21 = copy %13
-    %22 = 0.0
+    %19 = 0.0
+    %20 = copy %13
+    %78 = collection_next set=false copy %13
     goto bb23
   bb23:
-    %82 = collection_len set=false copy %13
-    %83 = copy %22 < move %82
-    switch move %83 ? bb24 : bb26
+    %79 = walk_goes_on copy %78
+    switch move %79 ? bb24 : bb26
   bb24:
-    %23 = collection_at entries set=false copy %13[copy %22]
-    %24 = tuple_index copy %23, 1
-    %25 = tuple_index move %23, 0
-    %26 = copy %13
-    %20 = len copy %13
+    %21 = collection_at entries set=false copy %13[copy %78]
+    %22 = tuple_index copy %21, 1
+    %23 = tuple_index move %21, 0
+    %24 = copy %13
+    %19 = len copy %13
     goto bb25
   bb25:
-    %22 = move %22 + 1.0
+    %78 = collection_next set=false copy %13 after copy %78
     goto bb23
   bb26:
-    %89 = call @console_log(move %20) -> bb27
+    %83 = call @console_log(move %19) -> bb27
   bb27:
     return undefined
 
