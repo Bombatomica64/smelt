@@ -284,6 +284,21 @@ impl FunctionEmitter<'_> {
             (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::PyInt | Type::PyValue) => {
                 Ok(RustExpr::chain(format!("({operand_expr}).truthy()", operand_expr = operand_expr.delimited())))
             }
+            (smelt_hir::PrimitiveCastOp::BoolBesideInt, Type::PyInt, Type::Bool) if !self.context.demand().has(Need::IntBools) => {
+                Ok(RustExpr::chain(format!("{}::from({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::BoolAtInt | smelt_hir::PrimitiveCastOp::BoolBesideInt, Type::PyInt, Type::Bool) => {
+                Ok(RustExpr::chain(format!("{}::Bool({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::Bool) => {
+                Ok(RustExpr::chain(format!("{}::from({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::PyInt) if self.context.demand().has(Need::IntBools) => {
+                Ok(RustExpr::chain(format!("({operand_expr}).plain()", operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::PyInt) => {
+                Ok(RustExpr::chain(format!("({operand_expr}).clone()", operand_expr = operand_expr.delimited())))
+            }
             (smelt_hir::PrimitiveCastOp::ToString, Type::PyStr, Type::PyInt | Type::PyValue) => {
                 Ok(RustExpr::chain(format!("({operand_expr}).to_string()", operand_expr = operand_expr.delimited())))
             }

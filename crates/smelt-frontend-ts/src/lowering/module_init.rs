@@ -57,7 +57,11 @@ impl ModuleBuilder<'_> {
     /// Read how the module uses its bindings, which decides the types its
     /// signatures and bodies are lowered at.
     fn read_usage_facts(&mut self, program: &Program<'_>) {
-        self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(program);
+        self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(
+            program,
+            &self.module_key,
+            &self.ctx.exported_literals,
+        );
         self.presence_widened_bindings =
             super::presence_tested_locals::presence_tested_keyed_bindings(program);
         self.collect_object_positions(program);

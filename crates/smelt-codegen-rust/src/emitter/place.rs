@@ -795,10 +795,11 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
     ///
-    /// This is the one "missing element" notion the emitter has, and two places
-    /// must agree on it: an out-of-range element READ (`arr[99]`), and the holes
-    /// `Array(n)` allocates at construction. If they disagreed, `Array(3)[0]`
-    /// and `[][0]` would answer differently for the same element type.
+    /// This is the one "missing element" notion the emitter has, and every place
+    /// that needs one must agree on it: an out-of-range element READ (`arr[99]`),
+    /// the holes `Array(n)` allocates, and those a store past the end or a
+    /// larger `length` leaves. If they disagreed, `Array(3)[0]` and `[][0]`
+    /// would answer differently for the same element type.
     ///
     /// JS out-of-bounds element access is `undefined`, not `null`. A type
     /// parameter that is in scope for the current generic function is a real
@@ -817,11 +818,17 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        if matches!(
-            self.mir.types.get(item_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) && self.concrete_union_members(item_ty).is_none()
-        {
+        let is_erased = match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        };
+        if is_erased {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number

@@ -505,8 +505,8 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_index_expr(&base_read.postfix(".len()"), index, negative)?;
                 // Growing past the end leaves JS *holes*, which read as
-                // `undefined`, not `null` (see `array_hole_value`).
-                let default_value = self.array_hole_value(*item)?;
+                // `undefined`, not `null` (see `element_missing_value`).
+                let default_value = self.element_missing_value(*item)?;
                 // The assigned value is bound before the write for the same
                 // reason the index is: `a[i] = a[j]` would otherwise evaluate
                 // a READ borrow of the same shared cell whose guard is still

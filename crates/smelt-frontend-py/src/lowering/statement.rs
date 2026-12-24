@@ -438,7 +438,7 @@ impl ModuleBuilder<'_> {
                     "`del receiver[key]` requires a dict or list receiver",
                 ));
             };
-            let key = self.expression(&sub.slice, body)?;
+            let key = self.compared_item(&sub.slice, key_ty, body)?;
             if Self::expr_ty(body, key) != key_ty {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),
@@ -666,12 +666,8 @@ impl ModuleBuilder<'_> {
             ));
         };
 
-        let mut args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let base_init = self.constructor_of(base_sym);
+        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true }, body)?;
         // A program exception base that keeps its constructor arguments takes
         // them as its hidden first parameter: `BaseException.__new__` already
         // ran for this instance, so they are the instance's current `args`

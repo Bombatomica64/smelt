@@ -636,7 +636,7 @@ impl ModuleBuilder<'_> {
     /// `int`) or a union of them (on the member it holds).
     fn round_to_int(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-            Some(Type::PyInt) => Ok(value),
+            Some(Type::PyInt) => Ok(Self::plain_int(value, Self::expr_ty(body, value), span, body)),
             Some(Type::Float) => Ok(self.py_numeric_call(PyNumericOp::RoundToInt, vec![value], span, body)),
             Some(Type::Union(_)) => self.union_member_dispatch(value, span, body, |this, member, inner| this.round_to_int(member, span, inner)),
             _ => Err(SmeltError::unsupported(span, "round() is not supported for these argument types")),

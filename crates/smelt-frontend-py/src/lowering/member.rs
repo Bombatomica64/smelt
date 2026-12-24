@@ -33,12 +33,8 @@ impl ModuleBuilder<'_> {
             ty: self.item_expr_type(item_id),
             span: self.span(attr.range),
         });
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let label = format!("method '{}'", attr.attr);
+        let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false }, body)?;
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
@@ -98,12 +94,8 @@ impl ModuleBuilder<'_> {
             ty: self.item_expr_type(item_id),
             span: self.span(attr.range),
         });
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let label = format!("method '{}'", attr.attr);
+        let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false }, body)?;
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
@@ -219,16 +211,13 @@ impl ModuleBuilder<'_> {
         match self.item_ref(item_id) {
             Item::Class(class) => {
                 let class_sym = class.name;
+                let constructor = class.constructor;
                 let class_ty = self.intern_type(Type::Class {
                     name: class_sym,
                     args: vec![],
                 });
-                let args = call
-                    .arguments
-                    .args
-                    .iter()
-                    .map(|arg| self.expression(arg, body))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let callee = MemberCallee { item: constructor, label: &format!("class '{}'", attr.attr), is_bound: true };
+                let args = self.member_call_args(call, callee, body)?;
                 Ok(Some(body.push_expr(HirExpr {
                     kind: ExprKind::New {
                         class: class_sym,
@@ -245,12 +234,8 @@ impl ModuleBuilder<'_> {
                     ty: self.function_item_type(&function_item),
                     span: self.span(attr.range),
                 });
-                let args = call
-                    .arguments
-                    .args
-                    .iter()
-                    .map(|arg| self.expression(arg, body))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let label = format!("function '{}'", attr.attr);
+                let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: true }, body)?;
                 Ok(Some(body.push_expr(HirExpr {
                     kind: ExprKind::Call { callee, args },
                     ty: return_ty,

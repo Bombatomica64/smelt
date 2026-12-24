@@ -264,6 +264,11 @@ impl ModuleBuilder<'_> {
             let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
             return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
         }
+        // An `int` slot may hold a `bool`, which only running tells.
+        if !member_decides && targets.contains(&PyInstanceTarget::Bool) && matches!(self.ctx.krate.types.get(value_ty), Some(Type::PyInt)) {
+            let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
+            return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
+        }
         // A value of no static type knows its class only when it runs.
         if members.iter().any(|&member| self.is_python_value(member)) {
             let dynamic_ty = self.intern_type(Type::PyValue);

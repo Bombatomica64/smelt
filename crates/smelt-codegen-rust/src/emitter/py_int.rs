@@ -61,7 +61,8 @@ impl FunctionEmitter<'_> {
     /// machine scalars, or `None` when neither side is a Python `int`.
     ///
     /// * an `i64`, a fixed-width integer or a `bool` at a Python `int` is
-    ///   exact (`len(xs)`, a `str.find` position, `True + 1`);
+    ///   exact (`len(xs)`, a `str.find` position, `True + 1`). In a program
+    ///   where an `int` holds a `bool` (`Need::IntBools`), a `bool` stays one;
     /// * a Python `int` at a `float` is the nearest double, infinite past its
     ///   range: this is the crossing into a TypeScript `number`. A Python
     ///   `float(n)` raises instead, and lowers through its own checked cast;
@@ -79,6 +80,12 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Option<RustExpr> {
         match (self.mir.types.get(source)?, self.mir.types.get(target)?) {
+            // A `bool` stored where an `int` is declared is still that `bool`.
+            // A program that stores none has no such arm, and takes one only as
+            // an operand, where it is its number.
+            (Type::Bool, Type::PyInt) if self.context.demand().has(Need::IntBools) => Some(
+                RustExpr::chain(format!("{PY_INT_TYPE}::Bool({})", value_text.delimited())),
+            ),
             (Type::Int | Type::FixedInt(_) | Type::Bool, Type::PyInt) => Some(RustExpr::chain(
                 format!("{PY_INT_TYPE}::from({})", value_text.delimited()),
             )),
