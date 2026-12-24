@@ -955,6 +955,20 @@ pub enum IndexBounds {
     ProvenInBounds,
 }
 
+impl Place {
+    /// Whether reading this throws where there is no element.
+    #[must_use]
+    pub const fn requires_element(&self) -> bool {
+        matches!(
+            self,
+            Self::Index {
+                bounds: IndexBounds::Required(_),
+                ..
+            }
+        )
+    }
+}
+
 impl IndexBounds {
     /// Whether this is the default, omitted when serialized.
     #[must_use]

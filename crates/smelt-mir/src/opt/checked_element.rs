@@ -24,10 +24,10 @@ use super::Pass;
 use super::proven_unwrap::rename_reads;
 use super::shared_locals::SharedLocals;
 use crate::{
-    BasicBlock, BlockId, Body, Constant, IndexBounds, LocalDecl, LocalId, Mir, MirBody,
-    NegativeIndex, Operand, Place, Rvalue, Statement,
+    BasicBlock, BlockId, Body, Constant, IndexBounds, LocalDecl, LocalId, LocalInit, LocalKind,
+    Mir, MirBody, NegativeIndex, Operand, Place, Rvalue, Statement,
 };
-use smelt_hir::{AbsentMessage, Type};
+use smelt_hir::{AbsentMessage, Type, TypeId};
 use std::collections::HashSet;
 
 /// See the module docs. A fixpoint pass: the read and its check are next to each
@@ -39,16 +39,30 @@ impl Pass for CheckedElement {
     fn run(&self, mir: &mut Mir) -> bool {
         let shared = SharedLocals::of(mir);
         let none = HashSet::new();
+        let functions: Vec<_> = mir
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(index, function)| {
+                let written = shared.of_function(index).unwrap_or(&none);
+                checked_reads(function.as_mir_body(), mir, written)
+            })
+            .collect();
+        let closures: Vec<_> = mir
+            .closures
+            .iter()
+            .enumerate()
+            .map(|(index, closure)| {
+                let written = shared.of_closure(index).unwrap_or(&none);
+                checked_reads(closure.as_mir_body(), mir, written)
+            })
+            .collect();
         let mut changed = false;
-        for (index, function) in mir.functions.iter_mut().enumerate() {
-            let written = shared.of_function(index).unwrap_or(&none);
-            let reads = checked_reads(function.as_mir_body(), &mir.types, written);
-            changed |= read_checked(&mut function.locals, &mut function.blocks, &reads);
+        for (function, reads) in mir.functions.iter_mut().zip(&functions) {
+            changed |= read_checked(&mut function.locals, &mut function.blocks, reads);
         }
-        for (index, closure) in mir.closures.iter_mut().enumerate() {
-            let written = shared.of_closure(index).unwrap_or(&none);
-            let reads = checked_reads(closure.as_mir_body(), &mir.types, written);
-            changed |= read_checked(&mut closure.locals, &mut closure.blocks, &reads);
+        for (closure, reads) in mir.closures.iter_mut().zip(&closures) {
+            changed |= read_checked(&mut closure.locals, &mut closure.blocks, reads);
         }
         changed
     }
@@ -66,8 +80,14 @@ struct CheckedRead {
     element: LocalId,
     /// The temporary of the check.
     present: LocalId,
-    /// The read and the check in one.
-    value: Rvalue,
+    /// The list read.
+    list: Operand,
+    /// The type of the list.
+    list_ty: TypeId,
+    /// The place in it.
+    index: Operand,
+    /// What the check throws.
+    message: String,
 }
 
 /// Whether nothing can tell that `statement` did not run before a throw: it
@@ -117,9 +137,10 @@ fn unobserved(
 /// The checked list reads of `body`, whose locals in `shared` a closure writes.
 fn checked_reads(
     body: MirBody<'_>,
-    types: &smelt_hir::TypeInterner,
+    mir: &Mir,
     shared: &HashSet<LocalId>,
 ) -> Vec<CheckedRead> {
+    let types = &mir.types;
     let view = body.view();
     let mut found = Vec::new();
     for block in body.blocks {
@@ -151,18 +172,19 @@ fn checked_reads(
             else {
                 continue;
             };
-            let Some(base) = receiver.local() else {
+            let Some(list_ty) = receiver
+                .place()
+                .and_then(|place| crate::int_bools::place_ty(mir, body, place))
+            else {
                 continue;
             };
             // The check gives the element as the list holds it: an element that
             // can be `null` is still checked for it. A missing `number` has a
             // representation of its own.
             let present_ty = view.local_decl(present).map(|decl| decl.ty);
-            let holds_objects = view.local_decl(base).is_some_and(|decl| {
-                matches!(types.get(decl.ty), Some(Type::List(item))
-                    if Some(*item) == present_ty
-                        && !matches!(types.get(*item), Some(Type::Float)))
-            });
+            let holds_objects = matches!(types.get(list_ty), Some(Type::List(item))
+                if Some(*item) == present_ty
+                    && !matches!(types.get(*item), Some(Type::Float)));
             if holds_objects
                 && view.is_temp(present)
                 && view.assignment_count(present) == 1
@@ -176,12 +198,10 @@ fn checked_reads(
                     check,
                     element: *element,
                     present,
-                    value: Rvalue::Use(Operand::Copy(Place::Index {
-                        base,
-                        index: Box::new(index.clone()),
-                        negative: NegativeIndex::OutOfRange,
-                        bounds: IndexBounds::Required(message.message.clone()),
-                    })),
+                    list: receiver.clone(),
+                    list_ty,
+                    index: index.clone(),
+                    message: message.message.clone(),
                 });
             }
         }
@@ -204,34 +224,59 @@ fn check_of(statement: &Statement, element: LocalId) -> Option<(LocalId, &Absent
 }
 
 /// Makes each of `reads` one statement whose local holds the present element;
-/// true when there were any.
+/// true when there were any. A list that is a field is read into a local first:
+/// an element is read off a local.
 fn read_checked(
-    locals: &mut [LocalDecl],
+    locals: &mut Vec<LocalDecl>,
     blocks: &mut [BasicBlock],
     reads: &[CheckedRead],
 ) -> bool {
-    let mut checks: Vec<_> = reads.iter().map(|read| (read.block, read.check)).collect();
-    checks.sort_unstable_by_key(|(block, check)| (block.0, *check));
+    // What happens at each place of a block: a check goes, a list is read.
+    let mut edits = Vec::new();
     for read in reads {
-        let ty = locals
-            .get(read.present.0 as usize)
-            .map(|present| present.ty);
-        if let Some((decl, ty)) = locals.get_mut(read.element.0 as usize).zip(ty) {
-            decl.ty = ty;
+        let element = usize::try_from(read.element.0).unwrap_or(usize::MAX);
+        let present = usize::try_from(read.present.0).unwrap_or(usize::MAX);
+        let ty = locals.get(present).map(|decl| decl.ty);
+        let Some(span) = locals.get(element).map(|decl| decl.span) else {
+            continue;
+        };
+        if let Some((decl, held)) = locals.get_mut(element).zip(ty) {
+            decl.ty = held;
         }
-        if let Some(block) = blocks.get_mut(read.block.index()) {
-            if let Some(Statement::Assign { value, .. }) = block.statements.get_mut(read.at) {
-                *value = read.value.clone();
-            }
+        edits.push((read.block, read.check, None));
+        let base = read.list.local().unwrap_or_else(|| {
+            let base = LocalId(u32::try_from(locals.len()).unwrap_or(u32::MAX));
+            locals.push(LocalDecl {
+                ty: read.list_ty,
+                kind: LocalKind::Temp,
+                init: LocalInit::Definite,
+                span,
+            });
+            let value = Rvalue::Use(read.list.clone());
+            edits.push((read.block, read.at, Some(Statement::Assign { dest: base, value })));
+            base
+        });
+        if let Some(Statement::Assign { value, .. }) = blocks
+            .get_mut(read.block.index())
+            .and_then(|block| block.statements.get_mut(read.at))
+        {
+            *value = Rvalue::Use(Operand::Copy(Place::Index {
+                base,
+                index: Box::new(read.index.clone()),
+                negative: NegativeIndex::OutOfRange,
+                bounds: IndexBounds::Required(read.message.clone()),
+            }));
         }
-    }
-    if reads.is_empty() {
-        return false;
     }
     // From the last, so the places of the others stay.
-    for (block, check) in checks.into_iter().rev() {
-        if let Some(block) = blocks.get_mut(block.index()) {
-            block.statements.remove(check);
+    edits.sort_by_key(|(block, at, _)| std::cmp::Reverse((block.0, *at)));
+    for (block, at, list) in edits {
+        if let Some(found) = blocks.get_mut(block.index()) {
+            if let Some(statement) = list {
+                found.statements.insert(at, statement);
+            } else {
+                found.statements.remove(at);
+            }
         }
     }
     let aliases = reads
@@ -239,7 +284,7 @@ fn read_checked(
         .map(|read| (read.present, read.element))
         .collect();
     rename_reads(blocks, &aliases);
-    true
+    !reads.is_empty()
 }
 
 #[cfg(test)]
@@ -282,6 +327,19 @@ mod tests {
     fn an_element_used_at_once_is_one_checked_read() {
         assert_eq!(reads("const p = parts[i]!; return p.a * p.b;"), (0, 1));
         assert_eq!(reads("return parts[i]!.a;"), (0, 1));
+    }
+
+    /// A list that is a field is read into a local first.
+    #[test]
+    fn an_element_of_a_field_is_one_checked_read() {
+        let text = optimized(
+            "interface Part { a: number; b: number }\n\
+             class Box { parts: Part[] = []; at(i: number): number { \
+             const p = this.parts[i]!; return p.a * p.b; } }\n\
+             console.log(new Box().parts.length);",
+        );
+        assert_eq!(text.matches("?.[").count(), 0, "{text}");
+        assert_eq!(text.matches("!req").count(), 1, "{text}");
     }
 
     /// What runs before the check changes nothing outside the function.

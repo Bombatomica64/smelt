@@ -246,7 +246,7 @@ impl LoweringCtx<'_> {
                     negative: self.negative_index_policy(expr.span),
                     bounds: self.element_bounds(expr_id),
                 };
-                if self.current_exception_handler().is_some() {
+                if self.current_exception_handler().is_some() && place.requires_element() {
                     Operand::Copy(Place::Local(
                         self.read_place_into_temp(&place, expr.ty, expr.span)?,
                     ))

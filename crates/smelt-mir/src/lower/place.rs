@@ -351,9 +351,16 @@ impl LoweringCtx<'_> {
         ty: smelt_hir::TypeId,
         span: smelt_hir::Span,
     ) -> Result<crate::LocalId, LowerError> {
-        let read =
-            self.place_callback_op(ty, span, crate::Rvalue::Use(Operand::Copy(place.clone())))?;
-        self.materialize_operand_local(read, ty, span)
+        let value = crate::Rvalue::Use(Operand::Copy(place.clone()));
+        if place.requires_element() {
+            let read = self.place_callback_op(ty, span, value)?;
+            return self.materialize_operand_local(read, ty, span);
+        }
+        let local = self.push_temp(ty, span);
+        self.block_mut()?
+            .statements
+            .push(crate::Statement::Assign { dest: local, value });
+        Ok(local)
     }
 
     /// Whether `assertion` is the present value of the optional `value`.

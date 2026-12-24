@@ -582,6 +582,7 @@ impl ModuleBuilder<'_> {
                     body,
                 )));
             }
+            self.run_named_operand(value, &unary.argument, body);
             let matches_kind = self.type_matches_typeof(value_ty, "undefined");
             let result = if matches!(
                 binary.operator,
@@ -666,6 +667,7 @@ impl ModuleBuilder<'_> {
             }
         }
         if let Some(matches_kind) = self.static_typeof_match(value_ty, &expected) {
+            self.run_named_operand(value, &unary.argument, body);
             let result = if matches!(
                 binary.operator,
                 BinaryOperator::StrictInequality | BinaryOperator::Inequality

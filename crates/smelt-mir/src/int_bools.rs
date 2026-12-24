@@ -194,7 +194,7 @@ fn operand_ty(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId>
 }
 
 /// The declared type of the slot `place` names in `body`.
-fn place_ty(mir: &Mir, body: MirBody<'_>, place: &Place) -> Option<TypeId> {
+pub(crate) fn place_ty(mir: &Mir, body: MirBody<'_>, place: &Place) -> Option<TypeId> {
     let local = |base: LocalId| {
         body.local_decl(base)
             .map(|decl| present(&mir.types, decl.ty))

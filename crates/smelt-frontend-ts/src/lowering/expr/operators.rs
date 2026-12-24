@@ -1022,13 +1022,7 @@ impl ModuleBuilder<'_> {
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
-            if body
-                .expr_at(operand)
-                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
-                || runs_code(&unary.argument)
-            {
-                self.push_stmt_to_sink(body, Stmt::Expr(operand));
-            }
+            self.run_named_operand(operand, &unary.argument, body);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,
@@ -1040,6 +1034,30 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(unary.span.start, unary.span.end),
         }))
+    }
+
+    /// Evaluate a `typeof` operand whose type already gives the answer: a call
+    /// or a write in it still runs, and so does a getter it reads. A read that
+    /// can run none is dropped where statements are lowered.
+    pub(in crate::lowering) fn run_named_operand(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        source: &Expression<'_>,
+        body: &mut Body,
+    ) {
+        let mut read = operand;
+        while let Some(ExprKind::TypeAssert { value }) = body.expr_at(read).map(|expr| &expr.kind) {
+            read = *value;
+        }
+        if body.expr_at(read).is_some_and(|value| {
+            matches!(
+                value.kind,
+                ExprKind::Block(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+            )
+        }) || runs_code(source)
+        {
+            self.push_stmt_to_sink(body, Stmt::Expr(operand));
+        }
     }
 
     /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`
