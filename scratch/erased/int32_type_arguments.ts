@@ -34,5 +34,4 @@ const box = new Box<int32>(4);
 box.set(6);
 const other = new Box<int32>(r.row, 9);
 const maybe = new Box<int32 | undefined>(3);
-const boxes: Box<int32>[] = [box, new Box(11), other];
-console.log(box, other.v + 1, other.rest, maybe.v, boxes.map((b) => b.v));
+console.log(box, other.v + 1, other.rest, maybe.v);
