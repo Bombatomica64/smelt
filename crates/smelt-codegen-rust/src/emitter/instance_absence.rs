@@ -59,6 +59,18 @@ impl FunctionEmitter<'_> {
         layers
     }
 
+    /// The outer `None` of a slot declared at `ty`, which keeps each of its
+    /// layers. It spells the ones below: a call that leaves its type argument
+    /// to rustc (`n_is_u::<_, ..>`) says nothing of them.
+    pub(super) fn absent_in_every_layer(&self, ty: TypeId) -> Result<RustExpr, EmitError> {
+        let (payload, ..) = peel_optional(&self.mir.types, ty);
+        let mut held = self.rendered_type(payload)?.into_string();
+        for _ in self.absence_layers(ty).iter().skip(1) {
+            held = format!("Option<{held}>");
+        }
+        Ok(RustExpr::opaque(format!("None::<{held}>")))
+    }
+
     /// The value `read` out of a property stored at `stored`, at the type
     /// [`Self::settled_absences`] gives, with that type.
     pub(super) fn settled_read(
