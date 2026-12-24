@@ -9,7 +9,8 @@
 //! a value of that type needs no conversion.
 
 use crate::lowering::{ModuleBuilder, Type};
-use oxc::span::Span;
+use oxc::ast::ast::LogicalExpression;
+use oxc::span::{GetSpan, Span};
 use smelt_hir::TypeId;
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
@@ -62,12 +63,18 @@ impl ModuleBuilder<'_> {
         if !self.is_string_compatible_type(left) || !self.is_string_compatible_type(right) {
             return None;
         }
-        let string = self.ctx.krate.types.intern(Type::String);
-        if self.holds_only_strings(left) && self.holds_only_strings(right) {
-            Some(self.admitting_absences_of(string, right))
-        } else {
+        self.only_strings_join(left, right).or_else(|| {
+            let string = self.ctx.krate.types.intern(Type::String);
             self.checker_type_of(span, string)
-        }
+        })
+    }
+
+    /// [`Self::string_join`] of two operands that hold nothing but strings.
+    fn only_strings_join(&mut self, left: TypeId, right: TypeId) -> Option<TypeId> {
+        (self.holds_only_strings(left) && self.holds_only_strings(right)).then(|| {
+            let string = self.ctx.krate.types.intern(Type::String);
+            self.admitting_absences_of(string, right)
+        })
     }
 
     /// [`Self::string_join`] of two operands one of which Smelt holds erased
@@ -95,21 +102,40 @@ impl ModuleBuilder<'_> {
     ///
     /// `None` where the two are one kind of value, which the fallback then
     /// takes the type of.
+    ///
+    /// TypeScript leaves the fallback out of the type of a `??` whose left side
+    /// it takes to be always present (`texts[at] ?? o.n` is a `string` to it),
+    /// so it is asked only about the others.
     pub(in crate::lowering) fn nullish_join(
         &mut self,
         present: TypeId,
         fallback: TypeId,
-        span: Span,
+        logical: &LogicalExpression<'_>,
     ) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, fallback).0;
-        if base == present
-            || !self.is_other_kind(present, base)
-            || self.checker_type_of(span, present).is_some()
-        {
+        if base == present || !self.is_other_kind(present, base) {
             return None;
         }
-        self.string_join(present, fallback, span)
+        if self.checker_admits_absence(logical.left.span()) {
+            if self.checker_type_of(logical.span, present).is_some() {
+                return None;
+            }
+            if let Some(strings) = self.string_join(present, fallback, logical.span) {
+                return Some(strings);
+            }
+        }
+        self.only_strings_join(present, fallback)
             .or_else(|| Some(self.either_type(present, fallback)))
+    }
+
+    /// Whether the checker gives the expression at `span` a type that names
+    /// `null` or `undefined`. `false` without facts.
+    fn checker_admits_absence(&self, span: Span) -> bool {
+        self.ts_facts.is_some_and(|facts| {
+            facts
+                .type_id_at(&self.path, span.start, span.end)
+                .is_some_and(|id| admits_absence(facts, id))
+        })
     }
 
     /// Whether a value of type `other`, not an absent one, can be something
@@ -144,7 +170,10 @@ impl ModuleBuilder<'_> {
         if arms.iter().any(|arm| self.is_held_erased(*arm)) {
             return self.erased_join(&[left, right]);
         }
-        let base = self.union_of_types_or_unknown(arms);
+        let base = match arms.as_slice() {
+            [only] => *only,
+            _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        };
         rebuild_optional(
             &mut self.ctx.krate.types,
             base,
@@ -160,6 +189,17 @@ impl ModuleBuilder<'_> {
             || matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
                 && !self.declared_class_type(ty)
                 && !self.concrete_stdlib_class_type(ty)
+    }
+}
+
+/// Whether checker type `id` names `null` or `undefined`.
+fn admits_absence(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Undefined | TsTypeKind::Null | TsTypeKind::Void) => true,
+        Some(TsTypeKind::Union { members, .. }) => {
+            members.iter().any(|member| admits_absence(facts, *member))
+        }
+        _ => false,
     }
 }
 

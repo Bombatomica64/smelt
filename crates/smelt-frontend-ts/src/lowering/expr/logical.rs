@@ -225,48 +225,48 @@ impl ModuleBuilder<'_> {
             ty
         };
         let span = self.span(logical.span.start, logical.span.end);
-        // Bind the left operand so the truthiness test and the selected value
-        // read one evaluation.
-        let selector = body.push_local(LocalDecl {
-            name: Some(self.intern_synthesized_name("smelt_logical")),
-            ty: lhs_ty,
-            mutable: false,
-            span,
+        let name = self.intern_synthesized_name("smelt_logical");
+        // The left operand is bound where the expression is evaluated: bound in
+        // front of the statement, it would be read before the operands written
+        // to its left (`f(reads, level.value && reads)`).
+        let selected = self.lower_in_place(body, span, |this, arena| {
+            let selector = arena.push_local(LocalDecl {
+                name: Some(name),
+                ty: lhs_ty,
+                mutable: false,
+                span,
+            });
+            let let_stmt = Stmt::Let {
+                pat: arena.push_pattern(Pattern::Binding(selector)),
+                ty: lhs_ty,
+                value: Some(lhs),
+            };
+            this.push_stmt_to_sink(arena, let_stmt);
+            let read = Expr {
+                kind: ExprKind::Local(selector),
+                ty: lhs_ty,
+                span,
+            };
+            let tested = arena.push_expr(read.clone());
+            let cond = this.lowered_condition_expression(tested, span, arena)?;
+            let left = arena.push_expr(read);
+            let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
+                (rhs, left)
+            } else {
+                (left, rhs)
+            };
+            Ok(arena.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond,
+                    then_expr,
+                    else_expr,
+                },
+                ty,
+                span,
+            }))
         });
-        let selector_pat = body.push_pattern(Pattern::Binding(selector));
-        let let_stmt = Stmt::Let {
-            pat: selector_pat,
-            ty: lhs_ty,
-            value: Some(lhs),
-        };
-        self.push_stmt_to_sink(body, let_stmt);
-        let selector_read = body.push_expr(Expr {
-            kind: ExprKind::Local(selector),
-            ty: lhs_ty,
-            span,
-        });
-        let Ok(cond) = self.lowered_condition_expression(selector_read, span, body) else {
-            return Ok(None);
-        };
-        let selector_value = body.push_expr(Expr {
-            kind: ExprKind::Local(selector),
-            ty: lhs_ty,
-            span,
-        });
-        let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
-            (rhs, selector_value)
-        } else {
-            (selector_value, rhs)
-        };
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Conditional {
-                cond,
-                then_expr,
-                else_expr,
-            },
-            ty,
-            span,
-        })))
+        // The only failure is a left operand without a truthiness test.
+        Ok(selected.ok())
     }
 
     /// Lower `a && b` / `a || b` that is consumed only for its truthiness.
@@ -1229,7 +1229,7 @@ impl ModuleBuilder<'_> {
             && fallback_inner == ty
         {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
-        } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical.span) {
+        } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical) {
             joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)
             && self.erased_or_union_surface(fallback_ty)

@@ -2482,3 +2482,6 @@ texts[at] ?? o.n: object {"k":1}
 asked: string none
 asked empty: string none
 asked number: number 7
+in place 0 x 1
+in place number 2 2 7 3
+not reached false 3

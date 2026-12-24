@@ -139,3 +139,17 @@ for (const on of [true, false]) {
   }
   show("asked", asked(on, { s: "own" })); show("asked empty", asked(on, { s: "" })); show("asked number", askedNumber(on, { i: 4 }));
 }
+
+// The left operand is read once, where the expression is written: after the
+// operands to its left, and only when an enclosing `&&` or `||` gets to it.
+let reads = 0;
+class Level {
+  get value(): number {
+    reads += 1;
+    return reads;
+  }
+}
+const level = new Level();
+console.log("in place", reads, level.value > 0 && "x", reads);
+console.log("in place number", level.value, reads, level.value && 7, reads);
+console.log("not reached", reads < 0 && (level.value && "x"), reads);
