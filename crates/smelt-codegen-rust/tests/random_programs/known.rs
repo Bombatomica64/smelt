@@ -5,7 +5,6 @@
 //! entry and the rule in [`crate::render`] that names it are removed together.
 
 /// A program Smelt gets wrong.
-#[expect(dead_code, reason = "no fault is open")]
 pub(crate) struct Fault {
     /// What is wrong.
     pub(crate) what: &'static str,
