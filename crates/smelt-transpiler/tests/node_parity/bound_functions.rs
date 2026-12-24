@@ -34,3 +34,11 @@ fn bind_takes_spread_arguments() -> TestResult {
 fn an_erased_function_keeps_its_length_and_name() -> TestResult {
     verify_node_parity("erased_function_properties")
 }
+
+/// A named closure over a borrowed callback did not compile in a program that
+/// reads a function's name, and a local assigned a second function answered the
+/// length of the first.
+#[test]
+fn a_closure_over_a_callback_keeps_its_length_and_name() -> TestResult {
+    verify_node_parity("captured_callback_identity")
+}

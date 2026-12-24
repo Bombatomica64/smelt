@@ -234,22 +234,7 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         let closure = self.mir_closure(id)?;
-        // Only a `'static` handle keys the registry: an escaping closure owns
-        // every capture (`compute_owned_callback_params`), and one capturing
-        // no parameter of the enclosing function holds no borrow. A local
-        // closure over a parameter may borrow it (`compare: &dyn Fn`); like
-        // a constructor mark, its length is recorded where it is erased
-        // (`coercion::erase`).
-        let captures_parameter = closure.captures.iter().try_fold(false, |found, capture| {
-            Ok::<_, EmitError>(
-                found
-                    || matches!(
-                        self.local_decl(capture.source_local)?.kind,
-                        LocalKind::Param { .. }
-                    ),
-            )
-        })?;
-        if !closure.escapes && captures_parameter {
+        if self.captures_borrowed_callback(closure)? {
             return Ok(value);
         }
         let length = self.static_length_of(closure)?;
@@ -296,6 +281,21 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// Whether `closure` holds a callback its function only borrows
+    /// (`compare: &dyn Fn`).
+    ///
+    /// Such a closure is not `'static`, so its allocation cannot carry a length
+    /// or a name. Nothing reads them: the callback is owned wherever a closure
+    /// over it is read (`compute_owned_callback_params`).
+    fn captures_borrowed_callback(&self, closure: &MirClosure) -> Result<bool, EmitError> {
+        for capture in &closure.captures {
+            if self.capture_is_borrowed_callback_param(capture.source_local)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// A named closure created as a typed `Rc<dyn Fn>` in a program that
     /// reads function names: its allocation is registered under its
     /// `Function.prototype.name` (`smelt_named_function`), so a read through a
@@ -313,6 +313,9 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         }
         let closure = self.mir_closure(id)?;
+        if self.captures_borrowed_callback(closure)? {
+            return Ok(value);
+        }
         let Some(name) = self.static_name_of(closure)? else {
             // Read before the closure takes the target it is read off.
             return Ok(RustExpr::atom(format!(

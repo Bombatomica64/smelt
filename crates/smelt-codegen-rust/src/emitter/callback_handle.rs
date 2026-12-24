@@ -325,17 +325,7 @@ impl FunctionEmitter<'_> {
 
     /// Return the JavaScript `Function.length` represented by a function operand.
     pub(super) fn operand_function_length(&self, operand: &Operand) -> Result<usize, EmitError> {
-        if let Some(local) = operand.local()
-            && let Some(closure_id) = self.closure_definitions().get(&local).copied()
-            && let Some(closure) = self
-                .mir
-                .closures
-                .get(id_index(closure_id.0, "closure index does not fit usize")?)
-        {
-            if let Some(length) = self.static_length_of(closure)? {
-                return Ok(length);
-            }
-        } else if let Some(length) = self.static_closure_length(operand)? {
+        if let Some(length) = self.static_closure_length(operand)? {
             return Ok(length);
         }
 

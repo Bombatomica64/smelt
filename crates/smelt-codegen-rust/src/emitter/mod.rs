@@ -1370,6 +1370,11 @@ fn compute_owned_callback_params(
         } else {
             HashSet::new()
         };
+        let identified = if demand.has(Need::FunctionIdentity) {
+            captures_of_identified_closures(mir, function)
+        } else {
+            HashSet::new()
+        };
         for param in &function.params {
             let local = function
                 .locals
@@ -1386,6 +1391,7 @@ fn compute_owned_callback_params(
                 || callback_param_compared_by_identity(function, *param)
                 || callback_param_reads_own_property(function, *param)
                 || bound_targets.contains(param)
+                || identified.contains(param)
             {
                 owned.insert((function.id, *param));
             }
@@ -1526,6 +1532,54 @@ fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> 
                 } if operand.reads_local(local)
             )
         })
+}
+
+/// The locals captured by the closures of a `function` that needs its closures'
+/// identity: it reads the length or name of a function value it holds
+/// (`f = wide ? broad : narrow; f.name`), or stores one under another signature,
+/// whose adapter links the two.
+///
+/// An identity is kept for a `'static` allocation only, so such a closure owns
+/// the callbacks it captures.
+fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet<LocalId> {
+    let function_type = |operand: &Operand| {
+        crate::place_types::operand_ty(mir, &function.locals, operand)
+            .filter(|ty| matches!(mir.types.get(*ty), Some(Type::Function(_))))
+    };
+    let needs_identity = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            let Statement::Assign { dest, value } = statement else {
+                return false;
+            };
+            match value {
+                Rvalue::Len { operand } | Rvalue::FunctionName { operand } => {
+                    function_type(operand).is_some()
+                }
+                Rvalue::Use(operand) => function_type(operand).is_some_and(|held| {
+                    crate::place_types::operand_ty(
+                        mir,
+                        &function.locals,
+                        &Operand::Copy(Place::Local(*dest)),
+                    )
+                    .is_some_and(|stored| {
+                        stored != held && matches!(mir.types.get(stored), Some(Type::Function(_)))
+                    })
+                }),
+                _ => false,
+            }
+        });
+    if !needs_identity {
+        return HashSet::new();
+    }
+    closure_definitions(function)
+        .values()
+        .filter_map(|id| mir.closures.get(usize::try_from(id.0).ok()?))
+        .flat_map(|closure| &closure.captures)
+        .map(|capture| capture.source_local)
+        .collect()
 }
 
 /// Returns whether a callback parameter escapes inside its own function body.
