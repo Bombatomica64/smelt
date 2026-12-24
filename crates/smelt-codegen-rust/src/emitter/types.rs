@@ -703,6 +703,9 @@ impl FunctionEmitter<'_> {
         // the class's own type arguments (`deque[int]` is
         // `SmeltPyDeque<SmeltPyInt>`).
         if let Some(container) = self.py_collection_rust_name(name)? {
+            if args.is_empty() {
+                return Ok(RustType::raw(container));
+            }
             let rendered = args
                 .iter()
                 .map(|arg| self.rust_type(*arg, false, substitution))

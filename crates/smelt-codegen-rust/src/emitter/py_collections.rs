@@ -1,5 +1,5 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and of the `range` a loop walks.
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
@@ -19,7 +19,7 @@ use super::{EmitError, FunctionEmitter, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The runtime type a `collections` class symbol renders as, if `name` is
-    /// one of the four containers.
+    /// one of the containers.
     pub(super) fn py_collection_rust_name(
         &self,
         name: Symbol,
@@ -29,6 +29,7 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyCounter) => Some("SmeltPyCounter"),
             Some(StdlibClass::PyDefaultDict) => Some("SmeltPyDefaultDict"),
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
+            Some(StdlibClass::PyRange) => Some("SmeltPyRange"),
             _ => None,
         })
     }
@@ -43,20 +44,22 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyCounter
                     | StdlibClass::PyDefaultDict
                     | StdlibClass::PyOrderedDict
+                    | StdlibClass::PyRange
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict or OrderedDict receiver",
+            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict or range receiver",
         ))
     }
 
     /// Whether `ty` is a `collections` container whose `repr` the runtime
     /// writes: every type argument has a Python `repr` of its own.
     pub(super) fn py_collection_has_repr(&self, ty: TypeId) -> bool {
-        self.py_collection_class(ty)
-            .is_ok_and(|(_, args)| args.iter().all(|arg| self.type_has_py_repr(*arg)))
+        self.py_collection_class(ty).is_ok_and(|(class, args)| {
+            class != StdlibClass::PyRange && args.iter().all(|arg| self.type_has_py_repr(*arg))
+        })
     }
 
     /// `<Container<..>>::new(..)`: a new container of the destination type.
@@ -91,7 +94,8 @@ impl FunctionEmitter<'_> {
                     )
                 }
                 (PyCollectionCtor::Deque, 1) => self.py_collection_optional_int(arg)?,
-                (PyCollectionCtor::DefaultDict, 1) => {
+                (PyCollectionCtor::DefaultDict, 1)
+                | (PyCollectionCtor::Range | PyCollectionCtor::RangeChecked, _) => {
                     format!("&{}", self.operand_borrow_expr(arg)?.tight())
                 }
                 _ => self.operand_expr(arg)?.delimited().to_owned(),
@@ -153,10 +157,16 @@ impl FunctionEmitter<'_> {
         receiver_ty: TypeId,
     ) -> Result<TypeId, EmitError> {
         let (class, args) = self.py_collection_class(receiver_ty)?;
-        let first = args.first().copied().ok_or_else(|| {
-            EmitError::new("internal: a Python collection type has no type argument")
-        })?;
         let py_int = self.type_id(Type::PyInt)?;
+        let first = match args.first() {
+            Some(first) => *first,
+            None if class == StdlibClass::PyRange => py_int,
+            None => {
+                return Err(EmitError::new(
+                    "internal: a Python collection type has no type argument",
+                ));
+            }
+        };
         // The mapped value: a `Counter`'s is its `int` count.
         let value = if class == StdlibClass::PyCounter {
             py_int
@@ -183,17 +193,22 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::MoveToEnd => self.type_id(Type::UNDEFINED)?,
             PyCollectionMethod::DequePop
             | PyCollectionMethod::PopLeft
-            | PyCollectionMethod::GetIndex => first,
+            | PyCollectionMethod::GetIndex
+            | PyCollectionMethod::RangeItem => first,
             PyCollectionMethod::Len => self.type_id(Type::Int)?,
+            PyCollectionMethod::RangeLen => {
+                self.type_id(Type::FixedInt(smelt_hir::IntWidth::Usize))?
+            }
             PyCollectionMethod::Contains | PyCollectionMethod::Equals => {
                 self.type_id(Type::Bool)?
             }
             PyCollectionMethod::Count | PyCollectionMethod::Index | PyCollectionMethod::Total => {
                 py_int
             }
-            PyCollectionMethod::Copy | PyCollectionMethod::Plus | PyCollectionMethod::Minus => {
-                receiver_ty
-            }
+            PyCollectionMethod::Copy
+            | PyCollectionMethod::Plus
+            | PyCollectionMethod::Minus
+            | PyCollectionMethod::Reversed => receiver_ty,
             PyCollectionMethod::MaxLen => {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }

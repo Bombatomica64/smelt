@@ -40,7 +40,7 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
-/// `for` loops over a Python `range`, lowered to a counter.
+/// `for` loops over a Python `range`, which count.
 mod ranges;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
 mod scope;
@@ -246,6 +246,8 @@ struct HelperTypes {
     loop_index_ty: TypeId,
     /// The `usize` type of a Python `for` loop's index counter.
     loop_usize_ty: TypeId,
+    /// The type of the range a Python `for` loop walks.
+    loop_range_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
@@ -317,6 +319,10 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
         loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
+        loop_range_ty: mir.types.intern(Type::Class {
+            name: mir.symbols.intern(smelt_stdlib::PY_RANGE_CLASS_NAME),
+            args: Vec::new(),
+        }),
         loop_bool_ty: mir.types.intern(Type::Bool),
         thrown_ty: krate
             .bodies
@@ -847,6 +853,7 @@ fn lower_item_functions(
             rebound_host_classes: tables.rebound_host_classes,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -946,6 +953,7 @@ fn lower_module_bodies(
             rebound_host_classes: tables.rebound_host_classes,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,

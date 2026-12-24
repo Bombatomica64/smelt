@@ -2272,6 +2272,30 @@ mod py_int_family {
         assert_eq!(SmeltPyInt::from(255_i64).bit_length(), SmeltPyInt::from(8_i64));
         assert_eq!(SmeltPyInt::from(-2_i64).abs(), SmeltPyInt::from(2_i64));
     }
+
+    #[test]
+    fn a_walked_range_has_the_numbers_of_the_listed_one() {
+        let near = |text: &str| (-3_i64..=3).map(|offset| &int(text) + &SmeltPyInt::from(offset)).collect::<Vec<_>>();
+        let steps = ["-4", "-1", "1", "3", "9223372036854775807", "-9223372036854775808", "18446744073709551616"].map(int);
+        for text in ["0", "9223372036854775807", "-9223372036854775808", "36893488147419103232"] {
+            for (start, stop) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |stop| (start.clone(), stop))) {
+                for step in &steps {
+                    let mut listed = SmeltPyInt::range_values(&start, &stop, step);
+                    let walk = |range: &SmeltPyRange| (0..range.len()).map(|at| range.item(at)).collect::<Vec<_>>();
+                    let range = SmeltPyRange::new(&start, &stop, step);
+                    assert_eq!(walk(&range), listed, "range({start}, {stop}, {step})");
+                    listed.reverse();
+                    assert_eq!(walk(&range.reversed()), listed, "reversed(range({start}, {stop}, {step}))");
+                }
+            }
+        }
+        let full = SmeltPyRange::new(&int("-9223372036854775808"), &int("9223372036854775807"), &int("1"));
+        assert_eq!(full.item(full.len() - 1), int("9223372036854775806"));
+        assert_eq!(full.reversed().item(1), int("9223372036854775805"));
+        let endless = SmeltPyRange::new(&int("0"), &int("1208925819614629174706176"), &int("1"));
+        assert_eq!((endless.len(), endless.reversed().item(0)), (usize::MAX, int("1208925819614629174706175")));
+        assert!(SmeltPyRange::checked(&int("0"), &int("3"), &int("0")).is_err());
+    }
 }
 
 /// Python `round`, `str` methods and format specs: what `python3` answers.

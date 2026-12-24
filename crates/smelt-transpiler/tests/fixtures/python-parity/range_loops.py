@@ -126,6 +126,24 @@ def stored() -> None:
     print([(i, x) for i, x in enumerate(range(5, 8))], [a * b for a, b in zip(range(3), range(1, 4))])
 
 
+def paired(limit: int, step: int) -> None:
+    for at, number in enumerate(range(3, limit, step), 1):
+        if at == 3:
+            break
+        print(at, number)
+    for left, right in zip(range(limit), reversed(range(2**70))):
+        if left == 2:
+            break
+        print(left, right)
+    for number, letter in zip(range(noisy(5), noisy(1), noisy(-1)), "abc"):
+        print(number, letter)
+    try:
+        for at, number in enumerate(range(0, limit, step - step)):
+            print("never", at, number)
+    except ValueError as error:
+        print(error)
+
+
 def closures() -> None:
     calls: list[Callable[[], int]] = []
     for i in range(3):
@@ -144,6 +162,7 @@ def main() -> None:
     zero_step(0)
     huge(10**12)
     stored()
+    paired(10**12, 4)
     closures()
 
 
