@@ -442,6 +442,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,
+        "instance_of_object" => Need::InstanceOfObject,
         "class_value" => Need::ClassValue,
         "own_methods" => Need::OwnMethods,
         "host_override" => Need::HostOverride,
