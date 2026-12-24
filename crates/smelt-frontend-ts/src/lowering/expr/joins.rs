@@ -8,6 +8,7 @@
 //! types `a || b` over operands Smelt had to erase as what they really are, and
 //! a value of that type needs no conversion.
 
+use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectPropertyKind};
@@ -349,9 +350,10 @@ impl ModuleBuilder<'_> {
                     return true;
                 };
                 property.key.static_name().is_none_or(|key| {
+                    let key = static_name_text(key);
                     members
                         .iter()
-                        .any(|member| self.ctx.krate.symbols.get(member.name) == Some(&*key))
+                        .any(|member| self.ctx.krate.symbols.get(member.name) == Some(key.as_ref()))
                 })
             })
         };
