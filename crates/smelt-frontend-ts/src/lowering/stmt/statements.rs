@@ -485,6 +485,7 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
                 // express that way (an erased or union discriminant, a label
@@ -820,6 +821,7 @@ impl ModuleBuilder<'_> {
         }
         let assertion_narrowing = self.assertion_call_narrowing(expression, body);
         let value = self.expression(expression, body)?;
+        let value = self.inspected_value(body, value);
         // A property read of an erased receiver can run a getter or a proxy
         // trap, so a bare `value.x;` is bound rather than dropped as unused.
         if matches!(

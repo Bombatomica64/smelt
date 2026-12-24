@@ -1219,7 +1219,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a slot of type `slot` can hold an absent value.
-    fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
         self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),

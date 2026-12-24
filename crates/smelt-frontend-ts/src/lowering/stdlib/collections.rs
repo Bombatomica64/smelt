@@ -7,7 +7,7 @@ use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::resolve::HostGlobal;
-use crate::lowering::{ArrayExpressionElement, ModuleBuilder};
+use crate::lowering::{ArrayExpressionElement, Literal, ModuleBuilder};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -252,11 +252,18 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        Ok(Some(body.push_expr(Expr {
+        let found = Expr {
             kind: ExprKind::SetContains { set, item },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        };
+        let sought = (set, item, element_ty);
+        Ok(Some(self.found_or_missing(
+            sought,
+            Literal::Bool(false),
+            found,
+            body,
+        )))
     }
 
     /// Lower a `Set` item or `Map` key argument for a collection of `element_ty`.
@@ -377,7 +384,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 let ty = self.ctx.krate.types.intern(Type::Bool);
-                Ok(Some(body.push_expr(Expr {
+                let found = Expr {
                     kind: ExprKind::SetRemove {
                         op: SetRemoveOp::Delete,
                         set,
@@ -385,7 +392,14 @@ impl ModuleBuilder<'_> {
                     },
                     ty,
                     span: self.span(call.span.start, call.span.end),
-                })))
+                };
+                let sought = (set, item, element_ty);
+                Ok(Some(self.found_or_missing(
+                    sought,
+                    Literal::Bool(false),
+                    found,
+                    body,
+                )))
             }
             "clear" => {
                 if !call.arguments.is_empty() {
@@ -442,7 +456,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        Ok(Some(body.push_expr(Expr {
+        let found = Expr {
             kind: ExprKind::DictContainsKey {
                 dict,
                 key,
@@ -450,7 +464,14 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        };
+        let sought = (dict, key, key_ty);
+        Ok(Some(self.found_or_missing(
+            sought,
+            Literal::Bool(false),
+            found,
+            body,
+        )))
     }
 
     /// Lower direct TypeScript `Map.prototype.get`.
@@ -495,7 +516,7 @@ impl ModuleBuilder<'_> {
             .krate
             .types
             .intern(Type::Optional(value_ty, smelt_hir::Absence::Undefined));
-        Ok(Some(body.push_expr(Expr {
+        let found = Expr {
             kind: ExprKind::DictGet {
                 dict,
                 key,
@@ -503,7 +524,14 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        };
+        let sought = (dict, key, key_ty);
+        Ok(Some(self.found_or_missing(
+            sought,
+            Literal::Undefined,
+            found,
+            body,
+        )))
     }
 
     /// Lower direct TypeScript `Map` mutation methods.
@@ -604,11 +632,18 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 let ty = self.ctx.krate.types.intern(Type::Bool);
-                Ok(Some(body.push_expr(Expr {
+                let found = Expr {
                     kind: ExprKind::DictRemoveKey { dict, key },
                     ty,
                     span: self.span(call.span.start, call.span.end),
-                })))
+                };
+                let sought = (dict, key, key_ty);
+                Ok(Some(self.found_or_missing(
+                    sought,
+                    Literal::Bool(false),
+                    found,
+                    body,
+                )))
             }
             "clear" => {
                 if !call.arguments.is_empty() {

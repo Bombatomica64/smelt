@@ -37,3 +37,17 @@ function omits(): void {
 }
 omits();
 
+
+// The object is written in place as the argument.
+function inline(): void {
+  const some: ("x" | "y")[] = ["x"];
+  const got = pick({ x: 1, y: 2, z: 3 }, some);
+  console.log(JSON.stringify(got), got.y === undefined, got.x + 1, Object.keys(got).length);
+  try { console.log(got.y.toFixed(1)); } catch (e) { console.log(e instanceof TypeError); }
+  const rest = omit({ x: 1, y: 2, z: 3 }, some);
+  console.log(JSON.stringify(rest), rest.z);
+  const table: Record<string, number> = { x: 4, w: 5 };
+  const chosen = pick(table, some);
+  console.log(JSON.stringify(chosen), chosen.x, chosen.y);
+}
+inline();

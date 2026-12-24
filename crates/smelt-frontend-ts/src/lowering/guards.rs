@@ -49,6 +49,7 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         if let Some(path) = self.namespace_class_path(target) {
             if !self.instanceof_supported_left_operand(value_ty) {
@@ -1282,6 +1283,10 @@ impl ModuleBuilder<'_> {
         // (`lowering::assertion_views`): it stays the object it is, and the
         // slot it fills decides whether it needs the missing property.
         if self.is_incomplete_literal(expression, asserted) {
+            eprintln!(
+                self.span(expression.span().start, expression.span().end),
+                self.ctx.krate.types.get(asserted)
+            ); // TMP
             return self.expression(peel(expression, Wrappers::Casts), body);
         }
         let asserted = slot

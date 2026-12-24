@@ -26,7 +26,8 @@
 //! A member whose declared type has no absent value may still be missing. The
 //! read is then a `TypeError` where the value is used at that type
 //! ([`smelt_hir::ExprKind::PresentValue`]), never a default. Where the program
-//! only looks at the value (`===`, `<`, `typeof`, a truthiness test,
+//! only looks at the value (`===`, `<`, `typeof`, a truthiness test, the left
+//! side of `||`, a `switch`, `instanceof`, `Array.isArray`, `includes`,
 //! `String(..)`, a template, printing) nothing needs the declared type and the
 //! erased value is what is looked at ([`ModuleBuilder::inspected_value`]).
 //!
@@ -43,7 +44,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use oxc::ast::ast::{Expression, StaticMemberExpression};
-use smelt_hir::{Body, Expr, ExprKind, Type};
+use smelt_hir::{Body, Expr, ExprKind, Literal, Stmt, Type, UnknownKind};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -80,11 +81,7 @@ impl ModuleBuilder<'_> {
             }
             return Ok(Some(read));
         }
-        let admits_absence = matches!(
-            self.ctx.krate.types.get(result_ty),
-            Some(Type::Optional(..) | Type::None(_) | Type::Union(_) | Type::TypeParam { .. })
-        );
-        let value = if admits_absence {
+        let value = if self.admits_absent(result_ty) {
             read
         } else {
             let name = member.property.name.as_str();
@@ -270,8 +267,174 @@ impl ModuleBuilder<'_> {
     /// `expr` as an operation that only looks at the value sees it: the erased
     /// member behind an asserted read that would throw when absent, the erased
     /// value behind an assertion to an object type, any other expression as it
-    /// is.
+    /// is. A choice between values (`a || b`, `a ?? b`, `c ? a : b`) is looked at
+    /// where one of them is.
     pub(in crate::lowering) fn inspected_value(
+        &mut self,
+        body: &mut Body,
+        expr: smelt_hir::ExprId,
+    ) -> smelt_hir::ExprId {
+        let read = self.asserted_value(body, expr);
+        if read == expr {
+            self.inspected_choice(body, expr)
+        } else {
+            read
+        }
+    }
+
+    /// `expr`, a choice between values one of which is an asserted read that
+    /// would throw when absent, as a choice that may be absent instead.
+    fn inspected_choice(&mut self, body: &mut Body, expr: smelt_hir::ExprId) -> smelt_hir::ExprId {
+        let Some(Expr { kind, ty, span }) = body.expr_at(expr).cloned() else {
+            return expr;
+        };
+        let mut looked_at = |arm| {
+            let throws = matches!(
+                body.expr_at(arm).map(|found| &found.kind),
+                Some(ExprKind::UnknownCast { value, .. })
+                    if matches!(
+                        body.expr_at(*value).map(|found| &found.kind),
+                        Some(ExprKind::PresentValue { .. })
+                    )
+            );
+            if throws {
+                self.asserted_read_or_absent(arm, body)
+            } else {
+                self.inspected_choice(body, arm)
+            }
+        };
+        let kind = match kind {
+            ExprKind::Conditional {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let (then_seen, else_seen) = (looked_at(then_expr), looked_at(else_expr));
+                if (then_seen, else_seen) == (then_expr, else_expr) {
+                    return expr;
+                }
+                ExprKind::Conditional {
+                    cond,
+                    then_expr: then_seen,
+                    else_expr: else_seen,
+                }
+            }
+            ExprKind::OptionalCoalesce { optional, fallback } => {
+                let seen = looked_at(fallback);
+                if seen == fallback {
+                    return expr;
+                }
+                ExprKind::OptionalCoalesce {
+                    optional,
+                    fallback: seen,
+                }
+            }
+            _ => return expr,
+        };
+        let ty =
+            smelt_hir::type_normalize::rebuild_optional(&mut self.ctx.krate.types, ty, true, true);
+        body.push_expr(Expr { kind, ty, span })
+    }
+
+    /// `found`, the search of `receiver` for `sought`, as it is for an asserted
+    /// read that finds no member: nothing is equal to `undefined` in a
+    /// collection whose items, of type `item`, are never absent, so the answer
+    /// is `missing` and `found`, which needs the declared type, is not run.
+    pub(in crate::lowering) fn found_or_missing(
+        &mut self,
+        (receiver, sought, item): (smelt_hir::ExprId, smelt_hir::ExprId, smelt_hir::TypeId),
+        missing: Literal,
+        found: Expr,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let (ty, span) = (found.ty, found.span);
+        let found = body.push_expr(found);
+        let mut asked = sought;
+        while let Some(ExprKind::PrimitiveCast { operand, .. }) =
+            body.expr_at(asked).map(|inner| &inner.kind)
+        {
+            asked = *operand;
+        }
+        let read = self.asserted_value(body, asked);
+        if read == asked || self.admits_absent(item) {
+            return found;
+        }
+        // The receiver is evaluated whatever the member is.
+        if !matches!(
+            body.expr_at(receiver).map(|place| &place.kind),
+            Some(ExprKind::Local(_) | ExprKind::Field { .. })
+        ) {
+            self.push_stmt_to_sink(body, Stmt::Expr(receiver));
+        }
+        let cond = body.push_expr(Expr {
+            kind: ExprKind::UnknownIs {
+                value: read,
+                kind: UnknownKind::Undefined,
+            },
+            ty: self.ctx.krate.types.intern(Type::Bool),
+            span,
+        });
+        let missing_ty = if missing == Literal::Undefined {
+            self.ctx.krate.types.intern(Type::UNDEFINED)
+        } else {
+            ty
+        };
+        let missing = body.push_expr(Expr {
+            kind: ExprKind::Literal(missing),
+            ty: missing_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond,
+                then_expr: missing,
+                else_expr: found,
+            },
+            ty,
+            span,
+        })
+    }
+
+    /// `asserted`, a read [`Self::asserted_value`] looks behind, made of `value`,
+    /// the same erased value already read.
+    pub(in crate::lowering) fn asserted_again(
+        asserted: Expr,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Expr { kind, ty, span } = asserted;
+        let ExprKind::UnknownCast {
+            value: read,
+            target,
+        } = kind
+        else {
+            return value;
+        };
+        let present = match body.expr_at(read).cloned() {
+            Some(Expr {
+                kind: ExprKind::PresentValue { message, .. },
+                ty,
+                span,
+            }) => body.push_expr(Expr {
+                kind: ExprKind::PresentValue { value, message },
+                ty,
+                span,
+            }),
+            _ => value,
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: present,
+                target,
+            },
+            ty,
+            span,
+        })
+    }
+
+    /// The erased value behind `expr`, when it is an asserted read that would
+    /// throw when absent or an assertion to an object type; `expr` otherwise.
+    pub(in crate::lowering) fn asserted_value(
         &self,
         body: &Body,
         expr: smelt_hir::ExprId,
@@ -293,10 +456,10 @@ impl ModuleBuilder<'_> {
     /// erased value an assertion was made about, not a copy converted to the
     /// asserted type and erased again.
     pub(in crate::lowering) fn value_at_slot(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
-        body: &Body,
+        body: &mut Body,
     ) -> smelt_hir::ExprId {
         if slot.is_some_and(|ty| self.ctx.krate.types.get(ty) == Some(&Type::Unknown)) {
             self.inspected_value(body, value)
@@ -327,17 +490,18 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The left operand of `??`: an asserted read that would throw when the
-    /// member is missing answers an optional of its declared type instead, so
-    /// the fallback is taken. Any other expression is returned as it is.
+    /// `expr` as an operation sees it that takes an absent value and needs the
+    /// type of a present one (the left operand of `??` and `||`, a `switch`): an asserted read that would throw when the
+    /// member is missing answers an optional of its declared type instead. Any
+    /// other expression is returned as it is.
     pub(in crate::lowering) fn asserted_read_or_absent(
         &mut self,
         expr: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let read = self.inspected_value(body, expr);
+        let read = self.asserted_value(body, expr);
         if read == expr {
-            return expr;
+            return self.inspected_choice(body, expr);
         }
         let declared = Self::expr_ty(body, expr);
         let ty = smelt_hir::type_normalize::rebuild_optional(

@@ -663,6 +663,7 @@ impl ModuleBuilder<'_> {
                 self.lower_in_place(body, span, |this, body| {
                     for effect in effects {
                         let operand = this.expression(effect, body)?;
+                        let operand = this.inspected_value(body, operand);
                         this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(operand));
                     }
                     this.expression_with_hint(last, body, type_hint)

@@ -1571,6 +1571,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let value = self.argument(argument, body)?;
+        let value = self.inspected_value(body, value);
         let ty = self.ctx.krate.types.intern(Type::Bool);
         // Fold only when the operand's static type settles the question; every
         // other operand keeps the runtime probe. See `static_array_match`.

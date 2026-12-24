@@ -262,11 +262,24 @@ impl ModuleBuilder<'_> {
             }
             _ => result,
         };
-        // An anonymous object type is a dictionary here, whose keys are exactly
-        // the ones the definition left: no property set to narrow.
-        if matches!(self.ctx.krate.types.get(base), Some(Type::Dict(..))) {
-            return Ok(base);
-        }
+        // A dictionary's keys are exactly the ones the definition left: no
+        // property set to narrow. Where the call leaves some to run time, a
+        // read of one may find none, which the dictionary's value type does not
+        // say and the record of the checker's properties does.
+        let base = if matches!(self.ctx.krate.types.get(base), Some(Type::Dict(..))) {
+            let record = id
+                .filter(|_| open.iter().any(|key| properties.contains_key(key.as_str())))
+                .and_then(|named| self.checker_type_spelled(named))
+                .filter(|spelled| {
+                    matches!(self.ctx.krate.types.get(*spelled), Some(Type::Class { .. }))
+                });
+            match record {
+                Some(record) => record,
+                None => return Ok(base),
+            }
+        } else {
+            base
+        };
         let Some(source) = self.record_source(base, span)? else {
             return Ok(result);
         };

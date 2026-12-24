@@ -432,6 +432,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         self.lower_in_place(body, span, |this, body| {
             let operand = this.expression(&unary.argument, body)?;
+            let operand = this.inspected_value(body, operand);
             this.push_stmt_to_sink(body, Stmt::Expr(operand));
             let ty = this.ctx.krate.types.intern(Type::UNDEFINED);
             Ok(body.push_expr(Expr {
