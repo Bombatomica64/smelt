@@ -163,7 +163,9 @@ No third-party Python library is gated in CI. In the 2026-12-17 library-probes
 run, none of the six probed Python libraries (returns, result, more-itertools,
 funcy, toolz, cachetools) transpiles. Definition-time metaprogramming
 (metaclasses, decorators, dataclasses) is handled by build-time specialization,
-described in [`docs/metaprogramming.md`](docs/metaprogramming.md). Python and
+described in [`docs/metaprogramming.md`](docs/metaprogramming.md). The places
+where a generated program prints something else than CPython on purpose are
+listed in [`docs/python-differences.md`](docs/python-differences.md). Python and
 TypeScript modules can share one crate, but only for thin cases (a free
 function with primitive types); see
 [`blocker-logs/hono-crud-python-app.md`](blocker-logs/hono-crud-python-app.md)

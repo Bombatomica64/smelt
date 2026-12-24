@@ -132,7 +132,7 @@ impl ModuleBuilder<'_> {
                 let slot = Self::expr_ty(body, element);
                 let hint = self.holds_python_value(slot).then_some(slot);
                 let written = self.expression_with_hint(&s.value, body, hint)?;
-                let value = self.at_dynamic_slot(written, slot, body);
+                let value = self.at_dynamic_slot(written, slot, body)?;
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
             }

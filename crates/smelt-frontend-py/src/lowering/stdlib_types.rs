@@ -756,7 +756,8 @@ impl ModuleBuilder<'_> {
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Ok(None);
         };
-        let mut other = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let given = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let mut other = self.numbers_at_slot(given, list_ty, body)?;
         let other_ty = Self::expr_ty(body, other);
         if other_ty != list_ty {
             // The items are copied out of `other`, so each only has to be an

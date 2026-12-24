@@ -101,8 +101,8 @@ fn generic_callback_takes_the_types_it_receives() -> TestResult {
     )
 }
 
-/// Arguments of a base class and of a class extending it, or of `int` and
-/// `int | None`, bind `T` to the wider one in either order, and each argument
+/// Arguments of a base class and of a class extending it, of `int` and
+/// `int | None`, or of `int` and `float`, bind `T` to the wider one in either order, and each argument
 /// enters the call at that type.
 #[test]
 fn arguments_meet_at_the_type_accepting_both() -> TestResult {
@@ -111,6 +111,8 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
         "pair(Animal(), Dog())",
         "pair(1, maybe)",
         "pair(maybe, 1)",
+        "pair(1, 2.5)",
+        "pair(2.5, 1)",
     ] {
         let (args, _) = call_types(call)?;
         ensure(
@@ -123,15 +125,14 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
 
 /// A disagreement is reported, not settled by the first argument.
 ///
-/// `pair(1, "x")` and `pair(1, 2.5)` are a known gap, not the rule: they are
-/// valid Python, where `T` is the union of the two.
+/// `pair(1, "x")` is a known gap, not the rule: it is valid Python, where `T`
+/// is the union of the two.
 #[test]
 fn disagreeing_arguments_are_refused() -> TestResult {
     for call in [
         "check(2, short)",
         "check(\"a\", positive)",
         "pair(1, \"x\")",
-        "pair(1, 2.5)",
         "pair([1], [\"x\"])",
     ] {
         let source = format!("{DECLARATIONS}\ndef run() -> None:\n    result = {call}\n");
