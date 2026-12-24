@@ -7,6 +7,7 @@ pub mod Complete
 pub mod Fact
 pub mod Flow
 pub mod Forget
+pub mod Int32
 pub mod Interval
 pub mod Point
 pub mod Table

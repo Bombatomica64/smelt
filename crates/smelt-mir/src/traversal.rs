@@ -135,6 +135,9 @@ macro_rules! walk_rvalue_operands {
         Self::GlobalSet { value, .. } => {
             $visit(value);
         }
+        Self::GlobalTextPush { piece, .. } => {
+            $visit(piece);
+        }
         Self::Unary { operand, .. } => $visit(operand),
         Self::Struct { fields, .. } => {
             for (_, field_value) in fields {
@@ -219,6 +222,7 @@ macro_rules! define_rvalue_is_fallible {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => false,
                 }
             }
@@ -274,6 +278,7 @@ macro_rules! define_rvalue_mutated_receiver {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => None,
                 }
             }
@@ -333,7 +338,8 @@ macro_rules! define_rvalue_runs_source_code {
                     | Self::Struct { .. }
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
-                    | Self::GlobalSet { .. } => false,
+                    | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. } => false,
                 }
             }
         }
@@ -806,6 +812,14 @@ impl crate::Mir {
             .iter()
             .map(MirFunction::as_mir_body)
             .chain(self.closures.iter().map(MirClosure::as_mir_body))
+    }
+
+    /// [`Self::bodies`], mutably.
+    pub fn bodies_mut(&mut self) -> impl Iterator<Item = MirBodyMut<'_>> {
+        self.functions
+            .iter_mut()
+            .map(MirFunction::as_mir_body_mut)
+            .chain(self.closures.iter_mut().map(MirClosure::as_mir_body_mut))
     }
 
     /// The body `owner` names, if it is in range.

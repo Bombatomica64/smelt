@@ -2271,6 +2271,7 @@ fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
     match value {
         Rvalue::PrimitiveCast { operand, .. } => vec![operand],
         Rvalue::StringJoin { items, .. } => vec![items],
+        Rvalue::GlobalTextPush { piece, .. } => vec![piece],
         Rvalue::JsonStringify {
             value: converted, ..
         }

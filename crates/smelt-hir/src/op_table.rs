@@ -793,6 +793,18 @@ macro_rules! op_group_transcribed {
                 count_checked: [bool],
             }
                 => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
+            /// The string of the numbers `codes`, each one UTF-16 code unit or one code
+            /// point: `String.fromCharCode(a, b)` / `String.fromCodePoint(a, b)`.
+            ///
+            /// Every operand is already a number. A call that spreads a list hands
+            /// over the list itself, through [`ExprKind::PrimitiveCast`].
+            StringFromCodes {
+                /// What one number stands for.
+                kind: [$crate::TextCodeKind],
+                /// The numbers, in order.
+                codes: many,
+            }
+                => (format!("{kind} {}", codes.join(", ")));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.

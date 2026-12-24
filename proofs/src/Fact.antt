@@ -167,7 +167,7 @@ comparison_exact ge (x, c) (y, d) σ n (h, u) = omega linear
 comparison_exact eq (x, c) (y, d) σ n (h, (k, u)) = omega linear
 comparison_exact ne (x, c) (y, d) σ n h = absurd (n refl)
 
-negated_means : (o : Comparison) (a b : ℤ) → ¬ Means o a b → Means (negated o) a b
+pub negated_means : (o : Comparison) (a b : ℤ) → ¬ Means o a b → Means (negated o) a b
 unfolding negated
 negated_means lt a b h = omega (linear, h)
 negated_means le a b h = omega (linear, h)
