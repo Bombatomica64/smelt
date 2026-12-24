@@ -52,13 +52,24 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(key_ty, value_ty)) = self.mir.types.get(dict_ty) else {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
-        let key_text = self.dict_key_reference_expr(key, *key_ty)?;
         let dict_text = self.operand_borrow_expr(dict)?;
         let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty) {
             ""
         } else {
             ".cloned()"
         };
+        let given = RustExpr::path("smelt_given");
+        if let Some(exact) = self.exact_key_text(&given, self.operand_ty(key)?, *key_ty)? {
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_given = &{given_text}; {exact}.and_then(|smelt_key| {dict_text}.get(&smelt_key){cloned}).ok_or_else(|| smelt_py_key_error(smelt_given)) }}",
+                    given_text = self.operand_borrow_expr(key)?.tight(),
+                    dict_text = dict_text.tight(),
+                ))),
+                *value_ty,
+            ));
+        }
+        let key_text = self.dict_key_reference_expr(key, *key_ty)?;
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
                 "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({raised}))",
@@ -68,6 +79,79 @@ impl FunctionEmitter<'_> {
             ))),
             *value_ty,
         ))
+    }
+
+    /// The key of type `target` equal to `given`, a reference to a value of
+    /// type `source`, as an `Option`: `None` when no `target` equals it, as no
+    /// `float` equals `2**53 + 1`. Answers nothing where a conversion of the
+    /// value cannot change it.
+    fn exact_key_text(
+        &self,
+        given: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        if source == target {
+            return Ok(None);
+        }
+        let item = RustExpr::path("smelt_item");
+        let types = &self.mir.types;
+        match (types.get(source), types.get(target)) {
+            (Some(Type::Bool), Some(Type::Float)) => {
+                Ok(Some(format!("Some(f64::from(*{}))", given.tight())))
+            }
+            (Some(Type::PyInt), Some(Type::Float)) => {
+                Ok(Some(format!("{}.exact_f64()", given.tight())))
+            }
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if parts.len() == slots.len() => {
+                let mut any_exact = false;
+                let mut keys = String::new();
+                for (index, (part, slot)) in parts.iter().zip(slots).enumerate() {
+                    let place = format!("{}.{index}", given.tight());
+                    let borrowed = RustExpr::atom(format!("(&{place})"));
+                    if let Some(exact) = self.exact_key_text(&borrowed, *part, *slot)? {
+                        any_exact = true;
+                        keys.push_str(&format!("{exact}?, "));
+                    } else {
+                        let owned = RustExpr::chain(format!("{place}.clone()"));
+                        let converted =
+                            self.rendered_at_type(&owned, *part, *slot, &self.render_scope())?;
+                        keys.push_str(&format!("{}, ", converted.delimited()));
+                    }
+                }
+                Ok(any_exact.then(|| format!("(|| Some(({})))()", keys.trim_end())))
+            }
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(slot, _))) => {
+                Ok(self.exact_key_text(&item, *inner, *slot)?.map(|exact| {
+                    format!(
+                        "(match {} {{ Some(smelt_item) => {exact}.map(Some), None => Some(None) }})",
+                        given.tight()
+                    )
+                }))
+            }
+            (Some(Type::Union(arms)), Some(Type::Float)) => {
+                let mut branches = Vec::with_capacity(arms.len());
+                for (index, arm) in arms.iter().enumerate() {
+                    let exact = if *arm == target {
+                        "Some(*smelt_item)".to_owned()
+                    } else if let Some(exact) = self.exact_key_text(&item, *arm, target)? {
+                        exact
+                    } else {
+                        return Ok(None);
+                    };
+                    branches.push(format!(
+                        "{}::M{index}(smelt_item) => {exact}",
+                        super::union::union_name(source)
+                    ));
+                }
+                Ok(Some(format!(
+                    "(match {} {{ {} }})",
+                    given.tight(),
+                    branches.join(", ")
+                )))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The argument of the `KeyError` a missing key raises: `reference`, a

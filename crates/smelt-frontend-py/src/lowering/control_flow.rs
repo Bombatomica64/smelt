@@ -352,7 +352,8 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let target = self.expression(&aug.target, body)?;
+        let written = self.expression(&aug.target, body)?;
+        let target = self.subscript_update_read(written, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
@@ -398,7 +399,7 @@ impl ModuleBuilder<'_> {
             );
             return Ok(());
         }
-        let target = Self::subscript_store_target(target, body);
+        let target = self.subscript_store_target(written, body)?;
         body.push_stmt_to_block(
             block,
             HirStmt::Assign {

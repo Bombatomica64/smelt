@@ -2219,6 +2219,9 @@ mod py_int_family {
         let odd = int("9007199254740993");
         assert!(!odd.eq_f64(9_007_199_254_740_992.0));
         assert_eq!(odd.cmp_f64(9_007_199_254_740_992.0), Some(::std::cmp::Ordering::Greater));
+        assert_eq!(odd.exact_f64(), None);
+        assert_eq!(int("9007199254740992").exact_f64(), Some(9_007_199_254_740_992.0));
+        assert_eq!(big.exact_f64(), None);
         assert!(SmeltPyInt::from(1_i64).eq_f64(1.0));
         assert_eq!(SmeltPyInt::from(1_i64).cmp_f64(1.5), Some(::std::cmp::Ordering::Less));
         assert_eq!(SmeltPyInt::from(-1_i64).cmp_f64(-1.5), Some(::std::cmp::Ordering::Greater));

@@ -9,6 +9,7 @@ mod changed_lists;
 mod container_text;
 mod control_flow;
 mod dynamic_values;
+mod float_dict_keys;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
