@@ -143,5 +143,4 @@ interned types
   t14 = String | Unknown
   t15 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
   t16 = None
-  t17 = Optional<String | Unknown>
-  t18 = fn(InitLike) -> String
+  t17 = fn(InitLike) -> String

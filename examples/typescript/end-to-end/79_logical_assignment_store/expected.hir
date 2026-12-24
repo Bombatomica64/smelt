@@ -1,11 +1,11 @@
 module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (ModuleId(0))
   body BodyId(1)
   items
-    class Leaf fields [Public tag: String] constructor Some(ItemId(0)) methods [] implements []
+    class Leaf fields [Public tag: String] constructor Some(ItemId(2)) methods [] implements []
   locals
     %0 let local: Float
     %1 const localValue: Float
-    %2 const holder: Dict<String, Float>
+    %2 const holder: SmeltRecordafe31d233aec0610
     %3 const fieldValue: Float
     %4 const numbers: Dict<String, Float>
     %5 const elementValue: Float
@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     %7 let __smelt_logical_7: Float
     %8 const __smelt_logical_value_8: Float
     %9 const orLocal: Float
-    %10 const falsyHolder: Dict<String, Float>
+    %10 const falsyHolder: SmeltRecordafe31d233aec0610
     %11 let __smelt_logical_11: Float
     %12 const __smelt_logical_value_12: Float
     %13 const orField: Float
@@ -32,7 +32,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     %26 const __smelt_logical_value_26: Float
     %27 let absentLocal: Optional<Float>
     %28 const __smelt_logical_value_28: Float
-    %29 const optional: Dict<String, Optional<Float>>
+    %29 const optional: SmeltRecord4c1fc0a993eec0c2
     %30 const __smelt_logical_value_30: Float
     %31 let truthy: Float
     %32 const __smelt_logical_value_32: Float
@@ -50,12 +50,12 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #10: Float = %0
     #11: String = primitive_cast_string #10
     #12: String = Add #9, #11
-    #13: None = @2(console_log)
+    #13: None = @4(console_log)
     #14: None = call #13(#12)
     #15: String = "field"
     #16: Float = 0.0
-    #17: Dict<String, Float> = {#15: #16}
-    #18: Dict<String, Float> = %2
+    #17: SmeltRecordafe31d233aec0610 = {#15: #16}
+    #18: SmeltRecordafe31d233aec0610 = %2
     #19: Float = #18.field
     #20: Float = 5.0
     #21: Float = block BlockId(2)
@@ -65,11 +65,11 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #25: String = Add #22, #24
     #26: String = " "
     #27: String = Add #25, #26
-    #28: Dict<String, Float> = %2
+    #28: SmeltRecordafe31d233aec0610 = %2
     #29: Float = #28.field
     #30: String = primitive_cast_string #29
     #31: String = Add #27, #30
-    #32: None = @3(console_log)
+    #32: None = @5(console_log)
     #33: None = call #32(#31)
     #34: Dict<String, Float> = {}
     #35: Dict<String, Float> = %4
@@ -95,7 +95,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #55: Optional<Float> = #53[#54]
     #56: String = primitive_cast_string #55
     #57: String = Add #52, #56
-    #58: None = @4(console_log)
+    #58: None = @6(console_log)
     #59: None = call #58(#57)
     #60: Float = 0.0
     #61: Float = %6
@@ -120,196 +120,197 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #80: Float = %6
     #81: String = primitive_cast_string #80
     #82: String = Add #79, #81
-    #83: None = @5(console_log)
+    #83: None = @7(console_log)
     #84: None = call #83(#82)
     #85: String = "field"
     #86: Float = 0.0
-    #87: Dict<String, Float> = {#85: #86}
-    #88: Dict<String, Float> = %10
+    #87: SmeltRecordafe31d233aec0610 = {#85: #86}
+    #88: SmeltRecordafe31d233aec0610 = %10
     #89: Float = #88.field
-    #90: Float = 0.0
-    #91: Bool = NotEq #89, #90
-    #92: Bool = numeric_is_nan #89
-    #93: Bool = Not #92
-    #94: Bool = And #91, #93
-    #95: Bool = Not #94
-    #96: Float = 7.0
-    #97: Float = %12
-    #98: Float = %11
-    #99: Float = %12
-    #100: Float = %11
+    #90: Float = #88.field
+    #91: Float = 0.0
+    #92: Bool = NotEq #90, #91
+    #93: Bool = numeric_is_nan #90
+    #94: Bool = Not #93
+    #95: Bool = And #92, #94
+    #96: Bool = Not #95
+    #97: Float = 7.0
+    #98: Float = %12
+    #99: Float = %11
+    #100: Float = %12
     #101: Float = %11
-    #102: String = "or field: "
-    #103: Float = %13
-    #104: String = primitive_cast_string #103
-    #105: String = Add #102, #104
-    #106: String = " "
-    #107: String = Add #105, #106
-    #108: Dict<String, Float> = %10
-    #109: Float = #108.field
-    #110: String = primitive_cast_string #109
-    #111: String = Add #107, #110
-    #112: None = @6(console_log)
-    #113: None = call #112(#111)
-    #114: Dict<String, Leaf> = {}
-    #115: Dict<String, Leaf> = %14
-    #116: String = "a"
-    #117: Leaf = #115[#116]
-    #118: Optional<Leaf> = #115[#116]
-    #119: Bool = dict_contains_key #115, #116, own
-    #120: Bool = Not #119
-    #121: String = "first"
-    #122: Leaf = new Leaf(#121)
-    #123: Leaf = %16
-    #124: Leaf = %15
-    #125: Leaf = %16
-    #126: Leaf = %15
+    #102: Float = %11
+    #103: String = "or field: "
+    #104: Float = %13
+    #105: String = primitive_cast_string #104
+    #106: String = Add #103, #105
+    #107: String = " "
+    #108: String = Add #106, #107
+    #109: SmeltRecordafe31d233aec0610 = %10
+    #110: Float = #109.field
+    #111: String = primitive_cast_string #110
+    #112: String = Add #108, #111
+    #113: None = @8(console_log)
+    #114: None = call #113(#112)
+    #115: Dict<String, Leaf> = {}
+    #116: Dict<String, Leaf> = %14
+    #117: String = "a"
+    #118: Leaf = #116[#117]
+    #119: Optional<Leaf> = #116[#117]
+    #120: Bool = dict_contains_key #116, #117, own
+    #121: Bool = Not #120
+    #122: String = "first"
+    #123: Leaf = new Leaf(#122)
+    #124: Leaf = %16
+    #125: Leaf = %15
+    #126: Leaf = %16
     #127: Leaf = %15
-    #128: String = "or element: "
-    #129: Leaf = %17
-    #130: String = #129.tag
-    #131: String = Add #128, #130
-    #132: String = " "
-    #133: String = Add #131, #132
-    #134: Dict<String, Leaf> = %14
-    #135: List<String> = dict_keys #134
-    #136: String = ","
-    #137: String = string_join #135, #136
-    #138: String = Add #133, #137
-    #139: None = @7(console_log)
-    #140: None = call #139(#138)
-    #141: Dict<String, Leaf> = %14
-    #142: String = "a"
-    #143: Leaf = #141[#142]
-    #144: Optional<Leaf> = #141[#142]
-    #145: Bool = dict_contains_key #141, #142, own
-    #146: Bool = Not #145
-    #147: String = "second"
-    #148: Leaf = new Leaf(#147)
-    #149: Leaf = %19
-    #150: Leaf = %18
-    #151: Leaf = %19
-    #152: Leaf = %18
+    #128: Leaf = %15
+    #129: String = "or element: "
+    #130: Leaf = %17
+    #131: String = #130.tag
+    #132: String = Add #129, #131
+    #133: String = " "
+    #134: String = Add #132, #133
+    #135: Dict<String, Leaf> = %14
+    #136: List<String> = dict_keys #135
+    #137: String = ","
+    #138: String = string_join #136, #137
+    #139: String = Add #134, #138
+    #140: None = @9(console_log)
+    #141: None = call #140(#139)
+    #142: Dict<String, Leaf> = %14
+    #143: String = "a"
+    #144: Leaf = #142[#143]
+    #145: Optional<Leaf> = #142[#143]
+    #146: Bool = dict_contains_key #142, #143, own
+    #147: Bool = Not #146
+    #148: String = "second"
+    #149: Leaf = new Leaf(#148)
+    #150: Leaf = %19
+    #151: Leaf = %18
+    #152: Leaf = %19
     #153: Leaf = %18
-    #154: String = "or element again: "
-    #155: Leaf = %20
-    #156: String = #155.tag
-    #157: String = Add #154, #156
-    #158: String = " "
-    #159: String = Add #157, #158
-    #160: Dict<String, Leaf> = %14
-    #161: List<String> = dict_keys #160
-    #162: String = ","
-    #163: String = string_join #161, #162
-    #164: String = Add #159, #163
-    #165: None = @8(console_log)
-    #166: None = call #165(#164)
-    #167: Dict<String, Float> = {}
-    #168: Dict<String, Float> = %21
-    #169: String = "a"
-    #170: Float = #168[#169]
-    #171: Optional<Float> = #168[#169]
-    #172: Optional<Float> = none
-    #173: Bool = Eq #171, #172
-    #174: Float = 2.0
-    #175: Float = %22
-    #176: String = "nullish absent: "
-    #177: Dict<String, Float> = %21
-    #178: List<String> = dict_keys #177
-    #179: String = ","
-    #180: String = string_join #178, #179
-    #181: String = Add #176, #180
-    #182: String = " "
-    #183: String = Add #181, #182
-    #184: Dict<String, Float> = %21
-    #185: String = "a"
-    #186: Optional<Float> = #184[#185]
-    #187: String = primitive_cast_string #186
-    #188: String = Add #183, #187
-    #189: None = @9(console_log)
-    #190: None = call #189(#188)
-    #191: Dict<String, Float> = {}
-    #192: Dict<String, Float> = %23
-    #193: String = "a"
-    #194: Float = #192[#193]
-    #195: Optional<Float> = #192[#193]
-    #196: Bool = primitive_cast_bool #195
-    #197: Float = 9.0
-    #198: Float = %24
-    #199: String = "and absent: "
-    #200: Dict<String, Float> = %23
-    #201: List<String> = dict_keys #200
-    #202: Float = len #201
-    #203: String = primitive_cast_string #202
-    #204: String = Add #199, #203
-    #205: None = @10(console_log)
-    #206: None = call #205(#204)
-    #207: String = "a"
-    #208: Float = 3.0
-    #209: Dict<String, Float> = {#207: #208}
-    #210: Dict<String, Float> = %25
-    #211: String = "a"
-    #212: Float = #210[#211]
-    #213: Optional<Float> = #210[#211]
-    #214: Bool = primitive_cast_bool #213
-    #215: Float = 9.0
-    #216: Float = %26
-    #217: String = "and present: "
-    #218: Dict<String, Float> = %25
-    #219: String = "a"
-    #220: Optional<Float> = #218[#219]
-    #221: String = primitive_cast_string #220
-    #222: String = Add #217, #221
-    #223: None = @11(console_log)
-    #224: None = call #223(#222)
-    #225: None = undefined
-    #226: Optional<Float> = %27
-    #227: Optional<Float> = none
-    #228: Bool = Eq #226, #227
-    #229: Float = 4.0
-    #230: Float = %28
-    #231: String = "nullish local: "
-    #232: Optional<Float> = %27
-    #233: String = primitive_cast_string #232
-    #234: String = Add #231, #233
-    #235: None = @12(console_log)
-    #236: None = call #235(#234)
-    #237: Dict<String, Optional<Float>> = {}
-    #238: Dict<String, Optional<Float>> = %29
-    #239: Optional<Float> = #238.field
-    #240: Optional<Float> = none
-    #241: Bool = Eq #239, #240
-    #242: Float = 4.0
-    #243: Float = %30
-    #244: String = "nullish field: "
-    #245: Dict<String, Optional<Float>> = %29
-    #246: Optional<Float> = #245.field
-    #247: String = primitive_cast_string #246
-    #248: String = Add #244, #247
-    #249: None = @13(console_log)
-    #250: None = call #249(#248)
-    #251: Float = 1.0
-    #252: Float = %31
-    #253: Float = 0.0
-    #254: Bool = NotEq #252, #253
-    #255: Bool = numeric_is_nan #252
-    #256: Bool = Not #255
-    #257: Bool = And #254, #256
-    #258: Bool = Not #257
-    #259: Float = 8.0
-    #260: Float = %32
-    #261: String = "or truthy: "
-    #262: Float = %31
-    #263: String = primitive_cast_string #262
-    #264: String = Add #261, #263
-    #265: None = @14(console_log)
-    #266: None = call #265(#264)
+    #154: Leaf = %18
+    #155: String = "or element again: "
+    #156: Leaf = %20
+    #157: String = #156.tag
+    #158: String = Add #155, #157
+    #159: String = " "
+    #160: String = Add #158, #159
+    #161: Dict<String, Leaf> = %14
+    #162: List<String> = dict_keys #161
+    #163: String = ","
+    #164: String = string_join #162, #163
+    #165: String = Add #160, #164
+    #166: None = @10(console_log)
+    #167: None = call #166(#165)
+    #168: Dict<String, Float> = {}
+    #169: Dict<String, Float> = %21
+    #170: String = "a"
+    #171: Float = #169[#170]
+    #172: Optional<Float> = #169[#170]
+    #173: Optional<Float> = none
+    #174: Bool = Eq #172, #173
+    #175: Float = 2.0
+    #176: Float = %22
+    #177: String = "nullish absent: "
+    #178: Dict<String, Float> = %21
+    #179: List<String> = dict_keys #178
+    #180: String = ","
+    #181: String = string_join #179, #180
+    #182: String = Add #177, #181
+    #183: String = " "
+    #184: String = Add #182, #183
+    #185: Dict<String, Float> = %21
+    #186: String = "a"
+    #187: Optional<Float> = #185[#186]
+    #188: String = primitive_cast_string #187
+    #189: String = Add #184, #188
+    #190: None = @11(console_log)
+    #191: None = call #190(#189)
+    #192: Dict<String, Float> = {}
+    #193: Dict<String, Float> = %23
+    #194: String = "a"
+    #195: Float = #193[#194]
+    #196: Optional<Float> = #193[#194]
+    #197: Bool = primitive_cast_bool #196
+    #198: Float = 9.0
+    #199: Float = %24
+    #200: String = "and absent: "
+    #201: Dict<String, Float> = %23
+    #202: List<String> = dict_keys #201
+    #203: Float = len #202
+    #204: String = primitive_cast_string #203
+    #205: String = Add #200, #204
+    #206: None = @12(console_log)
+    #207: None = call #206(#205)
+    #208: String = "a"
+    #209: Float = 3.0
+    #210: Dict<String, Float> = {#208: #209}
+    #211: Dict<String, Float> = %25
+    #212: String = "a"
+    #213: Float = #211[#212]
+    #214: Optional<Float> = #211[#212]
+    #215: Bool = primitive_cast_bool #214
+    #216: Float = 9.0
+    #217: Float = %26
+    #218: String = "and present: "
+    #219: Dict<String, Float> = %25
+    #220: String = "a"
+    #221: Optional<Float> = #219[#220]
+    #222: String = primitive_cast_string #221
+    #223: String = Add #218, #222
+    #224: None = @13(console_log)
+    #225: None = call #224(#223)
+    #226: None = undefined
+    #227: Optional<Float> = %27
+    #228: Optional<Float> = none
+    #229: Bool = Eq #227, #228
+    #230: Float = 4.0
+    #231: Float = %28
+    #232: String = "nullish local: "
+    #233: Optional<Float> = %27
+    #234: String = primitive_cast_string #233
+    #235: String = Add #232, #234
+    #236: None = @14(console_log)
+    #237: None = call #236(#235)
+    #238: SmeltRecord4c1fc0a993eec0c2 = {}
+    #239: SmeltRecord4c1fc0a993eec0c2 = %29
+    #240: Optional<Float> = #239.field
+    #241: Optional<Float> = none
+    #242: Bool = Eq #240, #241
+    #243: Float = 4.0
+    #244: Float = %30
+    #245: String = "nullish field: "
+    #246: SmeltRecord4c1fc0a993eec0c2 = %29
+    #247: Optional<Float> = #246.field
+    #248: String = primitive_cast_string #247
+    #249: String = Add #245, #248
+    #250: None = @15(console_log)
+    #251: None = call #250(#249)
+    #252: Float = 1.0
+    #253: Float = %31
+    #254: Float = 0.0
+    #255: Bool = NotEq #253, #254
+    #256: Bool = numeric_is_nan #253
+    #257: Bool = Not #256
+    #258: Bool = And #255, #257
+    #259: Bool = Not #258
+    #260: Float = 8.0
+    #261: Float = %32
+    #262: String = "or truthy: "
+    #263: Float = %31
+    #264: String = primitive_cast_string #263
+    #265: String = Add #262, #264
+    #266: None = @16(console_log)
+    #267: None = call #266(#265)
   stmts
     s0: let %0: Float = #0
     s1: #1 = #2
     s2: let %1: Float = #3
     s3: #14
-    s4: let %2: Dict<String, Float> = #17
+    s4: let %2: SmeltRecordafe31d233aec0610 = #17
     s5: #19 = #20
     s6: let %3: Float = #21
     s7: #33
@@ -326,76 +327,76 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s18: if #67 then BlockId(4) else BlockId(5)
     s19: let %9: Float = #73
     s20: #84
-    s21: let %10: Dict<String, Float> = #87
-    s22: let %12: Float = #96
-    s23: #89 = #97
-    s24: #98 = #99
-    s25: #100 = #89
+    s21: let %10: SmeltRecordafe31d233aec0610 = #87
+    s22: let %12: Float = #97
+    s23: #89 = #98
+    s24: #99 = #100
+    s25: #101 = #89
     s26: let %11: Float
-    s27: if #95 then BlockId(6) else BlockId(7)
-    s28: let %13: Float = #101
-    s29: #113
-    s30: let %14: Dict<String, Leaf> = #114
-    s31: let %16: Leaf = #122
-    s32: #117 = #123
-    s33: #124 = #125
-    s34: #126 = #117
+    s27: if #96 then BlockId(6) else BlockId(7)
+    s28: let %13: Float = #102
+    s29: #114
+    s30: let %14: Dict<String, Leaf> = #115
+    s31: let %16: Leaf = #123
+    s32: #118 = #124
+    s33: #125 = #126
+    s34: #127 = #118
     s35: let %15: Leaf
-    s36: if #120 then BlockId(8) else BlockId(9)
-    s37: let %17: Leaf = #127
-    s38: #140
-    s39: let %19: Leaf = #148
-    s40: #143 = #149
-    s41: #150 = #151
-    s42: #152 = #143
+    s36: if #121 then BlockId(8) else BlockId(9)
+    s37: let %17: Leaf = #128
+    s38: #141
+    s39: let %19: Leaf = #149
+    s40: #144 = #150
+    s41: #151 = #152
+    s42: #153 = #144
     s43: let %18: Leaf
-    s44: if #146 then BlockId(10) else BlockId(11)
-    s45: let %20: Leaf = #153
-    s46: #166
-    s47: let %21: Dict<String, Float> = #167
-    s48: let %22: Float = #174
-    s49: #170 = #175
-    s50: if #173 then BlockId(12)
-    s51: #190
-    s52: let %23: Dict<String, Float> = #191
-    s53: let %24: Float = #197
-    s54: #194 = #198
-    s55: if #196 then BlockId(13)
-    s56: #206
-    s57: let %25: Dict<String, Float> = #209
-    s58: let %26: Float = #215
-    s59: #212 = #216
-    s60: if #214 then BlockId(14)
-    s61: #224
-    s62: let %27: Optional<Float> = #225
-    s63: let %28: Float = #229
-    s64: #226 = #230
-    s65: if #228 then BlockId(15)
-    s66: #236
-    s67: let %29: Dict<String, Optional<Float>> = #237
-    s68: let %30: Float = #242
-    s69: #239 = #243
-    s70: if #241 then BlockId(16)
-    s71: #250
-    s72: let %31: Float = #251
-    s73: let %32: Float = #259
-    s74: #252 = #260
-    s75: if #258 then BlockId(17)
-    s76: #266
+    s44: if #147 then BlockId(10) else BlockId(11)
+    s45: let %20: Leaf = #154
+    s46: #167
+    s47: let %21: Dict<String, Float> = #168
+    s48: let %22: Float = #175
+    s49: #171 = #176
+    s50: if #174 then BlockId(12)
+    s51: #191
+    s52: let %23: Dict<String, Float> = #192
+    s53: let %24: Float = #198
+    s54: #195 = #199
+    s55: if #197 then BlockId(13)
+    s56: #207
+    s57: let %25: Dict<String, Float> = #210
+    s58: let %26: Float = #216
+    s59: #213 = #217
+    s60: if #215 then BlockId(14)
+    s61: #225
+    s62: let %27: Optional<Float> = #226
+    s63: let %28: Float = #230
+    s64: #227 = #231
+    s65: if #229 then BlockId(15)
+    s66: #237
+    s67: let %29: SmeltRecord4c1fc0a993eec0c2 = #238
+    s68: let %30: Float = #243
+    s69: #240 = #244
+    s70: if #242 then BlockId(16)
+    s71: #251
+    s72: let %31: Float = #252
+    s73: let %32: Float = #260
+    s74: #253 = #261
+    s75: if #259 then BlockId(17)
+    s76: #267
 
 interned types
   t0 = String
   t1 = Float
-  t2 = Dict<String, Float>
-  t3 = List<Float>
-  t4 = Optional<Float>
-  t5 = Bool
-  t6 = Leaf
-  t7 = Dict<String, Leaf>
-  t8 = List<Leaf>
-  t9 = Optional<Leaf>
-  t10 = None
-  t11 = Dict<String, Optional<Float>>
-  t12 = List<Optional<Float>>
+  t2 = SmeltRecordafe31d233aec0610
+  t3 = Dict<String, Float>
+  t4 = List<Float>
+  t5 = Optional<Float>
+  t6 = Bool
+  t7 = Leaf
+  t8 = Dict<String, Leaf>
+  t9 = List<Leaf>
+  t10 = Optional<Leaf>
+  t11 = None
+  t12 = SmeltRecord4c1fc0a993eec0c2
   t13 = Unknown
   t14 = List<String>

@@ -124,9 +124,12 @@ impl ModuleBuilder<'_> {
         let mut instantiated = None;
         let callee = instance.as_ref().map_or(callee, |instance| {
             let generic = overload.take().filter(|_| !instance.type_params.is_empty());
-            instantiated = generic
-                .zip(resolved)
-                .and_then(|(generic, resolved)| self.overload_at_call(&generic, resolved));
+            instantiated = generic.zip(resolved).and_then(|(generic, resolved)| {
+                let inferred = self.ts_facts.and_then(|facts| {
+                    facts.instantiation(&self.path, call.span.start, call.span.end)
+                });
+                self.overload_at_call(&generic, resolved, inferred)
+            });
             instance
         });
         let mut rest = self.declared_rest_param(call, name, callee);
@@ -324,7 +327,11 @@ impl ModuleBuilder<'_> {
         let instantiated = || {
             let facts = self.ts_facts?;
             let resolved = facts.overload_call(&self.path, call.span.start, call.span.end)?;
-            Some(self.overload_at_call(overload, resolved)?.return_ty)
+            let inferred = facts.instantiation(&self.path, call.span.start, call.span.end);
+            Some(
+                self.overload_at_call(overload, resolved, inferred)?
+                    .return_ty,
+            )
         };
         let return_ty = evaluated.or_else(instantiated).unwrap_or_else(|| {
             let declared = overload.return_ty;

@@ -118,6 +118,16 @@ impl ModuleBuilder<'_> {
             ));
         };
         let mut dict = self.argument(dict_argument, body)?;
+        // The values of a record keep the type an assertion gives them; its
+        // keys, and an object of fields, are looked at as they are.
+        let typed_values = matches!(op, DictProjectionOp::Values | DictProjectionOp::Entries)
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, dict)),
+                Some(Type::Dict(..))
+            );
+        if !typed_values {
+            dict = self.inspected_value(body, dict);
+        }
         let dict_ty = Self::expr_ty(body, dict);
         // A CONCRETE typed-array view answers its own enumeration: its own
         // properties are exactly its element indices, and both the indices and
@@ -938,7 +948,7 @@ impl ModuleBuilder<'_> {
                 "Object.fromEntries currently requires one array literal of [key, value] pairs",
             ));
         };
-        let entries = self.map_constructor_entries(entries_array, body)?;
+        let entries = self.map_constructor_entries(entries_array, body, None)?;
         let Some((first_key, first_value)) = entries.first().copied() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -1561,6 +1571,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let value = self.argument(argument, body)?;
+        let value = self.inspected_value(body, value);
         let ty = self.ctx.krate.types.intern(Type::Bool);
         // Fold only when the operand's static type settles the question; every
         // other operand keeps the runtime probe. See `static_array_match`.
@@ -1574,11 +1585,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         };
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Bool(is_array)),
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        })))
+        Ok(Some(self.settled_test(value, is_array, call.span, body)))
     }
 
     /// Lower direct TypeScript `ArrayBuffer.isView` calls.

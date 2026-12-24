@@ -21,6 +21,59 @@
 // Text leaves through `Display`, which writes UTF-8 and replaces a lone
 // surrogate with U+FFFD, as Node does on stdout.
 
+// @smelt:item smelt_js_substitution when js_substitution & js_string
+/// Expand one JavaScript replacement pattern against a match (ECMA-262 `GetSubstitution`).
+//~
+//~ `$$` is a literal `$`, `$&` the match, `` $` `` and `$'` the text before
+//~ and after it, `$n`/`$nn` a numbered group (two digits preferred when that
+//~ group exists), `$<name>` a named group. Anything else, including a `$n`
+//~ past the last group and a `$<name>` of a match that names no group, is
+//~ left exactly as written. A text pattern has no groups at all. Every
+//~ position is a code unit of `haystack`.
+fn smelt_js_substitution(replacement: &[u16], haystack: &[u16], found: ::std::ops::Range<usize>, groups: &[Option<::std::ops::Range<usize>>], named: Option<&dyn Fn(&str) -> Option<::std::ops::Range<usize>>>, out: &mut Vec<u16>) {
+    let dollar = u16::from(b'$');
+    let range_units = |range: Option<::std::ops::Range<usize>>| range.and_then(|range| haystack.get(range)).unwrap_or(&[]);
+    let mut index = 0usize;
+    while let Some(&unit) = replacement.get(index) {
+        if unit != dollar { out.push(unit); index = index.saturating_add(1); continue; }
+        let next = replacement.get(index.saturating_add(1)).and_then(|next| u8::try_from(*next).ok());
+        match next {
+            Some(b'$') => { out.push(dollar); index = index.saturating_add(2); }
+            Some(b'&') => { out.extend_from_slice(range_units(Some(found.clone()))); index = index.saturating_add(2); }
+            Some(b'`') => { out.extend_from_slice(haystack.get(..found.start).unwrap_or(&[])); index = index.saturating_add(2); }
+            Some(b'\'') => { out.extend_from_slice(haystack.get(found.end..).unwrap_or(&[])); index = index.saturating_add(2); }
+            Some(b'<') => {
+                let open = index.saturating_add(2);
+                let close = (open..replacement.len()).find(|position| replacement.get(*position) == Some(&u16::from(b'>')));
+                if let (Some(named), Some(close)) = (named, close) {
+                    let name = String::from_utf16_lossy(replacement.get(open..close).unwrap_or(&[]));
+                    out.extend_from_slice(range_units(named(&name)));
+                    index = close.saturating_add(1);
+                } else {
+                    out.push(dollar);
+                    index = index.saturating_add(1);
+                }
+            }
+            Some(digit) if digit.is_ascii_digit() => {
+                let first = usize::from(digit - b'0');
+                let second = replacement.get(index.saturating_add(2)).and_then(|next| u8::try_from(*next).ok()).filter(u8::is_ascii_digit);
+                let two_digit = second.map(|value| first.saturating_mul(10).saturating_add(usize::from(value - b'0')));
+                let total = groups.len().saturating_add(1);
+                let selected = match two_digit { Some(group) if group >= 1 && group < total => Some((group, 3usize)), _ => if first >= 1 && first < total { Some((first, 2usize)) } else { None } };
+                if let Some((group, width)) = selected {
+                    out.extend_from_slice(range_units(groups.get(group.saturating_sub(1)).cloned().flatten()));
+                    index = index.saturating_add(width);
+                } else {
+                    out.push(dollar);
+                    index = index.saturating_add(1);
+                }
+            }
+            _ => { out.push(dollar); index = index.saturating_add(1); }
+        }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item JsString when js_string
 /// A count or index of code units as a JavaScript number: exact, since a
 /// string's length is far below 2^53.
@@ -151,25 +204,33 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    //~ [`SmeltJsText::replace_all`] over a pattern's code units.
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    //~ This string with the occurrences of `pattern`, or only the first
+    //~ unless `all`, each replaced by what `write` appends for its index. An
+    //~ empty pattern occurs before every unit and at the end.
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    //~ [`JsStr::replace_units`] by a replacement text, whose `$` patterns
+    //~ are expanded (ECMA-262 `GetSubstitution`). A program whose
+    //~ replacements hold none is emitted without the expansion.
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+// @smelt:if js_substitution
+        self.replace_units(pattern, all, |at, out| smelt_js_substitution(replacement.0, self.0, at..at + pattern.len(), &[], None, out))
+// @smelt:else
+//=         self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
+// @smelt:end
     }
 
     //~ Case mapping: `ascii` per unit when the text is ASCII, else `full` over
@@ -343,28 +404,22 @@ pub trait SmeltJsText {
         separator.with_units(|separator| text.split_units(separator, limit))
     }
 
-    //~ The string with its first occurrence of `pattern` replaced by
-    //~ `replacement` (`replace` with a string pattern and a plain
-    //~ replacement, no `$` substitutions).
+    //~ The string with its first occurrence of `pattern` replaced
+    //~ (`replace` with a string pattern).
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
-    //~ The string with every occurrence of `pattern` replaced by `replacement`
-    //~ (`replaceAll` with a string pattern and a plain replacement). An empty
-    //~ pattern matches before every unit and at the end.
+    //~ The string with every occurrence of `pattern` replaced (`replaceAll`
+    //~ with a string pattern).
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    //~ `replace`, or with `all` `replaceAll`, by what `replacer` answers for
+    //~ the index of each occurrence.
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     //~ See [`JsStr::chars_lossless`].

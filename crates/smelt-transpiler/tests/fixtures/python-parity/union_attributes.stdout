@@ -1,0 +1,6 @@
+both 0|1|1 10|20|20
+mixed 0|1|1 5|100|5
+allowed 1 100
+optional 0|1|1 5|100|5 none
+inherited 0|1|1 5|100|5
+listed 0|1|1 5|100|5

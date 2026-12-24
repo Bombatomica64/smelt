@@ -58,8 +58,10 @@
 //!    integer-like key (those enumerate first, in numeric order) or
 //!    `__proto__`. A value produced elsewhere (an identifier, a property
 //!    read, a call) is admitted only when the checker types it as a primitive
-//!    (`checker_literal_binding_type`): any other has its own representation
-//!    and identity, which a typed field would convert.
+//!    or an instance of a class the program declares
+//!    (`checker_literal_binding_type`), which a field of that type holds as
+//!    it is: any other has a representation of its own, which a typed field
+//!    would convert.
 //! 2. **Every use keeps the value typed or passes it on**
 //!    ([`Analysis::classify`]). A *flow* is a reference to `x`, a read of a
 //!    record- or array-valued part of a flow (`x.inner`, `xs[i]`), or a
@@ -230,6 +232,17 @@ pub(in crate::lowering) struct ArgumentUse {
     pub(in crate::lowering) call_end: u32,
 }
 
+/// A plain-data literal spelled in place as an argument.
+#[derive(Debug, Clone)]
+pub(in crate::lowering) struct InlineArgument {
+    /// The slot it is spelled in.
+    pub(in crate::lowering) argument: ArgumentUse,
+    /// The spans of the values in it that are computed elsewhere: it takes its
+    /// record only when each is held as the checker types it
+    /// (`checker_types_held`).
+    pub(in crate::lowering) values: Vec<(u32, u32)>,
+}
+
 /// A slot of a declared type the value lands in, whose type the checker
 /// knows and this syntactic pass does not.
 ///
@@ -301,9 +314,13 @@ pub(in crate::lowering) struct LiteralRecordUses {
     /// The record slots of the bindings that keep their dictionary for a
     /// key-set use ([`Self::kept_map_slots`]).
     kept_map_slots: HashMap<u32, Vec<(SlotUse, (u32, u32))>>,
-    /// The computed values each struct binding must find typed as
-    /// primitives ([`Self::primitive_values`]).
-    primitive_values: HashMap<u32, Vec<(u32, u32)>>,
+    /// The computed values each struct binding must find held as the checker
+    /// types them ([`Self::computed_values`]).
+    computed_values: HashMap<u32, Vec<(u32, u32)>>,
+    /// The argument slot of every plain-data literal spelled in place as an
+    /// argument (`sumBy([{ a: 1 }], f)`), by the start of the literal: its
+    /// one use ([`Self::inline_argument`]).
+    inline_arguments: HashMap<u32, InlineArgument>,
 }
 
 impl LiteralRecordUses {
@@ -320,9 +337,10 @@ impl LiteralRecordUses {
             .build(program)
             .semantic;
         let analysis = Analysis::new(&semantic, SlotFile::Own);
+        let inline_arguments = analysis.inline_arguments();
         let mut decisions = HashMap::new();
         let mut kept_map_slots = HashMap::new();
-        let mut primitive_values = HashMap::new();
+        let mut computed_values = HashMap::new();
         for node in analysis.nodes.iter() {
             let Some((binding, init)) = candidate(node.kind()) else {
                 continue;
@@ -335,7 +353,7 @@ impl LiteralRecordUses {
                     analysis.values.borrow_mut().clear();
                     let checked = analysis.values_to_check.take();
                     if !checked.is_empty() {
-                        primitive_values.insert(binding.span.start, checked);
+                        computed_values.insert(binding.span.start, checked);
                     }
                     LiteralDecision::Struct(analysis.arguments.take())
                 }
@@ -358,15 +376,27 @@ impl LiteralRecordUses {
         Self {
             decisions,
             kept_map_slots,
-            primitive_values,
+            computed_values,
+            inline_arguments,
         }
+    }
+
+    /// The argument slot the literal starting at `literal_start` is spelled
+    /// in, when it is plain data holding an object literal, and the spans of
+    /// its computed values (see [`Self::computed_values`]).
+    pub(in crate::lowering) fn inline_argument(
+        &self,
+        literal_start: u32,
+    ) -> Option<&InlineArgument> {
+        self.inline_arguments.get(&literal_start)
     }
 
     /// The spans of the computed values (`n: from`, `cur: this.lo`) the
     /// binding starting at `binding_start` holds as parts: it takes the
-    /// struct only when the checker types every one as a primitive.
-    pub(in crate::lowering) fn primitive_values(&self, binding_start: u32) -> &[(u32, u32)] {
-        self.primitive_values
+    /// struct only when each is held as the checker types it
+    /// (`checker_types_held`).
+    pub(in crate::lowering) fn computed_values(&self, binding_start: u32) -> &[(u32, u32)] {
+        self.computed_values
             .get(&binding_start)
             .map_or(&[], Vec::as_slice)
     }
@@ -579,10 +609,11 @@ fn literal_shape(
         // regular expression.
         Expression::ClassExpression(_) | Expression::RegExpLiteral(_) => Err(Disqualifier::Shape),
         // A value computed elsewhere (`n: from`, `cur: this.lo`, a call):
-        // a primitive part when the checker types it as a primitive, which
-        // `checker_literal_binding_type` asks of every span collected here;
-        // anything else has a representation and identity of its own, which
-        // a typed field would convert.
+        // a part when the checker types it as a primitive or an instance of
+        // a class the program declares, which `checker_literal_binding_type`
+        // asks of every span collected here. Its uses are its own type's to
+        // judge, as a primitive's are; anything else has a representation of
+        // its own, which a typed field would convert.
         other => {
             values.push(other.span());
             Ok(Shape::Primitive)
@@ -801,6 +832,48 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
         }
     }
 
+    /// The plain-data literals spelled in place as arguments, by their start.
+    fn inline_arguments(&self) -> HashMap<u32, InlineArgument> {
+        let mut found = HashMap::new();
+        for node in self.nodes.iter() {
+            let (callee, whole, arguments, construct) = match node.kind() {
+                AstKind::CallExpression(call) => {
+                    (call.callee.span(), call.span, &call.arguments, false)
+                }
+                AstKind::NewExpression(new) => (new.callee.span(), new.span, &new.arguments, true),
+                _ => continue,
+            };
+            for (index, passed) in arguments.iter().enumerate() {
+                let Some(literal) = passed.as_expression() else {
+                    // A spread moves the positions of what follows it.
+                    break;
+                };
+                let mut values = Vec::new();
+                if !holds_object_literal(literal) || literal_shape(literal, &mut values).is_err() {
+                    continue;
+                }
+                let span = literal.span();
+                let argument = ArgumentUse {
+                    file: self.file,
+                    callee_start: callee.start,
+                    callee_end: callee.end,
+                    index,
+                    construct,
+                    value_start: span.start,
+                    value_end: span.end,
+                    call_start: whole.start,
+                    call_end: whole.end,
+                };
+                let values = values
+                    .into_iter()
+                    .map(|value| (value.start, value.end))
+                    .collect();
+                found.insert(span.start, InlineArgument { argument, values });
+            }
+        }
+        found
+    }
+
     /// Whether the declarator `declarator_id` sits in an `export` declaration.
     fn is_exported(&self, declarator_id: NodeId) -> bool {
         let declaration = self.nodes.parent_id(declarator_id);
@@ -998,7 +1071,19 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
             AstKind::ArrowFunctionExpression(_) | AstKind::FunctionBody(_) => {
                 Err(Disqualifier::Escape)
             }
-            AstKind::SpreadElement(_) => Err(Disqualifier::Keys),
+            // `[...x]` is a new array holding the same elements: it is a flow
+            // of the same shape, judged where it lands. Any other spread
+            // (`{...x}`, `f(...x)`) takes the value apart.
+            AstKind::SpreadElement(_) => {
+                let array = self.nodes.parent_id(parent);
+                if matches!(shape, Shape::Array(_))
+                    && matches!(self.nodes.kind(array), AstKind::ArrayExpression(_))
+                {
+                    self.classify(array, shape, visiting)
+                } else {
+                    Err(Disqualifier::Keys)
+                }
+            }
             AstKind::ReturnStatement(_) => {
                 let (start, end) = self
                     .returning_function(parent)
@@ -1481,7 +1566,7 @@ mod tests {
         );
         let start = u32::try_from(source.find(" x").unwrap_or(0) + 1).unwrap_or(0);
         let checked: Vec<&str> = uses
-            .primitive_values(start)
+            .computed_values(start)
             .iter()
             .filter_map(|&(from, to)| {
                 source.get(usize::try_from(from).ok()?..usize::try_from(to).ok()?)

@@ -782,9 +782,16 @@ def class_definition(
     metadata = []
     if annotations:
         metadata.append(
-            {"key": "python.annotations", "value": serializer.value(annotations)}
+            {
+                "key": "python.annotations",
+                # The text: a type object (`str | None`) is not program state.
+                "value": serializer.value(
+                    {name: annotation_text(item) for name, item in annotations.items()}
+                ),
+            }
         )
-    if dataclasses.is_dataclass(class_value):
+    # A plain subclass of a dataclass inherits its fields, and is none itself.
+    if "__dataclass_fields__" in vars(class_value):
         metadata.append(
             {
                 "key": "python.dataclass_fields",

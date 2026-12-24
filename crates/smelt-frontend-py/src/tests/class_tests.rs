@@ -17,8 +17,8 @@ class Child(Base):
 ");
     let mut ctx = HirCtx::new();
     lower_module(source, &mut ctx)?;
-    ensure_class_shape(&ctx, "Base", "Base { x: PyInt }")?;
-    ensure_class_shape(&ctx, "Child", "Child: Base { y: PyInt }")?;
+    ensure_class_shape(&ctx, "Base", "Base { x: Optional<PyInt> }")?;
+    ensure_class_shape(&ctx, "Child", "Child: Base { y: Optional<PyInt> }")?;
     ensure_signature(&ctx, "total", "total(self: Child) -> PyInt")?;
     Ok(())
 }
