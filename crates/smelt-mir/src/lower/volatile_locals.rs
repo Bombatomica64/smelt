@@ -38,7 +38,9 @@
 //! state a getter can write, and does so before the operation:
 //! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote. A
 //! constant or `"a" + n` after it is the same whenever it is made.
-//! Two such reads side by side stay in place, where they run in order.
+//! Two such reads side by side stay in place, where they run in order. One whose
+//! value a statement discards (`level.value;`) is snapshotted too: no operation
+//! would read the place.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
@@ -148,8 +150,9 @@ impl VolatileLocals {
                     groups: groups_of(body),
                     volatile: by_body.get(&body.id).unwrap_or(&no_locals),
                 };
-                let reads =
+                let mut reads =
                     early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
+                reads.extend(discarded_getters(body, &getters));
                 (body.id, reads)
             })
             .collect();
@@ -586,6 +589,26 @@ struct Siblings<'a> {
     groups: &'a [Vec<ExprId>],
     /// The volatile locals.
     volatile: &'a HashSet<LocalId>,
+}
+
+/// The reads a statement of `body` makes for their effect alone, when they can
+/// run a getter (`level.value;`). No operation consumes the place.
+fn discarded_getters<'a>(
+    body: &'a Body,
+    getters: &'a GetterReads<'_>,
+) -> impl Iterator<Item = ExprId> + 'a {
+    body.stmts.iter().filter_map(|stmt| {
+        let Stmt::Expr(discarded) = stmt else {
+            return None;
+        };
+        let mut read = *discarded;
+        while let Some(ExprKind::TypeAssert { value }) = expr_kind(body, read) {
+            read = *value;
+        }
+        expr_kind(body, read)
+            .is_some_and(|kind| getters.may_run(body, kind))
+            .then_some(read)
+    })
 }
 
 /// The field and element reads of `body` followed by a sibling that can run code,
