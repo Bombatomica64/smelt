@@ -109,6 +109,7 @@ holds_no_types!(
     crate::ListCallbackOp,
     crate::ListProjectionOp,
     crate::ListSearchOp,
+    crate::ListWalk,
     crate::NumericExtremaOp,
     crate::NumericPredicateOp,
     crate::NumericRoundOp,

@@ -16,15 +16,18 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     %12 const parent: FormData
     %13 const map: Map<String, Float>
     %14 const pairs: List<String>
-    %15 const __for_each_entry: (String, Float)
-    %16 const value: Float
-    %17 const key: String
-    %18 let mapSize: Float
-    %19 const __for_each_source: Map<String, Float>
-    %20 const __for_each_entry: (String, Float)
-    %21 const value: Float
-    %22 const key: String
-    %23 const parent: Map<String, Float>
+    %15 const __smelt_collection: Map<String, Float>
+    %16 let __smelt_index: Float
+    %17 const __for_each_entry: (String, Float)
+    %18 const value: Float
+    %19 const key: String
+    %20 let mapSize: Float
+    %21 const __smelt_collection: Map<String, Float>
+    %22 let __smelt_index: Float
+    %23 const __for_each_entry: (String, Float)
+    %24 const value: Float
+    %25 const key: String
+    %26 const parent: Map<String, Float>
   exprs
     #0: FormData = form_data_new
     #1: FormData = %0
@@ -106,40 +109,61 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     #77: Map<String, Float> = {#73: #74, #75: #76}
     #78: List<String> = []
     #79: Map<String, Float> = %13
-    #80: List<(String, Float)> = dict_entries #79
-    #81: (String, Float) = %15
-    #82: Float = tuple_index #81, 1
-    #83: (String, Float) = %15
-    #84: String = tuple_index #83, 0
-    #85: List<String> = %14
-    #86: String = ""
-    #87: String = %17
-    #88: String = Add #86, #87
-    #89: String = ":"
-    #90: String = Add #88, #89
-    #91: Float = %16
-    #92: String = Add #90, #91
-    #93: Float = list_push #85, #92
-    #94: List<String> = %14
-    #95: String = ","
-    #96: String = string_join #94, #95
-    #97: None = @3(console_log)
-    #98: None = call #97(#96)
-    #99: Float = 0.0
-    #100: Map<String, Float> = %13
-    #101: Map<String, Float> = %19
-    #102: List<(String, Float)> = dict_entries #101
-    #103: (String, Float) = %20
-    #104: Float = tuple_index #103, 1
-    #105: (String, Float) = %20
-    #106: String = tuple_index #105, 0
-    #107: Map<String, Float> = %19
-    #108: Float = %18
-    #109: Map<String, Float> = %23
-    #110: Float = len #109
-    #111: Float = %18
-    #112: None = @4(console_log)
-    #113: None = call #112(#111)
+    #80: Float = 0.0
+    #81: Map<String, Float> = %15
+    #82: Float = %16
+    #83: (String, Float) = collection_at entries set=false #81[#82]
+    #84: (String, Float) = %17
+    #85: Float = tuple_index #84, 1
+    #86: (String, Float) = %17
+    #87: String = tuple_index #86, 0
+    #88: List<String> = %14
+    #89: String = ""
+    #90: String = %19
+    #91: String = Add #89, #90
+    #92: String = ":"
+    #93: String = Add #91, #92
+    #94: Float = %18
+    #95: String = Add #93, #94
+    #96: Float = list_push #88, #95
+    #97: Float = %16
+    #98: Map<String, Float> = %15
+    #99: Float = collection_len set=false #98
+    #100: Bool = Lt #97, #99
+    #101: Float = %16
+    #102: Float = %16
+    #103: Float = 1.0
+    #104: Float = Add #102, #103
+    #105: List<String> = %14
+    #106: String = ","
+    #107: String = string_join #105, #106
+    #108: None = @3(console_log)
+    #109: None = call #108(#107)
+    #110: Float = 0.0
+    #111: Map<String, Float> = %13
+    #112: Float = 0.0
+    #113: Map<String, Float> = %21
+    #114: Float = %22
+    #115: (String, Float) = collection_at entries set=false #113[#114]
+    #116: (String, Float) = %23
+    #117: Float = tuple_index #116, 1
+    #118: (String, Float) = %23
+    #119: String = tuple_index #118, 0
+    #120: Map<String, Float> = %21
+    #121: Float = %20
+    #122: Map<String, Float> = %26
+    #123: Float = len #122
+    #124: Float = %22
+    #125: Map<String, Float> = %21
+    #126: Float = collection_len set=false #125
+    #127: Bool = Lt #124, #126
+    #128: Float = %22
+    #129: Float = %22
+    #130: Float = 1.0
+    #131: Float = Add #129, #130
+    #132: Float = %20
+    #133: None = @4(console_log)
+    #134: None = call #133(#132)
   stmts
     s0: let %0: FormData = #0
     s1: #4
@@ -166,19 +190,24 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     s22: #72
     s23: let %13: Map<String, Float> = #77
     s24: let %14: List<String> = #78
-    s25: let %16: Float = #82
-    s26: let %17: String = #84
-    s27: #93
-    s28: for %15 in #80 BlockId(5)
-    s29: #98
-    s30: let %18: Float = #99
-    s31: let %19: Map<String, Float> = #100
-    s32: let %21: Float = #104
-    s33: let %22: String = #106
-    s34: let %23: Map<String, Float> = #107
-    s35: #108 = #110
-    s36: for %20 in #102 BlockId(6)
-    s37: #113
+    s25: let %15: Map<String, Float> = #79
+    s26: let %16: Float = #80
+    s27: let %17: (String, Float) = #83
+    s28: let %18: Float = #85
+    s29: let %19: String = #87
+    s30: #96
+    s31: while #100 BlockId(5) update #101 = #104
+    s32: #109
+    s33: let %20: Float = #110
+    s34: let %21: Map<String, Float> = #111
+    s35: let %22: Float = #112
+    s36: let %23: (String, Float) = #115
+    s37: let %24: Float = #117
+    s38: let %25: String = #119
+    s39: let %26: Map<String, Float> = #120
+    s40: #121 = #123
+    s41: while #127 BlockId(6) update #128 = #131
+    s42: #134
 
 interned types
   t0 = FormData
@@ -195,4 +224,3 @@ interned types
   t11 = Bool
   t12 = List<String | File>
   t13 = (String, Float)
-  t14 = List<(String, Float)>

@@ -1743,12 +1743,6 @@ const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
     // observed rather than asserted to be pre-existing. Anyone fixing one
     // should confirm which it is and update this note.
     ExpectedFailure {
-        name: "map_valued_callback",
-        errors: 0,
-        cause: "rejected before emission: the frontend gates `Map.forEach` with \"array \
-                forEach statement receiver must be an array\"",
-    },
-    ExpectedFailure {
         name: "callback_sunk_into_erased_parameter",
         errors: 1,
         cause: "a borrowed callback also passed to an `unknown` parameter loses its lifetime \

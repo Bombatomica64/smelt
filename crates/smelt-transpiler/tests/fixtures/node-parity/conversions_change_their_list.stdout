@@ -1,0 +1,17 @@
+template t12
+String t22
+concat at22
+method t22
+join t1-t2-1
+list text t1,t2,1
+list template t1,t2,1
+json item 12
+getter 52
+getter push 52
+getter store 7,2
+getter push self 1,2,7
+destructure 52
+erased uu1
+erased join u,u,1
+local o2
+map get m0

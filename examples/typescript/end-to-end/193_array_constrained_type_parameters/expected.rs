@@ -5224,31 +5224,34 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
     let mut item: T;
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
-    let mut _smelt_tmp_11: bool;
-    let mut _smelt_tmp_12: bool;
-    let mut _smelt_tmp_13: SmeltList<T>;
-    let mut _smelt_tmp_14: SmeltList<T>;
-    let _smelt_tmp_5: Vec<(i64, T)> = Into::<Vec<_>>::into(data.borrow().iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>());
+    let mut _smelt_tmp_10: T;
+    let mut _smelt_tmp_13: bool;
+    let mut _smelt_tmp_14: bool;
+    let mut _smelt_tmp_15: SmeltList<T>;
+    let mut _smelt_tmp_16: SmeltList<T>;
+    let mut _smelt_tmp_5: i64 = 0;
     let mut _smelt_tmp_6: usize = 0;
     loop {
-    _smelt_tmp_7 = _smelt_tmp_5.len();
+    _smelt_tmp_7 = data.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    __smelt_for_item = _smelt_tmp_5.get(_smelt_tmp_6).cloned().unwrap_or_else(|| (0, Default::default()));
+    _smelt_tmp_10 = data.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_missing());
+    __smelt_for_item = (_smelt_tmp_5, _smelt_tmp_10);
     index = __smelt_for_item.0.clone();
     item = __smelt_for_item.1.clone();
-    _smelt_tmp_11 = predicate(&item, index as f64, &data);
-    _smelt_tmp_12 = !(_smelt_tmp_11);
-    if _smelt_tmp_12 {
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); data.into_owned_range(smelt_slice_skip, smelt_slice_take) });
-    return _smelt_tmp_13;
+    _smelt_tmp_13 = predicate(&item, index as f64, &data);
+    _smelt_tmp_14 = !(_smelt_tmp_13);
+    if _smelt_tmp_14 {
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); data.into_owned_range(smelt_slice_skip, smelt_slice_take) });
+    return _smelt_tmp_15;
     } else {
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
+    _smelt_tmp_5 = _smelt_tmp_5 + 1;
     continue;
     }
     }
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    return _smelt_tmp_14;
+    _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
+    return _smelt_tmp_16;
 }
 
 pub(crate) fn first_item<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> Option<T> {
