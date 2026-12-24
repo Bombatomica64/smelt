@@ -105,7 +105,7 @@ impl FunctionEmitter<'_> {
         let path = if container.contains('<') {
             format!("<{container}>")
         } else {
-            container
+            container.to_string()
         };
         Ok((
             RustExpr::atom(format!(
