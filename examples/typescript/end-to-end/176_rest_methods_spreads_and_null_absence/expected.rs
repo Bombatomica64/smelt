@@ -6244,7 +6244,7 @@ fn main() {
     _smelt_tmp_33 = label.__smelt_call.clone();
     _smelt_tmp_34 = (_smelt_tmp_33)(named[0].clone(), named.get(1).cloned());
     _smelt_tmp_35 = bag.__smelt_get_label().clone().__smelt_call.clone();
-    _smelt_tmp_36 = (_smelt_tmp_35)(named.get(0).cloned().unwrap_or_else(|| JsString::new()), named.get(1).cloned());
+    _smelt_tmp_36 = (_smelt_tmp_35)(named[0].clone(), named.get(1).cloned());
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_30, _smelt_tmp_32, _smelt_tmp_34, _smelt_tmp_36)); };
     pending = None::<JsString>;
     _smelt_tmp_38 = Entry { key: JsString::from("a"), value: None::<JsString> };

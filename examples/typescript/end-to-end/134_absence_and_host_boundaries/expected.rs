@@ -6627,7 +6627,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_23 = pairs[0].clone().1.clone();
     _smelt_tmp_24 = _smelt_tmp_23.get(&JsString::from("id"));
     _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    _smelt_tmp_26 = pairs.get(1).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_26 = pairs[1].clone().1.clone();
     _smelt_tmp_27 = _smelt_tmp_26.get(&JsString::from("id"));
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_25, _smelt_tmp_28)); };

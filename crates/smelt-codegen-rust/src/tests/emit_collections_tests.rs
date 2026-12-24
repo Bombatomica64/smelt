@@ -114,7 +114,7 @@ let _smelt_tmp_5: bool;
 let _smelt_tmp_7: Option<(i64, JsString)>;
 let _smelt_tmp_8: (i64, JsString);
 let _smelt_tmp_9: JsString;
-let iterator: SmeltGenerator<(i64, JsString), (), ()> = smelt_live_iterator({ let smelt_source = values.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, (smelt_at as i64, smelt_item))) });
+let iterator: SmeltGenerator<(i64, JsString), (), ()> = smelt_live_iterator({ let smelt_source = values; move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, (smelt_at as i64, smelt_item))) });
 let result: SmeltGeneratorResult<(i64, JsString), ()> = iterator.resume(SmeltGeneratorCommand::Next(None));
 _smelt_tmp_5 = matches!(result, SmeltGeneratorResult::Complete(_));
 if _smelt_tmp_5 {
