@@ -1,5 +1,6 @@
 interface S { size: number; n: number }
-const o: S = { n: 1, get size() { return this.n * 2; } };
-o.n = 3; console.log(o.size);
-const l: { n: number } = o; l.n = 9; console.log(o.n, o.size);
+let step = 1;
+const o: S = { get size() { return ++step; }, n: 1 };
+console.log(o.size, o.size);
+const l: { size: number } = o; console.log(l.size, step); step = 10; console.log(o.size, l.size, l === o);
 export {};

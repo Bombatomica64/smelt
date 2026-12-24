@@ -33,7 +33,7 @@ console.log(cells[0].next === cells[2], cells[0].next!.id);
 cells[0].next = cells[1];
 console.log(views[0].next === cells[1], views[0].next!.id);
 views[0].next = undefined;
-console.log(cells[0].next, "next" in cells[0], Object.keys(cells[0]).length);
+console.log(cells[0].next, "next" in cells[0]);
 
 function walk(from: Link, steps: number): number {
   let at: Link = from;
