@@ -153,3 +153,20 @@ const level = new Level();
 console.log("in place", reads, level.value > 0 && "x", reads);
 console.log("in place number", level.value, reads, level.value && 7, reads);
 console.log("not reached", reads < 0 && (level.value && "x"), reads);
+
+// Read in place, the left operand of a loop's body is this turn's value.
+function pushed(lists: (number[] | undefined)[], n: number): string {
+  lists.forEach((list) => list && list.push(n));
+  return lists.map((list) => list?.length ?? "none").join();
+}
+console.log("in a loop", pushed([[1], undefined, []], 5));
+
+// A record read that finds nothing is still absent on the right of an operand
+// that is bound first.
+const table: Record<string, string> = { a: "x" };
+function missing(first: string, key: string): boolean[] {
+  const either = first || table[key];
+  const both = first && table[key];
+  return [either === undefined, both === undefined, (first && table[key]) === undefined];
+}
+console.log("record miss", missing("", "zz"), missing("own", "zz"), missing("own", "a"));
