@@ -72,3 +72,12 @@ fn absent_union_parameters() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: an asserted value reaches an instance, overridden,
+/// static, private and `super` method, and a function held in a field, as it
+/// reaches a function: a `null` in it throws at its first use there.
+#[test]
+fn absent_asserted_method_arguments() -> TestResult {
+    verified_program("absent_asserted_method_arguments", &[])?;
+    Ok(())
+}
