@@ -707,6 +707,11 @@ impl FunctionEmitter<'_> {
                 }
                 let mut read = Vec::new();
                 value.reads(|operand| read.extend(self.operand_ty(operand).ok()));
+                // A default asks whether the value it replaces is `undefined`.
+                if let Rvalue::OptionalDefault { optional, .. } = value {
+                    observe(self.operand_ty(optional).ok());
+                    return;
+                }
                 let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
                     dest.is_some_and(|ty| !holds_unknown(self.mir, ty))

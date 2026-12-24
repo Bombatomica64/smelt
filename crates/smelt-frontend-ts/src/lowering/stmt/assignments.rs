@@ -19,7 +19,7 @@ impl ModuleBuilder<'_> {
     ///
     /// A function-local or test-body binding with the same name shadows the
     /// module global, so a registered local always wins over the global path.
-    fn assignment_target_mutable_global(
+    pub(super) fn assignment_target_mutable_global(
         &self,
         target: &AssignmentTarget<'_>,
     ) -> Option<StaticWriteTarget> {
@@ -33,16 +33,21 @@ impl ModuleBuilder<'_> {
         let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target else {
             return None;
         };
-        if self.scope.is_bound(identifier.name.as_str()) {
+        self.unbound_mutable_global(identifier.name.as_str())
+    }
+
+    /// The mutable global `name` is, unless a local of that name hides it.
+    pub(super) fn unbound_mutable_global(&self, name: &str) -> Option<StaticWriteTarget> {
+        if self.scope.is_bound(name) {
             return None;
         }
-        self.mutable_global_target(identifier.name.as_str())
+        self.mutable_global_target(name)
     }
 
     /// The store of `value` into `target`, evaluating to the stored value: a
     /// `GlobalSet`, or a call of an inherited static's setter (which returns
     /// what it stored).
-    fn static_target_store(
+    pub(super) fn static_target_store(
         &mut self,
         target: StaticWriteTarget,
         value: smelt_hir::ExprId,
@@ -778,106 +783,6 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower a plain array destructuring assignment statement.
-    ///
-    /// JavaScript evaluates the right-hand side before writing any targets, so
-    /// Smelt stores that value in a compiler local and then emits one ordinary
-    /// assignment per destructured element. This keeps swaps like
-    /// `[data[i], data[j]] = [data[j], data[i]]` from observing their own writes.
-    pub(in crate::lowering) fn array_destructuring_assignment_statement(
-        &mut self,
-        assign: &oxc::ast::ast::AssignmentExpression<'_>,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<bool, SmeltError> {
-        if assign.operator != AssignmentOperator::Assign {
-            return Ok(false);
-        }
-        let AssignmentTarget::ArrayAssignmentTarget(array) = &assign.left else {
-            return Ok(false);
-        };
-        let value = self.expression(&assign.right, body)?;
-        let value = self.erased_destructuring_source(
-            value,
-            array.rest.is_none().then_some(array.elements.len()),
-            body,
-            block,
-            self.span(assign.right.span().start, assign.right.span().end),
-        );
-        let value_ty = Self::expr_ty(body, value);
-        let value_local = body.push_local(LocalDecl {
-            name: Some(
-                self.ctx
-                    .krate
-                    .symbols
-                    .intern_synthesized(&smelt_hir::SynthesizedName::new("__smelt_destructure")),
-            ),
-            ty: value_ty,
-            mutable: false,
-            span: self.span(assign.right.span().start, assign.right.span().end),
-        });
-        let value_pat = body.push_pattern(Pattern::Binding(value_local));
-        body.push_stmt_to_block(
-            block,
-            Stmt::Let {
-                pat: value_pat,
-                ty: value_ty,
-                value: Some(value),
-            },
-        );
-
-        for (index, target) in array.elements.iter().enumerate() {
-            let Some(target) = target else {
-                continue;
-            };
-            let target = self.assignment_maybe_default_target_expr(target, body)?;
-            let receiver = body.push_expr(Expr {
-                kind: ExprKind::Local(value_local),
-                ty: value_ty,
-                span: self.span(assign.right.span().start, assign.right.span().end),
-            });
-            let index_ty = self.ctx.krate.types.intern(Type::Float);
-            let index_value = u32::try_from(index).map_or(f64::INFINITY, f64::from);
-            let index_expr = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Float(index_value)),
-                ty: index_ty,
-                span: self.span(assign.left.span().start, assign.left.span().end),
-            });
-            let (kind, ty) = match self.ctx.krate.types.get(value_ty) {
-                Some(Type::Tuple(items)) => {
-                    let Some(ty) = items.get(index).copied() else {
-                        return Err(SmeltError::unsupported(
-                            self.span(assign.left.span().start, assign.left.span().end),
-                            "array assignment index is outside tuple type",
-                        ));
-                    };
-                    (
-                        ExprKind::TupleIndex {
-                            tuple: receiver,
-                            index,
-                        },
-                        ty,
-                    )
-                }
-                _ => (
-                    ExprKind::Index {
-                        receiver,
-                        index: index_expr,
-                    },
-                    self.index_type(value_ty)?,
-                ),
-            };
-            let element_value = body.push_expr(Expr {
-                kind,
-                ty,
-                span: self.span(assign.left.span().start, assign.left.span().end),
-            });
-            let store = self.store_statement(target, element_value, body);
-            body.push_stmt_to_block(block, store);
-        }
-        Ok(true)
-    }
-
     /// Record the observed type produced by assigning into an unknown local.
     ///
     /// TypeScript flow analysis narrows a variable's observed type after direct
@@ -891,10 +796,18 @@ impl ModuleBuilder<'_> {
         observed_ty: smelt_hir::TypeId,
         body: &Body,
     ) {
-        let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target else {
-            return;
-        };
-        let name = identifier.name.as_str();
+        if let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
+            self.apply_name_observed_type(identifier.name.as_str(), observed_ty, body);
+        }
+    }
+
+    /// [`Self::apply_assignment_observed_type`] of the variable `name`.
+    pub(super) fn apply_name_observed_type(
+        &mut self,
+        name: &str,
+        observed_ty: smelt_hir::TypeId,
+        body: &Body,
+    ) {
         let Some(local) = self.scope.lookup(name) else {
             return;
         };
@@ -1526,6 +1439,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(value);
         }
+        if let Some(value) = self.pattern_assignment_value(assign, body)? {
+            return Ok(value);
+        }
         let (target, value) = self.assignment_parts(assign, body)?;
         // The stored value expression is what the surrounding expression
         // evaluates to. One expression id, referenced by the store and by the
@@ -1586,15 +1502,6 @@ impl ModuleBuilder<'_> {
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
             }
-            AssignmentTarget::ArrayAssignmentTarget(array) => {
-                let Some(Some(first)) = array.elements.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(array.span.start, array.span.end),
-                        "array assignment targets require at least one element",
-                    ));
-                };
-                self.assignment_maybe_default_target_expr(first, body)
-            }
             _ => Err(SmeltError::unsupported(
                 self.span(target.span().start, target.span().end),
                 "assignment target must be a local, field, or index expression",
@@ -1642,20 +1549,6 @@ impl ModuleBuilder<'_> {
             index,
             body,
         )
-    }
-
-    /// Convert an array destructuring assignment element to its target expression.
-    pub(in crate::lowering) fn assignment_maybe_default_target_expr(
-        &mut self,
-        target: &oxc::ast::ast::AssignmentTargetMaybeDefault<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match target {
-            oxc::ast::ast::AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => {
-                self.assignment_target_expr(&default.binding, body)
-            }
-            _ => self.assignment_target_expr(target.to_assignment_target(), body),
-        }
     }
 
     /// Convert simple assignment target to expression.
