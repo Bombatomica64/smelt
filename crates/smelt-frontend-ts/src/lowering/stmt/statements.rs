@@ -433,7 +433,15 @@ impl ModuleBuilder<'_> {
                     // (`iteration_generator`).
                     let right_span =
                         this.span(for_stmt.right.span().start, for_stmt.right.span().end);
-                    iter = this.iterated_value(iter, right_span, body)?;
+                    let async_iterator = if for_stmt.r#await {
+                        this.async_iterator_call(iter, right_span, body)
+                    } else {
+                        None
+                    };
+                    iter = match async_iterator {
+                        Some(iterator) => iterator,
+                        None => this.iterated_value(iter, right_span, body)?,
+                    };
                     // A generator receiver has no indexable Rust
                     // representation, so it cannot flow through the index-based
                     // `Stmt::For` lowering. Drain it through the resume protocol
@@ -452,8 +460,13 @@ impl ModuleBuilder<'_> {
                         return Ok(None);
                     }
                     let iter = this.for_of_iterable(iter, &for_stmt.right, body);
-                    let (pat, loop_body) =
-                        this.for_binding_and_body(&for_stmt.left, &for_stmt.body, iter, body)?;
+                    let (pat, loop_body) = this.for_binding_and_body(
+                        &for_stmt.left,
+                        for_stmt.r#await,
+                        &for_stmt.body,
+                        iter,
+                        body,
+                    )?;
                     Ok::<_, SmeltError>(Some((pat, iter, loop_body)))
                 })?;
                 let Some((pat, iter, loop_body)) = lowered else {
@@ -473,8 +486,13 @@ impl ModuleBuilder<'_> {
             Statement::ForInStatement(for_stmt) => {
                 let (pat, iter, loop_body) = self.with_lexical_scope(|this| {
                     let iter = this.for_in_iterable(&for_stmt.right, body)?;
-                    let (pat, loop_body) =
-                        this.for_binding_and_body(&for_stmt.left, &for_stmt.body, iter, body)?;
+                    let (pat, loop_body) = this.for_binding_and_body(
+                        &for_stmt.left,
+                        false,
+                        &for_stmt.body,
+                        iter,
+                        body,
+                    )?;
                     Ok::<_, SmeltError>((pat, iter, loop_body))
                 })?;
                 body.push_stmt_to_block(
@@ -683,6 +701,7 @@ impl ModuleBuilder<'_> {
     fn for_binding_and_body(
         &mut self,
         left: &oxc::ast::ast::ForStatementLeft<'_>,
+        awaits_items: bool,
         loop_statement: &Statement<'_>,
         iter: smelt_hir::ExprId,
         body: &mut Body,
@@ -694,20 +713,13 @@ impl ModuleBuilder<'_> {
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             let iter_ty = Self::expr_ty(body, iter);
             let Some((pat, value, head)) =
-                this.for_left_destructuring(left, loop_statement, iter_ty, body)?
+                this.for_left_destructuring(left, awaits_items, loop_statement, iter_ty, body)?
             else {
                 let pat = this.for_left_pattern(left, iter_ty, body)?;
                 return Ok((pat, this.block_from_statement(loop_statement, body)?));
             };
             let loop_body = body.push_block(this.statement_span(loop_statement));
-            this.destructure(
-                head.pattern,
-                Some(value),
-                head.annotated_ty,
-                head.mutable,
-                body,
-                loop_body,
-            )?;
+            this.bind_loop_item(&head, value, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = loop_statement {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {

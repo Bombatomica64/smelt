@@ -36,6 +36,10 @@ pub(in crate::lowering) struct LoopHead<'a> {
     pub(in crate::lowering) annotated_ty: Option<smelt_hir::TypeId>,
     /// Whether the names can be written.
     pub(in crate::lowering) mutable: bool,
+    /// Whether the items are awaited: `for await` over an iterable of values,
+    /// each of which may be a promise. An async generator's step is awaited
+    /// instead.
+    pub(in crate::lowering) awaits_items: bool,
 }
 
 impl ModuleBuilder<'_> {
@@ -408,13 +412,15 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn for_left_destructuring<'a>(
         &mut self,
         left: &'a ForStatementLeft<'a>,
+        awaits_items: bool,
         loop_statement: &Statement<'_>,
         iter_ty: smelt_hir::TypeId,
         body: &mut Body,
     ) -> Result<Option<(smelt_hir::PatternId, smelt_hir::ExprId, LoopHead<'a>)>, SmeltError> {
-        let head = self.loop_head(left)?;
+        let head = self.loop_head(left, awaits_items)?;
         if let DestructuringPattern::Declared(BindingPattern::BindingIdentifier(binding)) =
             head.pattern
+            && !head.awaits_items
             && !(head.mutable
                 && crate::lowering::scoped_references::statement_uses_captured(
                     loop_statement,
@@ -424,8 +430,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let item_ty = match head.annotated_ty {
-            Some(annotated) => annotated,
-            None => self.index_type(iter_ty)?,
+            Some(annotated) if !head.awaits_items => annotated,
+            _ => self.index_type(iter_ty)?,
         };
         let head_span = head.pattern.span();
         let symbol = self.intern_synthesized_name("__smelt_for_item");
@@ -441,7 +447,11 @@ impl ModuleBuilder<'_> {
             span: self.span(head_span.start, head_span.end),
         });
         let pat = body.push_pattern(Pattern::Binding(local));
-        let annotated_ty = Some(item_ty);
+        let annotated_ty = if head.awaits_items {
+            head.annotated_ty
+        } else {
+            Some(item_ty)
+        };
         Ok(Some((
             pat,
             value,
@@ -458,12 +468,14 @@ impl ModuleBuilder<'_> {
     fn loop_head<'a>(
         &mut self,
         left: &'a ForStatementLeft<'a>,
+        awaits_items: bool,
     ) -> Result<LoopHead<'a>, SmeltError> {
         let ForStatementLeft::VariableDeclaration(decl) = left else {
             return Ok(LoopHead {
                 pattern: DestructuringPattern::Assigned(left.to_assignment_target()),
                 annotated_ty: None,
                 mutable: false,
+                awaits_items,
             });
         };
         let [declarator] = decl.declarations.as_slice() else {
@@ -480,7 +492,34 @@ impl ModuleBuilder<'_> {
                 .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
                 .transpose()?,
             mutable: decl.kind == oxc::ast::ast::VariableDeclarationKind::Let,
+            awaits_items,
         })
+    }
+
+    /// Gives `item` to the head of its loop, at the start of `loop_body`.
+    pub(in crate::lowering) fn bind_loop_item(
+        &mut self,
+        head: &LoopHead<'_>,
+        item: smelt_hir::ExprId,
+        body: &mut Body,
+        loop_body: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let item = if head.awaits_items {
+            let span = Self::body_expr_span(body, item);
+            self.with_stmt_block(loop_body, |this| {
+                this.awaited_value(item, head.annotated_ty, span, body)
+            })?
+        } else {
+            item
+        };
+        self.destructure(
+            head.pattern,
+            Some(item),
+            head.annotated_ty,
+            head.mutable,
+            body,
+            loop_body,
+        )
     }
 
     /// Lower a `for…of` over a generator via the resume protocol.
@@ -507,10 +546,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let head = self.loop_head(&for_stmt.left)?;
-
         let iter_span = self.expression_span(&for_stmt.right);
         let generator_ty = Self::expr_ty(body, iter);
+        let steps_are_promises = matches!(
+            self.ctx.krate.types.get(generator_ty),
+            Some(Type::Generator { is_async: true, .. })
+        );
+        let head = self.loop_head(&for_stmt.left, for_stmt.r#await && !steps_are_promises)?;
         let result_ty = self.ctx.krate.types.intern(Type::GeneratorResult {
             yield_ty,
             return_ty,
@@ -571,14 +613,7 @@ impl ModuleBuilder<'_> {
         });
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.destructure(
-                head.pattern,
-                Some(value_expr),
-                head.annotated_ty,
-                head.mutable,
-                body,
-                loop_body,
-            )?;
+            this.bind_loop_item(&head, value_expr, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
@@ -842,7 +877,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let head = self.loop_head(&for_stmt.left)?;
+        let head = self.loop_head(&for_stmt.left, for_stmt.r#await)?;
         let span = self.expression_span(&for_stmt.right);
         let walk = CollectionWalk {
             collection: self.evaluated_once("__smelt_collection", collection, span, body, block),
@@ -855,14 +890,7 @@ impl ModuleBuilder<'_> {
         self.collection_positional_loop(&walk, body, block, |this, item, arena, loop_body| {
             // The body's flow facts stay inside the loop (see `for_binding_and_body`).
             this.with_narrowing(Some(std::collections::HashMap::default()), |scoped| {
-                scoped.destructure(
-                    head.pattern,
-                    Some(item),
-                    head.annotated_ty,
-                    head.mutable,
-                    arena,
-                    loop_body,
-                )?;
+                scoped.bind_loop_item(&head, item, arena, loop_body)?;
                 if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
                     scoped.predeclare_block_forward_reads(&block_stmt.body, arena, loop_body)?;
                     for nested_statement in &block_stmt.body {

@@ -11,7 +11,8 @@ use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternS
 use oxc::ast::ast::{BindingPattern, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, FileId, Literal, LocalDecl, Pattern, Span, Stmt, Type,
+    Body, ErasureReason, Expr, ExprKind, FileId, Literal, LocalDecl, Pattern, SetProjectionOp,
+    Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -314,6 +315,9 @@ impl ModuleBuilder<'_> {
                     self.span(span.start, span.end),
                     body,
                 )?;
+                // So does a `Set`: its values, in order.
+                let initial_receiver =
+                    self.set_values(initial_receiver, self.span(span.start, span.end), body);
                 let mut receiver = self.erased_destructuring_source(
                     initial_receiver,
                     count,
@@ -989,6 +993,27 @@ impl ModuleBuilder<'_> {
             .or_else(|| body.blocks.first())
             .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
         body.expr_at(expr).map_or(root_span, |expr| expr.span)
+    }
+
+    /// The list of the values of `value`, when it is a `Set`; any other value is
+    /// returned unchanged.
+    fn set_values(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(&Type::Set(item_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, value)) else {
+            return value;
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::SetProjection {
+                op: SetProjectionOp::Values,
+                set: value,
+            },
+            ty: self.ctx.krate.types.intern(Type::List(item_ty)),
+            span,
+        })
     }
 
     /// The source array destructuring reads from: an erased value becomes the

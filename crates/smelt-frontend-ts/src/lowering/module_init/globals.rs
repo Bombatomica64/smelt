@@ -439,7 +439,30 @@ impl ModuleBuilder<'_> {
         if let Some(ty) = self.checker_literal_binding_type(binding.span.start, binding.span.end) {
             return Ok(ty);
         }
-        self.infer_module_global_initializer_type(init)
+        let inferred = self.infer_module_global_initializer_type(init)?;
+        Ok(self
+            .instance_type_arguments(inferred, binding)
+            .unwrap_or(inferred))
+    }
+
+    /// The type of the constant `binding` with its type arguments, when
+    /// `inferred` is an instance without any: `const s = new Stack<number>()`
+    /// is typed before the class is lowered, when nothing says yet that it takes
+    /// one. TypeScript knows.
+    fn instance_type_arguments(
+        &mut self,
+        inferred: smelt_hir::TypeId,
+        binding: &BindingIdentifier<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let class_of = |builder: &Self, ty| match builder.ctx.krate.types.get(ty) {
+            Some(Type::Class { name, args }) => Some((*name, args.is_empty())),
+            _ => None,
+        };
+        let (class, true) = class_of(self, inferred)? else {
+            return None;
+        };
+        let checked = self.checker_binding_type(binding.span.start, binding.span.end)?;
+        (class_of(self, checked) == Some((class, false))).then_some(checked)
     }
 
     /// Infer the type of a top-level constant initializer for later test-body reads.

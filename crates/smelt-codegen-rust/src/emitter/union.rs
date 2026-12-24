@@ -1267,35 +1267,44 @@ impl FunctionEmitter<'_> {
         let source_name = union_name(source);
         // `await` over `T | Promise<T>`: every arm becomes a future of the same
         // awaited type, the promise arms as themselves and the value arms as an
-        // already-resolved handle. Falling through to the single-member
-        // projection below would pick the promise arm and `unreachable!` the
-        // value arm, which is a wrong value for exactly the half of the union
-        // that needs no waiting -- Hono's `await this.#dispatch(..)` on
-        // `Response | Promise<Response>` is that shape.
+        // already-resolved handle, each seen at the awaited type
+        // (`false | Promise<number>` awaits to `false | number`). Falling through
+        // to the single-member projection below would pick the promise arm and
+        // `unreachable!` the value arm, which is a wrong value for exactly the
+        // half of the union that needs no waiting -- Hono's
+        // `await this.#dispatch(..)` on `Response | Promise<Response>` is that
+        // shape.
         if let Some(&Type::Future(awaited)) = self.mir.types.get(target)
-            && source_members.iter().all(|member| {
-                *member == target
-                    || *member == awaited
-                    || matches!(self.mir.types.get(*member), Some(Type::Future(inner)) if *inner == awaited)
-            })
+            && source_members
+                .iter()
+                .any(|member| matches!(self.mir.types.get(*member), Some(Type::Future(_))))
         {
+            let held = RustExpr::atom("value");
             let arms = source_members
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
-                    if *member == awaited {
-                        let awaited_text = self.rendered_type(awaited)?;
-                        Ok(format!(
-                            "{source_name}::M{index}(value) => SmeltFuture::<{awaited_text}>::resolved(value)"
-                        ))
+                    let scope = self.render_scope();
+                    let future = if matches!(self.mir.types.get(*member), Some(Type::Future(_))) {
+                        self.rendered_at_type(&held, *member, target, &scope)?
                     } else {
-                        Ok(format!("{source_name}::M{index}(value) => value"))
-                    }
+                        let value = self.rendered_at_type(&held, *member, awaited, &scope)?;
+                        RustExpr::chain(format!(
+                            "SmeltFuture::<{}>::resolved({})",
+                            self.rendered_type(awaited)?,
+                            value.delimited()
+                        ))
+                    };
+                    Ok(format!(
+                        "{source_name}::M{index}(value) => {}",
+                        future.delimited()
+                    ))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?;
             return Ok(Some(RustExpr::atom(format!(
                 "match {value_text} {{ {} }}",
-                arms.join(", "), value_text = value_text.delimited()
+                arms.join(", "),
+                value_text = value_text.delimited()
             ))));
         }
         if let Some(flattened) = self.flattened_arms(value_text, source, target)? {

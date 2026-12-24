@@ -870,16 +870,46 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let store = if let Some(storage) = self.assignment_target_mutable_global(place) {
+            self.keep_missing_element(value, storage.ty(), body);
             let ty = Self::expr_ty(body, value);
             let span = self.span(place.span().start, place.span().end);
             Stmt::Expr(self.static_target_store(storage, value, ty, span, body)?)
         } else {
             let target = self.assignment_target_expr(place, body)?;
+            self.keep_missing_element(value, Self::expr_ty(body, target), body);
             self.store_statement(target, value, body)
         };
         body.push_stmt_to_block(block, store);
         self.apply_assignment_observed_type(place, Self::expr_ty(body, value), body);
         Ok(())
+    }
+
+    /// Type `read` as `T | undefined`, when it reads an element of a list and
+    /// `place_ty`, the place it goes to, holds `undefined`: `[head] = xs` with
+    /// `head: string | undefined` stores `undefined` for an empty `xs`.
+    fn keep_missing_element(
+        &mut self,
+        read: smelt_hir::ExprId,
+        place_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) {
+        let types = &mut self.ctx.krate.types;
+        if !smelt_hir::type_normalize::peel_optional(types, place_ty).1 {
+            return;
+        }
+        let Some(&ExprKind::Index { receiver, .. }) = body.expr_at(read).map(|expr| &expr.kind)
+        else {
+            return;
+        };
+        if !matches!(
+            types.get(Self::expr_ty(body, receiver)),
+            Some(Type::List(_))
+        ) {
+            return;
+        }
+        if let Some(element) = body.expr_at_mut(read) {
+            element.ty = smelt_hir::type_normalize::admit_undefined(types, element.ty);
+        }
     }
 
     /// Record the observed type produced by assigning into an unknown local.

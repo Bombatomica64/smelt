@@ -829,11 +829,40 @@ impl ModuleBuilder<'_> {
         value: ExprId,
         body: &Body,
     ) -> Option<(smelt_hir::Symbol, TypeId)> {
+        let iterator = self.intern_symbol_key("__smelt_symbol_iterator");
+        self.iterator_method_named(value, iterator, body)
+    }
+
+    /// `value[Symbol.asyncIterator]()`, when `value`'s class declares the
+    /// method as one that answers an async generator: what `for await` drives
+    /// before it looks for `[Symbol.iterator]()`.
+    pub(in crate::lowering) fn async_iterator_call(
+        &mut self,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let iterator = self.intern_symbol_key("__smelt_symbol_async_iterator");
+        let (method, returned) = self.iterator_method_named(value, iterator, body)?;
+        matches!(
+            self.ctx.krate.types.get(returned),
+            Some(Type::Generator { is_async: true, .. })
+        )
+        .then(|| self.symbol_iterator_call(value, method, returned, span, body))
+    }
+
+    /// The zero-argument method `iterator` of `value`'s class and what it
+    /// returns.
+    fn iterator_method_named(
+        &mut self,
+        value: ExprId,
+        iterator: smelt_hir::Symbol,
+        body: &Body,
+    ) -> Option<(smelt_hir::Symbol, TypeId)> {
         let value_ty = Self::expr_ty(body, value);
         if !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Class { .. })) {
             return None;
         }
-        let iterator = self.intern_symbol_key("__smelt_symbol_iterator");
         if !self.declares_own_members(value_ty) {
             return None;
         }
