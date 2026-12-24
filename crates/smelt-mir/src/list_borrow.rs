@@ -721,6 +721,9 @@ struct Analysis<'mir> {
     dynamic_entry: HashSet<usize>,
     /// `(class, field)` pairs read through a getter ([`accessors`]).
     accessors: HashMap<(Symbol, Symbol), Option<FuncId>>,
+    /// The declared type of every `(class or interface, field)`. A field a
+    /// class inherits has no entry.
+    field_types: HashMap<(Symbol, Symbol), TypeId>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
     /// Which static call arguments a callee only reads and keeps no handle on.
@@ -815,6 +818,7 @@ impl<'mir> Analysis<'mir> {
             unresolvable,
             dynamic_entry,
             accessors: accessors(mir),
+            field_types: field_types(mir),
             converting_classes: converting_classes(mir),
             read_only: ReadOnlyArguments::compute(mir),
             effects: HashMap::new(),
@@ -1356,21 +1360,29 @@ impl<'mir> Analysis<'mir> {
     /// Whether converting `operand` to a primitive may run a conversion the
     /// source wrote.
     fn converts_in_source(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
-        let ty = match operand {
-            Operand::Const(_) => return false,
-            Operand::Copy(place) | Operand::Move(place) => match place {
-                Place::Local(local) => body.local_ty(*local),
-                Place::Index { base, .. } => body
-                    .local_ty(*base)
-                    .and_then(|base_ty| self.mir.types.get(base_ty))
-                    .and_then(|base| match base {
-                        Type::List(item) | Type::Dict(_, item) => Some(*item),
-                        _ => None,
-                    }),
-                Place::Field { .. } | Place::Global { .. } => None,
+        match operand {
+            Operand::Const(_) => false,
+            Operand::Copy(place) | Operand::Move(place) => self
+                .place_ty(body, place)
+                .is_none_or(|known| self.type_converts_in_source(known, 0)),
+        }
+    }
+
+    /// The declared type of the value `place` reads, when it has one.
+    fn place_ty(&self, body: &BodyFacts<'_>, place: &Place) -> Option<TypeId> {
+        let base_ty = |base: &LocalId| body.local_ty(*base).and_then(|ty| self.mir.types.get(ty));
+        match place {
+            Place::Local(local) => body.local_ty(*local),
+            Place::Index { base, .. } => match base_ty(base)? {
+                Type::List(item) | Type::Dict(_, item) => Some(*item),
+                _ => None,
             },
-        };
-        ty.is_none_or(|known| self.type_converts_in_source(known, 0))
+            Place::Field { base, field } => match base_ty(base)? {
+                Type::Class { name, .. } => self.field_types.get(&(*name, *field)).copied(),
+                _ => None,
+            },
+            Place::Global { .. } => None,
+        }
     }
 
     /// Whether a value of type `ty`, or one it holds, may bring its own
@@ -2014,6 +2026,23 @@ fn accessors(mir: &Mir) -> HashMap<(Symbol, Symbol), Option<FuncId>> {
         }
     }
     found
+}
+
+/// The declared type of each field, by class or interface and field name.
+fn field_types(mir: &Mir) -> HashMap<(Symbol, Symbol), TypeId> {
+    let classes = mir.classes.iter().map(|class| (class.name, &class.fields));
+    let interfaces = mir
+        .interfaces
+        .iter()
+        .map(|interface| (interface.name, &interface.fields));
+    classes
+        .chain(interfaces)
+        .flat_map(|(owner, fields)| {
+            fields
+                .iter()
+                .map(move |field| ((owner, field.name), field.ty))
+        })
+        .collect()
 }
 
 /// The names of the members JavaScript and Python convert an object with.
