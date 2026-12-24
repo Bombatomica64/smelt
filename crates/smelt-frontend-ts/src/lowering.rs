@@ -1321,7 +1321,7 @@ struct ModuleBuilder<'ctx> {
     /// The built-in iterators made where a constant is declared and iterated
     /// at the constant's one use, by where that use starts: the constant holds
     /// the collection (`Self::collection_iterated_once`).
-    iterated_constants: HashMap<u32, smelt_hir::Expr>,
+    iterated_constants: HashMap<u32, Expr>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable

@@ -843,7 +843,7 @@ impl ModuleBuilder<'_> {
         value: smelt_hir::ExprId,
         body: &Body,
     ) -> smelt_hir::ExprId {
-        let oxc::ast::ast::BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+        let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
             return value;
         };
         let Some(place) = self
