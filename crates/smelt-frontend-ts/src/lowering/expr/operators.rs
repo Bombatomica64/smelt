@@ -1022,12 +1022,12 @@ impl ModuleBuilder<'_> {
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
-            self.run_named_operand(operand, &unary.argument, body);
-            return Ok(body.push_expr(Expr {
+            let name = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
-            }));
+            });
+            return Ok(Self::after_named_operand(operand, &unary.argument, name, body));
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },
@@ -1036,15 +1036,16 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Evaluate a `typeof` operand whose type already gives the answer: a call
-    /// or a write in it still runs, and so does a getter it reads. A read that
-    /// can run none is dropped where statements are lowered.
-    pub(in crate::lowering) fn run_named_operand(
-        &mut self,
+    /// `answer`, what the type of a `typeof` operand already says, after the
+    /// operand is evaluated where `answer` is: a call or a write in it still
+    /// runs, and so does a getter it reads. A read that can run none is dropped
+    /// where statements are lowered.
+    pub(in crate::lowering) fn after_named_operand(
         operand: smelt_hir::ExprId,
         source: &Expression<'_>,
+        answer: smelt_hir::ExprId,
         body: &mut Body,
-    ) {
+    ) -> smelt_hir::ExprId {
         let mut read = operand;
         while let Some(ExprKind::TypeAssert { value }) = body.expr_at(read).map(|expr| &expr.kind) {
             read = *value;
@@ -1056,8 +1057,29 @@ impl ModuleBuilder<'_> {
             )
         }) || runs_code(source)
         {
-            self.push_stmt_to_sink(body, Stmt::Expr(operand));
+            Self::after_evaluating(operand, answer, body)
+        } else {
+            answer
         }
+    }
+
+    /// `answer`, after `value` is evaluated for what it does.
+    pub(in crate::lowering) fn after_evaluating(
+        value: smelt_hir::ExprId,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((ty, span)) = body.expr_at(answer).map(|expr| (expr.ty, expr.span)) else {
+            return answer;
+        };
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, Stmt::Expr(value));
+        body.blocks[block.0 as usize].tail = Some(answer);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
     }
 
     /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`

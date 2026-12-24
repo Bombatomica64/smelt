@@ -398,6 +398,9 @@ macro_rules! define_rvalue_text {
                 Rvalue::GlobalSet { global, value: stored } => {
                     format!("global_set #{global} = {}", operand_text(stored))
                 }
+                Rvalue::GlobalTextPush { global, piece } => {
+                    format!("global_text_push #{global}, {}", operand_text(piece))
+                }
                 Rvalue::Await(operand) => format!("await {}", operand_text(operand)),
                 $(
                     Rvalue::$name $({ $($field),* })? => {

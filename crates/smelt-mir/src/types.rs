@@ -1201,6 +1201,17 @@ macro_rules! define_rvalue {
                 /// The value to store.
                 value: Operand,
             },
+            /// Append to the string a module-level mutable global holds, inside
+            /// its cell; evaluates to nothing.
+            ///
+            /// Produced only by [`crate::opt::AppendInPlace`], from the read,
+            /// concatenation and [`Self::GlobalSet`] that `g += piece` lowers to.
+            GlobalTextPush {
+                /// Index into `Mir::globals`.
+                global: u32,
+                /// The text added at the end.
+                piece: Operand,
+            },
             /// Await a future and produce its output.
             Await(Operand),
             $(

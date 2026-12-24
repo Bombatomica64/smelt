@@ -1,0 +1,17 @@
+true false true false
+3
+empty list falsy head a
+falsy falsy truthy
+number 1 hole NaN hole
+no list length 0 length 1
+row of 1 no row
+name a name  no name
+null text a
+null undefined falsy present
+null undefined list 0
+absent absent list 0
+2 -1
+11 body,left 6
+ok asked to
+2
+truthy finally,finally,made

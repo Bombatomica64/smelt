@@ -688,6 +688,15 @@ pub enum StringSliceKind {
     Substr,
 }
 
+/// What one number of a [`crate::ExprKind::StringFromCodes`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextCodeKind {
+    /// One UTF-16 code unit, taken modulo 2^16 (`String.fromCharCode`).
+    CodeUnit,
+    /// One code point (`String.fromCodePoint`).
+    CodePoint,
+}
+
 /// A directly lowered string padding operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringPadOp {

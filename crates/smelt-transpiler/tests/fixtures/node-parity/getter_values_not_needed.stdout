@@ -13,7 +13,7 @@ typeof object true part
 typeof defined true part
 typeof of a field true part
 typeof nested objectnumber noisy,part
-short circuit false 
+short circuit false nothing
 no short circuit true part
 typeof of a call true f
 while 3 part,part,part,part

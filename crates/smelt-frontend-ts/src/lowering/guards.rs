@@ -582,7 +582,6 @@ impl ModuleBuilder<'_> {
                     body,
                 )));
             }
-            self.run_named_operand(value, &unary.argument, body);
             let matches_kind = self.type_matches_typeof(value_ty, "undefined");
             let result = if matches!(
                 binary.operator,
@@ -592,11 +591,12 @@ impl ModuleBuilder<'_> {
             } else {
                 matches_kind
             };
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(result)),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            return Ok(Some(Self::after_named_operand(value, &unary.argument, answer, body)));
         }
         let expected = js_str_text(kind_lit.value);
         let Some(kind) = unknown_kind_from_typeof(&expected) else {
@@ -667,7 +667,6 @@ impl ModuleBuilder<'_> {
             }
         }
         if let Some(matches_kind) = self.static_typeof_match(value_ty, &expected) {
-            self.run_named_operand(value, &unary.argument, body);
             let result = if matches!(
                 binary.operator,
                 BinaryOperator::StrictInequality | BinaryOperator::Inequality
@@ -676,11 +675,12 @@ impl ModuleBuilder<'_> {
             } else {
                 matches_kind
             };
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(result)),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            return Ok(Some(Self::after_named_operand(value, &unary.argument, answer, body)));
         }
         let check = body.push_expr(Expr {
             kind: ExprKind::UnknownIs { value, kind },

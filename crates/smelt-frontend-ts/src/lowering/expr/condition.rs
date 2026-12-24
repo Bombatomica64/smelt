@@ -101,14 +101,7 @@ impl ModuleBuilder<'_> {
         }) {
             return truth;
         }
-        let block = body.push_block(span);
-        body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(value));
-        body.blocks[block.0 as usize].tail = Some(truth);
-        body.push_expr(Expr {
-            kind: ExprKind::Block(block),
-            ty,
-            span,
-        })
+        Self::after_evaluating(value, truth, body)
     }
 
     /// The truthiness of `value`, when it reads a list at a place the source spells

@@ -24,7 +24,7 @@ class Wrap {
 function row(name: string, f: () => string | number | boolean): void {
   log.length = 0;
   const answer = f();
-  console.log(name, answer, log.join());
+  console.log(name, answer, log.join() || "nothing");
 }
 const n = new Noisy();
 const w = new Wrap(n);
