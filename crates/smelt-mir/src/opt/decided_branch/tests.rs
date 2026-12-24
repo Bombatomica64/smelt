@@ -142,3 +142,25 @@ fn a_settled_short_circuit_keeps_its_value() {
     let source = "export function f(n: number, end?: number): boolean { const ok = typeof n === \"number\" && typeof n === \"number\" && (typeof end === \"undefined\" || end > n); if (!ok) { return false; } return true; }\n";
     assert_branches(source, 2);
 }
+
+/// A test whose arms do nothing any more is not asked; one that still writes or
+/// calls in an arm is.
+#[test]
+fn a_test_with_two_empty_arms_goes() {
+    let source = |body: &str| {
+        format!(
+            "export function f(c: boolean, r: any, g: () => void): number {{ {body} return 1; }}\n"
+        )
+    };
+    for body in [
+        "let n = 0; if (c) { n = 1; } else { n = 2; }",
+        "const n = c ? 1 : 2;",
+        "if (r) {}",
+        "if (c) { if (r) {} } else {}",
+    ] {
+        assert_branches(&source(body), 0);
+    }
+    assert_branches(&source("if (c) { g(); }"), 1);
+    assert_branches(&source("if (c) { return 2; }"), 1);
+    assert_branches(&source("while (c) {}"), 1);
+}

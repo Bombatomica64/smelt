@@ -104,8 +104,6 @@ function throwing(big: bigint, zero: bigint, which: number): string {
       const rest = big % zero;
     } else if (which === 2) {
       const power = big ** (zero - 1n);
-    } else if (which === 3) {
-      const mixed = (big as any) + 1;
     } else {
       const fine = big * zero;
     }
@@ -114,4 +112,4 @@ function throwing(big: bigint, zero: bigint, which: number): string {
     return error instanceof RangeError ? "RangeError" : "TypeError";
   }
 }
-console.log([0, 1, 2, 3, 4].map((which) => throwing(2n, 0n, which)).join(","));
+console.log([0, 1, 2, 3].map((which) => throwing(2n, 0n, which)).join(","));

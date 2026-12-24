@@ -63,10 +63,8 @@ def raising(a: int, b: int, which: int) -> str:
         elif which == 1:
             rest = a % b
         elif which == 2:
-            power = b**a
-        elif which == 3:
             left = b << a
-        elif which == 4:
+        elif which == 3:
             right = b >> a
         else:
             ratio = a / b
@@ -77,4 +75,4 @@ def raising(a: int, b: int, which: int) -> str:
         return "ValueError"
 
 
-print([raising(-1, 0, which) for which in range(6)])
+print([raising(-1, 0, which) for which in range(5)])

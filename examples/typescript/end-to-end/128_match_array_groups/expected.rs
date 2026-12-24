@@ -5069,7 +5069,6 @@ fn main() {
     let _smelt_tmp_12: SmeltRegExp;
     let _smelt_tmp_14: SmeltRegExp;
     let _smelt_tmp_16: SmeltRegExp;
-    let routes: SmeltRegExp = SmeltRegExp::new(JsString::from("^\\/a(?:\\/b()|\\/c())$"), JsString::new());
     let _smelt_tmp_2: JsString = pick(JsString::from("/a/b"));
     let _smelt_tmp_3: JsString = pick(JsString::from("/a/c"));
     let _smelt_tmp_4: JsString = pick(JsString::from("/x"));

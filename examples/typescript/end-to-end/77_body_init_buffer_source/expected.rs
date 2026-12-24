@@ -6452,7 +6452,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_64: SmeltRequest;
     let _smelt_tmp_65: SmeltHeaders;
     let _smelt_tmp_66: Option<JsString>;
-    let _smelt_tmp_68: JsString;
     let _smelt_tmp_69: JsString;
     let _smelt_tmp_70: bool;
     let _smelt_tmp_72: SmeltList<JsString>;
@@ -6526,7 +6525,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_65 = _smelt_tmp_64.headers();
     _smelt_tmp_66 = (_smelt_tmp_65.get(&JsString::from("content-type"))).map(JsString::from);
     form_type = _smelt_tmp_66.unwrap_or(JsString::new());
-    _smelt_tmp_68 = form_type.clone();
     _smelt_tmp_69 = JsString::from("multipart/form-data; boundary=");
     _smelt_tmp_70 = form_type.starts_with(&_smelt_tmp_69);
     let _ = { println!("{}", _smelt_tmp_70); };

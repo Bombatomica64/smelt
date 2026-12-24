@@ -5122,7 +5122,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_18: JsString;
     let match_result: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol()@813"));
     let described: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol(described)@841"));
-    let shared: SmeltSymbol = SmeltSymbol::from_spelling("Symbol.for(shared)");
     let same_a: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol(same)@914"));
     let same_b: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol(same)@945"));
     let _smelt_tmp_10: Holder = Holder::new();

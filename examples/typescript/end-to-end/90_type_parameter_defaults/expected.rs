@@ -971,14 +971,11 @@ impl Holder {
     fn describe(&self) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_5: Slot<bool, JsString, f64>;
     let _smelt_tmp_7: f64;
     let _smelt_tmp_8: JsString;
-    let _smelt_tmp_1: Slot<bool, JsString, f64> = self.slot.clone();
     let _smelt_tmp_2: JsString = self.slot.label();
     _smelt_tmp_3 = _smelt_tmp_2.to_upper_case();
     _smelt_tmp_4 = _smelt_tmp_3 + &JsString::from(":");
-    _smelt_tmp_5 = self.slot.clone();
     let _smelt_tmp_6: f64 = self.slot.count();
     _smelt_tmp_7 = _smelt_tmp_6 + 1.0;
     _smelt_tmp_8 = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));

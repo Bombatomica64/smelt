@@ -22,10 +22,8 @@ fn pair (FuncId(0)) -> String
     %5 = move %1 != none
     switch move %5 ? bb1 : bb2
   bb1:
-    %3 = 2.0
     goto bb3
   bb2:
-    %3 = 1.0
     goto bb3
   bb3:
     %7 = tuple_index copy %2, 0

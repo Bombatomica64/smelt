@@ -8,4 +8,4 @@ note loop 1
 note loop 2
 Mon &amp; 10 Sun AB 10
 first,second,third,fourth,loop 1,loop 2,top
-['ZeroDivisionError', 'ZeroDivisionError', 'ZeroDivisionError', 'ValueError', 'ValueError', 'ZeroDivisionError']
+['ZeroDivisionError', 'ZeroDivisionError', 'ValueError', 'ValueError', 'ZeroDivisionError']

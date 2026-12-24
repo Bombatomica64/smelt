@@ -278,7 +278,6 @@ fn main (FuncId(5)) -> None
     %17 temp: String
     %18 temp: None
   bb0:
-    %0 = external_new0("^\/a(?:\/b()|\/c())$", "")
     %2 = call fn0("/a/b") -> bb1
   bb1:
     %3 = call fn0("/a/c") -> bb2

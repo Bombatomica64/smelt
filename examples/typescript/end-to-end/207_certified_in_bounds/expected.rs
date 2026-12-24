@@ -992,7 +992,6 @@ pub(crate) fn via_alias(mut xs: &mut SmeltList<f64>) -> JsString {
     let mut _smelt_tmp_9: JsString;
     let mut _smelt_tmp_10: f64;
     let mut _smelt_tmp_12: JsString;
-    let ys: SmeltList<f64> = Into::<SmeltList<_>>::into(xs.clone());
     let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let mut i: usize = 0;
     loop {

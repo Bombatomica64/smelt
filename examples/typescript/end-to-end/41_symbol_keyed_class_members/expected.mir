@@ -73,7 +73,6 @@ fn main (FuncId(7)) -> None throws
   bb0:
     %0 = symbol_unique symbol("Symbol()@813")
     %1 = symbol_unique symbol("Symbol(described)@841")
-    %2 = symbol("Symbol.for(shared)")
     %3 = symbol_unique symbol("Symbol(same)@914")
     %4 = symbol_unique symbol("Symbol(same)@945")
     %10 = call fn6() -> bb1
