@@ -687,15 +687,28 @@ impl FunctionEmitter<'_> {
     /// record carrying `__smelt_call` whose every OTHER field is optional (a
     /// bare function has no value for a required data member; those records
     /// keep the `Object.assign` construction path).
-    pub(super) fn callable_interface_from_function_expr(
+    ///
+    /// With the `operand` at hand the slot takes it as any function-typed place
+    /// does, so the adapter still knows the closure and its length. A `target`
+    /// that may be absent holds the record as a present value.
+    pub(in crate::emitter) fn callable_interface_from_function_expr(
         &self,
+        operand: Option<&Operand>,
         value_text: &RustExpr,
-        source: TypeId,
-        target: TypeId,
+        (source, target): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         if !matches!(self.mir.types.get(source), Some(Type::Function(_))) {
             return Ok(None);
+        }
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
+            let record = self.callable_interface_from_function_expr(
+                operand,
+                value_text,
+                (source, present),
+                scope,
+            )?;
+            return Ok(record.map(|value| RustExpr::atom(format!("Some({})", value.delimited()))));
         }
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Ok(None);
@@ -718,7 +731,14 @@ impl FunctionEmitter<'_> {
         for field in &fields {
             let raw_name = self.symbol_name(field.name)?;
             let value = if raw_name == SMELT_CALL {
-                self.callable_interface_slot_value(value_text, source, call_slot_ty, scope)?
+                match operand {
+                    Some(function) if !self.is_erased_slot(call_slot_ty) => {
+                        self.value_at_type_in(function, call_slot_ty, scope)?
+                    }
+                    _ => {
+                        self.callable_interface_slot_value(value_text, source, call_slot_ty, scope)?
+                    }
+                }
             } else {
                 self.default_value(field.ty)?
             };
@@ -751,16 +771,21 @@ impl FunctionEmitter<'_> {
         slot_ty: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let slot_is_erased = matches!(
-            self.mir.types.get(slot_ty),
-            Some(Type::Function(slot)) if self.is_erased_unknown_rest_function(slot)
-        );
-        if slot_is_erased {
+        if self.is_erased_slot(slot_ty) {
             let unknown_ty = self.type_id(Type::Unknown)?;
             let erased = self.rendered_at_type(value_text, source, unknown_ty, scope)?;
             return self.rendered_at_type(&erased, unknown_ty, slot_ty, scope);
         }
         self.rendered_at_type(value_text, source, slot_ty, scope)
+    }
+
+    /// Whether a callable interface's `__smelt_call` slot of type `slot_ty` holds
+    /// the erased variadic callable of an overload set.
+    fn is_erased_slot(&self, slot_ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(slot_ty),
+            Some(Type::Function(slot)) if self.is_erased_unknown_rest_function(slot)
+        )
     }
 
     /// Coerce a regex match value to a LIST: the match's array view.
