@@ -5621,7 +5621,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", _smelt_tmp_10); };
     _smelt_tmp_12 = SmeltRecord::from([(JsString::from("X-One"), JsString::from("1")), (JsString::from("x-two"), JsString::from("2"))]);
     headers = SmeltHeaders::from_pairs(_smelt_tmp_12.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>());
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::new(headers.entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>()));
+    _smelt_tmp_14 = SmeltList::new(headers.entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
     _smelt_tmp_15 = 0;
     loop {
     _smelt_tmp_16 = _smelt_tmp_14.len();

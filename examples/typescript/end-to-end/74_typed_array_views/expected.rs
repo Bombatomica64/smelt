@@ -6105,7 +6105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_79 = JsString::new() + &JsString::from(wide.clone().to_js_string());
     let _ = { println!("{}", _smelt_tmp_79); };
     collected = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_82 = Into::<SmeltList<_>>::into(SmeltList::new(wide.clone().to_elements()));
+    _smelt_tmp_82 = SmeltList::new(wide.clone().to_elements());
     _smelt_tmp_83 = 0;
     loop {
     _smelt_tmp_84 = _smelt_tmp_82.len();
@@ -6117,23 +6117,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_87 = JsString::join(collected.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { println!("{}", _smelt_tmp_87); };
-    _smelt_tmp_89 = Into::<SmeltList<_>>::into(SmeltList::new(wide.clone().to_elements()));
+    _smelt_tmp_89 = SmeltList::new(wide.clone().to_elements());
     _smelt_tmp_90 = JsString::join(_smelt_tmp_89.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { println!("{}", _smelt_tmp_90); };
-    _smelt_tmp_92 = Into::<SmeltList<_>>::into(SmeltList::new(wide.clone().to_elements()));
+    _smelt_tmp_92 = SmeltList::new(wide.clone().to_elements());
     _smelt_tmp_93 = JsString::join(_smelt_tmp_92.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { println!("{}", _smelt_tmp_93); };
     _smelt_tmp_95 = JsString::from(smelt_json_stringify(&from_elements.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_95); };
     _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_97); };
-    _smelt_tmp_99 = Into::<SmeltList<_>>::into(SmeltList::new((0..from_elements.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>()));
+    _smelt_tmp_99 = SmeltList::new((0..from_elements.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_100); };
-    _smelt_tmp_102 = Into::<SmeltList<_>>::into(SmeltList::new(from_elements.to_elements()));
+    _smelt_tmp_102 = SmeltList::new(from_elements.to_elements());
     _smelt_tmp_103 = JsString::join(_smelt_tmp_102.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_103); };
-    _smelt_tmp_105 = Into::<SmeltList<_>>::into(SmeltList::new(wide.clone().to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>()));
+    _smelt_tmp_105 = SmeltList::new(wide.clone().to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
     _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.0.clone();
     let value: f64 = closure_arg_0.1.clone();
@@ -6152,7 +6152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }); let smelt_array = _smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_108); };
-    _smelt_tmp_110 = Into::<SmeltList<_>>::into(SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>()));
+    _smelt_tmp_110 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_111 = JsString::join(_smelt_tmp_110.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_111); };
     _smelt_tmp_113 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
@@ -6167,10 +6167,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_122 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_123 = JsString::from(smelt_json_text(&_smelt_tmp_122).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_123); };
-    _smelt_tmp_125 = Into::<SmeltList<_>>::into(SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>()));
+    _smelt_tmp_125 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_126 = JsString::from(smelt_json_text(&_smelt_tmp_125).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_126); };
-    _smelt_tmp_128 = Into::<SmeltList<_>>::into(SmeltList::new(wide.to_elements()));
+    _smelt_tmp_128 = SmeltList::new(wide.to_elements());
     _smelt_tmp_129 = JsString::from(smelt_json_text(&_smelt_tmp_128).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_129); };
     _smelt_tmp_131 = -1.0;

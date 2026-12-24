@@ -881,7 +881,7 @@ fn main() {
     let _smelt_tmp_7: Option<JsString> = (query.clone().get(&JsString::from("a"))).map(JsString::from);
     let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_8); };
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::new(query.clone().get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>()));
+    _smelt_tmp_10 = SmeltList::new(query.clone().get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>());
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_11); };
     _smelt_tmp_13 = (query.clone().get(&JsString::from("A"))).map(JsString::from);
@@ -897,12 +897,12 @@ fn main() {
     _smelt_tmp_23 = query.clone().sort();
     _smelt_tmp_24 = JsString::from(query.clone().to_text());
     let _ = { println!("{}", _smelt_tmp_24); };
-    _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::new(query.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>()));
+    _smelt_tmp_26 = SmeltList::new(query.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>());
     _smelt_tmp_27 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_28 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_27.into_owned_vec(); let mut smelt_concat = _smelt_tmp_26.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_29 = JsString::join(_smelt_tmp_28.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_29); };
-    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::new(query.entries_in_order().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>()));
+    _smelt_tmp_31 = SmeltList::new(query.entries_in_order().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
     _smelt_tmp_32 = 0;
     loop {
     _smelt_tmp_33 = _smelt_tmp_31.len();
