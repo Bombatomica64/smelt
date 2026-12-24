@@ -174,7 +174,8 @@ impl<'body> Flow<'body> {
             .try_for_each(|statement| self.vars.apply(statement, &mut facts))
             .and_then(|()| self.vars.apply_terminator(terminator, &mut facts));
         let exit = reached.is_ok().then_some(facts);
-        Vars::exits(self.blocks, data)
+        self.vars
+            .exits(self.blocks, data)
             .into_iter()
             .map(|Exit { target, test }| {
                 let refined = exit.clone().and_then(|mut state| {
@@ -191,7 +192,8 @@ impl<'body> Flow<'body> {
     /// The blocks that the edges out of `block` enter.
     fn targets(&self, block: usize) -> Vec<usize> {
         self.blocks.get(block).map_or_else(Vec::new, |data| {
-            Vars::exits(self.blocks, data)
+            self.vars
+                .exits(self.blocks, data)
                 .into_iter()
                 .map(|exit| slot(exit.target))
                 .collect()

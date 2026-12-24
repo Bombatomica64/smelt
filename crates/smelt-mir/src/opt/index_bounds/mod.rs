@@ -100,6 +100,7 @@ impl InBoundsReads {
                 function.entry,
                 types,
                 confined_of(BodyKey::Function(function.id)),
+                HashSet::new(),
             );
         }
         for closure in closures.iter_mut() {
@@ -112,6 +113,11 @@ impl InBoundsReads {
                 closure.entry,
                 types,
                 confined_of(BodyKey::Closure(closure.id)),
+                closure
+                    .captures
+                    .iter()
+                    .filter_map(|capture| capture.target_local)
+                    .collect(),
             );
         }
         marked
@@ -119,15 +125,17 @@ impl InBoundsReads {
 }
 
 /// Analyses and marks one body. `confined` are the lists only reachable
-/// through their own name (`list_escape`).
+/// through their own name (`list_escape`), `captured` the locals it shares with
+/// the body that made it.
 fn mark_body(
     locals: &[LocalDecl],
     blocks: &mut [BasicBlock],
     entry: BlockId,
     types: &TypeInterner,
     confined: HashSet<LocalId>,
+    captured: HashSet<LocalId>,
 ) -> bool {
-    let vars = Vars::new(locals, blocks, types, confined);
+    let vars = Vars::new(locals, blocks, types, confined, captured);
     if vars.is_empty() {
         return false;
     }

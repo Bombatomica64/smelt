@@ -116,6 +116,8 @@ pub(super) struct Vars {
     lists: HashSet<LocalId>,
     /// Lists no statement can resize without naming them.
     confined: HashSet<LocalId>,
+    /// Locals a closure shares with this body, so any call may write them.
+    captured: HashSet<LocalId>,
     /// Per-local flags: whether its declared type is a primitive that no
     /// operator can run source code on.
     primitive: Vec<bool>,
@@ -166,18 +168,30 @@ impl Definition {
 }
 
 impl Vars {
-    /// The variables of a body.
+    /// The variables of a body. `captured` are the locals it takes from the body
+    /// that made it.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         types: &TypeInterner,
         confined: HashSet<LocalId>,
+        mut captured: HashSet<LocalId>,
     ) -> Self {
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            if let Statement::Assign { value, .. }
+            | Statement::AssignPlace { value, .. }
+            | Statement::DictEntryUpdate { value, .. } = statement
+                && let Rvalue::Closure { captures, .. } = value
+            {
+                captured.extend(captures.iter().filter_map(Operand::local));
+            }
+        }
         let mut vars = Self {
             columns: HashMap::new(),
             never_negative: Vec::new(),
             lists: HashSet::new(),
             confined,
+            captured,
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
         };
@@ -614,8 +628,10 @@ impl Vars {
     /// The edges out of `block`: each target, with the test that takes it.
     ///
     /// An edge into a block that does nothing but test a flag `block` has just
-    /// set (`a && b` lowers to one) goes to the block the flag selects.
+    /// set (`a && b` lowers to one) goes to the block the flag selects. A flag a
+    /// closure shares may have changed since, and is left alone.
     pub(super) fn exits<'body>(
+        &self,
         blocks: &'body [BasicBlock],
         block: &'body BasicBlock,
     ) -> Vec<Exit<'body>> {
@@ -626,7 +642,7 @@ impl Vars {
             Terminator::Goto(target) => block_at(blocks, *target)
                 .filter(|test| test.statements.is_empty())
                 .and_then(|test| test.terminator.as_ref())
-                .filter(|test| flag_set_in(block, test).is_some()),
+                .filter(|test| self.flag_set_in(block, test).is_some()),
             Terminator::Switch { .. } => Some(terminator),
             Terminator::Match { .. }
             | Terminator::Call { .. }
@@ -643,7 +659,7 @@ impl Vars {
         {
             let decided = tested
                 .filter(|test| !std::ptr::eq(*test, terminator))
-                .and_then(|test| flag_set_in(block, test))
+                .and_then(|test| self.flag_set_in(block, test))
                 .and_then(constant_bool);
             return [(*then_block, true), (*else_block, false)]
                 .into_iter()
@@ -662,12 +678,27 @@ impl Vars {
             .collect()
     }
 
+    /// What `block` last sets the flag to that the `switch` `test` reads, if it does.
+    fn flag_set_in<'body>(
+        &self,
+        block: &'body BasicBlock,
+        test: &Terminator,
+    ) -> Option<&'body Rvalue> {
+        let Terminator::Switch { cond, .. } = test else {
+            return None;
+        };
+        let flag = cond.local().filter(|flag| !self.captured.contains(flag))?;
+        last_definition(&block.statements, flag).map(|(_, value)| value)
+    }
+
     /// Adds what a `switch` on `cond` says on its `then` (`sense = true`) or
     /// `else` edge.
     ///
     /// The condition must be defined in `block` by a comparison (through any
     /// number of `!`) of two integer operands that nothing after the
-    /// comparison in the block redefines; otherwise it says nothing.
+    /// comparison in the block redefines, and any local on the way to it must
+    /// be out of every closure's reach (`ok = i < n; f(); if (ok)`, where `f`
+    /// sets `ok`); otherwise it says nothing.
     pub(super) fn apply_guard(
         &self,
         block: &BasicBlock,
@@ -709,6 +740,9 @@ impl Vars {
         let mut negated = false;
         let mut cursor = statements.len();
         loop {
+            if self.captured.contains(&target) {
+                return None;
+            }
             // Whether a statement from `from` on writes one of `compared`.
             let redefined = |from: usize, compared: &[LocalId]| {
                 statements.iter().skip(from).any(|statement| {
@@ -837,14 +871,6 @@ pub(super) struct Exit<'body> {
 /// The block of `id`.
 fn block_at(blocks: &[BasicBlock], id: BlockId) -> Option<&BasicBlock> {
     blocks.get(usize::try_from(id.0).ok()?)
-}
-
-/// What `block` last sets the flag to that the `switch` `test` reads, if it does.
-fn flag_set_in<'body>(block: &'body BasicBlock, test: &Terminator) -> Option<&'body Rvalue> {
-    let Terminator::Switch { cond, .. } = test else {
-        return None;
-    };
-    last_definition(&block.statements, cond.local()?).map(|(_, value)| value)
 }
 
 /// The constant a flag is set to.

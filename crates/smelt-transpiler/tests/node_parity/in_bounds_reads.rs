@@ -95,6 +95,14 @@ fn proven_reads_under_callbacks() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a bounds test kept in a flag that a closure sets
+/// before the read says nothing about the read. A mark there would panic.
+#[test]
+fn index_guard_in_a_shared_flag() -> TestResult {
+    verified_program("index_guard_in_a_shared_flag", &[])?;
+    ensure_marks("index_guard_in_a_shared_flag", &[("fn outer", 0)])
+}
+
 /// Checks how many reads of each body of a fixture are proven in bounds. A body
 /// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
 fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {

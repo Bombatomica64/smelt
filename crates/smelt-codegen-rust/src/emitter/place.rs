@@ -7,7 +7,7 @@ use crate::rust::RustExpr;
 /// `Number.MAX_SAFE_INTEGER` (2^53 - 1): the largest magnitude below which every
 /// integral `f64` converts to `i64` exactly; [`FunctionEmitter::js_element_position`]'s
 /// bound, and the literal its emitted test spells.
-const JS_MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+pub(super) const JS_MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 impl<'mir> FunctionEmitter<'mir> {
     /// Render a dotted property name as the concrete key type of a dictionary.
@@ -903,6 +903,9 @@ impl<'mir> FunctionEmitter<'mir> {
         negative: NegativeIndex,
         usize_conversion: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(text) = in_bounds::constant_index_text(index) {
+            return Ok(RustExpr::atom(text));
+        }
         if let Some(text) = self.fixed_int_index_expr(index, usize_conversion)? {
             return Ok(text);
         }
