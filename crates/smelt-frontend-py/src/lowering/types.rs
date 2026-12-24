@@ -66,8 +66,8 @@ impl ModuleBuilder<'_> {
                     Some(inferred_ty)
                         if inferred_ty != declared
                             && owner == ReturnOwner::Function
-                            && !self.contains_mutable_container(declared)
-                            && !self.contains_mutable_container(inferred_ty)
+                            && !self.holds_container(declared)
+                            && !self.holds_container(inferred_ty)
                             && !self.type_assignable_to(declared, inferred_ty) =>
                     {
                         inferred_ty
@@ -81,16 +81,18 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `ty` is or holds a mutable, hence invariant, container: a
-    /// list, dict or set, at any depth of an optional, union or tuple.
-    fn contains_mutable_container(&self, ty: TypeId) -> bool {
+    /// Whether `ty` is or holds a container its declaration alone describes: a
+    /// list, dict or set, which is mutable and hence invariant, or a
+    /// `tuple[T, ...]` or `frozenset[T]`, whose length no one value decides. At
+    /// any depth of an optional, union or tuple.
+    fn holds_container(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::List(_) | Type::Dict(..) | Type::Set(_)) => true,
-            Some(Type::Optional(inner, _)) => self.contains_mutable_container(*inner),
+            Some(Type::Optional(inner, _)) => self.holds_container(*inner),
             Some(Type::Union(members) | Type::Tuple(members)) => {
-                members.clone().into_iter().any(|member| self.contains_mutable_container(member))
+                members.clone().into_iter().any(|member| self.holds_container(member))
             }
-            _ => false,
+            _ => self.holds_immutable(ty),
         }
     }
 

@@ -11,6 +11,17 @@ def primes(count: int) -> tuple[int, ...]:
     return tuple(found)
 
 
+def chosen(full: bool) -> tuple[int, ...]:
+    # Each literal has a length of its own; the declared type has none.
+    if full:
+        return (4, 5, 6)
+    return ()
+
+
+def perhaps(found: bool) -> tuple[int, ...] | None:
+    return (1, 2) if found else None
+
+
 def slices(numbers: tuple[int, ...]) -> None:
     print(numbers, len(numbers), numbers[0], numbers[-1])
     print(numbers[1:3], numbers[:-1], numbers[::-1], numbers[::2], numbers[9:])
@@ -115,6 +126,7 @@ def grouped() -> None:
 
 
 known = primes(5)
+print(chosen(True), chosen(False), perhaps(True), perhaps(False))
 unpacked((3, 1, 2), [7, 8])
 slices(known)
 reads(known)
