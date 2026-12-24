@@ -1,5 +1,4 @@
 // A named record, or a class instance, where the object type is written in place.
-export {};
 interface Loose { column: number }
 interface Pair { a: Loose; b?: { column: number } }
 class Meter { column = 3; size(): number { return this.column; } }
