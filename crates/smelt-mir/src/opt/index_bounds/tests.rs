@@ -1,4 +1,4 @@
-//! Behavioral checks for [`super::CertifiedBounds`] on lowered TypeScript.
+//! Behavioral checks for [`super::InBoundsReads`] on lowered TypeScript.
 //!
 //! Positive cases pin the reads a hand port would index directly (`!inb` in
 //! the MIR text); negative controls pin reads that must stay total because a
@@ -11,59 +11,18 @@
     reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
 )]
 
-use super::{BoundsReport, CertifiedBounds, LpSolver, certify};
-use crate::{Mir, format_compact, lower_hir, opt, validate};
+use crate::{format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
-use smelt_optimization::arith::Rat;
-use smelt_optimization::lp::{LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
 
-/// A buggy solver: the reference simplex with the sign of the first non-zero
-/// multiplier of every answer flipped.
-struct Corrupting(ReferenceSimplex);
-
-impl LpBackend for Corrupting {
-    fn name(&self) -> &'static str {
-        "corrupting"
-    }
-
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "negating an exact rational cannot overflow"
-    )]
-    fn solve(&self, problem: &LpProblem) -> Result<LpOutcome, LpError> {
-        let flip = |mut y: Vec<Rat>| {
-            if let Some(entry) = y.iter_mut().find(|entry| !entry.is_zero()) {
-                *entry = -entry.clone();
-            }
-            y
-        };
-        Ok(match self.0.solve(problem)? {
-            LpOutcome::Optimal { x, y, value } => LpOutcome::Optimal {
-                x,
-                y: flip(y),
-                value,
-            },
-            LpOutcome::Infeasible { y } => LpOutcome::Infeasible { y: flip(y) },
-            unbounded @ LpOutcome::Unbounded { .. } => unbounded,
-        })
-    }
-}
-
-/// Lowers `source`, optimizes it, runs `pass` on it, and returns the text of
-/// function `name` with the report.
-fn analysed_with(
-    source: &str,
-    name: &str,
-    pass: impl FnOnce(&mut Mir) -> BoundsReport,
-) -> (String, BoundsReport) {
+/// The MIR text of the function `name` of `source`, optimized.
+fn optimized_function(source: &str, name: &str) -> String {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
     let mut mir =
         lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
     opt::optimize(&mut mir);
-    let report = pass(&mut mir);
     let errors = validate(&mir);
     assert!(errors.is_empty(), "invalid MIR: {errors:?}");
     let text = format_compact(&mir);
@@ -71,24 +30,14 @@ fn analysed_with(
     let body = text
         .split("\n\n")
         .find(|chunk| chunk.trim_start().starts_with(&header))
-        .unwrap_or_else(|| panic!("no function {name} in:\n{text}"))
-        .to_owned();
-    (body, report)
+        .unwrap_or_else(|| panic!("no function {name} in:\n{text}"));
+    body.to_owned()
 }
 
-/// [`analysed_with`] on the default (reference simplex) solver.
-fn analysed(source: &str, name: &str) -> (String, BoundsReport) {
-    analysed_with(source, name, |mir| CertifiedBounds::default().run(mir))
-}
-
-/// Asserts the function has exactly `expected` proven reads and no rejected certificate.
+/// Asserts the function `name` of `source` has exactly `expected` proven reads.
 fn assert_proven(source: &str, name: &str, expected: usize) {
-    let (body, report) = analysed(source, name);
+    let body = optimized_function(source, name);
     assert_eq!(body.matches("!inb").count(), expected, "{body}");
-    assert_eq!(
-        report.queries.rejected, 0,
-        "a certificate was rejected: {report:?}"
-    );
 }
 
 #[test]
@@ -96,6 +45,16 @@ fn canonical_forward_loop_is_in_bounds() {
     assert_proven(
         "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n",
         "total",
+        1,
+    );
+}
+
+/// The read that computes an index is a read too; the outer one stays total.
+#[test]
+fn read_inside_an_index_is_in_bounds() {
+    assert_proven(
+        "function follow(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[xs[i]]; } return s; }\nconsole.log(follow([1, 0]));\n",
+        "follow",
         1,
     );
 }
@@ -125,17 +84,6 @@ fn offset_guard_proves_both_neighbours() {
         "pairs",
         2,
     );
-}
-
-#[test]
-fn the_paper_solver_proves_the_same_reads() {
-    let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
-    let (reference, _) = analysed(source, "total");
-    let (paper, report) = analysed_with(source, "total", |mir| {
-        CertifiedBounds::with_solver(LpSolver::Paper).run(mir)
-    });
-    assert_eq!(reference, paper);
-    assert_eq!(report.queries.rejected, 0, "{report:?}");
 }
 
 /// Negative control: `i <= xs.length` lets `i` reach the length.
@@ -199,18 +147,6 @@ fn unproven_number_bound_stays_total() {
     );
 }
 
-/// Planted defect, kept as a test: a solver whose multipliers are corrupted
-/// (one sign flipped) has every certificate rejected, so nothing is marked.
-#[test]
-fn corrupted_certificates_are_rejected() {
-    let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
-    let (body, report) = analysed_with(source, "total", |mir| {
-        certify(mir, &Corrupting(ReferenceSimplex::new()))
-    });
-    assert_eq!(body.matches("!inb").count(), 0, "{body}");
-    assert!(report.queries.rejected > 0, "{report:?}");
-}
-
 /// Negative control: a direct call between the guard and the read shrinks the
 /// list through a module binding the call never names. Only the rule that a
 /// call forgets every non-confined length rules the read out.
@@ -221,4 +157,239 @@ fn static_call_between_guard_and_read_stays_total() {
         "walk",
         0,
     );
+}
+
+/// Negative control: a write past the end grows `xs`, so `xs.length <= ys.length`
+/// from before it says nothing about the longer list.
+#[test]
+fn store_past_the_end_stays_total() {
+    assert_proven(
+        "function grow(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs[n + 1] = 7; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(grow([1], [2, 3]));\n",
+        "grow",
+        0,
+    );
+}
+
+/// The near-miss of [`store_past_the_end_stays_total`]: without the write the
+/// guard proves the read of the other list.
+#[test]
+fn guard_between_two_lengths_proves_the_other_list() {
+    assert_proven(
+        "function both(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(both([1], [2, 3]));\n",
+        "both",
+        1,
+    );
+}
+
+/// Negative control: `xs.length = n` may lengthen the list as well as cut it,
+/// so nothing known about its length survives, and `n` is not taken for it.
+#[test]
+fn growing_length_assignment_stays_total() {
+    assert_proven(
+        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = 9; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(longer([1], [2, 3]));\n",
+        "longer",
+        0,
+    );
+    assert_proven(
+        "function told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i]; } return s; }\nconsole.log(told([1]));\n",
+        "told",
+        0,
+    );
+}
+
+/// `n - k` of two variables: `i < n - k` and `k >= 0` give `i < n`.
+#[test]
+fn difference_of_two_variables_keeps_the_bound() {
+    assert_proven(
+        "function skip(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n - k; for (let i = 0; i < end; i++) { s += xs[i]; } return s; }\nconsole.log(skip([1, 2, 3], [1]));\n",
+        "skip",
+        1,
+    );
+}
+
+/// Negative control: with `n + k` for `n - k` the loop runs past the end.
+#[test]
+fn sum_of_two_variables_stays_total() {
+    assert_proven(
+        "function past(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n + k; for (let i = 0; i < end; i++) { s += xs[i]; } return s; }\nconsole.log(past([1, 2, 3], [1]));\n",
+        "past",
+        0,
+    );
+}
+
+/// A step by a variable that is never negative keeps the counter's bounds.
+#[test]
+fn step_by_a_variable_keeps_the_lower_bound() {
+    assert_proven(
+        "function strides(xs: number[], ys: number[]): number { let s = 0; const step = ys.length; for (let i = 0; i < xs.length; i += step) { s += xs[i]; if (step === 0) { break; } } return s; }\nconsole.log(strides([1, 2, 3], [1, 1]));\n",
+        "strides",
+        1,
+    );
+}
+
+/// Asserts that a loop's read is not proven once `change` alters the length of
+/// `xs` before it, and that it is without `change`.
+///
+/// Each change runs on a parameter and on a list the function builds itself,
+/// whose length outlives calls, and there both by name and through an alias.
+fn assert_length_change_is_seen(change: &str, place: LengthChange) {
+    let locals = "const xs = [1, 2, 3]; const n = ys.length;";
+    let params = "const n = ys.length;";
+    for (signature, prologue) in [
+        ("xs: number[], ys: number[]", params),
+        ("ys: number[]", locals),
+    ] {
+        for (alias, name) in [("", "xs"), ("const zs = xs;", "zs")] {
+            let program = |step: &str| {
+                let body = match place {
+                    LengthChange::Grows => format!(
+                        "if (xs.length <= n) {{ {step} for (let i = 0; i < xs.length; i++) {{ s += ys[i]; }} }}"
+                    ),
+                    LengthChange::Shrinks => {
+                        format!("for (let i = 0; i < xs.length; i++) {{ {step} s += xs[i]; }}")
+                    }
+                };
+                format!(
+                    "export function run({signature}): number {{ let s = 0; {prologue} {alias} {body} return s; }}\n"
+                )
+            };
+            assert_proven(&program(&change.replace("LIST", name)), "run", 0);
+            assert_proven(&program(""), "run", 1);
+        }
+    }
+}
+
+/// Which way a change of length breaks a proof: a longer `xs` passes the end of
+/// another list its length bounded, a shorter one ends before the counter.
+#[derive(Clone, Copy)]
+enum LengthChange {
+    /// `xs` may become longer.
+    Grows,
+    /// `xs` may become shorter.
+    Shrinks,
+}
+
+/// A write past the end fills the gap up to it, so the list grows by any amount.
+#[test]
+fn gap_filling_write_forgets_the_length() {
+    assert_length_change_is_seen("LIST[n + 3] = 7;", LengthChange::Grows);
+}
+
+/// `xs.length = n` with a larger `n` fills the list up to it.
+#[test]
+fn growing_resize_forgets_the_length() {
+    assert_length_change_is_seen("LIST.length = 9;", LengthChange::Grows);
+}
+
+/// `xs.length = n` with a smaller `n` cuts the list, so the lower bound the
+/// guard gave is gone too.
+#[test]
+fn shrinking_resize_forgets_the_length() {
+    assert_length_change_is_seen("LIST.length = 1;", LengthChange::Shrinks);
+}
+
+/// Asserts that the loop of `run` proves `expected` reads of `xs`, where
+/// `prologue` names the list and the loop runs `step` before the read. `cut`
+/// shortens the list its record holds, and is given the caller's own record.
+fn assert_read_beside_a_record(signature: &str, prologue: &str, step: &str, expected: usize) {
+    let source = format!(
+        "interface Bag {{ items: number[]; name: string; }}\n\
+         function cut(bag: {{ items: number[] }}): void {{ bag.items.length = 1; }}\n\
+         function cutAny<T>(bag: {{ items: T[] }}): void {{ bag.items.pop(); }}\n\
+         function cutInner(outer: {{ bag: {{ items: number[] }} }}): void {{ cut(outer.bag); }}\n\
+         export function run({signature}): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {step} s += xs[i]; }} return s; }}\n"
+    );
+    assert_proven(&source, "run", expected);
+}
+
+/// A callee changes the caller's record through its parameter, so a call given
+/// a record forgets the length of every list the record may hold: one stored in
+/// it, one read out of it, and a parameter that may be in it.
+#[test]
+fn call_given_a_record_forgets_the_lists_in_it() {
+    let stored = "const xs = [1, 2, 3]; const bag: Bag = { items: xs, name: \"b\" };";
+    for (signature, prologue) in [
+        ("", stored),
+        ("bag: Bag", "const xs = bag.items;"),
+        ("bag: Bag, xs: number[]", ""),
+    ] {
+        for step in ["cut(bag);", "cutAny(bag);", "cutInner({ bag });"] {
+            assert_read_beside_a_record(signature, prologue, step, 0);
+        }
+        assert_read_beside_a_record(signature, prologue, "", 1);
+    }
+}
+
+/// The near-miss of [`call_given_a_record_forgets_the_lists_in_it`]: no record
+/// the call is given can hold a list that only `run` names.
+#[test]
+fn call_given_a_record_keeps_a_list_that_is_not_in_it() {
+    for step in ["cut(bag);", "cutAny(bag);", "cutInner({ bag });"] {
+        assert_read_beside_a_record("bag: Bag", "const xs = [1, 2, 3];", step, 1);
+    }
+}
+
+/// The list methods that call back into the program between two elements.
+const CALLBACK_METHODS: [&str; 5] = ["filter", "some", "find", "forEach", "map"];
+
+/// Asserts whether `s += xs[i]` is proven after a method of `receiver` whose
+/// callback runs `write`, between the guard and that read, for every method of
+/// [`CALLBACK_METHODS`]. An inlined callback brings reads of its own, which do
+/// not count here.
+fn assert_read_after_callbacks(
+    signature: &str,
+    prologue: &str,
+    receiver: &str,
+    write: &str,
+    proven: bool,
+) {
+    for method in CALLBACK_METHODS {
+        let source = format!(
+            "function cut(list: number[]): void {{ list.pop(); }}\n\
+             export function run({signature}): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {receiver}.{method}((x) => {{ {write} return x > 1; }}); s += xs[i]; }} return s; }}\n"
+        );
+        let body = optimized_function(&source, "run");
+        let sums: Vec<&str> = body
+            .lines()
+            .filter(|line| line.contains("%1 = move %1 + "))
+            .collect();
+        assert_eq!(sums.len(), 1, "one read is summed:\n{body}");
+        assert_eq!(
+            sums.iter().any(|sum| sum.ends_with("!inb")),
+            proven,
+            "{method}, {write}:\n{body}"
+        );
+    }
+}
+
+/// A callback shortens the list its method runs on: by the list's name, by
+/// another name it captured, or through a second function.
+#[test]
+fn callback_that_shortens_its_list_forgets_the_length() {
+    for (signature, prologue) in [
+        ("xs: number[]", "const same = xs;"),
+        ("ps: number[]", "const xs = [1, 2, 3]; const same = xs;"),
+    ] {
+        for write in [
+            "xs.pop();",
+            "xs.splice(1, 2);",
+            "xs.length = 0;",
+            "same.pop();",
+            "same.splice(1, 2);",
+            "same.length = 0;",
+            "cut(xs);",
+            "cut(same);",
+        ] {
+            assert_read_after_callbacks(signature, prologue, "xs", write, false);
+        }
+    }
+}
+
+/// The near-miss of [`callback_that_shortens_its_list_forgets_the_length`]: the
+/// callback shortens another list, and only `run` names this one.
+#[test]
+fn callback_that_shortens_another_list_keeps_the_length() {
+    for write in ["ps.pop();", "ps.length = 0;", "cut(ps);"] {
+        assert_read_after_callbacks("ps: number[]", "const xs = [1, 2, 3];", "ps", write, true);
+    }
 }
