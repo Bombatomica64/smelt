@@ -169,6 +169,7 @@ mod form_data;
 mod generator;
 mod generic_scrutinee;
 mod generic_trial;
+mod generic_union_argument;
 mod host_interop;
 mod host_member_read;
 mod host_module;
