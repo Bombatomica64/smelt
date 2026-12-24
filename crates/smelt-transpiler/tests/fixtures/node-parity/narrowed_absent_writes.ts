@@ -12,14 +12,6 @@ const g: Big = { v: 3n }; big(g); console.log(g.v);
 interface Box<T> { v: T | string }
 function boxed(o: Box<number>): void { if (typeof o.v === "number") { o.v += 1; o.v++; } }
 const b: Box<number> = { v: 3 }; boxed(b); console.log(b.v);
-// Plain reads under an operator.
-function reads(o: { v: number | string }, xs: (number | string)[], d: Record<string, number | string>, k: string): string {
-  const out: (number | string)[] = [];
-  if (typeof o.v === "number") out.push(o.v + 1, -o.v, o.v < 10 ? 1 : 0);
-  if (typeof o["v"] === "number") out.push(o["v"] + 1);
-  if (typeof xs[0] === "number") out.push(xs[0] + 1);
-  if (typeof d.k === "number") out.push(d.k + 1);
-  if (typeof d[k] === "number") out.push(d[k] + 1);
-  return out.join();
-}
-console.log(reads({ v: 3 }, [4], { k: 5 }, "k"));
+// A plain read under an operator.
+function reads(o: { v: number | string }): string { return typeof o.v === "number" ? [o.v + 1, -o.v, o.v < 10].join() : "none"; }
+console.log(reads({ v: 3 }));

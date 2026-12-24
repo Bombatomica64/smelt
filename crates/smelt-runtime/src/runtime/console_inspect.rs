@@ -450,6 +450,22 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltInspect_for_SmeltAccessor when accessors
+/// `formatProperty`: a getter is named and not run; a plain value is drawn.
+impl<T: SmeltInspect> SmeltAccessor<T> {
+    fn smelt_inspect_with(&self, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+        match self {
+            Self::Value(value) => inspect(value, ctx, depth),
+            Self::Getter(_) => "[Getter]".to_owned(),
+        }
+    }
+}
+
+impl<T: SmeltInspect> SmeltInspect for SmeltAccessor<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.smelt_inspect_with(ctx, depth, &T::smelt_inspect) }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltInspect_for_BigInt when bigint
 
 impl SmeltInspect for ::num_bigint::BigInt {

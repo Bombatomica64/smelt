@@ -1,5 +1,5 @@
-// A read of a tuple's element at the type the tuple declares is no narrowing:
-// the value a conversion put there may still be a list. A write narrows it.
+// A tuple's element at the type the tuple declares is not narrowed: the value a
+// conversion put there may still be a list. A compound write narrows it.
 type Chunk<T extends readonly unknown[]> = T extends readonly [] ? [] : [[...T]] | [];
 
 function chunk<T extends readonly unknown[]>(items: T): Chunk<T> {
@@ -12,9 +12,10 @@ function chunk<T extends readonly unknown[]>(items: T): Chunk<T> {
 
 const pair: [string | number, string | number] = ["a", 2];
 pair[0] = 5;
-console.log(pair[0] + 1);
+pair[0] += 1;
 pair[1] = "x";
-console.log(pair[1] + 1);
+pair[1] += 1;
+console.log(pair[0], pair[1]);
 
 const data = [1, 2, 3] as const;
 const same: unknown = data;
