@@ -203,7 +203,11 @@ impl ModuleBuilder<'_> {
         let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
         for declared in signatures {
             for (path, span, call) in facts.calls_of_overload(&declared.declared_at) {
-                let Some(signature) = self.overload_at_call(declared, call) else {
+                let Some(signature) = self.overload_at_call(
+                    declared,
+                    call,
+                    facts.instantiation(path, span.0, span.1),
+                ) else {
                     continue;
                 };
                 let site = (path.to_owned(), span);

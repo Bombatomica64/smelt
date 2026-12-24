@@ -1080,6 +1080,38 @@ impl SmeltMatch {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 thread_local! {
@@ -1165,40 +1197,40 @@ fn main() {
     let mut _smelt_tmp_57: bool;
     let _smelt_tmp_6: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_7: bool = _smelt_tmp_6.is_match(&JsString::from("0a1b"));
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_10 = _smelt_tmp_9.is_match(&JsString::from("zzzz"));
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_2.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_13 = _smelt_tmp_12.is_match(&JsString::from("AB"));
-    let _ = { println!("{}", _smelt_tmp_13); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_3.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_16 = _smelt_tmp_15.is_match(&JsString::from("a\nc"));
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltRegExp::new(JsString::from("^a+$"), String::new()).is_match(&JsString::from("aaa"));
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = SmeltRegExp::new(JsString::from("b"), String::new()).is_match(&JsString::from("abc"));
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = SmeltRegExp::new(JsString::from("^a+$"), JsString::from("i"));
     _smelt_tmp_23 = _smelt_tmp_22.test(&JsString::from("AAA"));
-    let _ = { println!("{}", _smelt_tmp_23); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     global_re = SmeltRegExp::new(JsString::from("a"), JsString::from("g"));
     _smelt_tmp_26 = global_re.clone().test(&JsString::from("aa"));
     _smelt_tmp_27 = global_re.clone().test(&JsString::from("aa"));
     _smelt_tmp_28 = global_re.clone().test(&JsString::from("aa"));
-    let _ = { println!("{} {} {}", _smelt_tmp_26, _smelt_tmp_27, _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_26, _smelt_tmp_27, _smelt_tmp_28)); };
     _smelt_tmp_30 = global_re.test(&JsString::from("aa"));
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     sticky = SmeltRegExp::new(JsString::from("a"), JsString::from("y"));
     _smelt_tmp_33 = sticky.clone().test(&JsString::from("aa"));
     _smelt_tmp_34 = sticky.clone().test(&JsString::from("aa"));
     _smelt_tmp_35 = sticky.test(&JsString::from("aa"));
-    let _ = { println!("{} {} {}", _smelt_tmp_33, _smelt_tmp_34, _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_33, _smelt_tmp_34, _smelt_tmp_35)); };
     built = SmeltRegExp::new(JsString::from("a"), JsString::from("g"));
     _smelt_tmp_38 = built.clone().test(&JsString::from("aa"));
     _smelt_tmp_39 = built.clone().test(&JsString::from("aa"));
     _smelt_tmp_40 = built.test(&JsString::from("aa"));
-    let _ = { println!("{} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40)); };
     matched = 0.0;
     index = 0;
     loop {
@@ -1213,7 +1245,7 @@ fn main() {
     index = index + 1;
     continue;
     }
-    let _ = { println!("{}", smelt_console_number(matched)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
     words = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items }));
     _smelt_tmp_49 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
@@ -1226,7 +1258,7 @@ fn main() {
     _smelt_tmp_2
     }); let smelt_array = words.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_51); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
     _smelt_tmp_53 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
@@ -1237,7 +1269,7 @@ fn main() {
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = words.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().all(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array)); smelt_value };
-    let _ = { println!("{}", _smelt_tmp_54); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_54)); };
     _smelt_tmp_56 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
@@ -1248,6 +1280,6 @@ fn main() {
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().any(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array)); smelt_value };
-    let _ = { println!("{}", _smelt_tmp_57); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_57)); };
     return;
 }

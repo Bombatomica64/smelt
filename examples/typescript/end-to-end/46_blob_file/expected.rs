@@ -2498,16 +2498,18 @@ fn smelt_reflected_construct(kind: &'static str, args: Vec<SmeltUnknown>) -> Sme
         "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" => { let mut fields = Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(kind.into()))]); let mut it = args.into_iter(); let errors = if kind == "AggregateError" { it.next() } else { None }; if let Some(message) = it.next() { fields.push(("message".to_owned(), message)); } fields.push(("stack".to_owned(), SmeltUnknown::Undefined)); let cause = match it.next() { Some(SmeltUnknown::Object(options)) => options.get("cause").unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined }; fields.push(("cause".to_owned(), cause)); if let Some(errors) = errors { fields.push(("errors".to_owned(), errors)); } SmeltUnknown::Object(SmeltObject::new(fields)) }
         "arraybuffer" | "sharedarraybuffer" | "int8array" | "uint8array" | "uint8clampedarray" | "int16array" | "uint16array" | "int32array" | "uint32array" | "float32array" | "float64array" | "bigint64array" | "biguint64array" | "buffer" | "dataview" => { let marker = [("arraybuffer", "__smelt_arraybuffer"), ("sharedarraybuffer", "__smelt_sharedarraybuffer"), ("int8array", "__smelt_int8array"), ("uint8array", "__smelt_uint8array"), ("uint8clampedarray", "__smelt_uint8clampedarray"), ("int16array", "__smelt_int16array"), ("uint16array", "__smelt_uint16array"), ("int32array", "__smelt_int32array"), ("uint32array", "__smelt_uint32array"), ("float32array", "__smelt_float32array"), ("float64array", "__smelt_float64array"), ("bigint64array", "__smelt_bigint64array"), ("biguint64array", "__smelt_biguint64array"), ("buffer", "__smelt_buffer"), ("dataview", "__smelt_dataview")].into_iter().find(|(entry, _)| *entry == kind).map_or("__smelt_arraybuffer", |(_, marker)| marker); smelt_host_buffer_construct(marker, args) }
         "blob" | "file" => { let mut it = args.into_iter(); let parts = it.next().unwrap_or(SmeltUnknown::Undefined); let (name, options) = if kind == "file" { let name = it.next().map(|value| value.to_string()); (name, it.next()) } else { (None, it.next()) }; let option_field = |field: &str| match &options { Some(SmeltUnknown::Object(map)) => map.get(field), _ => None }; let blob_type = match option_field("type") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() }; let last_modified = match option_field("lastModified") { Some(SmeltUnknown::Number(value)) => Some(value), _ => None }; smelt_blob_record_from_parts(parts, blob_type, name, last_modified) }
+        "object" => match args.into_iter().next() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), Some(value) => value },
+        "array" => match args.as_slice() { [SmeltUnknown::Number(length)] => SmeltUnknown::Array(SmeltArray::from(vec![SmeltUnknown::Undefined; *length as usize])), _ => SmeltUnknown::Array(SmeltArray::from(args)) },
         _ => smelt_fresh_identity(args.into_iter().next().unwrap_or(SmeltUnknown::Undefined)),
     }
 }
 fn smelt_reflected_prototype(class: String) -> SmeltUnknown { smelt_builtin_prototype_object(&class) }
 /// The kind a global constructor name constructs, when it names a modeled host
 /// identity.
-fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
+fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("Object", "object"), ("Array", "array"), ("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
 /// The interned value for a global builtin *name* used as a value.
 thread_local! { static SMELT_BUILTIN_NAMESPACES: ::std::cell::RefCell<::std::collections::HashMap<String, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
-fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok(smelt_reflected_construct(kind, args))))); } SmeltUnknown::Object(record) }).clone()) }
+fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if kind == "array" && let [SmeltUnknown::Number(length)] = args.as_slice() && (!(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid array length".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); } Ok(smelt_reflected_construct(kind, args)) }))); } SmeltUnknown::Object(record) }).clone()) }
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
 /// Whether an `Object.create` prototype has to be recorded to stay observable.
 fn smelt_prototype_slot_is_observable(prototype: &SmeltUnknown) -> bool { !matches!(prototype, SmeltUnknown::String(sentinel) if *sentinel == "__smelt_proto:object" || *sentinel == "__smelt_proto:class") }
@@ -2953,8 +2955,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4449,7 +4453,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -5686,6 +5692,80 @@ impl SmeltFromUnknown for SmeltBlob {
     }
 }
 
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -5739,81 +5819,81 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_8: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hello, "), JsString::from("world")]; smelt_list_items }));
     let blob: SmeltBlob = SmeltBlob::from_string_parts((_smelt_tmp_8).clone().into(), (JsString::from("text/plain")).clone(), None::<String>, None);
     let _smelt_tmp_10: f64 = blob.clone().size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
     _smelt_tmp_12 = JsString::from(blob.clone().blob_type());
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     _smelt_tmp_14 = true;
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = blob.clone().is_file();
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("report")]; smelt_list_items }));
     file = SmeltBlob::from_string_parts((_smelt_tmp_18).clone().into(), (JsString::from("text/csv")).clone(), Some((JsString::from("report.csv")).clone()), Some((42.0) as f64));
     _smelt_tmp_20 = file.clone().size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_20)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_20))); };
     _smelt_tmp_22 = JsString::from(file.clone().blob_type());
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = JsString::from(file.clone().file_name());
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = file.clone().last_modified();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_26)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = true;
-    let _ = { println!("{}", _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = file.clone().is_file();
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     head = blob.clone().slice(Some(0.0), Some(5.0), None);
     _smelt_tmp_33 = head.clone().size();
     _smelt_tmp_34 = JsString::from(head.clone().blob_type());
     _smelt_tmp_35 = head.clone().is_file();
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_33), _smelt_tmp_34, _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_33), _smelt_tmp_34, _smelt_tmp_35)); };
     _smelt_tmp_37 = -5.0;
     tail = blob.clone().slice(Some(_smelt_tmp_37), None, None);
     _smelt_tmp_39 = tail.size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_39)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_39))); };
     retyped = blob.clone().slice(Some(0.0), Some(5.0), Some((JsString::from("text/html")).to_string()));
     _smelt_tmp_42 = JsString::from(retyped.blob_type());
-    let _ = { println!("{}", _smelt_tmp_42); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_42)); };
     _smelt_tmp_44 = blob.clone().slice(Some(9.0), Some(2.0), None);
     _smelt_tmp_45 = _smelt_tmp_44.size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_45)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_45))); };
     _smelt_tmp_47 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("!")]; smelt_list_items }));
     _smelt_tmp_48 = SmeltBlob::from_string_parts((_smelt_tmp_47).clone().into(), (JsString::new()).clone(), None::<String>, None);
     _smelt_tmp_49 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltBlob> = vec![blob.clone(), _smelt_tmp_48.clone()]; smelt_list_items }));
     nested = SmeltBlob::from_blob_parts((_smelt_tmp_49).clone().into(), (JsString::new()).clone(), None::<String>, None);
     _smelt_tmp_51 = nested.clone().size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_51)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_51))); };
     _smelt_tmp_53 = JsString::from(nested.clone().blob_type());
-    let _ = { println!("{}", _smelt_tmp_53); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     let _smelt_tmp_55: SmeltFuture<JsString> = { let smelt_blob = blob.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_56 = _smelt_tmp_55.await?;
-    let _ = { println!("{}", _smelt_tmp_56); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_56)); };
     let _smelt_tmp_58: SmeltFuture<JsString> = { let smelt_blob = head.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_59 = _smelt_tmp_58.await?;
-    let _ = { println!("{}", _smelt_tmp_59); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_59)); };
     let _smelt_tmp_61: SmeltFuture<JsString> = { let smelt_blob = nested.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_62 = _smelt_tmp_61.await?;
-    let _ = { println!("{}", _smelt_tmp_62); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_62)); };
     let _smelt_tmp_64: SmeltFuture<SmeltArrayBuffer> = { let smelt_blob = blob.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_blob.to_bytes())) })) };
     _smelt_tmp_65 = _smelt_tmp_64.await?;
     _smelt_tmp_66 = _smelt_tmp_65.byte_length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_66)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_66))); };
     let _smelt_tmp_68: SmeltFuture<SmeltTypedArray> = { let smelt_blob = file.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_blob.to_bytes())) })) };
     _smelt_tmp_69 = _smelt_tmp_68.await?;
     _smelt_tmp_70 = _smelt_tmp_69.length();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_70)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_70))); };
     _smelt_tmp_72 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     empty = SmeltBlob::from_string_parts((_smelt_tmp_72).clone().into(), (JsString::new()).clone(), None::<String>, None);
     _smelt_tmp_74 = empty.clone().size();
     _smelt_tmp_75 = JsString::from(empty.clone().blob_type());
     let _smelt_tmp_76: SmeltFuture<JsString> = { let smelt_blob = empty.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_77 = _smelt_tmp_76.await?;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_74), _smelt_tmp_75, _smelt_tmp_77); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_74), _smelt_tmp_75, _smelt_tmp_77)); };
     _smelt_tmp_79 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("héllo 😀")]; smelt_list_items }));
     unicode = SmeltBlob::from_string_parts((_smelt_tmp_79).clone().into(), (JsString::new()).clone(), None::<String>, None);
     _smelt_tmp_81 = unicode.clone().size();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_81)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_81))); };
     let _smelt_tmp_83: SmeltFuture<JsString> = { let smelt_blob = unicode.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_84 = _smelt_tmp_83.await?;
-    let _ = { println!("{}", _smelt_tmp_84); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_84)); };
     let _smelt_tmp_86: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_87 = _smelt_tmp_86.await?;
     return Ok(());

@@ -292,7 +292,7 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower direct Python separator string join for lists of strings.
+    /// Lower `separator.join(items)` for any iterable of strings.
     fn string_join_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -308,20 +308,20 @@ impl ModuleBuilder<'_> {
         let [items_expr] = call.arguments.args.as_ref() else {
             return Err(SmeltError::unsupported(
                 span,
-                "str.join() requires exactly one list[str] argument",
+                "str.join() requires exactly one iterable argument",
             ));
         };
         let separator = self.expression(&attr.value, body)?;
         // `join` drains its argument before concatenating (`drained_iterable`).
         let drained = self.drained_iterable(items_expr, body)?;
-        let items = self.generator_as_list(drained, body).unwrap_or(drained);
+        let items = self.operand_as_list(drained, span, body)?;
         let string_ty = self.intern_type(Type::PyStr);
         if self.ctx.krate.types.get(Self::expr_ty(body, separator)) != Some(&Type::PyStr)
             || self.ctx.krate.types.get(Self::expr_ty(body, items)) != Some(&Type::List(string_ty))
         {
             return Err(SmeltError::unsupported(
                 span,
-                "str.join() requires str receiver and list[str] argument",
+                "str.join() requires a str receiver and an iterable of str",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {

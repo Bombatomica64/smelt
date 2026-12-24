@@ -450,12 +450,16 @@ impl ModuleBuilder<'_> {
                 "reversed() currently supports exactly one list argument and no keywords",
             ));
         }
-        let list = self.expression(&call.arguments.args[0], body)?;
+        let mut list = self.expression(&call.arguments.args[0], body)?;
+        // A `str` reverses its characters.
+        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+            list = self.iterable_as_list(list, body);
+        }
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "reversed() argument must be a list",
+                "reversed() argument must be a list or a string",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {

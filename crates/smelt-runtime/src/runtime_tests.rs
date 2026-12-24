@@ -2245,6 +2245,9 @@ mod py_int_family {
         let odd = int("9007199254740993");
         assert!(!odd.eq_f64(9_007_199_254_740_992.0));
         assert_eq!(odd.cmp_f64(9_007_199_254_740_992.0), Some(::std::cmp::Ordering::Greater));
+        assert_eq!(odd.exact_f64(), None);
+        assert_eq!(int("9007199254740992").exact_f64(), Some(9_007_199_254_740_992.0));
+        assert_eq!(big.exact_f64(), None);
         assert!(SmeltPyInt::from(1_i64).eq_f64(1.0));
         assert_eq!(SmeltPyInt::from(1_i64).cmp_f64(1.5), Some(::std::cmp::Ordering::Less));
         assert_eq!(SmeltPyInt::from(-1_i64).cmp_f64(-1.5), Some(::std::cmp::Ordering::Greater));
@@ -2632,6 +2635,76 @@ mod list_link_family {
         typed.borrow_mut().reverse();
         assert_eq!(typed.to_vec(), vec![4.0, 3.0, 2.0, 10.0]);
         assert_eq!(numbers(&erased), vec![4.0, 3.0, 2.0, 10.0]);
+    }
+
+    /// A `number[]` seen at a second typed element, and that view seen erased:
+    /// the chain `{ a: number }[]`, `Record<string, number>[]`, `unknown[]`.
+    fn chained(values: Vec<f64>) -> (SmeltList<f64>, SmeltList<JsString>, SmeltList<SmeltUnknown>) {
+        let first = SmeltList::new(values);
+        let middle = first.clone().into_linked_list(
+            |value: f64| JsString::from(smelt_number_to_string(value)),
+            |text: JsString| text.to_string().parse().unwrap_or(f64::NAN),
+        );
+        let last = middle.clone().into_linked_unknown_list("string", |text| SmeltUnknown::String(text.into()));
+        (first, middle, last)
+    }
+
+    /// The JavaScript strings of an erased list.
+    fn texts(list: &SmeltList<SmeltUnknown>) -> Vec<String> {
+        list.to_vec().into_iter().map(|value| match value { SmeltUnknown::String(text) => text.to_string(), _ => "?".to_owned() }).collect()
+    }
+
+    /// Two typed views: whole-buffer and element writes through either one are
+    /// read through the other, and each way back is the list it came from.
+    #[test]
+    fn two_typed_views_are_one_array() {
+        let (first, middle, last) = chained(vec![1.0, 2.0]);
+        drop(last);
+        assert_eq!(middle.id(), first.id(), "the view is the same array");
+        middle.push_item("3".into());
+        middle.borrow_mut().reverse();
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        first.borrow_mut().truncate(1);
+        first.set_index(0, 8.0, || 0.0);
+        assert_eq!(middle.to_vec(), vec![JsString::from("8")]);
+        let back = middle.into_linked_list(|_| f64::NAN, |_| JsString::from("?"));
+        assert!(::std::rc::Rc::ptr_eq(&back.values, &first.values), "the way back is the first list");
+    }
+
+    /// Three views in a chain: a write through either end crosses the middle,
+    /// one element or the whole buffer, and the last write wins.
+    #[test]
+    fn a_write_crosses_the_view_between() {
+        let (first, middle, last) = chained(vec![1.0, 2.0]);
+        last.push_item(SmeltUnknown::String("3".into()));
+        assert_eq!(first.to_vec(), vec![1.0, 2.0, 3.0]);
+        last.borrow_mut().reverse();
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        first.borrow_mut().remove(0);
+        assert_eq!(texts(&last), vec!["2", "1"]);
+        first.borrow_mut().push(5.0);
+        last.set_index(0, SmeltUnknown::String("7".into()), || SmeltUnknown::Undefined);
+        assert_eq!(first.to_vec(), vec![7.0, 1.0, 5.0]);
+        assert_eq!(middle.to_vec(), ["7", "1", "5"].map(JsString::from));
+    }
+
+    /// The view between two others keeps them one array after its own last
+    /// handle is gone, and is let go with them.
+    #[test]
+    fn the_view_between_outlives_its_handles() {
+        let (first, middle, last) = chained(vec![1.0]);
+        let between = ::std::rc::Rc::downgrade(&middle.values);
+        drop(middle);
+        last.borrow_mut().push(SmeltUnknown::String("2".into()));
+        assert_eq!(first.to_vec(), vec![1.0, 2.0]);
+        first.push_item(3.0);
+        assert_eq!(texts(&last), vec!["1", "2", "3"]);
+        last.borrow_mut().reverse();
+        drop(last);
+        assert_eq!(first.to_vec(), vec![3.0, 2.0, 1.0]);
+        let _ = first.len();
+        assert!(between.upgrade().is_none(), "the view between outlived one of its sides");
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0, "an end is still held");
     }
 
     /// A second conversion of the same array hands out the same erased

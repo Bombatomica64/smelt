@@ -274,7 +274,7 @@ impl ModuleBuilder<'_> {
             }
             Expr::Attribute(_) | Expr::Subscript(_) => {
                 let read = self.expression(element, body)?;
-                let target = Self::subscript_store_target(read, body);
+                let target = self.subscript_store_target(read, body)?;
                 let value = self.stored_in(item, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())

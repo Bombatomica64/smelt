@@ -435,7 +435,8 @@ impl ModuleBuilder<'_> {
 
     /// The items of the lowered iterable `source` as a list.
     fn operand_as_list(&mut self, source: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let listed = self.iterable_as_list(source, body);
+        let drained = self.generator_as_list(source, body).unwrap_or(source);
+        let listed = self.iterable_as_list(drained, body);
         let ty = Self::expr_ty(body, listed);
         match self.ctx.krate.types.get(ty).cloned() {
             Some(Type::List(_)) => Ok(listed),
@@ -444,7 +445,7 @@ impl ModuleBuilder<'_> {
                 let list_ty = self.intern_type(Type::List(item));
                 Ok(body.push_expr(HirExpr { kind: ExprKind::TupleToList { tuple: listed }, ty: list_ty, span }))
             }
-            _ => Err(SmeltError::unsupported(span, "a tuple or frozen set is built from a list, tuple, set, str, dict or container")),
+            _ => Err(SmeltError::unsupported(span, "expected a list, tuple, set, str, dict or another iterable")),
         }
     }
 

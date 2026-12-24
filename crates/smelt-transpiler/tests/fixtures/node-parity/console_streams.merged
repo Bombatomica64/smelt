@@ -1,0 +1,14 @@
+log 1
+info 2.5 true
+debug [ 1, 2, 3 ]
+warn { a: 1 }
+error Point { x: 1, y: 2 }
+
+
+Map(1) { 'k' => 1 } null undefined
+no newline|partial line
+true
+hello smelt
+written
+è 😀
+0 1 2 the end has no newline

@@ -353,14 +353,16 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(aug.range);
         let place = self.expression(&aug.target, body)?;
-        let target = self.place_read(place, body)?;
+        let written = self.named_update_read(place, body, block);
+        let read = self.place_read(written, body)?;
+        let current = self.subscript_update_read(read, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
-        if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
+        if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
-        if self.list_in_place_update(aug.op, target, rhs, span, body, block)? {
+        if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
         // A frozen set cannot change: `s |= t` binds `s` to the new `s | t`.
@@ -377,10 +379,10 @@ impl ModuleBuilder<'_> {
                 format!("augmented assignment operator '{op:?}' is not supported"),
             )
         })?;
-        let target_ty = Self::expr_ty(body, target);
-        let compound = match self.dynamic_arithmetic(op, true, target, rhs, span, body) {
+        let target_ty = Self::expr_ty(body, current);
+        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
             Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
-            None => self.python_arithmetic(op, target, rhs, span, body)?,
+            None => self.python_arithmetic(op, current, rhs, span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);
         if matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt))
@@ -406,9 +408,16 @@ impl ModuleBuilder<'_> {
             );
             return Ok(());
         }
-        let stored = Self::subscript_store_target(place, body);
-        let value = self.stored_in(compound, stored, body);
-        body.push_stmt_to_block(block, HirStmt::Assign { target: stored, value });
+        // A key the store converts is converted after the new value is computed.
+        let updated = if written == place {
+            compound
+        } else {
+            let name = self.bind_temporary(compound, span, body, block);
+            body.push_expr(HirExpr { kind: ExprKind::Local(name), ty: compound_ty, span })
+        };
+        let target = self.subscript_store_target(written, body)?;
+        let value = self.stored_in(updated, target, body);
+        body.push_stmt_to_block(block, HirStmt::Assign { target, value });
         Ok(())
     }
 

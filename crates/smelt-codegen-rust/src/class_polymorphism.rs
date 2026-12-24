@@ -87,6 +87,7 @@ pub(crate) const REFERENCE_COMPANIONS: &[&str] = &[
     "Inner",
     "SmeltCell",
     "SmeltFields",
+    "SmeltStaticSide",
     "SmeltStatics",
     "SmeltView",
     "SmeltViewOf",
