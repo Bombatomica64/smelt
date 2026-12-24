@@ -12,6 +12,7 @@ mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
 mod instance_tests;
+mod int_in_a_float;
 mod literal_types;
 mod loops;
 mod method_arguments;

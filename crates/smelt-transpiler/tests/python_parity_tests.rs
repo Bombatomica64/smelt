@@ -9,6 +9,7 @@ mod common;
 mod python_parity;
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 use common::{
@@ -39,13 +40,43 @@ fn verified_program(name: &str) -> TestResult<String> {
     verified_program_built(name, cargo_run_manifest)
 }
 
+/// Build fixture `name`, which prints something else than `CPython` where the
+/// project decided so (`docs/python-differences.md`): the generated program is
+/// checked against `<name>.stdout`, and `python3` against
+/// `<name>.cpython.stdout`. Returns the generated sources.
+fn verified_difference(name: &str) -> TestResult<String> {
+    let cpython = python_golden(&format!("{name}.cpython"))?;
+    ensure(
+        cpython != python_golden(name)?,
+        format!("{name}: prints what `CPython` prints, so it is no recorded difference"),
+    )?;
+    ensure_python_prints(name, &cpython)?;
+    verified_build(name, cargo_run_manifest)
+}
+
+/// The directory of the fixtures.
+fn python_fixtures() -> TestResult<PathBuf> {
+    Ok(workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/python-parity"))
+}
+
+/// The recorded output `<name>.stdout`.
+fn python_golden(name: &str) -> TestResult<String> {
+    Ok(fs::read_to_string(
+        python_fixtures()?.join(format!("{name}.stdout")),
+    )?)
+}
+
 /// Build fixture `name`, run it through `run` (a debug or release build of the
 /// generated crate), check its stdout against the golden and `CPython`, and
 /// return the generated sources.
 fn verified_program_built(name: &str, run: BuildAndRun) -> TestResult<String> {
-    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/python-parity");
-    let script = fixtures.join(format!("{name}.py"));
-    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    ensure_python_prints(name, &python_golden(name)?)?;
+    verified_build(name, run)
+}
+
+/// Check that `python3` prints `expected` for fixture `name`.
+fn ensure_python_prints(name: &str, expected: &str) -> TestResult {
+    let script = python_fixtures()?.join(format!("{name}.py"));
     if python_runs_corpus() {
         let output = output_within(
             Command::new("python3").arg("-I").arg(&script),
@@ -62,6 +93,14 @@ fn verified_program_built(name: &str, run: BuildAndRun) -> TestResult<String> {
     } else {
         missing_prerequisite::<Box<dyn std::error::Error>>(name, PYTHON_ORACLE)?;
     }
+    Ok(())
+}
+
+/// Build fixture `name`, run it through `run`, check that it prints
+/// `<name>.stdout`, and return the generated sources.
+fn verified_build(name: &str, run: BuildAndRun) -> TestResult<String> {
+    let script = python_fixtures()?.join(format!("{name}.py"));
+    let expected = python_golden(name)?;
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
