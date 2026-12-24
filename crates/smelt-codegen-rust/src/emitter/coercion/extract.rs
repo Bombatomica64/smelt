@@ -419,6 +419,48 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The cast of a union, or of one that may be absent, to an optional
+    /// `target` over one of its arms: the arm, present, and an absent value as
+    /// it is. `None` when the union has no such arm, or `target` tells other
+    /// absences apart than the source does.
+    pub(super) fn optional_union_cast_expr(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let (union, source_undefined, source_null) = peel(source);
+        let (arm, undefined, null) = peel(target);
+        if arm == target || self.concrete_union_members(union).is_none() {
+            return Ok(None);
+        }
+        let absent = source_undefined || source_null;
+        if absent && (source_undefined && source_null) != (undefined && null) {
+            return Ok(None);
+        }
+        let held = if absent {
+            RustExpr::path("smelt_value")
+        } else {
+            value.clone()
+        };
+        let Some(arm_value) = self.project_union_value(&held, union, arm)? else {
+            return Ok(None);
+        };
+        let projected = arm_value.delimited();
+        let both = undefined && null;
+        Ok(Some(match (absent, both) {
+            (false, false) => RustExpr::atom(format!("Some({projected})")),
+            (false, true) => RustExpr::atom(format!("Some(Some({projected}))")),
+            (true, false) => value
+                .cloned_value()
+                .postfix(format!(".map(|smelt_value| {projected})")),
+            (true, true) => value.cloned_value().postfix(format!(
+                ".map(|smelt_value| smelt_value.map(|smelt_value| {projected}))"
+            )),
+        }))
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -434,8 +476,11 @@ impl FunctionEmitter<'_> {
         if let Some(projected) = self.project_union_value(&value_text, source, target)? {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
-        // An optional union is an `Option` of its enum, and converts as it does
-        // in any other slot of the target's type.
+        if let Some(projected) = self.optional_union_cast_expr(&value_text, source, target)? {
+            return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
+        }
+        // To anything else an optional union converts as it does in any other
+        // slot of the target's type.
         if let Some(Type::Optional(..)) = self.mir.types.get(source)
             && let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source)
             && self.concrete_union_members(present).is_some()

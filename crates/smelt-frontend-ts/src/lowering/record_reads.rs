@@ -20,8 +20,8 @@
 
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
-    AssignmentTarget, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
-    Program, StaticMemberExpression,
+    AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression,
+    Expression, ForOfStatement, Program, StaticMemberExpression, UnaryExpression, UnaryOperator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -558,11 +558,22 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if self.record_read_may_miss(body, value) {
+        if self.record_read_may_miss(body, value) || self.is_nullish_record(body, value) {
             self.checked_present(value, object_use, body)
         } else {
             value
         }
+    }
+
+    /// Whether `value` is a record its type tells `null` from `undefined` for.
+    /// The source uses one as an object only where no `null` is in sight: a
+    /// parameter an unchecked one reaches, or what a generic function or a
+    /// callback made of it.
+    fn is_nullish_record(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -596,6 +607,9 @@ impl ModuleBuilder<'_> {
         })
     }
 }
+
+/// The `TypeError` of JavaScript's `ToObject` for an absent value.
+const TO_OBJECT_ERROR: &str = "Cannot convert undefined or null to object";
 
 /// AST visitor collecting the expressions used where JavaScript needs an object.
 struct ObjectPositions<'source> {
@@ -648,20 +662,39 @@ fn spelled_key(key: &Expression<'_>) -> Option<String> {
     }
 }
 
-/// The namespace name of a `callee` spelled like one of the `Object` functions
-/// that convert their first argument to an object, which throws for `undefined`.
-fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
+/// The position of the first argument of `callee`, when `callee` is spelled like
+/// one of the `Object` functions that convert it to an object, which throws for
+/// `undefined`. Its host is the namespace the function must be read from, `None`
+/// for a method of `Object.prototype` run through `call`, whatever it is read
+/// from.
+fn converted_argument(callee: &Expression<'_>) -> Option<ObjectPosition> {
     let Expression::StaticMemberExpression(member) = callee else {
         return None;
     };
-    let Expression::Identifier(namespace) = &member.object else {
-        return None;
+    let host = match &member.object {
+        Expression::Identifier(namespace) => matches!(
+            member.property.name.as_str(),
+            "assign"
+                | "entries"
+                | "getOwnPropertyNames"
+                | "getPrototypeOf"
+                | "hasOwn"
+                | "keys"
+                | "values"
+        )
+        .then(|| Some(namespace.name.to_string()))?,
+        Expression::StaticMemberExpression(method) => (member.property.name == "call"
+            && matches!(
+                method.property.name.as_str(),
+                "hasOwnProperty" | "propertyIsEnumerable"
+            ))
+        .then_some(None)?,
+        _ => return None,
     };
-    matches!(
-        member.property.name.as_str(),
-        "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
-    )
-    .then(|| namespace.name.as_str())
+    Some(ObjectPosition {
+        object_use: ObjectUse::Other(TO_OBJECT_ERROR.to_owned()),
+        host,
+    })
 }
 
 impl<'a> Visit<'a> for ObjectPositions<'_> {
@@ -683,6 +716,30 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
             ),
             _ => {}
         }
+    }
+
+    /// The object of `delete object.name`, which converts it to one instead of
+    /// reading the member.
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+        walk::walk_unary_expression(self, unary);
+        let object = match &unary.argument {
+            _ if unary.operator != UnaryOperator::Delete => return,
+            Expression::StaticMemberExpression(member) if !member.optional => &member.object,
+            Expression::ComputedMemberExpression(member) if !member.optional => &member.object,
+            _ => return,
+        };
+        self.record(object, ObjectUse::Other(TO_OBJECT_ERROR.to_owned()));
+    }
+
+    /// The object of `key in object`.
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        if binary.operator == BinaryOperator::In {
+            self.record(
+                &binary.right,
+                ObjectUse::Contains(spelled_key(&binary.left)),
+            );
+        }
+        walk::walk_binary_expression(self, binary);
     }
 
     /// The object of `object.name`.
@@ -715,15 +772,9 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
                 ObjectUse::Other(not_a_function_message(&call.callee, self.source)),
             );
         }
-        if let Some(host) = argument_member_reader(&call.callee)
+        if let Some(position) = converted_argument(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
-            let position = ObjectPosition {
-                object_use: ObjectUse::Other(
-                    "Cannot convert undefined or null to object".to_owned(),
-                ),
-                host: Some(host.to_owned()),
-            };
             self.positions.push((source.span(), position));
         }
         for argument in &call.arguments {

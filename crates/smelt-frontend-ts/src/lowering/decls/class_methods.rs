@@ -198,6 +198,7 @@ impl ModuleBuilder<'_> {
                 })
                 .or_else(|| self.contextual_parameter_type(param))
                 .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation));
+            let ty = self.presence_widened_param_type(param, ty);
             // The parameter as a caller passes it, which is the method item's
             // ABI: `x?: T`, and a default other than the type's zero value,
             // take `T | undefined` (see `class_function_impl`). The signature
@@ -942,9 +943,10 @@ impl ModuleBuilder<'_> {
                             // widened ABI slot only exists to carry "argument omitted". The
                             // initializing local is resolved after the default prelude runs,
                             // so a defaulted parameter property stores the applied value.
+                            let field_ty = this.parameter_property_type(param)?;
                             let field = Field {
                                 name: param_name,
-                                ty: declared_ty,
+                                ty: field_ty,
                                 visibility: visibility(param.accessibility),
                                 optional: false,
                                 span,
@@ -953,7 +955,7 @@ impl ModuleBuilder<'_> {
                             parameter_property_initializers.push((
                                 param_name,
                                 binding_source_name(&param.pattern).map(str::to_owned),
-                                declared_ty,
+                                field_ty,
                                 span,
                             ));
                         }
@@ -1073,7 +1075,7 @@ impl ModuleBuilder<'_> {
                         })
                         .collect::<Vec<_>>();
                     if is_constructor && !defer_own_initializers {
-                        Self::emit_parameter_property_initializers(
+                        this.emit_parameter_property_initializers(
                             this_local,
                             class_ty,
                             &resolved_parameter_properties,
@@ -1113,7 +1115,7 @@ impl ModuleBuilder<'_> {
                                 ) {
                                     errors.push(error);
                                 }
-                                Self::emit_parameter_property_initializers(
+                                this.emit_parameter_property_initializers(
                                     this_local,
                                     class_ty,
                                     &resolved_parameter_properties,

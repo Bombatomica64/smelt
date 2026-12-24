@@ -144,12 +144,14 @@ impl ModuleBuilder<'_> {
                 &as_expr.expression,
                 &as_expr.type_annotation,
                 as_expr.span,
+                None,
                 body,
             ),
             Argument::TSTypeAssertion(assertion) => self.type_assertion_expression(
                 &assertion.expression,
                 &assertion.type_annotation,
                 assertion.span,
+                None,
                 body,
             ),
             Argument::TSSatisfiesExpression(satisfies) => {
@@ -271,12 +273,14 @@ impl ModuleBuilder<'_> {
                 &as_expr.expression,
                 &as_expr.type_annotation,
                 as_expr.span,
+                type_hint,
                 body,
             ),
             Argument::TSTypeAssertion(assertion) => self.type_assertion_expression(
                 &assertion.expression,
                 &assertion.type_annotation,
                 assertion.span,
+                type_hint,
                 body,
             ),
             Argument::TSSatisfiesExpression(satisfies) => {
