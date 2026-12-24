@@ -2281,19 +2281,20 @@ mod py_int_family {
             for (start, stop) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |stop| (start.clone(), stop))) {
                 for step in &steps {
                     let mut listed = SmeltPyInt::range_values(&start, &stop, step);
-                    let walk = |range: &SmeltPyRange| (0..range.len()).map(|at| range.item(at)).collect::<Vec<_>>();
-                    let range = SmeltPyRange::new(&start, &stop, step);
-                    assert_eq!(walk(&range), listed, "range({start}, {stop}, {step})");
+                    let walk = |range: &SmeltPyRange| std::iter::from_fn(|| range.has_next().then(|| range.next())).collect::<Vec<_>>();
+                    let backwards = SmeltPyRange::new(&start, &stop, step).reversed();
+                    assert_eq!(walk(&SmeltPyRange::new(&start, &stop, step)), listed, "range({start}, {stop}, {step})");
                     listed.reverse();
-                    assert_eq!(walk(&range.reversed()), listed, "reversed(range({start}, {stop}, {step}))");
+                    assert_eq!(walk(&backwards), listed, "reversed(range({start}, {stop}, {step}))");
                 }
             }
         }
         let full = SmeltPyRange::new(&int("-9223372036854775808"), &int("9223372036854775807"), &int("1"));
-        assert_eq!(full.item(full.len() - 1), int("9223372036854775806"));
-        assert_eq!(full.reversed().item(1), int("9223372036854775805"));
+        let backwards = full.reversed();
+        assert_eq!([backwards.next(), backwards.next()], ["9223372036854775806", "9223372036854775805"].map(int));
+        assert_eq!([full.next(), full.next()], ["-9223372036854775808", "-9223372036854775807"].map(int));
         let endless = SmeltPyRange::new(&int("0"), &int("1208925819614629174706176"), &int("1"));
-        assert_eq!((endless.len(), endless.reversed().item(0)), (usize::MAX, int("1208925819614629174706175")));
+        assert_eq!((endless.reversed().next(), endless.next()), (int("1208925819614629174706175"), int("0")));
         assert!(SmeltPyRange::checked(&int("0"), &int("3"), &int("0")).is_err());
     }
 }

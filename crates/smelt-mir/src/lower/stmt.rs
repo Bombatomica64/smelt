@@ -39,9 +39,9 @@ enum LoopSource {
         /// wider type in its local.
         ty: TypeId,
     },
-    /// The numbers of a Python `range`, by position.
+    /// The numbers of a Python `range`, one after the other.
     Range {
-        /// The local holding the range.
+        /// The local holding the numbers still to come.
         local: LocalId,
         /// The type of a number.
         item_ty: TypeId,
@@ -80,24 +80,30 @@ enum LoopSource {
 }
 
 impl LoopSource {
-    /// The length of each sequence the loop reads, which all must have an
-    /// item left.
-    fn lengths(&self) -> Vec<Rvalue> {
+    /// The lists the loop reads by position, which all must have an item left.
+    fn lists(&self) -> Vec<LocalId> {
         match self {
-            Self::List { local: list, .. } => vec![Rvalue::Len {
-                operand: Operand::Copy(Place::Local(*list)),
-            }],
-            Self::Range { local, .. } => vec![Rvalue::PyCollectionOp {
-                method: smelt_hir::PyCollectionMethod::RangeLen,
-                receiver: Operand::Copy(Place::Local(*local)),
-                args: Vec::new(),
-            }],
-            Self::Counter(_) => Vec::new(),
-            Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.lengths(),
+            Self::List { local: list, .. } => vec![*list],
+            Self::Range { .. } | Self::Counter(_) => Vec::new(),
+            Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.lists(),
             Self::Zipped { left, right, .. } => {
-                let mut lengths = left.lengths();
-                lengths.extend(right.lengths());
-                lengths
+                let mut lists = left.lists();
+                lists.extend(right.lists());
+                lists
+            }
+        }
+    }
+
+    /// The ranges the loop walks, which all must have a number left.
+    fn ranges(&self) -> Vec<LocalId> {
+        match self {
+            Self::Range { local, .. } => vec![*local],
+            Self::List { .. } | Self::Counter(_) => Vec::new(),
+            Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.ranges(),
+            Self::Zipped { left, right, .. } => {
+                let mut ranges = left.ranges();
+                ranges.extend(right.ranges());
+                ranges
             }
         }
     }
@@ -954,55 +960,71 @@ impl LoweringCtx<'_> {
                     Constant::Float(1.0),
                 )
             };
-        let bool_ty = self.loop_bool_ty;
-        let idx = self.push_temp(counter_ty, iter_span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: idx,
-            value: Rvalue::Use(Operand::Const(zero)),
-        });
+        // A range keeps its own place, so only a list needs the position.
+        let lists = source.lists();
+        let position = if lists.is_empty() {
+            None
+        } else {
+            let zero = Rvalue::Use(Operand::Const(zero));
+            let counter = self.push_temp(counter_ty, iter_span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: counter,
+                value: zero,
+            });
+            Some(LoopCounter { counter, step })
+        };
 
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
         self.block_mut()?.method_walk = walk == smelt_hir::ListWalk::Method;
-        let mut within = None;
-        for length in source.lengths() {
-            let len = self.push_temp(counter_ty, self.block()?.span);
+        let bool_ty = self.loop_bool_ty;
+        let header_span = self.block()?.span;
+        let mut left = Vec::new();
+        let idx = position.as_ref().map(|at| at.counter);
+        for list in lists {
+            let len = self.push_temp(counter_ty, header_span);
             self.block_mut()?.statements.push(Statement::Assign {
                 dest: len,
-                value: length,
-            });
-            let below = self.push_temp(bool_ty, self.block()?.span);
-            self.block_mut()?.statements.push(Statement::Assign {
-                dest: below,
-                value: Rvalue::Binary {
-                    op: smelt_hir::BinOp::Lt,
-                    lhs: Operand::Copy(Place::Local(idx)),
-                    rhs: Operand::Copy(Place::Local(len)),
+                value: Rvalue::Len {
+                    operand: Operand::Copy(Place::Local(list)),
                 },
             });
+            let below = Rvalue::Binary {
+                op: smelt_hir::BinOp::Lt,
+                lhs: Operand::Copy(Place::Local(self.list_position(idx)?)),
+                rhs: Operand::Copy(Place::Local(len)),
+            };
+            left.push(self.assign_temp(bool_ty, header_span, below)?);
+        }
+        for range in source.ranges() {
+            let more = Rvalue::PyCollectionOp {
+                method: smelt_hir::PyCollectionMethod::RangeHasNext,
+                receiver: Operand::Copy(Place::Local(range)),
+                args: Vec::new(),
+            };
+            left.push(self.assign_temp(bool_ty, header_span, more)?);
+        }
+        let mut within = None;
+        for one in left {
             within = Some(match within {
-                None => below,
+                None => one,
                 Some(others) => {
-                    let all = self.push_temp(bool_ty, self.block()?.span);
-                    self.block_mut()?.statements.push(Statement::Assign {
-                        dest: all,
-                        value: Rvalue::Binary {
-                            op: smelt_hir::BinOp::And,
-                            lhs: Operand::Copy(Place::Local(others)),
-                            rhs: Operand::Copy(Place::Local(below)),
-                        },
-                    });
-                    all
+                    let both = Rvalue::Binary {
+                        op: smelt_hir::BinOp::And,
+                        lhs: others,
+                        rhs: one,
+                    };
+                    self.assign_temp(bool_ty, header_span, both)?
                 }
             });
         }
-        let cond = within.ok_or_else(|| self.error("internal: a loop walks no list", None))?;
+        let cond = within.ok_or_else(|| self.error("internal: a loop walks no sequence", None))?;
         let body_mir = self.function.push_block(self.hir_block(body_hir)?.span);
         let update_block = self.function.push_block(self.block()?.span);
         let after = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Switch {
-            cond: Operand::Copy(Place::Local(cond)),
+            cond,
             then_block: body_mir,
             else_block: after,
         })?;
@@ -1016,8 +1038,9 @@ impl LoweringCtx<'_> {
         ) = (&source, item)
         else {
             self.bind_loop_source(pat, &source, idx, iter_span)?;
-            return self.finish_for(body_hir, &source, idx, step, header, update_block, after);
+            return self.finish_for(body_hir, &source, position, header, update_block, after);
         };
+        let idx = self.list_position(idx)?;
         // A non-empty tuple whose elements share one type is read by index
         // like an array of those elements (codegen's homogeneous-tuple read,
         // `emitter::place::homogeneous_tuple_item`); a heterogeneous or empty
@@ -1044,21 +1067,16 @@ impl LoweringCtx<'_> {
         if let Some(item_ty) = item_pattern {
             self.bind_tuple_pattern(pat, item_local, item_ty)?;
         }
-        self.finish_for(body_hir, &source, idx, step, header, update_block, after)
+        self.finish_for(body_hir, &source, position, header, update_block, after)
     }
 
     /// The rest of a `for` loop once its item is bound: the body, then the
     /// latch that advances the counters.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the loop's blocks, its counter and what it walks"
-    )]
     fn finish_for(
         &mut self,
         body_hir: smelt_hir::BlockId,
         source: &LoopSource,
-        idx: LocalId,
-        step: Constant,
+        position: Option<LoopCounter>,
         header: BlockId,
         update_block: BlockId,
         after: BlockId,
@@ -1073,16 +1091,8 @@ impl LoweringCtx<'_> {
             update_block,
         )?;
         self.switch_to(update_block);
-        let one = Operand::Const(step);
-        self.block_mut()?.statements.push(Statement::AssignPlace {
-            place: Place::Local(idx),
-            value: Rvalue::Binary {
-                op: smelt_hir::BinOp::Add,
-                lhs: Operand::Copy(Place::Local(idx)),
-                rhs: one,
-            },
-        });
-        for (counter, counter_step) in source.counters() {
+        let position = position.map(|at| (at.counter, at.step));
+        for (counter, counter_step) in position.into_iter().chain(source.counters()) {
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: Place::Local(counter),
                 value: Rvalue::Binary {
@@ -1095,6 +1105,11 @@ impl LoweringCtx<'_> {
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(after);
         Ok(())
+    }
+
+    /// The position a loop that reads a list keeps.
+    fn list_position(&self, position: Option<LocalId>) -> Result<LocalId, LowerError> {
+        position.ok_or_else(|| self.error("internal: a loop over a list keeps its position", None))
     }
 
     /// Whether the items of `iter` are made from lists as the loop goes on:
@@ -1250,7 +1265,7 @@ impl LoweringCtx<'_> {
         &mut self,
         pat: smelt_hir::PatternId,
         source: &LoopSource,
-        idx: LocalId,
+        idx: Option<LocalId>,
         span: Span,
     ) -> Result<(), LowerError> {
         if let smelt_hir::Pattern::Tuple(parts) = self.hir_pattern(pat)?.clone()
@@ -1313,7 +1328,7 @@ impl LoweringCtx<'_> {
     fn loop_source_item(
         &mut self,
         source: &LoopSource,
-        idx: LocalId,
+        idx: Option<LocalId>,
         span: Span,
     ) -> Result<Rvalue, LowerError> {
         let pair = match source {
@@ -1323,16 +1338,16 @@ impl LoweringCtx<'_> {
             LoopSource::List { local: list, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Index {
                     base: *list,
-                    index: Box::new(Operand::Copy(Place::Local(idx))),
+                    index: Box::new(Operand::Copy(Place::Local(self.list_position(idx)?))),
                     negative: NegativeIndex::OutOfRange,
                     bounds: crate::IndexBounds::Total,
                 })));
             }
             LoopSource::Range { local, .. } => {
                 return Ok(Rvalue::PyCollectionOp {
-                    method: smelt_hir::PyCollectionMethod::RangeItem,
+                    method: smelt_hir::PyCollectionMethod::RangeNext,
                     receiver: Operand::Copy(Place::Local(*local)),
-                    args: vec![Operand::Copy(Place::Local(idx))],
+                    args: Vec::new(),
                 });
             }
             LoopSource::Enumerated { counter, inner, .. } => {

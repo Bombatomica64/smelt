@@ -194,14 +194,11 @@ impl FunctionEmitter<'_> {
             PyCollectionMethod::DequePop
             | PyCollectionMethod::PopLeft
             | PyCollectionMethod::GetIndex
-            | PyCollectionMethod::RangeItem => first,
+            | PyCollectionMethod::RangeNext => first,
             PyCollectionMethod::Len => self.type_id(Type::Int)?,
-            PyCollectionMethod::RangeLen => {
-                self.type_id(Type::FixedInt(smelt_hir::IntWidth::Usize))?
-            }
-            PyCollectionMethod::Contains | PyCollectionMethod::Equals => {
-                self.type_id(Type::Bool)?
-            }
+            PyCollectionMethod::Contains
+            | PyCollectionMethod::Equals
+            | PyCollectionMethod::RangeHasNext => self.type_id(Type::Bool)?,
             PyCollectionMethod::Count | PyCollectionMethod::Index | PyCollectionMethod::Total => {
                 py_int
             }

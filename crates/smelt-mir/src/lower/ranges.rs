@@ -1,14 +1,12 @@
 //! `for i in range(...)` counts instead of building the range's list.
 //!
-//! Python's `range` is an immutable sequence that knows its bounds, and the
-//! runtime's `SmeltPyRange` is that value. The frontend types `range(...)` as
-//! the `list[int]` its other uses read, so a loop recognises the expression it
-//! walks and builds the range in its place:
+//! The frontend types `range(...)` as the `list[int]` its other uses read, so a
+//! loop recognises the expression it walks and builds the runtime's
+//! `SmeltPyRange`, the numbers still to come, in the list's place:
 //!
 //! ```text
 //! numbers = range start, stop, step                 # a zero step raises here
-//! at = 0
-//! while at < len numbers { i = item numbers, at; <body>; at = at + 1 }
+//! while has_next numbers { i = next numbers; <body> }
 //! ```
 //!
 //! `reversed(range(...))` is the same range read from its other end. The range

@@ -1,42 +1,41 @@
-// Python's `range`: the immutable sequence a `for` loop over one walks.
+// The numbers of a Python `range` a `for` loop walks.
 //
-// `range(start, stop, step)` holds its first number, the step and how many
-// numbers there are; a number is computed from its position. In practice every
-// range fits machine words, so an item is one multiplication and one addition.
-// A range with a bound past `i64` keeps its own `BigInt`s behind a pointer, out
-// of the loop's way, and does its own arithmetic: another caller of
+// `range(start, stop, step)` holds its next number, the step and how many
+// numbers are left. In practice every range fits machine words, so a turn is one
+// test, one addition and one subtraction. A range with a bound past `i64` keeps
+// its own `BigInt`s behind a pointer, which the loop looks at only once no
+// machine number is left, and does its own arithmetic: another caller of
 // `SmeltPyInt`'s operators would cost the program's hot loops their inlined copy.
 
 // @smelt:item SmeltPyRange when py_range
-/// Python's `range(start, stop, step)`.
+/// The numbers of a Python `range(start, stop, step)` still to come.
 #[allow(dead_code)]
 struct SmeltPyRange {
-    first: i64,
+    next: ::std::cell::Cell<i64>,
     step: i64,
-    //~ `usize::MAX` for a longer range, whose end no loop reaches.
-    count: usize,
-    //~ The range itself when a bound or the step is past `i64`.
+    left: ::std::cell::Cell<u64>,
+    //~ The range itself when a bound or the step is past `i64`; `left` is then 0.
     big: Option<Box<SmeltPyBigRange>>,
 }
 
 /// A `range` with a bound past `i64`.
 #[allow(dead_code)]
 struct SmeltPyBigRange {
-    first: ::num_bigint::BigInt,
+    next: ::std::cell::RefCell<::num_bigint::BigInt>,
     step: ::num_bigint::BigInt,
-    count: ::num_bigint::BigInt,
+    left: ::std::cell::RefCell<::num_bigint::BigInt>,
 }
 
 #[allow(dead_code)]
 impl SmeltPyRange {
     //~ `range(start, stop, step)` for a step the frontend proved nonzero.
     fn new(start: &SmeltPyInt, stop: &SmeltPyInt, step: &SmeltPyInt) -> Self {
-        let (Some(first), Some(last), Some(step_by)) = (start.as_small(), stop.as_small(), step.as_small()) else {
+        let (Some(next), Some(last), Some(step_by)) = (start.as_small(), stop.as_small(), step.as_small()) else {
             return Self::from_big(SmeltPyBigRange::new(start.to_big(), &stop.to_big(), step.to_big()));
         };
-        let distance = if step_by < 0 { i128::from(first) - i128::from(last) } else { i128::from(last) - i128::from(first) };
-        let count = u64::try_from(distance).map_or(0, |distance| distance.div_ceil(step_by.unsigned_abs()));
-        Self { first, step: step_by, count: usize::try_from(count).unwrap_or(usize::MAX), big: None }
+        let distance = if step_by < 0 { i128::from(next) - i128::from(last) } else { i128::from(last) - i128::from(next) };
+        let left = u64::try_from(distance).map_or(0, |distance| distance.div_ceil(step_by.unsigned_abs()));
+        Self { next: next.into(), step: step_by, left: left.into(), big: None }
     }
 
     //~ `range(start, stop, step)`: a zero step is a `ValueError`.
@@ -49,56 +48,63 @@ impl SmeltPyRange {
 
     #[cold]
     fn from_big(range: SmeltPyBigRange) -> Self {
-        let count = usize::try_from(&range.count).unwrap_or(usize::MAX);
-        Self { first: 0, step: 0, count, big: Some(Box::new(range)) }
+        Self { next: 0.into(), step: 0, left: 0.into(), big: Some(Box::new(range)) }
     }
 
-    fn len(&self) -> usize {
-        self.count
-    }
-
-    //~ The number at a position below `len`.
     #[inline]
-    fn item(&self, at: usize) -> SmeltPyInt {
-        match &self.big {
-            Some(range) => range.item(at),
-            None => SmeltPyInt::Small(self.small_item(at)),
+    fn has_next(&self) -> bool {
+        self.left.get() > 0 || self.big.as_ref().is_some_and(|range| range.has_next())
+    }
+
+    //~ The next number of a range that has one.
+    #[inline]
+    fn next(&self) -> SmeltPyInt {
+        if let (0, Some(range)) = (self.left.get(), &self.big) {
+            return range.next();
         }
+        let number = self.next.get();
+        self.left.set(self.left.get().wrapping_sub(1));
+        self.next.set(number.wrapping_add(self.step));
+        SmeltPyInt::Small(number)
     }
 
-    //~ Exact for a position below `len`: that number is between the bounds, and
-    //~ arithmetic that wraps on the way there comes back to it.
-    #[allow(clippy::cast_possible_wrap, reason = "the arithmetic is modulo 2^64")]
-    fn small_item(&self, at: usize) -> i64 {
-        self.first.wrapping_add(self.step.wrapping_mul(at as i64))
-    }
-
-    //~ `reversed(r)`: the same numbers from the last to the first.
+    //~ `reversed(r)`: the same numbers from the last to the first. The last one is
+    //~ between the bounds, so arithmetic that wraps on the way comes back to it.
     fn reversed(&self) -> Self {
-        match &self.big {
-            Some(range) => Self::from_big(range.reversed()),
-            None => Self { first: self.small_item(self.count.saturating_sub(1)), step: self.step.wrapping_neg(), count: self.count, big: None },
+        if let Some(range) = &self.big {
+            return Self::from_big(range.reversed());
         }
+        let last = self.next.get().wrapping_add(self.step.wrapping_mul(self.left.get().wrapping_sub(1).cast_signed()));
+        Self { next: last.into(), step: self.step.wrapping_neg(), left: self.left.clone(), big: None }
     }
 }
 
 #[allow(dead_code)]
 impl SmeltPyBigRange {
     #[cold]
-    fn new(first: ::num_bigint::BigInt, stop: &::num_bigint::BigInt, step: ::num_bigint::BigInt) -> Self {
-        let count = ::num_integer::Integer::div_ceil(&(stop - &first), &step).max(::num_bigint::BigInt::ZERO);
-        Self { first, step, count }
+    fn new(next: ::num_bigint::BigInt, stop: &::num_bigint::BigInt, step: ::num_bigint::BigInt) -> Self {
+        let left = ::num_integer::Integer::div_ceil(&(stop - &next), &step);
+        Self { next: next.into(), step, left: left.into() }
     }
 
     #[cold]
     #[inline(never)]
-    fn item(&self, at: usize) -> SmeltPyInt {
-        SmeltPyInt::from_big(&self.first + &self.step * at)
+    fn has_next(&self) -> bool {
+        *self.left.borrow() > ::num_bigint::BigInt::ZERO
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn next(&self) -> SmeltPyInt {
+        *self.left.borrow_mut() -= 1_u8;
+        let following = &*self.next.borrow() + &self.step;
+        SmeltPyInt::from_big(self.next.replace(following))
     }
 
     #[cold]
     fn reversed(&self) -> Self {
-        Self { first: &self.first + &self.step * (&self.count - 1_u8), step: -&self.step, count: self.count.clone() }
+        let last = &*self.next.borrow() + &self.step * (&*self.left.borrow() - 1_u8);
+        Self { next: last.into(), step: -&self.step, left: self.left.clone() }
     }
 }
 // @smelt:item-end

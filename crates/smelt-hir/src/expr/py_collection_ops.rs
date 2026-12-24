@@ -170,10 +170,10 @@ pub enum PyCollectionMethod {
     PopItem,
     /// `od.move_to_end(k, last)`: `[key, bool]`, `KeyError` when missing.
     MoveToEnd,
-    /// How many numbers a `range` has: `[]`, a `usize`.
-    RangeLen,
-    /// The number of a `range` at a position below its length: `[usize]`.
-    RangeItem,
+    /// Whether a `range` being walked has a number left: `[]`, a `bool`.
+    RangeHasNext,
+    /// The next number of a `range` that has one left: `[]`.
+    RangeNext,
     /// `reversed(r)` of a `range`: `[]`, a new range.
     Reversed,
 }
@@ -191,7 +191,7 @@ impl PyCollectionMethod {
             Self::ExtendLeft => "extendleft",
             Self::Rotate => "rotate",
             Self::Clear => "clear",
-            Self::Len | Self::RangeLen => "len",
+            Self::Len => "len",
             Self::SetIndex | Self::Set => "set",
             Self::Contains => "contains",
             Self::Count => "count",
@@ -222,7 +222,8 @@ impl PyCollectionMethod {
             Self::GetItem => "get_item",
             Self::PopItem => "popitem",
             Self::MoveToEnd => "move_to_end",
-            Self::RangeItem => "item",
+            Self::RangeHasNext => "has_next",
+            Self::RangeNext => "next",
             Self::Reversed => "reversed",
         }
     }
@@ -298,8 +299,7 @@ impl PyCollectionMethod {
                 | Self::Plus
                 | Self::Minus
                 | Self::GetItem
-                | Self::RangeLen
-                | Self::RangeItem
+                | Self::RangeHasNext
                 | Self::Reversed
         )
     }
