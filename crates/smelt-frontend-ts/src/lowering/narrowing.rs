@@ -58,6 +58,8 @@ impl ModuleBuilder<'_> {
             out.insert(name, target);
         } else if let Some((name, target)) = self.truthy_guard(expression, body) {
             out.insert(name, target);
+        } else if let Some((name, target)) = self.bare_discriminant_guard(expression, true, body) {
+            out.insert(name, target);
         } else if let Some((name, target)) = self.predicate_call_guard(expression, body) {
             out.insert(name, target);
         } else if let Expression::UnaryExpression(unary) = expression
@@ -99,6 +101,10 @@ impl ModuleBuilder<'_> {
         } else if let Some((name, target)) = self.typeof_inverse_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.instanceof_inverse_guard(expression, body) {
+            out.insert(name, target);
+        } else if let Some((name, target)) = self.array_is_array_inverse_guard(expression, body) {
+            out.insert(name, target);
+        } else if let Some((name, target)) = self.bare_discriminant_guard(expression, false, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.predicate_call_inverse_guard(expression, body) {
             out.insert(name, target);

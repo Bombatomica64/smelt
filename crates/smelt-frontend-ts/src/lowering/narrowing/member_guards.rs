@@ -4,17 +4,16 @@
 use crate::lowering::ModuleBuilder;
 use crate::lowering::expr::object_literals::literal_values_equal;
 use crate::lowering::js_text::{js_str_literal, js_str_text};
-use oxc::ast::ast::{Argument, Expression};
+use oxc::ast::ast::{Argument, Expression, IdentifierReference};
 use oxc::syntax::operator::BinaryOperator;
 use smelt_hir::{Body, ErasureReason, Literal, Type};
 
 impl ModuleBuilder<'_> {
-    /// Recognize `Array.isArray(value)` guard expressions.
-    pub(in crate::lowering) fn array_is_array_guard(
-        &mut self,
-        expression: &Expression<'_>,
-        body: &Body,
-    ) -> Option<(String, smelt_hir::TypeId)> {
+    /// The local `value` that `expression` tests as `Array.isArray(value)`.
+    fn is_array_argument<'source, 'ast>(
+        &self,
+        expression: &'source Expression<'ast>,
+    ) -> Option<&'source IdentifierReference<'ast>> {
         let Expression::CallExpression(call) = expression else {
             return None;
         };
@@ -30,7 +29,33 @@ impl ModuleBuilder<'_> {
         let [Argument::Identifier(identifier)] = call.arguments.as_slice() else {
             return None;
         };
-        let name = identifier.name.as_str();
+        Some(identifier)
+    }
+
+    /// The fact a failed `Array.isArray(value)` proves: `value` is none of the
+    /// array and tuple arms of its union.
+    pub(in crate::lowering) fn array_is_array_inverse_guard(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
+        let argument = self.is_array_argument(expression)?;
+        let name = argument.name.as_str();
+        let local = self.scope.lookup(name)?;
+        let ty = self
+            .narrowed_type(name)
+            .unwrap_or_else(|| Self::local_ty(body, local));
+        let narrowed = self.without_instance_arms(ty, "Array", argument.span)?;
+        Some((name.to_owned(), narrowed))
+    }
+
+    /// Recognize `Array.isArray(value)` guard expressions.
+    pub(in crate::lowering) fn array_is_array_guard(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
+        let name = self.is_array_argument(expression)?.name.as_str();
         let declared_ty = self
             .scope
             .lookup(name)
@@ -321,6 +346,42 @@ impl ModuleBuilder<'_> {
         }
         let narrowed = self.intern_filtered_union(retained)?;
         Some((name.to_owned(), narrowed))
+    }
+
+    /// Narrow local `name` by the bare test of its discriminant in `if (s.ok)`
+    /// (`holds`), or by that test failing (`!holds`).
+    ///
+    /// An arm is ruled out when every literal its field admits answers the test
+    /// the other way: `{ ok: true; value: T } | { ok: false; value: undefined }`
+    /// is its first arm under `if (s.ok)` and its second after it. An arm whose
+    /// field records no literal stays. `None` for any other expression, when the
+    /// local is no union, and when no arm is ruled out.
+    pub(in crate::lowering) fn bare_discriminant_guard(
+        &mut self,
+        expression: &Expression<'_>,
+        holds: bool,
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
+        let (name, field_name) = Self::static_member_of_local(expression)?;
+        let local = self.scope.lookup(&name)?;
+        let ty = self
+            .narrowed_type(&name)
+            .unwrap_or_else(|| Self::local_ty(body, local));
+        let Type::Union(items) = self.ctx.krate.types.get(ty)?.clone() else {
+            return None;
+        };
+        let retained = self
+            .discriminant_facts(ty, &items, &field_name)
+            .arms
+            .iter()
+            .filter(|arm| arm.may_test_as(holds))
+            .map(|arm| arm.member)
+            .collect::<Vec<_>>();
+        if retained.len() == items.len() {
+            return None;
+        }
+        let narrowed = self.intern_filtered_union(retained)?;
+        Some((name, narrowed))
     }
 
     /// What a test of `field_name` can tell about each of `items`, the arms
@@ -639,7 +700,32 @@ struct ArmDiscriminant {
     may_be_undefined: bool,
 }
 
+/// Whether JavaScript converts `literal` to `true`.
+fn literal_is_truthy(literal: &Literal) -> bool {
+    match literal {
+        Literal::Bool(value) => *value,
+        Literal::Int(value) => *value != 0,
+        Literal::Float(value) => *value != 0.0_f64 && !value.is_nan(),
+        Literal::BigInt(digits) => digits != "0",
+        Literal::String(text) => !text.is_empty(),
+        Literal::StringUnits(units) => !units.is_empty(),
+        Literal::Symbol(_) => true,
+        Literal::Undefined | Literal::None => false,
+    }
+}
+
 impl ArmDiscriminant {
+    /// Whether the field's value off this arm may be truthy (`holds`), or falsy.
+    fn may_test_as(&self, holds: bool) -> bool {
+        let Some(admitted) = self.admitted.as_ref() else {
+            return true;
+        };
+        (!holds && self.may_be_undefined)
+            || admitted
+                .iter()
+                .any(|value| literal_is_truthy(value) == holds)
+    }
+
     /// Whether the arm stays possible when the field equals one of `literals`
     /// (`matched`; an empty slice only proves the field present) or none of
     /// them (`!matched`).
