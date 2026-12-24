@@ -21,38 +21,60 @@ fn proven_reads_under_writes() -> TestResult {
         format!("no read is emitted as an index:\n{program}"),
     )?;
 
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/node-parity/proven_reads_under_writes.ts"
+    ensure_marks(
+        "proven_reads_under_writes",
+        &[
+            ("fn replace_numbers", 1),
+            ("fn replace_boxes", 1),
+            ("fn follow", 1),
+            ("fn follow_and_store", 1),
+            ("fn push_as_argument", 1),
+            ("fn push_box_as_argument", 1),
+            ("fn add_popped", 1),
+            ("fn add_popped_box", 2),
+            ("fn use_numbers", 1),
+            ("fn use_boxes", 1),
+            ("fn grow_by_own_elements", 5),
+            ("fn grow_by_own_boxes", 5),
+            ("fn map_while", 1),
+            ("fn read_stored", 0),
+            ("fn read_held", 0),
+            ("fn read_apart", 1),
+        ],
+    )
+}
+
+/// Behaviour, against Node: a callback of a list method (`filter`, `some`,
+/// `find`, `forEach`, `map`) shortens the list it runs on, by its name, by
+/// another name or through a second function, and an index read follows both in
+/// the callback and after the method.
+///
+/// The marks are those of the reads that stand right behind their guard. A mark
+/// on one behind the write would panic when the program runs.
+#[test]
+fn proven_reads_under_callbacks() -> TestResult {
+    let _ = verified_program("proven_reads_under_callbacks", &[])?;
+    ensure_marks("proven_reads_under_callbacks", &[("fn filter_direct", 1)])
+}
+
+/// Checks how many reads of each body of a fixture are proven in bounds. A body
+/// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
+fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {
+    let path = format!(
+        "{}/tests/fixtures/node-parity/{fixture}.ts",
+        env!("CARGO_MANIFEST_DIR")
     );
     let dump = Command::new(env!("CARGO_BIN_EXE_smelt"))
-        .args(["dump-mir", fixture])
+        .args(["dump-mir", &path])
         .output()?;
     let mir = String::from_utf8(dump.stdout)?;
-    for (name, marks) in [
-        ("replace_numbers", 1),
-        ("replace_boxes", 1),
-        ("follow", 1),
-        ("follow_and_store", 1),
-        ("push_as_argument", 1),
-        ("push_box_as_argument", 1),
-        ("add_popped", 1),
-        ("add_popped_box", 2),
-        ("use_numbers", 1),
-        ("use_boxes", 1),
-        ("grow_by_own_elements", 5),
-        ("grow_by_own_boxes", 5),
-        ("map_while", 1),
-        ("read_stored", 0),
-        ("read_held", 0),
-        ("read_apart", 1),
-    ] {
+    for (name, marks) in expected {
         let body = mir
             .split("\n\n")
-            .find(|chunk| chunk.trim_start().starts_with(&format!("fn {name} ")))
+            .find(|chunk| chunk.trim_start().starts_with(&format!("{name} ")))
             .unwrap_or_default();
         ensure(
-            body.matches("!inb").count() == marks,
+            body.matches("!inb").count() == *marks,
             format!("`{name}` must have {marks} proven reads:\n{body}"),
         )?;
     }

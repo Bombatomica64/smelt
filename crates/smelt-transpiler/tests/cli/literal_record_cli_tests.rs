@@ -220,8 +220,7 @@ fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> 
         project_path.join("Smelt.toml"),
         format!(
             "[project]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
-             [output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = false\n\n\
-             [runtime]\nclone-strategy = \"aggressive\"\n"
+             [output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = false\n"
         ),
     )?;
     fs::write(project_path.join("src/main.ts"), &source)?;

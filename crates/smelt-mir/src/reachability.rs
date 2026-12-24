@@ -10,12 +10,22 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{BasicBlock, BlockId, Mir, Rvalue, Terminator};
+use crate::{BasicBlock, BlockId, Constant, Mir, Operand, Rvalue, Terminator};
 
 /// Every block reachable from `entry`: through terminator edges and through
 /// the generator-command edges of a `yield` (see the module docs).
 #[must_use]
 pub fn reachable_blocks(blocks: &[BasicBlock], entry: BlockId) -> HashSet<BlockId> {
+    reachable_avoiding(blocks, entry, None)
+}
+
+/// [`reachable_blocks`] over the paths that never enter `avoided`; `entry`
+/// itself is always reached.
+fn reachable_avoiding(
+    blocks: &[BasicBlock],
+    entry: BlockId,
+    avoided: Option<BlockId>,
+) -> HashSet<BlockId> {
     let mut seen = HashSet::from([entry]);
     let mut stack = vec![entry];
     while let Some(block_id) = stack.pop() {
@@ -34,12 +44,118 @@ pub fn reachable_blocks(blocks: &[BasicBlock], entry: BlockId) -> HashSet<BlockI
             targets.extend(terminator.successors());
         }
         for target in targets {
-            if seen.insert(target) {
+            if Some(target) != avoided && seen.insert(target) {
                 stack.push(target);
             }
         }
     }
     seen
+}
+
+/// Replaces every branch on a literal by a jump to the arm it takes, in every
+/// body.
+///
+/// The frontend decides many tests from types (`typeof f !== "function"` on a
+/// function parameter) and hands lowering the literal. The arm not taken never
+/// runs, so nothing it does may shape the program: a `throw` only it reaches
+/// must not make its function fallible, which is why this runs before the
+/// throwing analysis and not only among the optimization passes.
+///
+/// The exit test of an infinite loop stays; see [`settle_switch`].
+pub(crate) fn settle_literal_branches(mir: &mut Mir) {
+    for body in mir.bodies_mut() {
+        settle_body(body.blocks, body.entry, |_, cond| match cond {
+            Operand::Const(Constant::Bool(value)) => Some(*value),
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
+        });
+    }
+}
+
+/// Settles every branch of one body whose condition `truth` decides, until none
+/// is left: settling one branch can cut a loop's back edge, and the loop's own
+/// exit test is then an ordinary branch. Returns whether anything changed.
+pub(crate) fn settle_body(
+    blocks: &mut [BasicBlock],
+    entry: BlockId,
+    truth: impl Fn(BlockId, &Operand) -> Option<bool>,
+) -> bool {
+    let mut decided: Vec<(BlockId, bool)> = blocks
+        .iter()
+        .filter_map(|block| match &block.terminator {
+            Some(Terminator::Switch { cond, .. }) => Some((block.id, truth(block.id, cond)?)),
+            _ => None,
+        })
+        .collect();
+    let mut changed = false;
+    loop {
+        let before = decided.len();
+        decided.retain(|&(at, holds)| !settle_switch(blocks, entry, at, holds));
+        if decided.len() == before {
+            return changed;
+        }
+        changed = true;
+    }
+}
+
+/// Replaces the branch that ends block `at`, whose condition always is `holds`,
+/// by a jump to the arm it takes. Returns whether it did.
+///
+/// It does not when the branch is the exit test of an infinite loop: `at` heads
+/// a loop, the arm taken stays in it and the other leaves it. That is how MIR
+/// spells `while (true)`, and the emitter rebuilds the loop, and where its
+/// `break`s go, from that branch.
+fn settle_switch(blocks: &mut [BasicBlock], entry: BlockId, at: BlockId, holds: bool) -> bool {
+    let Some(Terminator::Switch {
+        then_block,
+        else_block,
+        ..
+    }) = blocks
+        .get(at.index())
+        .and_then(|block| block.terminator.as_ref())
+    else {
+        return false;
+    };
+    let (taken, dropped) = if holds {
+        (*then_block, *else_block)
+    } else {
+        (*else_block, *then_block)
+    };
+    let latches = latches_of(blocks, entry, at);
+    let repeats = |arm: BlockId| {
+        arm == at
+            || reachable_avoiding(blocks, arm, Some(at))
+                .iter()
+                .any(|block| latches.contains(block))
+    };
+    if !latches.is_empty() && repeats(taken) && !repeats(dropped) {
+        return false;
+    }
+    if let Some(block) = blocks.get_mut(at.index()) {
+        block.terminator = Some(Terminator::Goto(taken));
+    }
+    true
+}
+
+/// The blocks that jump back to `header` from inside a loop it heads: its
+/// reachable predecessors that no path reaches without passing it.
+fn latches_of(blocks: &[BasicBlock], entry: BlockId, header: BlockId) -> HashSet<BlockId> {
+    let reached = reachable_blocks(blocks, entry);
+    let around = if header == entry {
+        HashSet::new()
+    } else {
+        reachable_avoiding(blocks, entry, Some(header))
+    };
+    blocks
+        .iter()
+        .filter(|block| reached.contains(&block.id) && !around.contains(&block.id))
+        .filter(|block| {
+            block
+                .terminator
+                .as_ref()
+                .is_some_and(|terminator| terminator.successors().contains(&header))
+        })
+        .map(|block| block.id)
+        .collect()
 }
 
 /// Removes every block no edge reaches from its body's entry, renumbering the

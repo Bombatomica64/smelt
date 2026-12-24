@@ -24,7 +24,8 @@ use crate::check_program::{CrossLanguageStubs, Language, ModuleGraph};
 use crate::config::Config;
 use crate::file_sections::FileKind;
 use crate::manifest::{
-    ManifestSource, dependency_closure, order_manifest_sources, read_manifest_source,
+    ManifestSource, canonical_path, dependency_closure, order_manifest_sources,
+    read_manifest_source, source_index,
 };
 use crate::sound::SoundSettings;
 use crate::source_files::{
@@ -306,7 +307,7 @@ impl ManifestLowering {
             for provider in python_providers {
                 if let Some(module) = lowered.module_of(&provider.path) {
                     stubs.add_typescript(
-                        &provider.path,
+                        provider,
                         crate::stubs::typescript_stub(&lowered.krate, module),
                     );
                 }
@@ -321,10 +322,7 @@ impl ManifestLowering {
             )?;
             for provider in typescript_providers {
                 if let Some(module) = lowered.module_of(&provider.path) {
-                    stubs.add_python(
-                        &provider.path,
-                        crate::stubs::python_stub(&lowered.krate, module),
-                    );
+                    stubs.add_python(provider, crate::stubs::python_stub(&lowered.krate, module));
                 }
             }
         }
@@ -730,9 +728,10 @@ pub(crate) fn module_run_order(
     let index = source_index(sources);
     let roots = entries
         .iter()
-        .filter_map(|entry| index.get(&canonical_path(entry)).copied());
+        .filter_map(|entry| index.get(canonical_path(entry).as_path()).copied());
     let mut order = vec![None; sources.len()];
-    for (next, position) in evaluation_order(sources, &index, roots)
+    for (next, position) in ImportGraph::of(sources)
+        .evaluation_order(roots)
         .into_iter()
         .enumerate()
     {
@@ -743,60 +742,60 @@ pub(crate) fn module_run_order(
     order
 }
 
-/// A path canonicalized when it exists, so a manifest spelling and the
-/// closure's resolved path of the same file agree.
-fn canonical_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+/// Which sources import which, resolved once for every walk of the program.
+struct ImportGraph {
+    /// The positions of the sources each source imports, in source order.
+    imports: Vec<Vec<usize>>,
 }
 
-/// Each source's position in `sources`, by canonical path.
-fn source_index<S: Borrow<ManifestSource>>(sources: &[S]) -> HashMap<PathBuf, usize> {
-    sources
-        .iter()
-        .enumerate()
-        .map(|(position, source)| (canonical_path(&source.borrow().path), position))
-        .collect()
-}
+impl ImportGraph {
+    /// The graph of `sources`.
+    fn of<S: Borrow<ManifestSource>>(sources: &[S]) -> Self {
+        let index = source_index(sources);
+        let imports = sources
+            .iter()
+            .map(|source| {
+                let dependencies = &source.borrow().dependencies;
+                dependencies
+                    .iter()
+                    .filter_map(|dependency| index.get(dependency.as_path()).copied())
+                    .collect()
+            })
+            .collect();
+        Self { imports }
+    }
 
-/// The positions of the modules evaluating `roots` evaluates, in the order
-/// they run: depth-first, each module once, a module's imports (in source
-/// order) before its own body.
-fn evaluation_order<S: Borrow<ManifestSource>>(
-    sources: &[S],
-    index: &HashMap<PathBuf, usize>,
-    roots: impl Iterator<Item = usize>,
-) -> Vec<usize> {
-    let mut order = Vec::new();
-    let mut entered = vec![false; sources.len()];
-    for root in roots {
-        // Iterative post-order: (module, whether its imports are done).
-        let mut stack = vec![(root, false)];
-        while let Some((current, imports_done)) = stack.pop() {
-            if imports_done {
-                order.push(current);
-                continue;
-            }
-            if entered.get(current).copied().unwrap_or(true) {
-                continue;
-            }
-            if let Some(flag) = entered.get_mut(current) {
-                *flag = true;
-            }
-            stack.push((current, true));
-            let Some(source) = sources.get(current) else {
-                continue;
-            };
-            // Pushed in reverse so the first import runs first.
-            for dependency in source.borrow().dependencies.iter().rev() {
-                if let Some(&target) = index.get(&canonical_path(dependency))
-                    && !entered.get(target).copied().unwrap_or(true)
-                {
-                    stack.push((target, false));
+    /// The positions of the modules evaluating `roots` evaluates, in the order
+    /// they run: depth-first, each module once, a module's imports (in source
+    /// order) before its own body.
+    fn evaluation_order(&self, roots: impl Iterator<Item = usize>) -> Vec<usize> {
+        let mut order = Vec::new();
+        let mut entered = vec![false; self.imports.len()];
+        for root in roots {
+            // Iterative post-order: (module, whether its imports are done).
+            let mut stack = vec![(root, false)];
+            while let Some((current, imports_done)) = stack.pop() {
+                if imports_done {
+                    order.push(current);
+                    continue;
+                }
+                if entered.get(current).copied().unwrap_or(true) {
+                    continue;
+                }
+                if let Some(flag) = entered.get_mut(current) {
+                    *flag = true;
+                }
+                stack.push((current, true));
+                // Pushed in reverse so the first import runs first.
+                for &target in self.imports.get(current).into_iter().flatten().rev() {
+                    if !entered.get(target).copied().unwrap_or(true) {
+                        stack.push((target, false));
+                    }
                 }
             }
         }
+        order
     }
-    order
 }
 
 /// The ways the program `sources` runs (`smelt_frontend_ts::ProgramRun`), by
@@ -804,24 +803,19 @@ fn evaluation_order<S: Borrow<ManifestSource>>(
 /// evaluating it evaluates, in order. The sources no such run reaches run
 /// together, as entries of their own.
 fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
-    let index = source_index(sources);
+    let graph = ImportGraph::of(sources);
     let mut runs: Vec<(Vec<usize>, Vec<usize>)> = sources
         .iter()
         .enumerate()
         .filter(|(_, source)| source.is_entry || source.is_test)
-        .map(|(root, _)| {
-            (
-                vec![root],
-                evaluation_order(sources, &index, std::iter::once(root)),
-            )
-        })
+        .map(|(root, _)| (vec![root], graph.evaluation_order(std::iter::once(root))))
         .collect();
     let reached: HashSet<usize> = runs.iter().flat_map(|(_, order)| order.clone()).collect();
     let rest: Vec<usize> = (0..sources.len())
         .filter(|position| !reached.contains(position))
         .collect();
     if !rest.is_empty() {
-        let order = evaluation_order(sources, &index, rest.iter().copied());
+        let order = graph.evaluation_order(rest.iter().copied());
         runs.push((rest, order));
     }
     runs
@@ -840,7 +834,7 @@ fn plan_test_imports(
         let module = modules.get(position).copied().flatten()?;
         lowered.modules.get(usize::try_from(module.0).ok()?)?.body
     };
-    let index = source_index(sources);
+    let graph = ImportGraph::of(sources);
     let mut imports = Vec::new();
     for position in 0..sources.len() {
         let Some(body) = body_of(krate, position) else {
@@ -853,7 +847,8 @@ fn plan_test_imports(
         {
             continue;
         }
-        let bodies = evaluation_order(sources, &index, std::iter::once(position))
+        let bodies = graph
+            .evaluation_order(std::iter::once(position))
             .into_iter()
             .filter(|&imported| imported != position)
             .filter_map(|imported| body_of(krate, imported))
@@ -871,23 +866,21 @@ fn plan_test_imports(
 
 /// Marks every source whose path is one of `entries` as a program entry.
 ///
-/// Paths compare canonicalized when both exist, so a manifest spelling and the
+/// Paths compare canonical, so a manifest spelling and the
 /// closure's resolved path of the same file agree.
 fn mark_entries(sources: &mut [ManifestSource], entries: impl Iterator<Item = PathBuf>) {
-    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let entry_paths: HashSet<PathBuf> = entries.map(|path| canonical(&path)).collect();
+    let entry_paths: HashSet<PathBuf> = entries.map(|path| canonical_path(&path)).collect();
     for source in sources {
-        source.is_entry = entry_paths.contains(&canonical(&source.path));
+        source.is_entry = entry_paths.contains(&source.canonical);
     }
 }
 
 /// Marks every source whose path is one of `tests` as a test file; paths compare
 /// as in [`mark_entries`].
 fn mark_tests(sources: &mut [ManifestSource], tests: &[PathBuf]) {
-    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let test_paths: HashSet<PathBuf> = tests.iter().map(|path| canonical(path)).collect();
+    let test_paths: HashSet<PathBuf> = tests.iter().map(|path| canonical_path(path)).collect();
     for source in sources {
-        source.is_test = test_paths.contains(&canonical(&source.path));
+        source.is_test = test_paths.contains(&source.canonical);
     }
 }
 
@@ -1001,6 +994,7 @@ fn manifest_type_renames(
     let mut seen = HashMap::<&str, usize>::new();
     let mut renames = HashMap::<ModuleKey, HashMap<String, String>>::new();
     for (source, names) in sources.iter().zip(declared) {
+        let mut spellings = HashMap::new();
         for name in names {
             let total = totals.get(name.as_str()).copied().unwrap_or(1);
             if total == 1 {
@@ -1022,10 +1016,11 @@ fn manifest_type_renames(
             } else {
                 format!("{name}_{ordinal}")
             };
-            renames
-                .entry(ModuleKey::of_path(&source.path.display().to_string()))
-                .or_default()
-                .insert(name.clone(), rendered);
+            spellings.insert(name.clone(), rendered);
+        }
+        if !spellings.is_empty() {
+            let module = ModuleKey::of_path(&source.path.display().to_string());
+            renames.insert(module, spellings);
         }
     }
     if std::env::var_os("SMELT_DEBUG_TYPE_RENAMES").is_some() {
@@ -1077,12 +1072,12 @@ fn sources_outside_crate(
     };
     let in_crate = lowered
         .iter()
-        .filter_map(|source| fs::canonicalize(&source.path).ok())
+        .map(|source| source.canonical.as_path())
         .collect::<std::collections::HashSet<_>>();
     project_sources
         .into_iter()
         .filter_map(|path| fs::canonicalize(path).ok())
-        .filter(|path| !in_crate.contains(path))
+        .filter(|path| !in_crate.contains(path.as_path()))
         .map(|path| path.display().to_string())
         .collect()
 }
@@ -1287,7 +1282,45 @@ fn manifest_module_names(
 mod tests {
     //! Unit tests for panic silencing.
 
-    use super::{QuietPanics, panics_are_quiet};
+    use super::{QuietPanics, module_run_order, panics_are_quiet};
+    use crate::manifest::{dependency_closure, read_manifest_source};
+
+    /// One file is one source however it is spelled (`..`, a symlinked
+    /// directory), and the run order finds an entry and an import by either
+    /// spelling. The paths are resolved when a source is read: the links are
+    /// gone by the time the order is computed.
+    #[cfg(unix)]
+    #[test]
+    #[expect(clippy::expect_used, reason = "a test fails fast on what it set up")]
+    fn every_spelling_of_a_file_is_one_source() {
+        let directory = tempfile::tempdir().expect("directory");
+        let real = directory.path().join("real");
+        std::fs::create_dir_all(real.join("lib")).expect("directory");
+        std::fs::write(real.join("main.ts"), "import { b } from './lib/b';\nb;\n").expect("source");
+        std::fs::write(real.join("lib/b.ts"), "export const b = 1;\n").expect("source");
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("link");
+
+        let roots = [
+            link.join("main.ts"),
+            real.join("lib/../lib/b.ts"),
+            link.join("lib/b.ts"),
+        ]
+        .map(read_manifest_source)
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .expect("sources");
+        let sources = dependency_closure(roots, &[], &link, &[], None).expect("closure");
+        std::fs::remove_file(&link).expect("link");
+
+        let names = sources
+            .iter()
+            .map(|source| source.path.file_name().and_then(|name| name.to_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(names, [Some("main.ts"), Some("b.ts")]);
+        let order = module_run_order(&sources, &[real.join("lib/../main.ts")]);
+        assert_eq!(order, [Some(1), Some(0)], "b runs before main imports it");
+    }
 
     #[test]
     fn quiet_panics_nest_and_stay_on_their_thread() {

@@ -639,6 +639,7 @@ impl MirFunction {
                 id: BlockId(0),
                 statements: Vec::new(),
                 terminator: None,
+                method_walk: false,
                 span,
             }],
             entry: BlockId(0),
@@ -667,6 +668,7 @@ impl MirFunction {
             id,
             statements: Vec::new(),
             terminator: None,
+            method_walk: false,
             span,
         });
         id
@@ -780,6 +782,13 @@ pub struct BasicBlock {
     pub statements: Vec<Statement>,
     /// The block terminator, if present.
     pub terminator: Option<Terminator>,
+    /// Whether the block is the header of a loop a JavaScript array method
+    /// walks its list with (`xs.forEach(..)`), as lowering builds it. The
+    /// method reads the length once, at its start; the loop reads it on every
+    /// turn. [`crate::opt::MethodWalkBound`] keeps the two alike and clears the
+    /// mark.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub method_walk: bool,
     /// Source span associated with the block.
     pub span: Span,
 }
@@ -1171,6 +1180,17 @@ macro_rules! define_rvalue {
                 global: u32,
                 /// The value to store.
                 value: Operand,
+            },
+            /// Append to the string a module-level mutable global holds, inside
+            /// its cell; evaluates to nothing.
+            ///
+            /// Produced only by [`crate::opt::AppendInPlace`], from the read,
+            /// concatenation and [`Self::GlobalSet`] that `g += piece` lowers to.
+            GlobalTextPush {
+                /// Index into `Mir::globals`.
+                global: u32,
+                /// The text added at the end.
+                piece: Operand,
             },
             /// Await a future and produce its output.
             Await(Operand),

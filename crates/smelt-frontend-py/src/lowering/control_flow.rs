@@ -371,7 +371,7 @@ impl ModuleBuilder<'_> {
         })?;
         let target_ty = Self::expr_ty(body, target);
         let compound = match self.dynamic_arithmetic(op, true, target, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body),
+            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
             None => self.python_arithmetic(op, target, rhs, span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);
@@ -569,7 +569,7 @@ impl ModuleBuilder<'_> {
                 }
                 Ok::<(), SmeltError>(())
             })?;
-            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block });
+            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
             return Ok(());
         }
         let pat = self.binding_pattern_from_target(&for_stmt.target, body, Some(item_ty))?;
@@ -581,6 +581,7 @@ impl ModuleBuilder<'_> {
                 pat,
                 iter,
                 body: loop_block,
+                walk: smelt_hir::ListWalk::Iterator,
             },
         );
         Ok(())

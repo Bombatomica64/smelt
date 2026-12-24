@@ -28,7 +28,3 @@ serde_json = "1"
 # v1.0: both flags must be true. Non-strict mode is not supported.
 typescript = true
 python = true
-
-[runtime]
-# v1.0 only supports "aggressive". Reserved for v2.0.
-clone-strategy = "aggressive"

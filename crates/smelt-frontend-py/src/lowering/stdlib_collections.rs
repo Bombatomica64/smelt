@@ -122,7 +122,7 @@ impl ModuleBuilder<'_> {
         }
         let mut others = Vec::new();
         for arg in positional {
-            let given = self.expression(arg, body)?;
+            let given = self.expression_with_hint(arg, body, Some(dict_ty))?;
             if Self::expr_ty(body, given) != dict_ty {
                 return Err(SmeltError::unsupported(
                     self.span(arg.range()),
@@ -526,7 +526,7 @@ impl ModuleBuilder<'_> {
         }
         let item = if method == "add" {
             let added = self.expression(&call.arguments.args[0], body)?;
-            self.bools_at_int_slots(added, element_ty, body)
+            self.numbers_at_slot(added, element_ty, body)?
         } else {
             self.compared_item(&call.arguments.args[0], element_ty, body)?
         };

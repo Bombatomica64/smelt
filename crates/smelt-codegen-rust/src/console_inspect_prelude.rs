@@ -106,6 +106,9 @@ pub(crate) struct InspectField {
     /// The field stores its key presence (`crate::presence_storage`): drawn,
     /// `undefined` included, exactly when the record carries the key.
     pub presence: bool,
+    /// The field holds a plain value or a getter (`crate::accessor_prelude`): a
+    /// getter is drawn as `[Getter]` and not run.
+    pub accessor: bool,
 }
 
 /// The generics of a generated type's inspect impl.
@@ -324,6 +327,12 @@ pub(crate) fn struct_impl_text(
             continue;
         };
         let read = place_of(index, field);
+        if field.accessor {
+            text.push_str(&format!(
+                "        let smelt_field_{index} = SmeltInspectWith {{ value: &{read}, inspect: &|smelt_accessor, smelt_ctx, smelt_depth| smelt_accessor.smelt_inspect_with(smelt_ctx, smelt_depth, &{inspector}) }};\n"
+            ));
+            continue;
+        }
         // A presence field is drawn from its value, an `Option` place.
         let place = if field.presence {
             format!("*{read}.value()")
@@ -356,6 +365,25 @@ pub(crate) fn struct_impl_text(
             text.push_str(&format!(
                 "        if {read}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
             ));
+            continue;
+        }
+        if field.accessor {
+            let value = if field.inspector.is_some() {
+                format!("&smelt_field_{index}")
+            } else {
+                format!("&{read}")
+            };
+            let guard = if field.skip_when_absent {
+                format!("if !matches!({read}, SmeltAccessor::Value(None)) ")
+            } else {
+                String::new()
+            };
+            let push = format!("entries.push(({key:?}, {value}));");
+            text.push_str(&if guard.is_empty() {
+                format!("        {push}\n")
+            } else {
+                format!("        {guard}{{ {push} }}\n")
+            });
             continue;
         }
         if field.inspector.is_some() && field.skip_when_absent {
@@ -484,6 +512,7 @@ mod tests {
                     skip_when_absent: false,
                     inspector: None,
                     presence: false,
+                    accessor: false,
                 },
                 InspectField {
                     key: "label".to_owned(),
@@ -491,6 +520,7 @@ mod tests {
                     skip_when_absent: true,
                     inspector: None,
                     presence: false,
+                    accessor: false,
                 },
             ],
             false,
@@ -520,6 +550,7 @@ mod tests {
                 skip_when_absent: false,
                 inspector: None,
                 presence: false,
+                accessor: false,
             }],
             true,
             false,
@@ -555,6 +586,7 @@ mod tests {
                 skip_when_absent: false,
                 inspector: Some(param_inspector_name(0)),
                 presence: false,
+                accessor: false,
             }],
             false,
             false,

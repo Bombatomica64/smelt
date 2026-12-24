@@ -80,6 +80,24 @@
     {"name": "conditional_as_or_taken", "test": ["?", ["<", "i", 0], true, [">", "i", 10]], "taken": true, "local": "i", "range": [-2147483648, 2147483647]},
     {"name": "conditional_with_two_tests", "test": ["?", ["<", "i", 0], ["<", "i", 5], ["<", "i", 9]], "taken": true, "local": "i", "range": [-2147483648, 2147483647]},
     {"name": "opaque_test", "test": "opaque", "taken": true, "local": "i", "range": [-2147483648, 2147483647]},
-    {"name": "opaque_beside_a_comparison", "test": ["&&", "opaque", ["<", "i", 10]], "taken": true, "local": "i", "range": [-2147483648, 9]}
+    {"name": "opaque_beside_a_comparison", "test": ["&&", "opaque", ["<", "i", 10]], "taken": true, "local": "i", "range": [-2147483648, 9]},
+    {"name": "max_of_overlapping", "op": "larger", "left": [0, 5], "right": [3, 9], "result": [3, 9]},
+    {"name": "max_keeps_the_larger_ends", "op": "larger", "left": [-5, 10], "right": [-2, 3], "result": [-2, 10]},
+    {"name": "max_with_a_floor", "op": "larger", "left": [-2147483648, 2147483647], "right": [0, 0], "result": [0, 2147483647]},
+    {"name": "max_unproven", "op": "larger", "left": [0, 5], "right": null, "result": null},
+    {"name": "min_keeps_the_smaller_ends", "op": "smaller", "left": [-5, 10], "right": [-2, 3], "result": [-5, 3]},
+    {"name": "min_with_a_ceiling", "op": "smaller", "left": [0, 9007199254740992], "right": [100, 100], "result": [0, 100]},
+    {"name": "min_unproven", "op": "smaller", "left": null, "right": [0, 5], "result": null},
+    {"name": "counter_up", "op": "counter", "left": [0, 0], "up": true, "down": false, "result": [0, 9007199254740992]},
+    {"name": "counter_down", "op": "counter", "left": [3, 9], "up": false, "down": true, "result": [-9007199254740992, 9]},
+    {"name": "counter_both_ways", "op": "counter", "left": [3, 9], "up": true, "down": true, "result": [-9007199254740992, 9007199254740992]},
+    {"name": "counter_never_written", "op": "counter", "left": [3, 9], "up": false, "down": false, "result": [3, 9]},
+    {"name": "counter_under_a_limit", "before": {"i": [0, 9007199254740992]}, "test": ["<", "i", 3], "taken": true, "local": "i", "range": [0, 2]},
+    {"name": "counter_after_the_loop", "before": {"i": [0, 9007199254740992]}, "test": ["<", "i", 3], "taken": false, "local": "i", "range": [3, 9007199254740992]},
+    {"name": "counter_down_to_zero", "before": {"i": [-9007199254740992, 9]}, "test": [">=", "i", 0], "taken": true, "local": "i", "range": [0, 9]},
+    {"name": "counter_past_int32_keeps_its_end", "before": {"i": [0, 9007199254740992]}, "test": [">", "i", 4], "taken": true, "local": "i", "range": [5, 9007199254740992]},
+    {"name": "counter_below_int32_keeps_its_end", "before": {"i": [-9007199254740992, 0]}, "test": ["<", "i", -4], "taken": true, "local": "i", "range": [-9007199254740992, -5]},
+    {"name": "int32_beside_a_counter", "before": {"i": [0, 9007199254740992]}, "test": ["<", "i", "n"], "taken": true, "local": "i", "range": [0, 2147483646]},
+    {"name": "counter_bounds_an_int32", "before": {"i": [7, 9007199254740992]}, "test": [">", "n", "i"], "taken": true, "local": "n", "range": [8, 2147483647]}
   ]
 }
