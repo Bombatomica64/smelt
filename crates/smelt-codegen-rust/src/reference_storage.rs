@@ -1116,12 +1116,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             false,
                         ),
                     };
-                    let presence = declared_record(mir, name).is_some_and(|record| {
-                        crate::presence_storage::is_presence_field(mir, record, field.name)
-                    });
-                    let accessor = declared_record(mir, name).is_some_and(|record| {
-                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
-                    });
+                    let presence =
+                        crate::presence_storage::is_presence_field(mir, class, field.name);
+                    let accessor =
+                        crate::accessor_prelude::is_accessor_field(mir, class, field.name);
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else if accessor {
@@ -1168,7 +1166,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 // As in the value-record view: an optional field holding `None`
                 // has no key at all, which `Object.keys`, `in` and spread observe.
-                let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
+                let declared = mir.interfaces.iter().find(|interface| interface.name == class);
                 for field in fields {
                     // A field stored with its presence drops its key exactly
                     // when the record lacks it.
@@ -1326,12 +1324,4 @@ fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool
             .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
         Some(_) => true,
     }
-}
-
-/// The record (object shape) whose rendered type name is `name`, if any.
-fn declared_record(mir: &Mir, name: &str) -> Option<smelt_hir::Symbol> {
-    mir.interfaces
-        .iter()
-        .find(|interface| mir.symbols.get(interface.name) == Some(name))
-        .map(|interface| interface.name)
 }
