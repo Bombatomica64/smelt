@@ -172,6 +172,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let class_sym = class.name;
+        let init = class.constructor;
         let span = self.span(assign.range);
         let class_ty = self.intern_type(Type::Class {
             name: class_sym,
@@ -181,14 +182,10 @@ impl ModuleBuilder<'_> {
         // An exception class's constructor may take its arguments packed as
         // `args` too (`user_exception_new`).
         let value = if self.exception_classes.contains_key(constructor) {
-            self.user_exception_new(constructor, &call.arguments.args, span, &mut init_body)?
+            self.user_exception_new(constructor, Some(call), span, &mut init_body)?
         } else {
-            let args = call
-                .arguments
-                .args
-                .iter()
-                .map(|arg| self.expression(arg, &mut init_body))
-                .collect::<Result<Vec<_>, _>>()?;
+            let callee = MemberCallee { item: init, label: &format!("class '{constructor}'"), is_bound: true };
+            let args = self.member_call_args(call, callee, &mut init_body)?;
             init_body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: class_sym,
@@ -254,16 +251,18 @@ impl ModuleBuilder<'_> {
         };
         let (name, _) = Self::constructed_constant_shape(assign)?;
         let item = *self.items.get(name)?;
-        let Item::MutableGlobal(global) = self.item_ref(item) else {
-            return None;
+        matches!(self.item_ref(item), Item::MutableGlobal(_)).then(|| self.global_touch(item, body))
+    }
+
+    /// A unit-typed read of the module global `item`: its initializer runs
+    /// here if it has not yet.
+    fn global_touch(&mut self, item: ItemId, body: &mut Body) -> smelt_hir::ExprId {
+        let span = match self.item_ref(item) {
+            Item::MutableGlobal(global) => global.span,
+            _ => Span::new(self.file_id, 0, 0),
         };
-        let span = global.span;
         let unit = self.intern_type(Type::UNDEFINED);
-        Some(body.push_expr(HirExpr {
-            kind: ExprKind::GlobalGet { item },
-            ty: unit,
-            span,
-        }))
+        body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span })
     }
 
     /// Extract the direct `NAME = ClassName(...)` constructed-constant shape.

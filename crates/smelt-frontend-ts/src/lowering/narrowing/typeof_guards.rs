@@ -41,11 +41,31 @@ impl ModuleBuilder<'_> {
                     _ => Some(self.ctx.krate.types.intern(Type::Union(remaining))),
                 }
             }
+            Some(Type::Optional(..)) if self.is_optional_union(resolved_ty) => {
+                // `undefined` and `null` answer kinds of their own, so the
+                // test removes an arm of the value and the absence it names.
+                let (union, undefined, null) =
+                    smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, resolved_ty);
+                let remaining = self.remove_typeof_member(union, kind)?;
+                Some(smelt_hir::type_normalize::rebuild_optional(
+                    &mut self.ctx.krate.types,
+                    remaining,
+                    undefined && kind != "undefined",
+                    null && kind != "object",
+                ))
+            }
             Some(Type::Optional(item, _)) if kind == "undefined" => Some(item),
             Some(_) if self.type_matches_typeof(resolved_ty, kind) => None,
             Some(_) => Some(resolved_ty),
             None => None,
         }
+    }
+
+    /// Whether `ty` is a union that may be absent.
+    fn is_optional_union(&self, ty: smelt_hir::TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (base, _, _) = smelt_hir::type_normalize::peel_optional(types, ty);
+        base != ty && matches!(types.get(base), Some(Type::Union(_)))
     }
 
     /// Return whether a value of HIR type `ty` can answer the JavaScript
@@ -246,20 +266,15 @@ impl ModuleBuilder<'_> {
     /// both cases where the caller has nothing better than the erased boundary
     /// to narrow to.
     ///
-    /// An `Optional` wrapper is dropped rather than retained: the absent value
-    /// of an `x?: T` parameter is `undefined`, whose `typeof` is `"undefined"`,
-    /// so the guard excludes it. A `T | null` spelling is a union WITH a `None`
-    /// arm instead, and that arm is retained — `typeof null === "object"` in
-    /// JavaScript.
+    /// Of the absences, the guard excludes `undefined` and keeps `null`:
+    /// `typeof null === "object"` in JavaScript.
     fn typeof_object_arms(&mut self, name: &str, body: &Body) -> Option<smelt_hir::TypeId> {
         let local = self.scope.lookup(name)?;
         let local_ty = self
             .narrowed_type(name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        let inner = match self.ctx.krate.types.get(local_ty).cloned() {
-            Some(Type::Optional(inner, _)) => inner,
-            _ => local_ty,
-        };
+        let (inner, _, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty);
         let Some(Type::Union(items)) = self.ctx.krate.types.get(inner).cloned() else {
             return None;
         };
@@ -270,11 +285,17 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .filter(|item| self.typeof_any_kind(*item) || self.type_matches_typeof(*item, "object"))
             .collect::<Vec<_>>();
-        match retained.as_slice() {
-            [] => None,
-            [single] => Some(*single),
-            _ => Some(self.ctx.krate.types.intern(Type::Union(retained))),
-        }
+        let arms = match retained.as_slice() {
+            [] => return None,
+            [single] => *single,
+            _ => self.ctx.krate.types.intern(Type::Union(retained)),
+        };
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            arms,
+            false,
+            null,
+        ))
     }
 
     /// Return the local type proven by excluding one `typeof` kind.
