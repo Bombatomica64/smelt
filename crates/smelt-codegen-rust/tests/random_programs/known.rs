@@ -13,38 +13,10 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 5] = [
-    &CATCH_THROWS_FOR_NOTHING,
-    &FINALLY_RETURNS,
+pub(crate) const FAULTS: [&Fault; 2] = [
     &PARAMETER_IN_CELL,
     &PARAMETER_ASSIGNED_LATER,
-    &CAPTURED_RECORD_ENTRY,
 ];
-
-/// A closure that throws from a `catch` nothing reaches.
-pub(crate) const CATCH_THROWS_FOR_NOTHING: Fault = Fault {
-    what: "a closure whose empty `try` has a `catch` that throws makes Rust of the wrong type",
-    program: "function g(): void {\n\
-              const f = (): number => {\n\
-              try { } catch (e) { throw new Error(\"x\"); }\n\
-              return 1;\n\
-              };\n\
-              console.log(f());\n\
-              }\n\
-              g();",
-};
-
-/// A closure that throws from `catch` and returns from `finally`.
-pub(crate) const FINALLY_RETURNS: Fault = Fault {
-    what: "a closure whose `catch` throws and `finally` returns makes Rust of the wrong type",
-    program: "function g(): void {\n\
-              const f = (): number => {\n\
-              try { console.log(2); } catch (e) { throw new Error(\"x\"); } finally { return 1; }\n\
-              };\n\
-              console.log(f());\n\
-              }\n\
-              g();",
-};
 
 /// A closure whose parameter is assigned in a block or by a closure inside, with
 /// another closure reading it.
@@ -71,19 +43,6 @@ pub(crate) const PARAMETER_ASSIGNED_LATER: Fault = Fault {
               return h(0);\n\
               };\n\
               console.log(f(5));\n\
-              }\n\
-              g();",
-};
-
-/// An entry made in a record that a closure captures.
-pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
-    what: "an entry updated in a record a closure writes makes Rust that borrows a temporary",
-    program: "function g(): void {\n\
-              let r: Record<string, number> = {};\n\
-              const f = (): void => { r[\"c\"] = 1; };\n\
-              f();\n\
-              r[\"a\"] = (r[\"a\"] ?? 0) + 1;\n\
-              console.log(r[\"a\"] ?? 9);\n\
               }\n\
               g();",
 };

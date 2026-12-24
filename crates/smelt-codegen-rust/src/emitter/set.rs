@@ -1,5 +1,6 @@
 //! Set emission helpers.
 
+use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
 
@@ -146,29 +147,35 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let set_ty = self.operand_ty(set)?;
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
-            return Err(EmitError::new(
-                "set add receiver must be a mutable local for now",
-            ));
+        let (Operand::Copy(place) | Operand::Move(place)) = set else {
+            return Err(EmitError::new("set add receiver must be a place operand"));
         };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.assignment_place_expr(place)?;
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set add receiver must be a set"));
         };
-        let item_text = self.value_at_type(item, *item_ty)?;
+        let EarlyArgument {
+            binding,
+            text: item_text,
+        } = Self::argument_before_guard(
+            place,
+            item,
+            self.value_at_type(item, *item_ty)?,
+            "smelt_item",
+        );
         // Both backings (`HashSet` for value-equality primitives, `SmeltJsSet`
         // for everything else) expose an `insert` that dedups, so a single
         // insertion shape works for every element type — including `f64`, whose
         // `SmeltJsSet` insert applies SameValueZero (`NaN` equals `NaN`).
         if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             Ok(RustExpr::atom(format!(
-                "{{ {set_text}.insert({item_text}); () }}",
+                "{{ {binding}{set_text}.insert({item_text}); () }}",
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
             )))
         } else if dest_ty == set_ty {
             Ok(RustExpr::atom(format!(
-                "{{ {set_text}.insert({item_text}); {set_text_owned} }}",
+                "{{ {binding}{set_text}.insert({item_text}); {set_text_owned} }}",
                 set_text_owned = set_text.cloned_value().tight(),
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
@@ -192,12 +199,12 @@ impl FunctionEmitter<'_> {
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set remove receiver must be a set"));
         };
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
+        let (Operand::Copy(place) | Operand::Move(place)) = set else {
             return Err(EmitError::new(
-                "set remove receiver must be a mutable local for now",
+                "set remove receiver must be a place operand",
             ));
         };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.assignment_place_expr(place)?;
         // Coerce the removed item to the set's element type so removing a
         // concrete value (e.g. a `number`) from an erased `Set<unknown>` erases
         // the key the same way `set_add_expr` erases inserted items; the set
@@ -205,14 +212,30 @@ impl FunctionEmitter<'_> {
         // Whether the item was there. A Python value of no static type is
         // looked up as in `set_contains_expr`.
         let removed = if self.is_untyped_key_of(item, *item_ty)? {
-            RustExpr::atom(format!(
-                "(match {}.as_key() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
-                self.operand_borrow_expr(item)?.tight(),
-                set_text.tight()
-            ))
+            let EarlyArgument { binding, text } =
+                Self::argument_before_guard(place, item, self.operand_expr(item)?, "smelt_key");
+            in_block(
+                &binding,
+                RustExpr::atom(format!(
+                    "(match {}.as_key() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
+                    text.tight(),
+                    set_text.tight()
+                )),
+            )
         } else {
-            let item_text = self.shared_reference_argument_expr(item, *item_ty)?;
-            set_text.postfix(format!(".remove({})", item_text.delimited()))
+            let (binding, item_text) = if Self::is_read_early(place, item) {
+                let owned = self.value_at_type(item, *item_ty)?;
+                EarlyArgument::bound("smelt_item", &owned).by_reference()
+            } else {
+                (
+                    String::new(),
+                    self.shared_reference_argument_expr(item, *item_ty)?,
+                )
+            };
+            in_block(
+                &binding,
+                set_text.postfix(format!(".remove({})", item_text.delimited())),
+            )
         };
         match op {
             smelt_hir::SetRemoveOp::Delete => {

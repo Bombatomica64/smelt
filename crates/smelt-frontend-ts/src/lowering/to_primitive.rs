@@ -577,7 +577,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// The span of the expression `operand`.
-    fn operand_span(&self, operand: ExprId, body: &Body) -> smelt_hir::Span {
+    pub(in crate::lowering) fn operand_span(
+        &self,
+        operand: ExprId,
+        body: &Body,
+    ) -> smelt_hir::Span {
         body.expr_at(operand)
             .map_or_else(|| self.span(0, 0), |expr| expr.span)
     }
@@ -608,18 +612,20 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The operand of `-x` or `~x`: an object whose type says how it converts itself is
-    /// the number it answers. The operator asks any other operand itself, and
-    /// answers at the operand's own type.
+    /// The operand of `-x` or `~x`: a primitive or a date at the type the operator
+    /// answers ([`Self::numeric_operand`]), and an object whose type says how it
+    /// converts itself as the number it answers. The operator asks an erased
+    /// operand itself.
     pub(in crate::lowering) fn negated_operand(
         &mut self,
         operand: ExprId,
         body: &mut Body,
     ) -> ExprId {
-        if self.may_convert_dynamically(Self::expr_ty(body, operand)) {
-            return operand;
+        let value = self.numeric_operand(operand, body);
+        if self.may_convert_dynamically(Self::expr_ty(body, value)) {
+            return value;
         }
-        self.number_of_object(operand, body)
+        self.number_of_object(value, body)
     }
 
     /// The operands of the numeric operator `op` (not `+`), an object on either

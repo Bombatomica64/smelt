@@ -372,11 +372,11 @@ value = values.borrow()[_smelt_tmp_5].clone();
 count = out.get(&value);
 _smelt_tmp_9 = count.is_none();
 if _smelt_tmp_9 {
-(out).insert(value, 1.0);
+out.insert(value, 1.0);
 } else {
 _smelt_tmp_11 = count.expect("optional value was absent after narrowing");
 _smelt_tmp_12 = _smelt_tmp_11 + 1.0;
-(out).insert(value, _smelt_tmp_12);
+out.insert(value, _smelt_tmp_12);
 }
 _smelt_tmp_5 = _smelt_tmp_5 + 1;
 continue;

@@ -133,6 +133,37 @@ impl ModuleBuilder<'_> {
             {
                 return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
+            // A class whose own module, or declaration, lowers later: its
+            // methods are predeclared by its type symbol.
+            // One declared in a body is known to this module alone.
+            let predeclared = [
+                self.types.alias_fields(name),
+                self.ctx.type_alias_fields.get(&name),
+            ]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .find_map(|field| {
+                match (field.name == method).then(|| self.ctx.krate.types.get(field.ty))? {
+                    Some(Type::Function(function)) => Some(function.return_ty),
+                    _ => None,
+                }
+            });
+            if let Some(return_ty) = predeclared {
+                let type_params = self
+                    .ctx
+                    .class_type_params
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_default();
+                let substitutions = self.type_argument_substitution(
+                    &type_params,
+                    &args,
+                    self.span(span.start, span.end),
+                )?;
+                let return_ty = self.substitute_type_params(return_ty, &substitutions);
+                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
+            }
             // The class is still being lowered and does not DECLARE this method,
             // so it is inherited: resolve it through the recorded base, exactly
             // as the lowered-class path below does. Falling through instead
@@ -164,31 +195,6 @@ impl ModuleBuilder<'_> {
                         self.substitute_type_params(method_sig.return_ty, &substitutions);
                     return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
                 }
-            }
-            // A class whose own module, or declaration, lowers later: its
-            // methods are predeclared by its type symbol.
-            let predeclared = self.ctx.type_alias_fields.get(&name).and_then(|fields| {
-                fields.iter().find_map(|field| {
-                    match (field.name == method).then(|| self.ctx.krate.types.get(field.ty))? {
-                        Some(Type::Function(function)) => Some(function.return_ty),
-                        _ => None,
-                    }
-                })
-            });
-            if let Some(return_ty) = predeclared {
-                let type_params = self
-                    .ctx
-                    .class_type_params
-                    .get(&name)
-                    .cloned()
-                    .unwrap_or_default();
-                let substitutions = self.type_argument_substitution(
-                    &type_params,
-                    &args,
-                    self.span(span.start, span.end),
-                )?;
-                let return_ty = self.substitute_type_params(return_ty, &substitutions);
-                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             return Ok((receiver_ty, smelt_hir::ItemId(u32::MAX)));
         };
@@ -305,7 +311,11 @@ impl ModuleBuilder<'_> {
         // never terminates. The symbol-keyed map answers only for classes the
         // module currently being lowered declared, which is the only set whose
         // in-progress bases this recovery path is entitled to speak for.
-        let (base, base_args) = self.classes.base_of_symbol(class).cloned()?;
+        let (base, base_args) = self
+            .classes
+            .base_of_symbol(class)
+            .or_else(|| self.types.class_base_ahead(class))
+            .cloned()?;
         if base == class {
             return None;
         }

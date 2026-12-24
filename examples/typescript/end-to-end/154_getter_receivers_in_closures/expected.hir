@@ -94,8 +94,8 @@ interned types
   t14 = fn(Context) -> String
   t15 = fn(Context) -> String
   t16 = fn(Context, List<String>) -> List<String>
-  t17 = Generator<String, None, None>
-  t18 = Float
+  t17 = Float
+  t18 = Generator<String, None, None>
   t19 = Optional<Request>
   t20 = fn(String) -> Bool
   t21 = Int

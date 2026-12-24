@@ -984,7 +984,7 @@ fn exported_bindings_are_initialized_once() -> TestResult {
         ("S", "::std::cell::RefCell<JsString>"),
         (
             "SMELT_IDENTITY__O",
-            "::std::cell::RefCell<SmeltRecord444fcca50317754c>",
+            "::std::cell::RefCell<SmeltRecord708c88751cb8083e>",
         ),
         ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
         (
@@ -1050,7 +1050,7 @@ fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
-            "::std::cell::RefCell<SmeltRecord805b206381579c73>",
+            "::std::cell::RefCell<SmeltRecord0f8f4eda01efa67f>",
         ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
         (
@@ -1364,11 +1364,11 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     })?;
     let text = generated_text("exported-read-above")?;
     for (slot, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord090aa22423af227b>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord588eebb19150d038>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",
-            "::std::cell::RefCell<SmeltRecord0c0ddfb5f55bb71d>",
+            "::std::cell::RefCell<SmeltRecord806a8ece36d1f09e>",
         ),
     ] {
         let slots = text

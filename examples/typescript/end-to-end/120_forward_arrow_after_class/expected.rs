@@ -5650,7 +5650,7 @@ pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = req.all();
     headers = _smelt_tmp_3;
     if strip {
-    _smelt_tmp_4 = (headers).remove(&JsString::from("content-length")).is_some();
+    _smelt_tmp_4 = headers.remove(&JsString::from("content-length")).is_some();
     }
     let _smelt_tmp_5: Option<JsString> = req.header(JsString::from("accept"));
     _smelt_tmp_6 = _smelt_tmp_5.unwrap_or(JsString::from("none"));

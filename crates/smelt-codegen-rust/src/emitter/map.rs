@@ -9,6 +9,7 @@
 //! `smelt_is_for_in_object_key` and `smelt_is_own_structural_key` in the runtime
 //! prelude when a marker is added.
 
+use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
 
@@ -441,7 +442,8 @@ impl FunctionEmitter<'_> {
             return self.operand_expr(dict);
         };
         Ok(RustExpr::atom(format!(
-            "{{ {insert}; {} }}",
+            "{{ {}; {} }}",
+            insert.delimited(),
             receiver.cloned_value().tight()
         )))
     }
@@ -467,7 +469,7 @@ impl FunctionEmitter<'_> {
         key: &Operand,
         value: &Operand,
         dest_ty: TypeId,
-    ) -> Result<Option<(String, RustExpr)>, EmitError> {
+    ) -> Result<Option<(RustExpr, RustExpr)>, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
         let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
             self.mir.types.get(dict_ty)
@@ -493,13 +495,25 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict set receiver must be a place operand"));
         };
         let dict_text = self.assignment_place_expr(dict_place)?;
-        let key_text = self.dict_key_operand_expr(key, *key_ty)?;
-        let value_text = self.value_at_type(value, *value_ty)?;
-        let insert = format!(
-            "{dict_text}.insert({key_text}, {value_text})",
-            dict_text = dict_text.tight(),
-            key_text = key_text.delimited(),
-            value_text = value_text.delimited()
+        let early_key = Self::argument_before_guard(
+            dict_place,
+            key,
+            self.dict_key_operand_expr(key, *key_ty)?,
+            "smelt_key",
+        );
+        let early_value = Self::argument_before_guard(
+            dict_place,
+            value,
+            self.value_at_type(value, *value_ty)?,
+            "smelt_entry",
+        );
+        let insert = in_block(
+            &format!("{}{}", early_key.binding, early_value.binding),
+            dict_text.postfix(format!(
+                ".insert({}, {})",
+                early_key.text.delimited(),
+                early_value.text.delimited()
+            )),
         );
         Ok(Some((insert, dict_text)))
     }
@@ -843,11 +857,20 @@ impl FunctionEmitter<'_> {
         };
         Ok({
             let receiver = self.assignment_place_expr(dict_place)?;
-            receiver.postfix(format!(
-                ".{}({}).is_some()",
-                self.dict_remove_method(dict_ty, *key_ty),
-                self.dict_key_reference_expr(key, *key_ty)?.delimited()
-            ))
+            let (binding, key_text) = if Self::is_read_early(dict_place, key) {
+                let owned = self.dict_key_operand_expr(key, *key_ty)?;
+                EarlyArgument::bound("smelt_key", &owned).by_reference()
+            } else {
+                (String::new(), self.dict_key_reference_expr(key, *key_ty)?)
+            };
+            in_block(
+                &binding,
+                receiver.postfix(format!(
+                    ".{}({}).is_some()",
+                    self.dict_remove_method(dict_ty, *key_ty),
+                    key_text.delimited()
+                )),
+            )
         })
     }
 
