@@ -260,7 +260,7 @@ fn main (FuncId(0)) -> None throws
     %85 = copy %83 < move %84
     switch move %85 ? bb23 : bb25
   bb23:
-    %11 = copy %82[copy %83]
+    %11 = copy %82[copy %83]!inb
     %86 = list_push copy %10, move %11
     goto bb24
   bb24:
