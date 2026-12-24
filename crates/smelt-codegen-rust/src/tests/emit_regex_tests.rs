@@ -7,6 +7,7 @@ fn coerces_string_values_to_regexp_destinations() {
     let source = source_for(
         r#"
 const pattern: RegExp = "\\d+";
+console.log(pattern.source);
 "#,
     );
 
@@ -539,10 +540,13 @@ export function second(text: string): number {
         "the emitted crate must compile patterns only inside the memo, \
          so an inlined module-level const never recompiles its pattern\n{source}"
     );
-    assert!(
-        source.matches("SmeltRegExp::new(").count() >= 2,
-        "each use site must still build its own `SmeltRegExp` wrapper so JS \
-         reference identity and `lastIndex` stay per-object\n{source}"
+    // Old requirement: at least two constructions, which were the global and an
+    // unread copy in the module body. JavaScript evaluates the literal once, so
+    // there is one object, with one `lastIndex`.
+    assert_eq!(
+        source.matches("SmeltRegExp::new(").count(),
+        1,
+        "both functions read the one object the declaration made\n{source}"
     );
     assert!(
         source.contains("cache.borrow().get(&key).cloned()")

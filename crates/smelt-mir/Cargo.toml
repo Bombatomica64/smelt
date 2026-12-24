@@ -15,6 +15,7 @@ categories = ["compilers", "development-tools"]
 workspace = true
 
 [dependencies]
+regress = { version = "0.10", features = ["utf16"] }
 serde = { workspace = true }
 smelt-hir = { path = "../smelt-hir", version = "0.1.1" }
 smelt-optimization = { path = "../smelt-optimization", version = "0.1.1" }

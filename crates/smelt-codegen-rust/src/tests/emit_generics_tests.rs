@@ -156,6 +156,7 @@ interface Boxed<T> {
 }
 const boxed: Boxed<number> = { value: 1 };
 const copied: Boxed<number> = boxed;
+console.log(copied.value);
 ",
     );
 

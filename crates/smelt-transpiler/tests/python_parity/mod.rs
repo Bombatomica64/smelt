@@ -18,6 +18,7 @@ mod int_in_a_float;
 mod literal_types;
 mod loops;
 mod method_arguments;
+mod module_values;
 mod operand_order;
 mod subclass_slots;
 mod text_appends;

@@ -104,18 +104,21 @@ annotated = 5;
 
 let initialized: number = 1;
 initialized = 6;
+console.log(annotated, initialized);
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r"fn main() {
+        r#"fn main() {
 let mut annotated: Option<f64> = None::<f64>;
 annotated = Some(5.0);
 let mut initialized: f64 = 1.0;
 initialized = 6.0;
+let _smelt_tmp_2: f64 = annotated.expect("optional value was absent after narrowing");
+let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_2), smelt_console_number(initialized)); };
 return;
-}"
+}"#
     );
 }
 
@@ -301,12 +304,13 @@ function consume(value: unknown): boolean {
 const result = consume(null as unknown as never);
 const tuple = [1] as unknown as [never];
 const record = {} as Record<string, never>;
+console.log(tuple, record);
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r"fn main() {
+        r#"fn main() {
 let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
@@ -315,8 +319,9 @@ let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
+let _ = { println!("{} {}", SmeltInspect::smelt_console_text(&tuple), SmeltInspect::smelt_console_text(&record)); };
 return;
-}"
+}"#
     );
 }
 

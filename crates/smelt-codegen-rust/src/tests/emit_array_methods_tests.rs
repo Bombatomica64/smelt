@@ -616,6 +616,7 @@ const mapping: Map<string, number> = new Map();
 const literal = new Map([["a", 1], ["b", 2]]);
 const has = mapping.has("a");
 const value = mapping.get("a");
+console.log(literal.size);
 "#,
     );
     assert_eq!(
@@ -625,6 +626,8 @@ let mapping: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
 let literal: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.0)]);
 let has: bool = mapping.contains_key(&JsString::from("a"));
 let value: Option<f64> = mapping.get(&JsString::from("a"));
+let _smelt_tmp_8: f64 = literal.len() as f64;
+let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
 return;
 }"#
     );

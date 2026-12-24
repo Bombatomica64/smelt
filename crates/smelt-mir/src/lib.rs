@@ -76,7 +76,9 @@ mod types;
 /// MIR validation and diagnostics.
 mod validate;
 
-pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
+pub use closure_sites::{
+    ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
+};
 pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{
