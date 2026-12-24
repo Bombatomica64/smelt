@@ -34,6 +34,7 @@ mod diagnostics;
 mod layered_fs;
 mod node_types;
 mod project;
+mod unchecked_values;
 mod walk;
 
 use std::collections::HashMap;
@@ -41,11 +42,12 @@ use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
 pub use smelt_ts_model::{
-    FileTypes, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType, TsTypeFacts, TsTypeId,
-    TsTypeKind, TsTypeTable, model,
+    Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
+    TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
 
 use crate::convert::Converter;
+use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
 const CHECKER_STACK_BYTES: usize = 512 << 20;
@@ -140,6 +142,32 @@ pub fn analyze_program(
         .map_err(|panic| TsTypesError::Checker(panic_message(panic.as_ref())))?
 }
 
+/// The parameters of `inputs` that an unchecked absent value reaches, by input
+/// path and start, with the absent values it may be.
+fn unchecked_parameters(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<ParameterAbsences, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut unchecked = UncheckedValues::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        unchecked.collect(converter, file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    Ok(unchecked
+        .reached()
+        .into_iter()
+        .filter_map(|((file, start), absences)| {
+            Some((((*paths.get(&file)?).to_owned(), start), absences))
+        })
+        .collect())
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -202,6 +230,7 @@ fn analyze_on_checker_thread(
             walk::collect_declared_keys(&mut converter, file),
         );
     }
+    let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -210,7 +239,8 @@ fn analyze_on_checker_thread(
         .with_consumed_instances(consumed_instances)
         .with_instantiations(instantiations)
         .with_generic_value_slots(generic_value_slots)
-        .with_declared_keys(declared_keys))
+        .with_declared_keys(declared_keys)
+        .with_unchecked_parameters(unchecked_parameters))
 }
 
 /// Best-effort text of a thread panic payload.
