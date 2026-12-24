@@ -7,6 +7,7 @@
 mod absent_callees;
 mod absent_members;
 mod absent_object_parameters;
+mod absent_type_parameters;
 mod absent_values;
 mod async_functions;
 mod bounded_members;

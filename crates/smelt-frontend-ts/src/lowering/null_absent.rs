@@ -144,7 +144,8 @@ impl ModuleBuilder<'_> {
 
     /// Whether the absent case of `value`, the expression at `start..end`, is
     /// `null`: the checker types it as admitting `null` but not `undefined`
-    /// (nor `void`), and it is not a record lookup, whose missing key is an
+    /// (nor `void`, nor a type parameter that a type argument can make either),
+    /// and it is not a record lookup, whose missing key is an
     /// `undefined` the checker leaves out (`lowering::record_reads`).
     pub(in crate::lowering) fn checker_absent_is_null(
         &self,
@@ -173,7 +174,7 @@ impl ModuleBuilder<'_> {
         for member in members {
             match facts.types.get(*member).map(|member| &member.kind) {
                 Some(TsTypeKind::Null) => null = true,
-                Some(TsTypeKind::Undefined | TsTypeKind::Void) => return false,
+                Some(_) if ts_type_may_be_undefined(facts, *member, 0) => return false,
                 _ => {}
             }
         }
@@ -714,6 +715,35 @@ fn ts_type_may_be_string(
         TsTypeKind::Intersection(members) => members
             .iter()
             .any(|member| ts_type_may_be_string(facts, *member, depth + 1)),
+        _ => false,
+    }
+}
+
+/// Whether a value of checker type `id` can be `undefined`. A type parameter
+/// can be what its constraint admits, and anything without one.
+fn ts_type_may_be_undefined(
+    facts: &smelt_ts_model::TsTypeFacts,
+    id: smelt_ts_model::TsTypeId,
+    depth: usize,
+) -> bool {
+    if depth > 16 {
+        return true;
+    }
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Undefined | TsTypeKind::Void | TsTypeKind::Any | TsTypeKind::Unknown) => {
+            true
+        }
+        Some(TsTypeKind::TypeParameter {
+            constraint,
+            is_this,
+            ..
+        }) => {
+            !is_this
+                && constraint.is_none_or(|bound| ts_type_may_be_undefined(facts, bound, depth + 1))
+        }
+        Some(TsTypeKind::Union { members, .. }) => members
+            .iter()
+            .any(|member| ts_type_may_be_undefined(facts, *member, depth + 1)),
         _ => false,
     }
 }

@@ -366,12 +366,16 @@ fn body_only_moves(
                 return false;
             }
             // `x ?? fallback` on a value that is not an optional asks whether
-            // the value ITSELF is nullish, which reads into a `T` it holds
-            // (remeda's `defaultTo` matched a lifted `T` against `null`). An
-            // optional's coalesce reads only its presence and stays a move.
+            // the value ITSELF is nullish. A `T` answers through
+            // `IntoSmeltUnknown::smelt_is_nullish`, a method of the bound every
+            // lifted parameter carries, and moves whole; any other value that
+            // holds a `T` is read into. An optional's coalesce reads its
+            // presence and stays a move.
             if let Rvalue::OptionalCoalesce { optional, .. } = value
                 && mentions(optional)
                 && !operand_is_optional(optional)
+                && !crate::place_types::operand_ty(mir, locals, optional)
+                    .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
             {
                 return false;
             }

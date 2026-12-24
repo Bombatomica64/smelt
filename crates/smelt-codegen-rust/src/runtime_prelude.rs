@@ -269,7 +269,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
         // An `Option` method that reads its payload by value clones it.
-        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NestedAbsence)),
+        "optional_clones" => Some(
+            demand.has(Need::JsonTyped)
+                || demand.has(Need::NestedAbsence)
+                || demand.has(Need::NullishTest),
+        ),
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -345,6 +349,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "js_null" => Need::JsNull,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
+        "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,

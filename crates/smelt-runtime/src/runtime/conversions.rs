@@ -19,6 +19,13 @@ pub trait IntoSmeltUnknown {
     //~ where equal keys imply SameValueZero and no other value equals one.
     //~ Opt out by default: discovering keys must never invoke user code.
     fn smelt_integer_key(&self) -> Option<i32> { None }
+// @smelt:if nullish_test
+    //~ Whether this value is `null` or `undefined`, as `??` asks: the value of
+    //~ a type parameter, whose type argument decides it.
+    fn smelt_is_nullish(&self) -> bool where Self: Clone + Sized {
+        matches!(self.clone().into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)
+    }
+// @smelt:end
 // @smelt:if nested_absence
     //~ Whether this value is `undefined`, the `None` of an `Option` around it.
     fn smelt_is_undefined(&self) -> bool where Self: Clone + Sized {
@@ -55,6 +62,9 @@ impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
+// @smelt:end
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn smelt_integer_key(&self) -> Option<i32> {
@@ -428,6 +438,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
+// @smelt:end
 // @smelt:if nested_absence
     //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
     //~ `undefined`, the inner one `null`, and a `Set` holds both. Both erase to
