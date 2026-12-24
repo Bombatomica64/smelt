@@ -942,6 +942,7 @@ class Model:
 
     def __init__(self, value: int) -> None:
         self._value = value
+        self.value = value
 
     def __smelt_get_value(self) -> int:
         return self._value
