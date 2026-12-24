@@ -38,7 +38,9 @@ console.log("optional", orUndefined(true)?.length, orUndefined(false)?.length, o
 
 // Containers, fields and a union arm.
 const list: Two[] = [one, rest, typed];
-const map = new Map<string, Two>([["one", one], ["dflt", dflt]]);
+const map = new Map<string, Two>();
+map.set("one", one);
+map.set("dflt", dflt);
 const table: Record<string, Callback> = { one, decl };
 const held: { f: Two; g?: Two } = { f: dflt, g: one };
 function either(value: Two | string): number {
