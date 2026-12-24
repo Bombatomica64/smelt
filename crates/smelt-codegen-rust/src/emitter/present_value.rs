@@ -41,22 +41,14 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
         if self.mir.types.get(present_ty) == Some(&Type::Unknown) {
-            let erased = self.operand_expr(value)?.cloned_value();
-            let undefined = message.of(smelt_hir::Absence::Undefined);
-            let checked = match &message.null {
-                Some(null) => {
-                    self.context.note_emitted_need(Need::AbsentRead);
-                    format!(
-                        "match {} {{ SmeltUnknown::Undefined => smelt_throw_absent({undefined:?}), SmeltUnknown::Null => smelt_throw_absent({null:?}), smelt_value => smelt_value }}",
-                        erased.delimited()
-                    )
-                }
-                None => format!(
-                    "smelt_present_erased({}, {undefined:?})",
-                    erased.delimited()
-                ),
-            };
-            let present = self.carrier_expr(self.carrier()?, &RustExpr::atom(checked));
+            let present = self.carrier_expr(
+                self.carrier()?,
+                &RustExpr::chain(format!(
+                    "smelt_present_erased({}, {:?})",
+                    self.operand_expr(value)?.cloned_value().delimited(),
+                    message.of(smelt_hir::Absence::Undefined)
+                )),
+            );
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
         // A missing element read as a `number` is the number hole.

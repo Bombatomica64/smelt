@@ -705,7 +705,6 @@ impl ModuleBuilder<'_> {
         };
         self.check_asserted_present(value, object_use, body);
         self.require_element(value, object_use, body);
-        self.check_converted_present(value, object_use, body);
         self.present_value(value, object_use, body)
     }
 
@@ -861,13 +860,7 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(read) else {
             return;
         };
-        let (ExprKind::Index { receiver, index }
-        | ExprKind::OptionalIndex {
-            receiver,
-            index,
-            from_end: false,
-        }) = expr.kind
-        else {
+        let ExprKind::Index { receiver, .. } = expr.kind else {
             return;
         };
         let types = &self.ctx.krate.types;
@@ -880,59 +873,8 @@ impl ModuleBuilder<'_> {
         ) && !undefined
             && !self.admits_absent(present)
         {
-            if let Some(checked) = body.expr_at_mut(read) {
-                checked.kind = ExprKind::Index { receiver, index };
-            }
             body.required_elements
                 .insert(read.0, object_use.message(Absence::Undefined));
-        }
-    }
-
-    /// Where `value` converts an erased value to the class it is asserted to be
-    /// (`(x as User).name`), make an absent one the `TypeError` of `object_use`,
-    /// not one of the conversion.
-    fn check_converted_present(
-        &self,
-        value: smelt_hir::ExprId,
-        object_use: &ObjectUse,
-        body: &mut Body,
-    ) {
-        let types = &self.ctx.krate.types;
-        let Some(expr) = body.expr_at(value) else {
-            return;
-        };
-        let ExprKind::UnknownCast {
-            value: erased,
-            target,
-        } = expr.kind
-        else {
-            return;
-        };
-        if !matches!(types.get(target), Some(Type::Class { .. }))
-            || types.get(Self::expr_ty(body, erased)) != Some(&Type::Unknown)
-        {
-            return;
-        }
-        let (ty, span) = (
-            Self::expr_ty(body, erased),
-            Self::body_expr_span(body, erased),
-        );
-        let present = body.push_expr(Expr {
-            kind: ExprKind::PresentValue {
-                value: erased,
-                message: AbsentMessage {
-                    message: object_use.message(Absence::Undefined),
-                    null: Some(object_use.message(Absence::Null)),
-                },
-            },
-            ty,
-            span,
-        });
-        if let Some(conversion) = body.expr_at_mut(value) {
-            conversion.kind = ExprKind::UnknownCast {
-                value: present,
-                target,
-            };
         }
     }
 

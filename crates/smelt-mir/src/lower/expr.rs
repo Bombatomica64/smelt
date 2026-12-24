@@ -219,9 +219,9 @@ impl LoweringCtx<'_> {
                     .krate
                     .keyed_record_reads
                     .contains(&(self.hir_expr(*receiver)?.ty, expr.ty));
-                if !names_a_field
-                    && matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)))
-                {
+                let optional = matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)));
+                let required = self.body.required_elements.contains_key(&expr_id.0);
+                if !names_a_field && optional && !required {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(
                         self.negative_index_policy(expr.span),
@@ -246,7 +246,10 @@ impl LoweringCtx<'_> {
                     negative: self.negative_index_policy(expr.span),
                     bounds: self.element_bounds(expr_id),
                 };
-                if self.current_exception_handler().is_some() && place.requires_element() {
+                // An optional element is read before the check of its own absence.
+                if place.requires_element()
+                    && (optional || self.current_exception_handler().is_some())
+                {
                     Operand::Copy(Place::Local(
                         self.read_place_into_temp(&place, expr.ty, expr.span)?,
                     ))
