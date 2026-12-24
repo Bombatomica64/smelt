@@ -132,7 +132,26 @@ fn constant_index_behind_a_length_test() -> TestResult {
 #[test]
 fn in_bounds_stores() -> TestResult {
     verified_program("in_bounds_stores", &[])?;
-    ensure_marks("in_bounds_stores", &[])
+    ensure_marks(
+        "in_bounds_stores",
+        &[
+            ("fn fill", 1),
+            ("fn reverse", 4),
+            ("fn shift", 2),
+            ("fn append", 0),
+            ("fn append_at_length", 0),
+            ("fn inclusive", 0),
+            ("fn gap", 0),
+            ("fn grown", 0),
+            ("fn kept", 2),
+            ("fn grown_by_alias", 0),
+            ("fn value_cuts", 0),
+            ("fn value_pops", 0),
+            ("fn running_sum", 3),
+            ("fn texts", 2),
+            ("fn grid", 2),
+        ],
+    )
 }
 
 /// Behaviour, against Node: indexes made by `%`, `&`, `>>`, `>>>` and a rounded
@@ -140,7 +159,25 @@ fn in_bounds_stores() -> TestResult {
 #[test]
 fn shrunk_indexes() -> TestResult {
     verified_program("shrunk_indexes", &[])?;
-    ensure_marks("shrunk_indexes", &[])
+    ensure_marks(
+        "shrunk_indexes",
+        &[
+            ("fn by_constant", 1),
+            ("fn negative_remainder", 0),
+            ("fn one_too_many", 0),
+            ("fn by_length", 0),
+            ("fn below_dividend", 1),
+            ("fn masked", 1),
+            ("fn mask_too_wide", 0),
+            ("fn negative_mask", 0),
+            ("fn halves", 3),
+            ("fn fraction", 0),
+            ("fn negative_halves", 0),
+            ("fn counts", 1),
+            ("fn past_int32", 1),
+            ("fn in_place", 2),
+        ],
+    )
 }
 
 /// Checks how many reads and stores of each body of a fixture are proven in bounds. A body

@@ -56,8 +56,7 @@ impl Operation {
                 std::iter::once(left).chain(below).collect()
             }
             Self::Quotient => vec![left],
-            Self::Shift => [left]
-                .into_iter()
+            Self::Shift => std::iter::once(left)
                 .filter(|operand| at_least(zone, *operand, 0))
                 .collect(),
             Self::Mask => [left, right]

@@ -186,18 +186,12 @@ impl Definition {
         })
     }
 
-    /// The locals it reads.
-    fn locals(self) -> impl Iterator<Item = LocalId> {
-        let (left, right) = match self {
-            Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => {
-                (Some(left), Some(right))
-            }
-            Self::Cut(term) => (Some(term), None),
-        };
-        [left, right]
-            .into_iter()
-            .flatten()
-            .filter_map(|term| term.local)
+    /// The terms it reads.
+    fn terms(self) -> Vec<Term> {
+        match self {
+            Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => vec![left, right],
+            Self::Cut(term) => vec![term],
+        }
     }
 }
 
@@ -345,7 +339,7 @@ impl Vars {
                 && self.columns.contains_key(&dest)
                 && let Some(definition) = self.definition(value)
             {
-                for local in definition.locals() {
+                for local in definition.terms().iter().filter_map(|term| term.local) {
                     groups.join(dest, local);
                 }
             }
