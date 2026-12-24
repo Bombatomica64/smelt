@@ -9,7 +9,7 @@ mod types;
 
 use crate::body::Body;
 use crate::ids::{ExprId, LocalId, ModuleId, TypeId, id_index};
-use crate::item::Item;
+use crate::item::{Function, Item};
 use crate::krate::Crate;
 use call::expr_text;
 use control_flow::stmt_text;
@@ -50,44 +50,49 @@ pub fn function_signature(krate: &Crate, name: &str) -> Option<String> {
         let Item::Function(function) = item else {
             return None;
         };
-        (krate.symbols.get(function.name) == Some(name)).then(|| {
-            let symbol = |symbol| krate.symbols.get(symbol).unwrap_or("<missing>");
-            let generics = function
-                .type_params
-                .iter()
-                .map(|param| symbol(param.name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let generics = if generics.is_empty() {
-                generics
+        (krate.symbols.get(function.name) == Some(name)).then(|| signature_of(krate, function))
+    })
+}
+
+/// The signature of `function` as text, as [`function_signature`] writes it.
+#[must_use]
+pub fn signature_of(krate: &Crate, function: &Function) -> String {
+    let symbol = |symbol| krate.symbols.get(symbol).unwrap_or("<missing>");
+    let generics = function
+        .type_params
+        .iter()
+        .map(|param| symbol(param.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let generics = if generics.is_empty() {
+        generics
+    } else {
+        format!("<{generics}>")
+    };
+    let params = function
+        .params
+        .iter()
+        .enumerate()
+        .map(|(index, param)| {
+            let rest = if function.rest == Some(index) {
+                "..."
             } else {
-                format!("<{generics}>")
+                ""
             };
-            let params = function
-                .params
-                .iter()
-                .enumerate()
-                .map(|(index, param)| {
-                    let rest = if function.rest == Some(index) {
-                        "..."
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "{rest}{}: {}",
-                        symbol(param.name),
-                        type_ref(krate, param.ty)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let prefix = if function.is_async { "async " } else { "" };
             format!(
-                "{prefix}{name}{generics}({params}) -> {}",
-                type_ref(krate, function.return_ty)
+                "{rest}{}: {}",
+                symbol(param.name),
+                type_ref(krate, param.ty)
             )
         })
-    })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let prefix = if function.is_async { "async " } else { "" };
+    format!(
+        "{prefix}{}{generics}({params}) -> {}",
+        symbol(function.name),
+        type_ref(krate, function.return_ty)
+    )
 }
 
 /// Formats the HIR of the given modules in a compact, human-readable form.

@@ -214,6 +214,26 @@ fn ensure_signature(ctx: &HirCtx, name: &str, expected: &str) -> Result<(), Stri
     }
 }
 
+/// The signature of the method `method` that the class `class` declares itself.
+fn method_signature(ctx: &HirCtx, class: &str, method: &str) -> Result<String, String> {
+    let declared = ctx.krate.items.iter().find_map(|item| match item {
+        Item::Class(found) if ctx.krate.symbols.get(found.name) == Some(class) => Some(found),
+        _ => None,
+    });
+    declared
+        .ok_or_else(|| format!("missing class `{class}`"))?
+        .methods
+        .iter()
+        .filter_map(|id| ctx.krate.items.get(usize::try_from(id.0).ok()?))
+        .find_map(|item| match item {
+            Item::Function(function) if ctx.krate.symbols.get(function.name) == Some(method) => {
+                Some(smelt_hir::signature_of(&ctx.krate, function))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("class `{class}` declares no method `{method}`"))
+}
+
 /// Find a module's function item by its source name.
 ///
 /// Modules that declare types (interfaces, aliases) before functions cannot be

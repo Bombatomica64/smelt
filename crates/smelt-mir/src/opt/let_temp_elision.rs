@@ -526,6 +526,7 @@ mod tests {
         entry.statements = statements;
         entry.terminator = Some(Terminator::Return(copy(USER)));
         Mir {
+            container_classes: Vec::new(),
             functions: vec![function],
             classes: Vec::new(),
             interfaces: Vec::new(),

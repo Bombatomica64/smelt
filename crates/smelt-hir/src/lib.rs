@@ -107,7 +107,9 @@ pub use expr::{
     StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnaryOp, UnboundRead, UnknownKind,
     UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, bin_op_text, regex_replace_args_text,
 };
-pub use format::{format_compact, function_signature, string_units_text, type_display};
+pub use format::{
+    format_compact, function_signature, signature_of, string_units_text, type_display,
+};
 pub use ids::{
     BlockId, BodyId, ExprId, FileId, ItemId, LocalId, ModuleId, PatternId, Span, StmtId, Symbol,
     TypeId,

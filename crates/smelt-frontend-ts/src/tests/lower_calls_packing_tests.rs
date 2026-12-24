@@ -3278,7 +3278,11 @@ declare function createRelation(name: string, metadata: Metadata): void;
     )?;
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "get", "get(this: Metadata, key: String) -> Meta")?;
+    // The base class has a `get` too.
+    ensure_eq!(
+        method_signature(&ctx, "Metadata", "get")?,
+        "get(this: Metadata, key: String) -> Meta"
+    );
     ensure_exprs!(&ctx, DictAssign);
     ensure!(crate_has_method(&ctx, "get"), "no call of method `get`");
     ensure!(crate_has_field(&ctx, "uid"), "no read of field `uid`");

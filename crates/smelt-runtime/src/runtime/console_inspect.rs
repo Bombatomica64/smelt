@@ -490,7 +490,7 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
 }
 // @smelt:item-end
 
-// @smelt:item smelt_inspect_container_instances when container_classes
+// @smelt:item smelt_inspect_map_instance when container_classes
 /// The instance of a class extending `Map`, whose contents are `map`.
 fn smelt_inspect_map_instance<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
     let pairs = map.iter().collect::<Vec<_>>();
