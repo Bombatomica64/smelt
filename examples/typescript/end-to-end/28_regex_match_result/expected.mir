@@ -58,7 +58,7 @@ fn main (FuncId(0)) -> None
     %15 = copy %13 < move %14
     switch move %15 ? bb2 : bb4
   bb2:
-    %2 = copy %1[copy %13]
+    %2 = copy %1[copy %13]!inb
     %3 = copy %2?.[0.0]
     %17 = copy %2.field9
     %4 = copy %17.field11

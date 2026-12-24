@@ -61,7 +61,7 @@ fn total (FuncId(1)) -> String
     %9 = copy %7 < move %8
     switch move %9 ? bb4 : bb6
   bb4:
-    %2 = copy %6[copy %7]
+    %2 = copy %6[copy %7]!inb
     %10 = tuple_index copy %2, 0
     %11 = tuple_index move %2, 1
     %12 = move %10 * move %11
@@ -78,13 +78,13 @@ fn total (FuncId(1)) -> String
 fn first_of (FuncId(2)) -> String
   locals
     %0 param values: List<Float | String>
-    %1 temp: Float
+    %1 temp: usize
     %2 temp: Bool
     %3 temp: String
     %4 temp: String
   bb0:
     %1 = len copy %0
-    %2 = move %1 == 0.0
+    %2 = move %1 == 0
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = "empty"
