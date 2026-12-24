@@ -1070,14 +1070,20 @@ impl ModuleBuilder<'_> {
         value: smelt_hir::ExprId,
         value_ty: smelt_hir::TypeId,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        // The truthiness test below is `value != ""`, which is only JavaScript
-        // truthiness for a STRING. An erased value, a class, or a union that
-        // merely HAS a string arm (`Pattern | null`, where `Pattern = [..] |
-        // '*'`) can hold something else; lowering it here typed the whole `||`
-        // as `string` and stringified the array to "[object Object]" (Hono's
-        // trie-router `insert`). Those take the general value-preserving path.
-        if !self.holds_only_strings(value_ty) {
-            return Ok(None);
+        // An erased value, a class, or a union that merely HAS a string arm
+        // (`Pattern | null`, where `Pattern = [..] | '*'`) can hold something
+        // else than a string; lowering it here typed the whole `||` as `string`
+        // and stringified the array to "[object Object]" (Hono's trie-router
+        // `insert`). Those take the general value-preserving path, except an
+        // erased value the checker knows the `||` makes a string.
+        let only_strings = self.holds_only_strings(value_ty);
+        if !only_strings {
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            if self.ctx.krate.types.get(value_ty) != Some(&Type::Unknown)
+                || self.checker_type_of(logical.span, string_ty).is_none()
+            {
+                return Ok(None);
+            }
         }
         let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
         let fallback_ty = Self::expr_ty(body, fallback);
@@ -1089,21 +1095,27 @@ impl ModuleBuilder<'_> {
         } else {
             return Ok(None);
         };
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let empty = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String(String::new())),
-            ty: string_ty,
-            span: self.span(logical.span.start, logical.span.end),
-        });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: BinOp::NotEq,
-                lhs: value,
-                rhs: empty,
-            },
-            ty: self.ctx.krate.types.intern(Type::Bool),
-            span: self.span(logical.span.start, logical.span.end),
-        });
+        let span = self.span(logical.span.start, logical.span.end);
+        let cond = if only_strings {
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            let empty = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(String::new())),
+                ty: string_ty,
+                span,
+            });
+            body.push_expr(Expr {
+                kind: ExprKind::BinOp {
+                    op: BinOp::NotEq,
+                    lhs: value,
+                    rhs: empty,
+                },
+                ty: self.ctx.krate.types.intern(Type::Bool),
+                span,
+            })
+        } else {
+            // The erased value can be absent, which `!= ""` calls truthy.
+            self.lowered_condition_expression(value, span, body)?
+        };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
