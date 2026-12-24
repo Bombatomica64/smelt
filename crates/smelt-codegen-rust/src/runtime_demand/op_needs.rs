@@ -690,6 +690,7 @@ impl RuntimeDemand {
             | Rvalue::ListSlice { .. }
             | Rvalue::ListSplice { .. }
             | Rvalue::ListResize { .. }
+            | Rvalue::ListVacate { .. }
             | Rvalue::ListFill { .. }
             | Rvalue::ListCopyWithin { .. }
             | Rvalue::ListWith { .. }

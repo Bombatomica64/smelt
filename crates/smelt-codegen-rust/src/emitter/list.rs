@@ -1174,6 +1174,45 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// `delete list[index]`: the slot takes the value a gap holds
+    /// ([`Self::element_missing_value`]). A number no slot has (negative, with a
+    /// fraction, `NaN`, past the end) names a property the list does not have.
+    pub(super) fn list_vacate_expr(
+        &self,
+        list: &Operand,
+        index: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::List(item_ty)) = self.mir.types.get(self.operand_ty(list)?) else {
+            return Err(EmitError::new("delete receiver must be a list"));
+        };
+        let receiver =
+            if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list {
+                self.local_value(*local)?
+            } else {
+                self.operand_expr(list)?
+            };
+        let hole = self.element_missing_value(item_ty)?;
+        // A linked view of the list is kept in step by `set_index`.
+        let store = if self.context.demand().has(Need::LinkedLists) && !receiver.is_plain_vec() {
+            format!(
+                "{receiver}.set_index(smelt_slot, {hole}, || unreachable!(\"the slot is in the list\"));",
+                receiver = receiver.tight(),
+                hole = hole.delimited()
+            )
+        } else {
+            format!(
+                "let smelt_hole = {hole}; {list_mut}[smelt_slot] = smelt_hole;",
+                hole = hole.delimited(),
+                list_mut = list_write_expr(&receiver).tight()
+            )
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_index: f64 = {index}; let smelt_slot = smelt_index as usize; if smelt_index >= 0.0 && smelt_index.fract() == 0.0 && smelt_slot < {receiver}.len() {{ {store} }} true }}",
+            index = self.operand_expr(index)?.delimited(),
+            receiver = receiver.tight()
+        )))
+    }
+
     /// Converts an array fill operation to Rust text.
     pub(super) fn list_fill_expr(
         &self,

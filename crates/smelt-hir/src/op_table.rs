@@ -1734,6 +1734,17 @@ macro_rules! op_group_transcribed {
             }
                 mutates(Some(list))
                 => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
+            /// Empty one slot of a list (`delete xs[i]`): the slot holds what a
+            /// store past the end leaves in a gap, the length stays, and an
+            /// index the list does not have changes nothing. Answers `true`.
+            ListVacate {
+                /// List value to mutate.
+                list: one @RECV_MUT,
+                /// The number of the slot.
+                index: one @READ,
+            }
+                mutates(Some(list))
+                => (format!("list_vacate {list}, {index}"));
             /// Return a copied list with one replaced item.
             ListWith {
                 /// List value to copy.
