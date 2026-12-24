@@ -346,9 +346,23 @@ impl FunctionEmitter<'_> {
                 MutablePrefix::Apply,
             )?;
             let erased_return = self.erase_rendered(&returned, target_function.return_ty)?;
-            let length = source_function.params.len();
+            let implied = function_name::signature_length(source_function);
+            // The function it wraps may know another length than its type.
+            let (own_length, length) = if Self::is_shared_callable(value_text, &source_text)
+                && self.context.demand().has(Need::FunctionLengths)
+            {
+                (
+                    format!(
+                        " let smelt_length = {read}(&smelt_callback, {implied}.0);",
+                        read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
+                    ),
+                    "smelt_length".to_owned(),
+                )
+            } else {
+                (String::new(), format!("{implied}.0"))
+            };
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_callback = {value_text}; SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let smelt_arg0: {rest_text} = SmeltList::from(smelt_args); {erased_return} }}), length: {length}.0, object: None }} }}", value_text = value_text.cloned_value().tight(), erased_return = erased_return.delimited()
+                "{{ let smelt_callback = {value_text};{own_length} SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let smelt_arg0: {rest_text} = SmeltList::from(smelt_args); {erased_return} }}), length: {length}, object: None }} }}", value_text = value_text.cloned_value().tight(), erased_return = erased_return.delimited()
             )))));
         }
         let target_text = self.rendered_type(target)?;
@@ -356,8 +370,7 @@ impl FunctionEmitter<'_> {
         // function, so it shares the source's identity: `===`, own properties
         // and whether it owns a `prototype` (an es-toolkit `partial` result
         // narrowed to a typed callback still reads the `prototype` it set).
-        // Only a `SmeltErasedFunction` source is surely `'static`; a typed
-        // `Rc` source may borrow a parameter.
+        let holds_shared = Self::is_shared_callable(value_text, &source_text);
         let (keep, link) = if self.is_erased_unknown_rest_function(source_function)
             && !source_function.may_throw
             && self.context.demand().has(Need::Unknown)
@@ -368,10 +381,19 @@ impl FunctionEmitter<'_> {
                 // its identity; record it there so a `.length` read off the
                 // typed adapter answers the function's own arity, not the
                 // target signature's (`partial(fn, a).length` is 0).
-                " smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_register_function_length_once(&smelt_adapted, smelt_source_length);",
+                " smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_register_function_length_once(&smelt_adapted, smelt_source_length);".to_owned(),
+            )
+        } else if holds_shared && self.context.demand().has(Need::FunctionIdentity) {
+            (
+                " let smelt_source_callback = smelt_callback.clone();",
+                self.same_function_link(
+                    "smelt_adapted",
+                    "smelt_source_callback",
+                    function_name::signature_length(source_function),
+                ),
             )
         } else {
-            ("", "")
+            ("", String::new())
         };
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_callback = {value_text};{keep} let smelt_adapted: {target_text} = ::std::rc::Rc::new(move |{}| {returned});{link} smelt_adapted }}",
@@ -379,6 +401,39 @@ impl FunctionEmitter<'_> {
             value_text = value_text.cloned_value().tight(),
             returned = returned.delimited()
         ))))
+    }
+
+    /// Whether `value`, of the Rust type `text`, is a shared `'static` callable:
+    /// only one of those has an identity to hand on. A borrowed parameter does
+    /// not.
+    pub(in crate::emitter) fn is_shared_callable(value: &RustExpr, text: &str) -> bool {
+        !value.is_borrowed_callback()
+            && text.starts_with("::std::rc::Rc<dyn Fn")
+            && !text.contains('\'')
+    }
+
+    /// The statements that make the callable `adapted` the JavaScript function
+    /// `source` that it wraps, for a program that has [`Need::FunctionIdentity`].
+    ///
+    /// The two share one identity, so also `===`, own properties and the length
+    /// recorded when the function was created (ECMA-262 fixes it then). A
+    /// function records nothing when its type says its length, and that type is
+    /// lost behind the adapter, so `length`, the one it implies, is recorded
+    /// here unless there is one already.
+    pub(in crate::emitter) fn same_function_link(
+        &self,
+        adapted: &str,
+        source: &str,
+        length: usize,
+    ) -> String {
+        let link = format!(" smelt_link_function_identity(&{adapted}, &{source});");
+        if !self.context.demand().has(Need::FunctionLengths) {
+            return link;
+        }
+        format!(
+            "{link} {register}(&{adapted}, {length}.0);",
+            register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
+        )
     }
 
     /// The argument a rendered adapter forwards to source parameter `index`.
@@ -1504,27 +1559,14 @@ impl FunctionEmitter<'_> {
             && source_rendered.starts_with("::std::rc::Rc<dyn Fn")
             && !source_rendered.contains('\'')
         {
-            // Rule (ECMA-262 `FunctionLength`): the adapter IS the source
-            // function, whose `length` was fixed when it was created. A source
-            // that is one known closure has that length statically; it is
-            // recorded on the identity the two now share (unless something
-            // recorded it first), so a read through a handle of a wider
-            // signature (`(a, b?) => n` holding `() => 0`) answers `0`, not
-            // the signature's `1`. Only a program that reads a function
-            // value's `length` records it (`Need::FunctionLengths`).
-            let length = if self.context.demand().has(Need::FunctionLengths) {
-                self.static_closure_length(&Operand::Copy(place.clone()))?
-            } else {
-                None
-            };
-            let record_length = length.map_or_else(String::new, |count| {
-                format!(
-                    " {register}(&smelt_adapted_callable, {count}.0);",
-                    register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
-                )
-            });
+            let own_length = self.operand_function_length(&Operand::Copy(place.clone()))?;
+            let same_function = self.same_function_link(
+                "smelt_adapted_callable",
+                "smelt_identity_source",
+                own_length,
+            );
             return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_identity_source = {function_owned}; let smelt_adapted_callable = {adapter}; smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source);{record_length} smelt_adapted_callable }}",
+                "{{ let smelt_identity_source = {function_owned}; let smelt_adapted_callable = {adapter};{same_function} smelt_adapted_callable }}",
                 adapter = adapter.delimited()
             ))));
         }

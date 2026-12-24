@@ -16,3 +16,11 @@ fn a_function_keeps_the_length_it_was_created_with() -> TestResult {
 fn a_function_is_passed_as_a_callable_interface() -> TestResult {
     verify_node_parity("callable_interface_arguments")
 }
+
+/// Every kind of function in every place: a default parameter kept the count of
+/// the type it is stored as, and a function converted to a wider optional the
+/// count of the wider type. Conversions keep `===` too.
+#[test]
+fn every_conversion_hands_on_the_length() -> TestResult {
+    verify_node_parity("function_length_table")
+}

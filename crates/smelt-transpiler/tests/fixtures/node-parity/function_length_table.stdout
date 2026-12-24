@@ -1,0 +1,210 @@
+fewer local 1 1
+fewer own 1 1 true
+fewer argument 1 1
+fewer through 1 true
+fewer result 1 1
+fewer undef 1 undefined 1
+fewer nul 1 1
+fewer list 1,2 1
+fewer map 1 1
+fewer entry 1 1
+fewer field 1 1
+fewer record 1 1 1
+fewer union 1 1
+fewer callable 1 1
+fewer callableOptional 1 undefined
+none local 0 1
+none own 0 0 true
+none argument 0 1
+none through 0 true
+none result 0 1
+none undef 0 undefined 1
+none nul 0 1
+none list 0,2 1
+none map 0 1
+none entry 0 1
+none field 0 1
+none record 0 0 1
+none union 0 1
+none callable 0 1
+none callableOptional 0 undefined
+dflt local 1 3
+dflt own 1 1 true
+dflt argument 1 3
+dflt through 1 true
+dflt result 1 3
+dflt undef 1 undefined 3
+dflt nul 1 3
+dflt list 1,2 3
+dflt map 1 3
+dflt entry 1 3
+dflt field 1 3
+dflt record 1 1 3
+dflt union 1 3
+dflt callable 1 3
+dflt callableOptional 1 undefined
+rest local 0 2
+rest own 0 0 true
+rest argument 0 2
+rest through 0 true
+rest result 0 2
+rest undef 0 undefined 2
+rest nul 0 2
+rest list 0,2 2
+rest map 0 2
+rest entry 0 2
+rest field 0 2
+rest record 0 0 2
+rest union 0 2
+rest callable 0 2
+rest callableOptional 0 undefined
+restAfter local 1 2
+restAfter own 1 1 true
+restAfter argument 1 2
+restAfter through 1 true
+restAfter result 1 2
+restAfter undef 1 undefined 2
+restAfter nul 1 2
+restAfter list 1,2 2
+restAfter map 1 2
+restAfter entry 1 2
+restAfter field 1 2
+restAfter record 1 1 2
+restAfter union 1 2
+restAfter callable 1 2
+restAfter callableOptional 1 undefined
+optional local 2 3
+optional own 2 2 true
+optional argument 2 3
+optional through 2 true
+optional result 2 3
+optional undef 2 undefined 3
+optional nul 2 3
+optional list 2,2 3
+optional map 2 3
+optional entry 2 3
+optional field 2 3
+optional record 2 2 3
+optional union 2 3
+optional callable 2 3
+optional callableOptional 2 undefined
+fnExpr local 1 2
+fnExpr own 1 1 true
+fnExpr argument 1 2
+fnExpr through 1 true
+fnExpr result 1 2
+fnExpr undef 1 undefined 2
+fnExpr nul 1 2
+fnExpr list 1,2 2
+fnExpr map 1 2
+fnExpr entry 1 2
+fnExpr field 1 2
+fnExpr record 1 1 2
+fnExpr union 1 2
+fnExpr callable 1 2
+fnExpr callableOptional 1 undefined
+decl local 2 3
+decl own 2 2 true
+decl argument 2 3
+decl through 2 true
+decl result 2 3
+decl undef 2 undefined 3
+decl nul 2 3
+decl list 2,2 3
+decl map 2 3
+decl entry 2 3
+decl field 2 3
+decl record 2 2 3
+decl union 2 3
+decl callable 2 3
+decl callableOptional 2 undefined
+declDefault local 1 3
+declDefault own 1 1 true
+declDefault argument 1 3
+declDefault through 1 true
+declDefault result 1 3
+declDefault undef 1 undefined 3
+declDefault nul 1 3
+declDefault list 1,2 3
+declDefault map 1 3
+declDefault entry 1 3
+declDefault field 1 3
+declDefault record 1 1 3
+declDefault union 1 3
+declDefault callable 1 3
+declDefault callableOptional 1 undefined
+declOptional local 2 3
+declOptional own 2 2 true
+declOptional argument 2 3
+declOptional through 2 true
+declOptional result 2 3
+declOptional undef 2 undefined 3
+declOptional nul 2 3
+declOptional list 2,2 3
+declOptional map 2 3
+declOptional entry 2 3
+declOptional field 2 3
+declOptional record 2 2 3
+declOptional union 2 3
+declOptional callable 2 3
+declOptional callableOptional 2 undefined
+declRest local 0 2
+declRest own 0 0 true
+declRest argument 0 2
+declRest through 0 true
+declRest result 0 2
+declRest undef 0 undefined 2
+declRest nul 0 2
+declRest list 0,2 2
+declRest map 0 2
+declRest entry 0 2
+declRest field 0 2
+declRest record 0 0 2
+declRest union 0 2
+declRest callable 0 2
+declRest callableOptional 0 undefined
+bound local 2 4
+bound own 2 2 true
+bound argument 2 4
+bound through 2 true
+bound result 2 4
+bound undef 2 undefined 4
+bound nul 2 4
+bound list 2,2 4
+bound map 2 4
+bound entry 2 4
+bound field 2 4
+bound record 2 2 4
+bound union 2 4
+bound callable 2 4
+bound callableOptional 2 undefined
+boundDefault local 0 2
+boundDefault own 0 0 true
+boundDefault argument 0 2
+boundDefault through 0 true
+boundDefault result 0 2
+boundDefault undef 0 undefined 2
+boundDefault nul 0 2
+boundDefault list 0,2 2
+boundDefault map 0 2
+boundDefault entry 0 2
+boundDefault field 0 2
+boundDefault record 0 0 2
+boundDefault union 0 2
+boundDefault callable 0 2
+boundDefault callableOptional 0 undefined
+method local 1 13
+method own 1 1 true
+method argument 1 13
+method through 1 true
+method result 1 13
+method undef 1 undefined 13
+method nul 1 13
+method list 1,2 13
+method map 1 13
+method entry 1 13
+method field 1 13
+method record 1 1 13
+method union 1 13
+method callable 1 13
+method callableOptional 1 undefined
