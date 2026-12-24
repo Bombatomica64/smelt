@@ -280,7 +280,7 @@ impl FunctionEmitter<'_> {
         arg: &Operand,
         target_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+        if self.holds_function(target_ty) {
             return Ok(RustExpr::loose(format!(
                 "&{}",
                 self.function_value_at_slot(arg, target_ty)?.tight()
@@ -303,7 +303,14 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// A function value at the function type `ty`, pinned to that type.
+    /// Whether a slot of type `ty` holds a function, which may be absent.
+    pub(super) fn holds_function(&self, ty: TypeId) -> bool {
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        matches!(self.mir.types.get(present), Some(Type::Function(_)))
+    }
+
+    /// A function value at the type `ty` of a slot that
+    /// [holds a function](Self::holds_function), pinned to that type.
     ///
     /// A function local initialized from a closure is declared without an
     /// annotation and holds the closure's own `Rc<{closure}>`, which Rust

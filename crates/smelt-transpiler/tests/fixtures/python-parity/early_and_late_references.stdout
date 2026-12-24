@@ -1,0 +1,8 @@
+a0 b0 True 7 True
+a1000 b1000 True 7 True
+a2000 b2000 True 7 True
+a3000 b3000 True 7 True
+a4000 b4000 True 7 True
+a5000 b5000 True 7 True
+outer True 3
+31 False

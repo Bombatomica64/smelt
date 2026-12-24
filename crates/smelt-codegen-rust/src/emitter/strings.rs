@@ -369,9 +369,8 @@ impl FunctionEmitter<'_> {
             Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)?
         ) {
             let regex_text = self.regexp_operand_expr(pattern)?;
-            let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
             return Ok(regex_text.postfix(format!(
-                ".replace_string(&{haystack_text}, &{replacement_text}, {force_all})",
+                ".replace_string(&{haystack_text}, &{replacement_text})",
                 haystack_text = haystack_text.tight(),
                 replacement_text = replacement_text.tight()
             )));
@@ -651,9 +650,9 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         replacement: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
         // A Python pattern is `re` syntax, matched by `fancy-regex`.
         if !self.indexes_utf16() {
+            let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
             self.require_string_operands(&[pattern, haystack, replacement], "regex replace")?;
             let pattern_text = self.string_like_operand_expr(pattern, "regex replace")?;
             let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
@@ -669,7 +668,7 @@ impl FunctionEmitter<'_> {
         let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
         let replacement_text = self.string_like_operand_expr(replacement, "regex replace")?;
         Ok(regex_text.postfix(format!(
-            ".replace_string(&{haystack_text}, &{replacement_text}, {force_all})",
+            ".replace_string(&{haystack_text}, &{replacement_text})",
             haystack_text = haystack_text.tight(),
             replacement_text = replacement_text.tight()
         )))
@@ -679,7 +678,7 @@ impl FunctionEmitter<'_> {
     ///
     /// The pattern is a `SmeltRegExp` (ECMAScript syntax on `regress`), and
     /// `SmeltRegExp::replace_with` hands each match to the replacer as a typed
-    /// `SmeltMatch`. `args` names the ECMA-262 replacer arguments the callback
+    /// `SmeltMatch`; or it is a text, whose occurrences `replace_by` numbers. `args` names the ECMA-262 replacer arguments the callback
     /// declared, in order, as resolved by the frontend; each is read off that
     /// match (see [`Self::regex_replacer_argument_texts`]). Only TypeScript
     /// lowers to this op.
@@ -691,12 +690,16 @@ impl FunctionEmitter<'_> {
         callback: &Operand,
         args: &[smelt_hir::RegexReplaceArg],
     ) -> Result<RustExpr, EmitError> {
-        let regex_text = self.regexp_operand_expr(pattern)?;
+        let by_text = self
+            .mir
+            .types
+            .get(self.operand_ty(pattern)?)
+            .is_some_and(Type::is_text);
         let haystack_text = self.string_like_operand_expr(haystack, "regex replace callback")?;
         let callback_text = self
             .closure_operand_expr(callback)
             .or_else(|_| self.operand_expr(callback))?;
-        let arg_texts = self.regex_replacer_argument_texts(args, callback)?;
+        let arg_texts = self.regex_replacer_argument_texts(args, callback, by_text)?;
         // JavaScript converts the callback's answer to a string (ToString)
         // before substituting it.
         let call_expr = format!(
@@ -705,9 +708,19 @@ impl FunctionEmitter<'_> {
             callback_text = callback_text.delimited()
         );
         let replacement_expr = self.regex_replacement_as_js_string(call_expr, callback)?;
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
+        if by_text {
+            let all = matches!(op, smelt_hir::StringReplaceOp::All);
+            let pattern_text = self.string_like_operand_expr(pattern, "string replace callback")?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {pattern_text}; smelt_haystack.replace_by(&smelt_pattern, {all}, |smelt_index: usize| {replacement_expr}) }}",
+                haystack_text = haystack_text.cloned_value().delimited(),
+                pattern_text = pattern_text.cloned_value().delimited()
+            )));
+        }
+        let regex_text = self.regexp_operand_expr(pattern)?;
         Ok(regex_text.postfix(format!(
-            ".replace_with(&{haystack_text}, {force_all}, |smelt_match: &SmeltMatch| {replacement_expr})", haystack_text = haystack_text.tight()
+            ".replace_with(&{haystack_text}, |smelt_match: &SmeltMatch| {replacement_expr})",
+            haystack_text = haystack_text.tight()
         )))
     }
 
@@ -731,6 +744,7 @@ impl FunctionEmitter<'_> {
         &self,
         args: &[smelt_hir::RegexReplaceArg],
         callback: &Operand,
+        by_text: bool,
     ) -> Result<Vec<String>, EmitError> {
         let param_tys = match self.mir.types.get(self.operand_ty(callback)?) {
             Some(Type::Function(function)) => function.params.clone(),
@@ -745,19 +759,33 @@ impl FunctionEmitter<'_> {
         for (index, arg) in args.iter().enumerate() {
             let (natural_text, natural_ty) = match arg {
                 smelt_hir::RegexReplaceArg::Matched => (
-                    RustExpr::chain("smelt_match.group_owned(0).unwrap_or_default()"),
+                    RustExpr::chain(if by_text {
+                        "smelt_pattern.clone()"
+                    } else {
+                        "smelt_match.group_owned(0).unwrap_or_default()"
+                    }),
                     string_ty,
                 ),
                 smelt_hir::RegexReplaceArg::Capture(group) => (
                     RustExpr::chain(format!("smelt_match.group_owned({group})")),
                     optional_string_ty,
                 ),
-                smelt_hir::RegexReplaceArg::Position => {
-                    (RustExpr::chain("smelt_match.index()"), float_ty)
-                }
-                smelt_hir::RegexReplaceArg::Source => {
-                    (RustExpr::chain("smelt_match.input_owned()"), string_ty)
-                }
+                smelt_hir::RegexReplaceArg::Position => (
+                    RustExpr::chain(if by_text {
+                        "smelt_units_to_number(smelt_index)"
+                    } else {
+                        "smelt_match.index()"
+                    }),
+                    float_ty,
+                ),
+                smelt_hir::RegexReplaceArg::Source => (
+                    RustExpr::chain(if by_text {
+                        "smelt_haystack.clone()"
+                    } else {
+                        "smelt_match.input_owned()"
+                    }),
+                    string_ty,
+                ),
             };
             let text = match (natural_ty, param_tys.get(index)) {
                 (Some(source), Some(&target)) if source != target => {

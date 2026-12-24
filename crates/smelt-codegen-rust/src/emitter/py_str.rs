@@ -20,6 +20,48 @@ use crate::rust::RustExpr;
 use smelt_hir::PyStrOp;
 
 impl FunctionEmitter<'_> {
+    /// The UTF-8 length of the Python `str` `text`, a `usize`
+    /// (`Rvalue::PyStrByteLen`).
+    pub(super) fn py_str_byte_len_expr(&self, text: &Operand) -> Result<RustExpr, EmitError> {
+        Ok(self.operand_borrow_expr(text)?.postfix(".len()"))
+    }
+
+    /// The one-character `String` at the byte offset `byte` of the Python
+    /// `str` `text` (`Rvalue::PyStrCharAt`).
+    pub(super) fn py_str_char_at_expr(
+        &self,
+        text: &Operand,
+        byte: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let byte_text = self.operand_expr(byte)?;
+        Ok(self.operand_borrow_expr(text)?.postfix(format!(
+            "[{}..].chars().next().map(String::from).unwrap_or_default()",
+            byte_text.delimited()
+        )))
+    }
+
+    /// Python's `text[start:end]` (`Rvalue::PyStrSlice`); an omitted end is
+    /// the largest `i64`, which clamps to the text as `CPython`'s does.
+    pub(super) fn py_str_slice_expr(
+        &self,
+        text: &Operand,
+        start: Option<&Operand>,
+        end: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        let bound = |given: Option<&Operand>, omitted: &str| -> Result<String, EmitError> {
+            given.map_or_else(
+                || Ok(omitted.to_owned()),
+                |operand| Ok(self.operand_expr(operand)?.delimited().into()),
+            )
+        };
+        Ok(RustExpr::chain(format!(
+            "smelt_py_str_slice(&{}, {}, {})",
+            self.operand_borrow_expr(text)?.tight(),
+            bound(start, "0")?,
+            bound(end, "i64::MAX")?,
+        )))
+    }
+
     /// The call of a Python `str` method: a `Result` for one that can raise
     /// (`PyStrOp::can_raise`), the value otherwise.
     pub(super) fn py_str_call_expr(

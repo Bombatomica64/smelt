@@ -2,7 +2,7 @@
 
 A TypeScript list read `xs[i]` is total: an index outside `0..len` answers `undefined`. The Rust for
 that is `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`. A hand port writes `xs[i]` where the
-loop proves the index in range. The MIR pass `InBoundsReads` makes that proof, marks the read
+loop proves the index in range, or `xs[0]` behind `if (xs.length > 0)`. The MIR pass `InBoundsReads` makes that proof, marks the read
 `IndexBounds::ProvenInBounds` (printed `xs[i]!inb`), and codegen emits `xs.borrow()[i]`, with
 `.clone()` when the element is not a number or a `bool`.
 
@@ -33,7 +33,9 @@ loop proves the index in range. The MIR pass `InBoundsReads` makes that proof, m
    negative. An unproven `number` (`n = 2.5`) is never a variable.
 2. **Facts are true of every run.** `x = c`, `x = y + c` and `x = len xs` say exactly what `x` is.
    `x = a + b` and `x = a - b` say what the bounds of one operand give between `x` and the other. A
-   guard `a < b` is `a - b <= -1` on the taken edge and its negation on the other; `!=` says nothing.
+   guard `a < b` is `a - b <= -1` on the taken edge and its negation on the other. `a != b` is `a < b`
+   where `a <= b` is known, so `xs.length !== 0` leaves at least one element. A constant index is the
+   constant itself: `xs[2]` needs `len >= 3`.
    Any other definition forgets the variable.
 3. **Kill rules (whitelist).** A statement is neutral only if it is a copy, a constant, an operator or
    primitive cast on primitive operands, a `len`, a fresh list literal, or an element read of a list.
@@ -42,18 +44,25 @@ loop proves the index in range. The MIR pass `InBoundsReads` makes that proof, m
    grows the list), `xs.length = n` (it may cut or grow it), and any future `Rvalue` variant. A
    confined list (`list_escape`: one name for its whole lifetime, no handle leaving the frame) can
    only change length through a statement naming it. An alias `const ys = xs` makes both non-confined.
-4. **Merges and loops.** A merge keeps what every incoming state gives. A loop head keeps the facts of
+4. **Flags.** `if (a && b)` computes a flag in one of two blocks and tests it in a third. An edge into a
+   block that only tests such a flag leads on to the side the flag selects, so what `a` and `b` say is
+   kept. A flag that a closure captures is no guard: any call may set it.
+5. **Merges and loops.** A merge keeps what every incoming state gives. A loop head keeps the facts of
    its first entry that every iteration keeps, and weakens a broken one to `-1`, then `0`, then
    nothing. The last round checked every fact against every incoming edge. A body that does not
    settle in 40 rounds gets no marks. Exception handler entries start from what the types say.
 
-Not proved, and so trusted: points 1 to 3 as the Rust implements them, and that `zone.rs` does what the
+Not proved, and so trusted: points 1 to 4 as the Rust implements them, and that `zone.rs` does what the
 model does. The shared cases in `proofs/cases/zones.json` test the last.
+
+## Constant indexes that are not proven
+
+They stay total, but the index needs no conversion: `xs.borrow().get(0)`.
 
 ## What is not covered (left total)
 
 Python bodies (a miss must still raise `IndexError`), generators, string reads, element stores, reads
-with an unproven `number` or a constant index, `Math.floor` midpoints and multiplications (not integer
+with an unproven `number`, `Math.floor` midpoints and multiplications (not integer
 forms `IntegerRange` proves), reads inside a fused dictionary update, and lists reached through a field
 or a global. A sum of two variables keeps only what their bounds say at that point: a guard after
 `end = n - k` that first bounds `k` says nothing about `end`.

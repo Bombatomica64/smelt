@@ -370,6 +370,7 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        let operand = self.inspected_value(body, operand);
         let operand_ty = Self::expr_ty(body, operand);
         // A value that is only ever absent is the word for which absent
         // value it is: `String(null)` is `"null"`, `String(undefined)` is

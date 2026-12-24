@@ -107,7 +107,7 @@ interned types
   t29 = fn(Float) -> Float
   t30 = async fn() -> Future<None>
   t31 = RegExp
-  t32 = Optional<String>
-  t33 = fn(Optional<Dict<String, String>>) -> String
-  t34 = fn(String) -> (Float, Optional<Accept>)
+  t32 = fn(Optional<Dict<String, String>>) -> String
+  t33 = fn(String) -> (Float, Optional<Accept>)
+  t34 = Optional<String>
   t35 = fn() -> Future<None>

@@ -757,6 +757,15 @@ pub enum ErasedPatternMethod {
     Search,
 }
 
+/// A `String.prototype` method that takes a `RegExp` only with the `g` flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GlobalPatternMethod {
+    /// `text.replaceAll(pattern, replacement)`.
+    ReplaceAll,
+    /// `text.matchAll(pattern)`.
+    MatchAll,
+}
+
 /// A directly lowered regex boolean match operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RegexMatchOp {

@@ -22,7 +22,7 @@ fn emits_caught_throw_without_result_signature() {
         r#"fn main() {
 let err: JsString;
 err = JsString::from("boom");
-let _ = { println!("{}", err); };
+let _ = { smelt_console_log(format_args!("{}", err)); };
 return;
 }"#
     );
