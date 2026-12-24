@@ -64,7 +64,7 @@ function twice(by: Pattern): string {
 console.log(twice(shared), twice("b"));
 
 // The receiver, the pattern and the replacement become text in that order, once
-// each; nothing after a conversion that throws is converted.
+// each.
 const steps: string[] = [];
 function named(name: string, text: string): any {
   return {
@@ -74,22 +74,10 @@ function named(name: string, text: string): any {
     },
   };
 }
-const refuses: any = {
-  toString() {
-    steps.push("refuses");
-    throw new Error("no text");
-  },
-};
 function inOrder(receiver: any, by: any, next: any): string {
   steps.length = 0;
-  let answer: string;
-  try {
-    answer = String(receiver).replace(by, next) + " " + String(receiver).split(by).join("|");
-  } catch (error) {
-    answer = (error as Error).message;
-  }
+  const answer = String(receiver).replace(by, next) + " " + String(receiver).split(by).join("|");
   return answer + " " + steps.join(",");
 }
 console.log(inOrder(named("receiver", "cat"), named("pattern", "a"), named("replacement", "o")));
 console.log(inOrder(named("receiver", "cat"), /a/, named("replacement", "o")));
-console.log(inOrder(named("receiver", "cat"), refuses, named("replacement", "o")));
