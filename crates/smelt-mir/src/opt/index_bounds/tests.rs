@@ -322,3 +322,49 @@ fn call_given_a_record_keeps_a_list_that_is_not_in_it() {
         assert_read_beside_a_record("bag: Bag", "const xs = [1, 2, 3];", step, 1);
     }
 }
+
+/// The list methods that call back into the program between two elements.
+const CALLBACK_METHODS: [&str; 5] = ["filter", "some", "find", "forEach", "map"];
+
+/// Asserts that the loop of `run` proves `expected` reads of `xs`, where
+/// `prologue` names the lists and each callback of `receiver` runs `write`
+/// between the guard and the read, for every method of [`CALLBACK_METHODS`].
+fn assert_read_after_callbacks(prologue: &str, receiver: &str, write: &str, expected: usize) {
+    for method in CALLBACK_METHODS {
+        let source = format!(
+            "function cut(list: number[]): void {{ list.pop(); }}\n\
+             export function run(ps: number[]): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {receiver}.{method}((x) => {{ {write} return x > 1; }}); s += xs[i]; }} return s; }}\n"
+        );
+        assert_proven(&source, "run", expected);
+    }
+}
+
+/// A callback shortens the list its method runs on: by the list's name, by
+/// another name it captured, or through a second function.
+#[test]
+fn callback_that_shortens_its_list_forgets_the_length() {
+    for list in ["ps", "[1, 2, 3]"] {
+        let prologue = format!("const xs = {list}; const same = xs;");
+        for write in [
+            "xs.pop();",
+            "xs.splice(1, 2);",
+            "xs.length = 0;",
+            "same.pop();",
+            "same.splice(1, 2);",
+            "same.length = 0;",
+            "cut(xs);",
+            "cut(same);",
+        ] {
+            assert_read_after_callbacks(&prologue, "xs", write, 0);
+        }
+    }
+}
+
+/// The near-miss of [`callback_that_shortens_its_list_forgets_the_length`]: the
+/// callback shortens another list, and only `run` names this one.
+#[test]
+fn callback_that_shortens_another_list_keeps_the_length() {
+    for write in ["ps.pop();", "ps.length = 0;", "cut(ps);"] {
+        assert_read_after_callbacks("const xs = [1, 2, 3];", "ps", write, 1);
+    }
+}
