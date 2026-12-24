@@ -248,16 +248,23 @@ fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
-        // A generated object keeps its origin slot for three different reasons.
+        // A generated object keeps its origin slot for several reasons.
         // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
+        // A Python exception kept as a thrown value remembers the exception.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
                 || has_regexp_origins(demand)
+                || (demand.has(Need::PyException) && demand.has(Need::Unknown))
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
+        ),
+        // The error of a typed read that its value does not fit.
+        "refuses_held_values" => Some(
+            demand.has(Need::Strays)
+                || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
@@ -341,12 +348,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "prim_set" => Need::PrimSet,
         "class_tags" => Need::ClassTags,
         "container_classes" => Need::ContainerClasses,
+        "slots" => Need::Slots,
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
-        "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "py_list_sort" => Need::PyListSort,
@@ -415,6 +422,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "node_path" => Need::NodePath,
         "node_hash" => Need::NodeHash,
         "text_encoding" => Need::TextEncoding,
+        "py_print" => Need::PyPrint,
         "console_line" => Need::ConsoleLine,
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
@@ -427,6 +435,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "base64" => Need::Base64,
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
+        "py_walk" => Need::PyWalk,
         "python_list_read" => Need::PythonListRead,
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,
@@ -449,12 +458,14 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "global_object" => Need::GlobalObject,
         "unknown_assign" => Need::UnknownAssign,
         "reg_exp_compile" => Need::RegExpCompile,
+        "regexp_literals" => Need::RegexpLiterals,
         "vitest_mock" => Need::VitestMock,
         "test_runner" => Need::TestRunner,
         "fast_check" => Need::FastCheck,
         "structured_clone" => Need::StructuredClone,
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
+        "object_to_primitive" => Need::ObjectToPrimitive,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,

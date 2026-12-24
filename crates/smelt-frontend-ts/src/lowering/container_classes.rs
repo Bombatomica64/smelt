@@ -76,7 +76,9 @@ pub(in crate::lowering) fn declare_container_classes(
     let lowered = super::to_hir_with_path(SOURCE, FILE, PATH, ctx)?;
     for (global, class) in CONTAINERS {
         let symbol = ctx.krate.symbols.intern(class);
-        ctx.krate.container_classes.push((symbol, global.to_owned()));
+        ctx.krate
+            .container_classes
+            .push((symbol, global.to_owned()));
     }
     // It only declares: nothing of it runs.
     if let Some(module) = ctx

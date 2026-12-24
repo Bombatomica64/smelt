@@ -504,7 +504,7 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner_callee_ty, _)) = self.mir.types.get(callee_ty)
             && let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty).cloned()
         {
-            let callee_text = self.optional_callee_expr(callee)?;
+            let callee_text = self.callable_at_substituted_abi(callee)?;
             let rendered_args = self.indirect_call_args_expr(&function, args)?;
             let (raw_call, answer_ty) = if function.may_throw {
                 let raw_call = RustExpr::atom(format!(

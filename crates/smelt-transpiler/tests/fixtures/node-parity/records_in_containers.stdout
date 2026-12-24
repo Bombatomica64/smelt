@@ -1,0 +1,13 @@
+a set 6 6 y true
+a set of a list 6 6 y true
+a tuple 6 6 y 
+a record literal 6 6 y 
+a map's entries 6 6 y 
+a pushed spread 6 6 y 
+a spread literal 6 6 y 1
+a copy with it 6 6 y 0
+a filled list 6 6 y 0
+a push that may throw 6 6 y 
+an entry set in a try 6 6 y 
+a pushed record 6 6 y 
+a stored element 6 6 y 

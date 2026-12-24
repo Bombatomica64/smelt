@@ -46,6 +46,33 @@ fn a_reassigned_place_finds_an_element() -> TestResult {
     )
 }
 
+/// A place a test or an assignment narrowed, then changed through a second name,
+/// reads what is there now wherever any value of the declared type will do: a
+/// property, an optional one, a generic record's, a list element,
+/// an entry and a private field. Where nothing changed it, `o[0] + 1` adds numbers.
+///
+/// Type preservation, on the same source: no read erases the value it hands on.
+#[test]
+fn a_tested_place_reads_as_what_it_holds() -> TestResult {
+    let program = verified_program("narrowed_read_places", &[])?;
+    for name in ["property", "generic", "listed", "entry", "add"] {
+        let function = generated_fn(&program, name)?;
+        ensure(
+            !function.contains("SmeltUnknown"),
+            format!("`{name}` erases nothing:\n{function}"),
+        )?;
+    }
+    verify_node_parity("narrowed_read_uses")?;
+    verify_node_parity("narrowed_read_equality")
+}
+
+/// `d[k] ?? 7`, `||` and `&&` after a test found the entry or the item, where a
+/// second name removed it since: they choose by `undefined`, as Node does.
+#[test]
+fn a_tested_entry_that_is_gone_takes_the_default() -> TestResult {
+    verify_node_parity("narrowed_read_removed")
+}
+
 /// `o.v += 1` after a test that found a number, where another name put a text
 /// there since: every operator is the one of the member the place holds, as in
 /// JavaScript (`"4" + 1` is `"41"`, `"4" - 1` is `3`).

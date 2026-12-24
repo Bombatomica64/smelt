@@ -8435,7 +8435,8 @@ function run(key: string) {
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "run", "run(key: String) -> Optional<String>")?;
-    ensure_exprs!(&ctx, OptionalIndex);
+    // The read throws: there is no record to look the key up in.
+    ensure_exprs!(&ctx, PresentValue);
     Ok(())
 }
 

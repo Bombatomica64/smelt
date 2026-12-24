@@ -193,7 +193,6 @@ fn main (FuncId(1)) -> None
     %57 = call @console_log(move %56) -> bb3
   bb3:
     %6 = 0.0
-    %7 = undefined
     %58 = copy %6 != 0.0
     %59 = numeric_is_nan copy %6
     %60 = !move %59
@@ -218,7 +217,6 @@ fn main (FuncId(1)) -> None
     %68 = call @console_log(move %67) -> bb7
   bb7:
     %10 = {"field": 0.0}
-    %11 = undefined
     %70 = copy %10.field2 != 0.0
     %71 = numeric_is_nan copy %10.field2
     %72 = !move %71
@@ -243,7 +241,6 @@ fn main (FuncId(1)) -> None
     %80 = call @console_log(move %79) -> bb11
   bb11:
     %14 = {}
-    %15 = undefined
     %82 = dict_contains_key copy %14, "a", own
     %83 = !move %82
     switch move %83 ? bb12 : bb13
@@ -266,7 +263,6 @@ fn main (FuncId(1)) -> None
     %89 = move %86 + move %88
     %90 = call @console_log(move %89) -> bb16
   bb16:
-    %18 = undefined
     %91 = dict_contains_key copy %14, "a", own
     %92 = !move %91
     switch move %92 ? bb17 : bb18

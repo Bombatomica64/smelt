@@ -79,13 +79,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 let stored_read = self.field_place_expr(*base, *field)?;
                 let (read, _) =
                     self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,
@@ -93,9 +100,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 negative,
                 bounds,
             } => {
-                let read = match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
+                let read = match self.proven_in_bounds_read_expr(*base, index, bounds)? {
                     Some(read) => read,
-                    None => self.index_place_expr(*base, index, *negative)?,
+                    None => self.index_place_expr(*base, index, *negative, bounds)?,
                 };
                 // Code in this statement may write the list: the copy ends
                 // its borrow before that code runs (`element_ref`).
@@ -505,13 +512,17 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// `text`, which writes through `base`, as a target behind `base`'s cell guard
     /// when `base` lives in a shared cell.
-    fn place_target_through(&self, base: LocalId, text: String) -> Result<PlaceTarget, EmitError> {
+    fn place_target_through(
+        &self,
+        base: LocalId,
+        text: impl Into<RustExpr>,
+    ) -> Result<PlaceTarget, EmitError> {
         Ok(match self.local_shared_cell(base)? {
             Some(cell) => PlaceTarget::SharedCell {
                 cell,
-                text: RustExpr::from(text),
+                text: text.into(),
             },
-            None => PlaceTarget::Direct(RustExpr::from(text)),
+            None => PlaceTarget::Direct(text.into()),
         })
     }
 
@@ -520,7 +531,7 @@ impl<'mir> FunctionEmitter<'mir> {
         match place {
             Place::Local(local) => {
                 let text = self.local_mut_value(*local)?;
-                self.place_target_through(*local, text.into_string())
+                self.place_target_through(*local, text)
             }
             // A write through a mutable global is emitted as one whole
             // statement (`global_place_assign_expr`) because the cell borrow
@@ -656,7 +667,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let presence_place =
                             crate::presence_storage::write_place(&RustExpr::chain(text));
-                        return self.place_target_through(*base, presence_place.into_string());
+                        return self.place_target_through(*base, presence_place);
                     }
                     return self.place_target_through(*base, text);
                 }
@@ -793,6 +804,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 }
             },
         )
+    }
+
+    /// What a read of a list's element of type `item_ty` does when there is
+    /// none: throw, or answer the missing value ([`smelt_mir::IndexBounds`]).
+    pub(super) fn missing_element(
+        &self,
+        bounds: &smelt_mir::IndexBounds,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if let smelt_mir::IndexBounds::Required(message) = bounds {
+            self.context.note_emitted_need(Need::AbsentRead);
+            return Ok(RustExpr::chain(format!("smelt_throw_absent({message:?})")));
+        }
+        self.element_missing_value(item_ty)
     }
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
@@ -2000,6 +2025,7 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         index: &Operand,
         negative: NegativeIndex,
+        bounds: &smelt_mir::IndexBounds,
     ) -> Result<RustExpr, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
@@ -2045,7 +2071,7 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
-                let missing = self.element_missing_value(*item_ty)?;
+                let missing = self.missing_element(bounds, *item_ty)?;
                 let read_expr = list_read_expr(&base_text);
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then

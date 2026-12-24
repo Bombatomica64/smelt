@@ -35,6 +35,7 @@ mod expr;
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
+mod object_conversion;
 /// The order in which one operation evaluates its operands.
 mod operand_order;
 mod optional_call;
@@ -55,6 +56,7 @@ mod closures;
 mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
+pub use passes::read_kept_values;
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};
@@ -322,9 +324,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
-    mir.container_classes
-        .clone_from(&krate.container_classes);
+    mir.container_classes.clone_from(&krate.container_classes);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
+    mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions
         .iter()
@@ -337,8 +339,11 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .map(|module| (module.source.file, module.source.path.clone()))
         .collect();
     let languages = index_source_languages(krate);
-    let volatile =
-        volatile_locals::VolatileLocals::of(krate, |span| context::language_of(&languages, span));
+    let volatile = volatile_locals::VolatileLocals::of(
+        krate,
+        |span| context::language_of(&languages, span),
+        mir.objects_convert_themselves,
+    );
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
@@ -387,9 +392,15 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
 
     let mut slots = function_slots::FunctionSlots::default();
     let item_functions = assign_function_ids(krate, &mut slots)?;
+    mir.private_functions = krate
+        .private_functions
+        .iter()
+        .filter_map(|item| item_functions.get(item).copied())
+        .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
+        objects_convert_themselves: mir.objects_convert_themselves,
         item_functions: &item_functions,
         volatile_locals: &volatile,
         global_ids: &global_ids,
@@ -521,6 +532,8 @@ struct LoweringTables<'hir> {
     /// Source language of every file in the crate, keyed by the `FileId` that
     /// each expression's span carries.
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
+    /// See [`Mir::objects_convert_themselves`].
+    objects_convert_themselves: bool,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
     rebound_host_classes: &'hir HashSet<smelt_hir::Symbol>,
 }
@@ -871,6 +884,7 @@ fn lower_item_functions(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -975,6 +989,7 @@ fn lower_module_bodies(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -1016,6 +1031,7 @@ fn lower_module_bodies(
                 // gain) but leaves the one function whose signature is decided
                 // here unmarked.
                 function.can_throw = function.can_throw || function.is_async;
+                function.is_module_body = true;
                 mir.closures.extend(closures);
                 if let Err(error) = slots.fill(function_id, function) {
                     errors.push(error);
@@ -1047,9 +1063,15 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
     // Requires: every body lowered, with the statement positions `facts`
-    // recorded (nothing has rewritten a body yet). Establishes: a use of a list
-    // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
-    // and `facts` hold for the blocks it split.
+    // recorded. Establishes: every default value of a record ends, a constructor's
+    // settled fields are in its struct literal, a read of a field that may be unset
+    // is an optional or preceded by a check that can throw, and `facts` hold for
+    // the statements and blocks it added. First, because it changes the types of
+    // fields and of the locals that hold what was read from them.
+    passes::unset_fields::store_unset_fields(mir, facts)?;
+    // Requires: every body lowered, with the statement positions `facts` hold.
+    // Establishes: a use of a list inside a `try` that may find a foreign value
+    // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and
@@ -1061,6 +1083,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // every read of one the analysis cannot prove assigned is preceded by a
     // `BindingCheck`, which can throw -- so it runs before the throwing fixpoint.
     passes::unbound_bindings::check_unbound_bindings(mir, facts)?;
+    // Requires: no later pass reads the statement positions `facts` hold, which
+    // this one shifts. Establishes: a step of a loop over a Python `dict` or
+    // `set` can throw only when the loop may resize it -- so it runs before the
+    // throwing fixpoint.
+    passes::walk_checks::drop_settled_walk_checks(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

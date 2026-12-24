@@ -37,98 +37,25 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::flow_graph::LocalSet;
 use crate::{
-    BasicBlock, BlockId, ClosureId, LocalId, Mir, MirBody, Operand, Place, Read, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BlockId, ClosureId, Edge, LocalId, Mir, MirBody, Operand, Place, Read, Rvalue,
+    Statement, Terminator,
 };
-
-/// A set of locals, one bit per local id.
-///
-/// Every program point holds two of these and every edge copies them, so the
-/// representation decides the analysis's cost: a hash set made each copy as
-/// long as the body's locals were many, a bit set makes it a few words.
-#[derive(Debug, Clone, Default)]
-struct LocalBits {
-    /// Bit `id % 64` of word `id / 64` is set when local `id` is in the set.
-    words: Vec<u64>,
-}
-
-impl LocalBits {
-    /// The word and bit of `local`.
-    fn position(local: LocalId) -> (usize, u64) {
-        let index = local.index();
-        (index >> 6, 1_u64 << (index & 63))
-    }
-
-    /// Whether `local` is in the set.
-    fn contains(&self, local: LocalId) -> bool {
-        let (word, bit) = Self::position(local);
-        self.words.get(word).is_some_and(|found| found & bit != 0)
-    }
-
-    /// Adds `local`.
-    fn insert(&mut self, local: LocalId) {
-        let (word, bit) = Self::position(local);
-        if self.words.len() <= word {
-            self.words.resize(word.saturating_add(1), 0);
-        }
-        if let Some(found) = self.words.get_mut(word) {
-            *found |= bit;
-        }
-    }
-
-    /// Keeps only the locals `other` also holds; answers whether any was dropped.
-    fn intersect(&mut self, other: &Self) -> bool {
-        let mut changed = false;
-        for (index, word) in self.words.iter_mut().enumerate() {
-            let kept = *word & other.words.get(index).copied().unwrap_or(0);
-            changed |= kept != *word;
-            *word = kept;
-        }
-        changed
-    }
-
-    /// Adds every local `other` holds; answers whether any was new.
-    fn union(&mut self, other: &Self) -> bool {
-        if self.words.len() < other.words.len() {
-            self.words.resize(other.words.len(), 0);
-        }
-        let mut changed = false;
-        for (word, incoming) in self.words.iter_mut().zip(&other.words) {
-            let joined = *word | incoming;
-            changed |= joined != *word;
-            *word = joined;
-        }
-        changed
-    }
-}
-
-impl PartialEq for LocalBits {
-    /// The same locals, whatever trailing empty words either holds.
-    fn eq(&self, other: &Self) -> bool {
-        let longest = self.words.len().max(other.words.len());
-        (0..longest).all(|index| {
-            self.words.get(index).copied().unwrap_or(0)
-                == other.words.get(index).copied().unwrap_or(0)
-        })
-    }
-}
-
-impl Eq for LocalBits {}
 
 /// What is known assigned at one program point.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Assigned {
     /// Locals assigned on every path that reaches the point.
-    must: LocalBits,
+    must: LocalSet,
     /// Locals assigned on at least one path that reaches the point.
-    may: LocalBits,
+    may: LocalSet,
 }
 
 impl Assigned {
     /// The facts on entry: exactly `defs` are assigned.
     fn entry(defs: impl IntoIterator<Item = LocalId>) -> Self {
-        let mut must = LocalBits::default();
+        let mut must = LocalSet::default();
         for local in defs {
             must.insert(local);
         }
@@ -264,10 +191,6 @@ impl DefiniteAssignment {
     }
 }
 
-/// One generator-command edge out of a `yield`: its target and the local it
-/// assigns.
-pub(crate) type YieldEdge = (BlockId, Option<LocalId>);
-
 /// Visits each point of a block with the facts before it.
 type PointVisitor<'v, 'a> = dyn FnMut(Point<'a>, &Assigned) + 'v;
 
@@ -278,7 +201,7 @@ type EdgeSink<'v> = dyn FnMut(BlockId, Assigned) + 'v;
 /// `yield`, else its catch block (assigning the exception local) and its
 /// enclosing `finally` region (entry and continuation), each with the local
 /// it assigns.
-pub(crate) fn yield_edges(statement: &Statement) -> Vec<YieldEdge> {
+pub(crate) fn yield_edges(statement: &Statement) -> Vec<Edge> {
     let Some(Rvalue::GeneratorYield {
         unwind, cleanup, ..
     }) = statement.value()
@@ -287,11 +210,16 @@ pub(crate) fn yield_edges(statement: &Statement) -> Vec<YieldEdge> {
     };
     let mut edges = Vec::new();
     if let Some(handler) = unwind {
-        edges.push((handler.catch_block, handler.exception_local));
+        edges.push(Edge {
+            target: handler.catch_block,
+            defines: handler.exception_local,
+        });
     }
     if let Some(finally) = cleanup {
-        edges.push((finally.block, None));
-        edges.push((finally.after, None));
+        edges.extend([finally.block, finally.after].map(|target| Edge {
+            target,
+            defines: None,
+        }));
     }
     edges
 }
@@ -316,7 +244,7 @@ fn step_block<'a>(
         // The point's facts were handed out above, so its reads update the
         // state in place: copying it per statement was the analysis's cost.
         non_capture_reads(statement, |local| state.insert(local));
-        for (target, defines) in yield_edges(statement) {
+        for Edge { target, defines } in yield_edges(statement) {
             let mut incoming = state.clone();
             if let Some(local) = defines {
                 incoming.insert(local);

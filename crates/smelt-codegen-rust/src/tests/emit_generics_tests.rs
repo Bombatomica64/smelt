@@ -156,6 +156,7 @@ interface Boxed<T> {
 }
 const boxed: Boxed<number> = { value: 1 };
 const copied: Boxed<number> = boxed;
+console.log(copied.value);
 ",
     );
 
@@ -480,13 +481,13 @@ export function useDropStrings(): string[] {
         r#"fn drop_first<T: Clone + Default + 'static>(mut arr: &mut SmeltList<T>) -> SmeltList<T>
 
 fn use_drop() -> SmeltList<f64> {
-let mut xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let mut xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<f64> = { let smelt_mut_call_result = drop_first(&mut xs); smelt_mut_call_result };
 return xs;
 }
 
 fn use_drop_strings() -> SmeltList<JsString> {
-let mut ys: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+let mut ys: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<JsString> = { let smelt_mut_call_result = drop_first(&mut ys); smelt_mut_call_result };
 return ys;
 }"#
@@ -524,7 +525,7 @@ fn use_take() -> f64 {
 let held: Holder<f64>;
 let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
-let mut ys: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0]; smelt_list_items }));
+let mut ys: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0]; smelt_list_items });
 let _smelt_tmp_3: Holder<f64> = { let smelt_mut_call_result = take_held(&mut ys); smelt_mut_call_result };
 held = _smelt_tmp_3;
 _smelt_tmp_4 = ys.len() as f64;

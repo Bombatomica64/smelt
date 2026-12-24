@@ -15,7 +15,7 @@ fn unwrap_or (FuncId(0)) -> String
     switch move %2 ? bb1 : bb2
   bb1:
     %4 = unknown_cast move %0 as t9
-    %3 = primitive_cast_string copy %4.field10
+    %3 = primitive_cast_string copy %4.field3
     goto bb3
   bb2:
     %3 = move %1
@@ -29,7 +29,7 @@ fn new (FuncId(1)) -> Some<T>
     %1 param value: T
   bb0:
     %0 = struct0 {}
-    %0.field10 = move %1
+    %0.field3 = move %1
     return move %0
 
 fn describe (FuncId(2)) -> String
@@ -39,7 +39,7 @@ fn describe (FuncId(2)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %1 = primitive_cast_string copy %0.field10
+    %1 = primitive_cast_string copy %0.field3
     %2 = "Some(" + move %1
     %3 = move %2 + ")"
     return move %3
@@ -54,7 +54,7 @@ fn new (FuncId(4)) -> None
   locals
     %0 user this: None
   bb0:
-    %0 = struct3 {}
+    %0 = struct4 {}
     return move %0
 
 fn main (FuncId(5)) -> None
@@ -93,8 +93,8 @@ fn main (FuncId(5)) -> None
     %4 = call fn1<#1 = type 7>(move %3) -> bb1
   bb1:
     %0 = {"option": move %4}
-    %6 = union_method copy %0.field6.method2()
-    %7 = call fn0(copy %0.field6, "-") -> bb2
+    %6 = union_method copy %0.field7.method2()
+    %7 = call fn0(copy %0.field7, "-") -> bb2
   bb2:
     %8 = call @console_log(move %6, move %7) -> bb3
   bb3:

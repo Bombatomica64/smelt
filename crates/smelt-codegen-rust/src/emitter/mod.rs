@@ -150,6 +150,7 @@ mod cycle_capture;
 mod date_clock;
 mod default_value;
 mod dict_entry_update;
+mod early_argument;
 pub(crate) mod emit_role;
 mod erased_index;
 /// Emission of the operations that can throw.
@@ -2430,6 +2431,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
+    /// The statement being rendered; see [`Self::read_is_released`].
+    statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).

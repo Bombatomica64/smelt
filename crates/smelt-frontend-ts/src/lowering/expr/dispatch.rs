@@ -305,17 +305,7 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 };
-                let mut lhs = self.equality_operand(op, &binary.left, body)?;
-                let mut rhs = self.equality_operand(op, &binary.right, body)?;
-                // Strict-equality operands narrowed by a `typeof` guard must stay
-                // the erased originals: re-materializing a narrowed function
-                // through an adapter builds a fresh `Rc` whose `Rc::ptr_eq` never
-                // matches, so `f === f` would wrongly be `false`. See the peel in
-                // `binary_expression` for the full rationale.
-                if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
-                    lhs = self.peel_narrowing_cast_for_identity(body, lhs);
-                    rhs = self.peel_narrowing_cast_for_identity(body, rhs);
-                }
+                let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
                 // An absent `number` operand is `ToNumber(undefined)`, `NaN`,
                 // exactly as in `binary_expression`.
                 (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
@@ -372,6 +362,9 @@ impl ModuleBuilder<'_> {
                 // `view && guard` over an assertion view tests the erased value
                 // (see `lowering::assertion_views`).
                 if let Some(expr) = self.assertion_view_guard(logical, body)? {
+                    return Ok(expr);
+                }
+                if let Some(expr) = self.selection_from_narrowed_place(logical, body)? {
                     return Ok(expr);
                 }
                 if let Some(expr) = self.logical_or_fallback_expression(logical, body)? {
@@ -453,6 +446,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),
@@ -507,13 +502,14 @@ impl ModuleBuilder<'_> {
                     return Ok(absent);
                 }
                 let operand = if matches!(op, UnaryOp::Not) {
+                    let operand = body.unnarrowed(operand);
                     let operand = self.inspected_value(body, operand);
                     let span = self.expression_span(&unary.argument);
                     self.optional_known_date_presence_condition(operand, span, body)
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                         .unwrap_or(operand)
                 } else {
-                    operand
+                    self.negated_operand(operand, body)
                 };
                 let ty = if matches!(op, UnaryOp::Not) {
                     self.ctx.krate.types.intern(Type::Bool)
@@ -548,8 +544,11 @@ impl ModuleBuilder<'_> {
                 {
                     return Ok(expr);
                 }
-                let read = self.computed_member(member, body)?;
-                Ok(self.keyed_read_into_optional_slot(read, type_hint, body))
+                let read = self.computed_member_value(member, type_hint, body)?;
+                if type_hint.is_some_and(|hint| self.is_nullishable_type(hint)) {
+                    return Ok(read);
+                }
+                Ok(self.tested_element_read(read, body))
             }
             Expression::CallExpression(call) => {
                 // An untyped `JSON.parse` flowing into a declared type is a
@@ -648,12 +647,7 @@ impl ModuleBuilder<'_> {
                 Ok(self.adopt_contextual_list_allocation_type(value, type_hint, body))
             }
             Expression::TemplateLiteral(tpl) => self.template_literal_expression(tpl, body),
-            Expression::PrivateFieldExpression(member) => self.private_field_member(
-                &member.object,
-                member.field.name.as_str(),
-                member.span,
-                body,
-            ),
+            Expression::PrivateFieldExpression(member) => self.private_member_value(member, body),
             Expression::TaggedTemplateExpression(tagged) => {
                 self.tagged_template_expression(tagged, body)
             }

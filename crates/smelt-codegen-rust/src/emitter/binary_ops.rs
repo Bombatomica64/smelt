@@ -210,8 +210,11 @@ impl FunctionEmitter<'_> {
                 // `SmeltUnknown::Undefined`), then `ToNumber`-extracted; a numeric
                 // optional keeps the existing unwrap-with-default extraction; a
                 // non-optional side extracts directly at its own type.
-                let side_text =
-                    |emitter: &Self, operand: &Operand, inner: Option<TypeId>| match inner {
+                let side_text = |emitter: &Self, operand: &Operand, inner: Option<TypeId>| {
+                    if let Some(number) = emitter.converted_number_expr(operand)? {
+                        return Ok(number);
+                    }
+                    match inner {
                         Some(inner_ty) if emitter.has_dynamic_shape(inner_ty) => {
                             let erased = emitter.erase(operand)?;
                             emitter.rendered_at_type(
@@ -225,7 +228,8 @@ impl FunctionEmitter<'_> {
                             emitter.option_value_as_type_expr(operand, inner_ty, float_ty)
                         }
                         None => emitter.value_at_type(operand, float_ty),
-                    };
+                    }
+                };
                 let lhs_text = side_text(self, lhs, lhs_inner)?;
                 let rhs_text = side_text(self, rhs, rhs_inner)?;
                 return Ok(Some(RustExpr::loose(format!(
@@ -418,7 +422,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The equality of `op` between two erased operands, before its negation.
-    fn erased_equality_text(
+    pub(super) fn erased_equality_text(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
@@ -949,8 +953,21 @@ impl FunctionEmitter<'_> {
         }
         let lhs_ty = self.operand_ty(lhs)?;
         let rhs_ty = self.operand_ty(rhs)?;
-        // Optional operands are handled earlier by `optional_binary_expr`; a
-        // statically `String` side is handled by the lexical / mixed arms.
+        // Beside a string, an erased value compares as text when it is one and
+        // as a number otherwise, which only the running program can tell.
+        let types = &self.mir.types;
+        let is_js_string = |ty| types.get(ty) == Some(&Type::String);
+        let is_erased = |ty| {
+            let held = self.optional_inner_ty(ty).unwrap_or(ty);
+            self.has_dynamic_shape(held)
+        };
+        let beside_string = (is_js_string(lhs_ty) && is_erased(rhs_ty))
+            || (is_js_string(rhs_ty) && is_erased(lhs_ty));
+        if beside_string {
+            return self.erased_ordering_expr(op, lhs, rhs).map(Some);
+        }
+        // Optional operands are handled earlier by `optional_binary_expr`; any
+        // other statically `String` side is handled by the lexical / mixed arms.
         if self.optional_inner_ty(lhs_ty).is_some() || self.optional_inner_ty(rhs_ty).is_some() {
             return Ok(None);
         }
@@ -986,39 +1003,48 @@ impl FunctionEmitter<'_> {
         // through the runtime abstract-relational helper, which stays lexical for
         // two strings and falls back to `ToNumber` for every other pairing.
         if (lhs_erased && rhs_erased) || lhs_bigint || rhs_bigint {
-            let lhs_text = self.erase(lhs)?;
-            let rhs_text = self.erase(rhs)?;
-            // The guard at the top of this function restricts `op` to the four
-            // relational operators, so the `Gte` wildcard is the only remaining
-            // case (`match` cannot see through that earlier guard).
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "sub-dispatch: the guard at the top of this function admits only the four relational operators"
-            )]
-            let ordering_pattern = match op {
-                smelt_hir::BinOp::Lt => "::std::cmp::Ordering::Less",
-                smelt_hir::BinOp::Lte => "::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal",
-                smelt_hir::BinOp::Gt => "::std::cmp::Ordering::Greater",
-                _ => "::std::cmp::Ordering::Greater | ::std::cmp::Ordering::Equal",
-            };
-            return Ok(Some(RustExpr::atom(format!(
-                "matches!(smelt_unknown_js_relational_ordering(&({lhs_text}), &({rhs_text})), Some({ordering_pattern}))",
-                lhs_text = lhs_text.delimited(),
-                rhs_text = rhs_text.delimited()
-            ))));
+            return self.erased_ordering_expr(op, lhs, rhs).map(Some);
         }
         // Exactly one side is erased and the other is statically numeric: JS keeps
         // this on the `ToNumber` path (only the both-strings case is lexical), so
         // coerce both operands to `f64` and compare directly.
-        let float_ty = self.type_id(Type::Float)?;
-        let lhs_text = self.value_at_type(lhs, float_ty)?;
-        let rhs_text = self.value_at_type(rhs, float_ty)?;
+        let lhs_text = self.number_operand_expr(lhs)?;
+        let rhs_text = self.number_operand_expr(rhs)?;
         Ok(Some(RustExpr::loose(format!(
             "({lhs_text}) {} ({rhs_text})",
             smelt_hir::bin_op_text(op),
             lhs_text = lhs_text.delimited(),
             rhs_text = rhs_text.delimited()
         ))))
+    }
+
+    /// The relational operator `op` on two erased operands, by the runtime's
+    /// abstract relational comparison.
+    fn erased_ordering_expr(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let lhs_text = self.converted_operand_expr(lhs)?;
+        let rhs_text = self.converted_operand_expr(rhs)?;
+        // The callers admit only the four relational operators, so the `Gte`
+        // wildcard is the only remaining case.
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "sub-dispatch: the callers admit only the four relational operators"
+        )]
+        let ordering_pattern = match op {
+            smelt_hir::BinOp::Lt => "::std::cmp::Ordering::Less",
+            smelt_hir::BinOp::Lte => "::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal",
+            smelt_hir::BinOp::Gt => "::std::cmp::Ordering::Greater",
+            _ => "::std::cmp::Ordering::Greater | ::std::cmp::Ordering::Equal",
+        };
+        Ok(RustExpr::atom(format!(
+            "matches!(smelt_unknown_js_relational_ordering(&({lhs_text}), &({rhs_text})), Some({ordering_pattern}))",
+            lhs_text = lhs_text.delimited(),
+            rhs_text = rhs_text.delimited()
+        )))
     }
 
     /// Emits an equality or relational comparison between two statically numeric
@@ -1417,6 +1443,25 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The token a record built from the function `text`, of type `function_ty`,
+    /// carries ([`FunctionKeyForm::Token`]).
+    pub(super) fn function_reference_token(
+        &self,
+        text: &RustExpr,
+        function_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let erased = self
+            .rendered_type(function_ty)?
+            .to_string()
+            .starts_with("SmeltErasedFunction");
+        Ok(format!(
+            "{token}::of(&{text}{callback})",
+            token = crate::function_identity::FUNCTION_TOKEN_TYPE,
+            text = text.tight(),
+            callback = if erased { ".callback" } else { "" }
+        ))
+    }
+
     /// The identity key of the function value `operand` (`usize`), or, for
     /// [`FunctionKeyForm::Token`], the `SmeltFunctionToken` a record built from
     /// it carries ([`crate::function_identity`]).
@@ -1752,7 +1797,7 @@ impl FunctionEmitter<'_> {
     /// This is the type-level half of the identity rule; whether the chosen Rust
     /// representation can actually *observe* that identity is a separate
     /// question answered by [`Self::reference_identity_expr`].
-    fn is_reference_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_reference_type(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
             Some(
@@ -1904,17 +1949,34 @@ impl FunctionEmitter<'_> {
     /// object id, which is the dictionary's space. An instance of a class that
     /// extends `Map` or `Set` compared with a container is read by the container
     /// it holds. Any other pair by [`Self::reference_identity_expr`].
-    fn identity_against(&self, text: &RustExpr, ty: TypeId, other: TypeId) -> Option<RustExpr> {
-        let is_record = matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name));
+    pub(super) fn identity_against(
+        &self,
+        text: &RustExpr,
+        ty: TypeId,
+        other: TypeId,
+    ) -> Option<RustExpr> {
+        let record = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => Some(*name),
+            _ => None,
+        };
         let against_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
-        if is_record && against_dictionary && self.context.demand().has(Need::Unknown) {
-            return Some(RustExpr::atom(format!(
-                "smelt_reference_object_identity(&({text}).0)",
-                text = text.delimited()
-            )));
+        if let Some(name) = record
+            && against_dictionary
+            && self.context.demand().has(Need::Unknown)
+        {
+            return Some(RustExpr::atom(
+                crate::function_identity::reference_object_id(
+                    self.context,
+                    name,
+                    &format!("({})", text.delimited()),
+                ),
+            ));
         }
-        if is_record
-            && matches!(self.mir.types.get(other), Some(Type::JsMap(..) | Type::Set(_)))
+        if record.is_some()
+            && matches!(
+                self.mir.types.get(other),
+                Some(Type::JsMap(..) | Type::Set(_))
+            )
             && let Ok(Some((contents, held))) = self.held_container(text, ty)
         {
             return self.reference_identity_expr(&contents, held);
@@ -2428,8 +2490,24 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
         }
-        let lhs_text = self.string_like_operand_expr(lhs, "string addition")?;
-        let rhs_borrow = self.appended_text_borrow(rhs)?;
+        // `+` converts an object under its own hint. A concatenation whose
+        // result is text says so by a conversion of the operand.
+        let own_text = |operand: &Operand| -> Result<Option<RustExpr>, EmitError> {
+            if dest_is_string || !self.may_convert_itself(self.operand_ty(operand)?) {
+                return Ok(None);
+            }
+            let string_ty = self.type_id(Type::String)?;
+            self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToPrimitive, operand, string_ty)
+                .map(Some)
+        };
+        let lhs_text = match own_text(lhs)? {
+            Some(text) => text,
+            None => self.string_like_operand_expr(lhs, "string addition")?,
+        };
+        let rhs_borrow = match own_text(rhs)? {
+            Some(text) => RustExpr::loose(format!("&{}", text.tight())),
+            None => self.appended_text_borrow(rhs)?,
+        };
         let text = RustExpr::loose(format!(
             "{lhs_text} + {rhs_borrow}",
             lhs_text = lhs_text.as_binary_operand(),
@@ -2537,6 +2615,32 @@ impl FunctionEmitter<'_> {
         }
         let lhs_text = self.erase(lhs)?;
         let rhs_text = self.erase(rhs)?;
+        // Both operands are evaluated before either is converted. A primitive
+        // is its own conversion.
+        let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
+        let mut to_primitives = String::new();
+        let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
+            let already_primitive = matches!(
+                self.mir.types.get(ty),
+                Some(
+                    Type::Float
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::BigInt
+                        | Type::String
+                        | Type::Bool
+                )
+            );
+            if !converts || already_primitive {
+                return primitive;
+            }
+            to_primitives.push_str(&format!(
+                "let {primitive} = smelt_erased_to_primitive({value}, \"default\"); "
+            ));
+            value
+        };
+        let lhs_name = bound_name(lhs_ty, "smelt_add_left", "smelt_add_lhs");
+        let rhs_name = bound_name(rhs_ty, "smelt_add_right", "smelt_add_rhs");
         let to_text = self.js_string_coercion_match_expr(
             &RustExpr::path("smelt_add_operand"),
             self.absent_spelling(),
@@ -2547,7 +2651,7 @@ impl FunctionEmitter<'_> {
              (SmeltUnknown::BigInt(_), _) | (_, SmeltUnknown::BigInt(_)) => smelt_add_type_error(\"Cannot mix BigInt and other types, use explicit conversions\"),",
         );
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_add_lhs: SmeltUnknown = {lhs_text}; let smelt_add_rhs: SmeltUnknown = {rhs_text}; \
+            "{{ let {lhs_name}: SmeltUnknown = {lhs_text}; let {rhs_name}: SmeltUnknown = {rhs_text}; {to_primitives}\
              let smelt_add_type_error = |smelt_message: &str| -> SmeltUnknown {{ smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(::std::vec::Vec::from([(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"TypeError\".into())), (\"message\".to_owned(), SmeltUnknown::String(smelt_message.into())), (\"stack\".to_owned(), SmeltUnknown::Undefined), (\"cause\".to_owned(), SmeltUnknown::Undefined)]))))) }}; \
              let smelt_add_concatenates = |smelt_value: &SmeltUnknown| matches!(smelt_value, SmeltUnknown::String(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)); \
              let smelt_add_strings = smelt_add_concatenates(&smelt_add_lhs) || smelt_add_concatenates(&smelt_add_rhs); \
@@ -2593,9 +2697,8 @@ impl FunctionEmitter<'_> {
         if !lhs_erased && !rhs_erased && !has_non_add_string {
             return Ok(None);
         }
-        let float_ty = self.type_id(Type::Float)?;
-        let lhs_text = self.value_at_type(lhs, float_ty)?;
-        let rhs_text = self.value_at_type(rhs, float_ty)?;
+        let lhs_text = self.number_operand_expr(lhs)?;
+        let rhs_text = self.number_operand_expr(rhs)?;
         // The combined `lhs <op> rhs` is a binary expression: a loose operand
         // that must be parenthesized before it becomes a cast operand
         // (`(...) as f64`) or a method receiver (`(...).to_string()`). Carrying
@@ -2789,6 +2892,9 @@ impl FunctionEmitter<'_> {
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
             return Ok(text);
         }
+        if let Some(text) = self.function_token_equality_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
         if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs, dest_ty)? {
             return Ok(text);
         }
@@ -2808,9 +2914,6 @@ impl FunctionEmitter<'_> {
             return Ok(text);
         }
         if let Some(text) = self.unknown_binary_expr(op, lhs, rhs)? {
-            return Ok(text);
-        }
-        if let Some(text) = self.function_token_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.strict_identity_expr(op, lhs, rhs)? {
@@ -2878,7 +2981,8 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_shift_value = {lhs_trunc_text}; let smelt_shift_value = if smelt_shift_value.is_finite() {{ smelt_shift_value.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; let smelt_shift_count = {rhs_trunc_text}; let smelt_shift_count = if smelt_shift_count.is_finite() {{ smelt_shift_count.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 }}",
+                "{{ let smelt_shift_value = {lhs_trunc_text}; let smelt_shift_value = if smelt_shift_value.is_finite() {{ smelt_shift_value.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; let smelt_shift_count = {rhs_trunc_text}; let smelt_shift_count = if smelt_shift_count.is_finite() {{ smelt_shift_count.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; (smelt_shift_value >> (smelt_shift_count & 31)) as {result_cast} }}",
+                result_cast = self.bit_result_type(dest_ty),
                 lhs_trunc_text = lhs_trunc_text.delimited(),
                 rhs_trunc_text = rhs_trunc_text.delimited()
             )));
@@ -2893,11 +2997,7 @@ impl FunctionEmitter<'_> {
         {
             let lhs_text = self.bitwise_operand_number_expr(lhs)?;
             let rhs_text = self.bitwise_operand_number_expr(rhs)?;
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(Self::js_int32_binary_expr(
                 op,
                 &lhs_text,
@@ -2911,11 +3011,7 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             let op_text = smelt_hir::bin_op_text(op);
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(RustExpr::loose(format!(
                 "(({lhs_trunc_text} as i128) {op_text} (({rhs_trunc_text} as u32).min(127))) as {result_cast}",
                 lhs_trunc_text = lhs_trunc_text.as_cast_operand(),
@@ -2945,11 +3041,7 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             let op_text = smelt_hir::bin_op_text(op);
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(RustExpr::atom(format!(
                 "({{ let smelt_bit_lhs = {{ let smelt_bit_v = {lhs_trunc_text}; if smelt_bit_v.is_finite() {{ smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 }} else {{ 0_i32 }} }}; let smelt_bit_rhs = {{ let smelt_bit_v = {rhs_trunc_text}; if smelt_bit_v.is_finite() {{ smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 }} else {{ 0_i32 }} }}; (smelt_bit_lhs {op_text} smelt_bit_rhs) as {result_cast} }})",
                 lhs_trunc_text = lhs_trunc_text.delimited(),
@@ -3053,11 +3145,13 @@ impl FunctionEmitter<'_> {
                     Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never)
                 ) {
                     let float_ty = self.type_id(Type::Float)?;
-                    self.primitive_cast_expr(
-                        smelt_hir::PrimitiveCastOp::ToFloat,
-                        operand,
-                        float_ty,
-                    )?
+                    // `-x` is the number of `x` negated.
+                    let cast = if self.may_convert_itself(operand_ty) {
+                        smelt_hir::PrimitiveCastOp::ToJsNumber
+                    } else {
+                        smelt_hir::PrimitiveCastOp::ToFloat
+                    };
+                    self.primitive_cast_expr(cast, operand, float_ty)?
                 } else {
                     self.operand_expr(operand)?
                 };
@@ -3079,6 +3173,16 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The Rust type a 32-bit result is cast to for a destination of type `dest_ty`.
+    fn bit_result_type(&self, dest_ty: TypeId) -> &'static str {
+        match self.mir.types.get(dest_ty) {
+            Some(Type::Int) => "i64",
+            // The range analysis proved that this type holds the result.
+            Some(Type::FixedInt(width)) => width.rust_name(),
+            _ => "f64",
+        }
+    }
+
     /// An operand of a bitwise or shift operator, as a JavaScript number.
     ///
     /// Those operators apply `ToNumber` and then `ToInt32`/`ToUint32` to each
@@ -3092,11 +3196,18 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(ty), Some(Type::Int | Type::Float)) {
             return self.operand_expr(operand);
         }
-        let float_ty = self.type_id(Type::Float)?;
         Ok(RustExpr::atom(format!(
             "({})",
-            self.value_at_type(operand, float_ty)?.delimited()
+            self.number_operand_expr(operand)?.delimited()
         )))
+    }
+
+    /// An operand of an operator that applies `ToNumber` to it, as an `f64`.
+    fn number_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        match self.converted_number_expr(operand)? {
+            Some(number) => Ok(number),
+            None => self.value_at_type(operand, self.type_id(Type::Float)?),
+        }
     }
 }
 

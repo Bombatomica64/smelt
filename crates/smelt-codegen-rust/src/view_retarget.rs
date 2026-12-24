@@ -356,10 +356,23 @@ fn stray_methods(
             format!("({codec}.take)(smelt_present)")
         }
     };
-    let current = format!(
-        "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ Some(smelt_stray) => {}, None => {seen} }}",
-        stray_storage::seen_text(mir, field.name, field.ty, &taken, keyed)
-    );
+    let current = |replaced: &str| {
+        format!(
+            "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
+            stray_storage::seen_text(mir, field.name, field.ty, &taken, keyed)
+        )
+    };
+    let present = field_type
+        .strip_prefix(presence_storage::PRESENCE_TYPE)
+        .and_then(|rest| rest.strip_prefix('<')?.strip_suffix('>'))
+        .unwrap_or(field_type);
+    let replaced = current(&stray_storage::replaced_arm(
+        mir,
+        (field.ty, present),
+        "Default::default()",
+        keyed,
+    ));
+    let current = current("");
     let erased = |value: &str| match kind {
         Access::OptionalParam(absence) => format!(
             "match {value} {{ Some(smelt_present) => ({codec}.erase)(smelt_present), None => {} }}",
@@ -384,7 +397,7 @@ fn stray_methods(
             "fn {get}(&self) -> SmeltFieldRead<'_, {field_type}> {{ SmeltFieldRead::Owned({current}) }}"
         ),
         format!(
-            "fn {get_mut}(&self, {}) -> SmeltFieldWrite<'_, {field_type}> {{ SmeltFieldWrite::converted({current}, move |smelt_value| {{ let smelt_written = {written}; self.source.0.{}(smelt_cell, smelt_written); }}) }}",
+            "fn {get_mut}(&self, {}) -> SmeltFieldWrite<'_, {field_type}> {{ SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ let smelt_written = {written}; self.source.0.{}(smelt_cell, smelt_written); }}) }}",
             stray_storage::CELL_PARAM,
             stray_storage::store_method(get_mut)
         ),

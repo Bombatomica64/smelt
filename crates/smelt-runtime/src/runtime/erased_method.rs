@@ -111,35 +111,87 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
     match value {
         SmeltUnknown::String(text) => text.clone(),
         SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
-        SmeltUnknown::Object(object) if !object.contains_key("__smelt_error") => JsString::from(smelt_erased_object_to_string(object)),
+        SmeltUnknown::Object(object) => JsString::from(smelt_erased_object_to_string(object)),
         other => JsString::from(smelt_builtin_receiver_text(other)),
     }
 }
 
-/// JavaScript `ToString` of an erased plain object: `ToPrimitive` calls its
-/// `toString` (own, inherited through `Object.create`, or its class's method)
-/// with the object as `this`, and the answer is that call's string; an
-/// object with no `toString` of its own is `[object Object]`.
+// @smelt:if object_to_primitive
+/// JavaScript `ToPrimitive` of an object under `hint` (`string`, `number` or
+/// `default`): the primitive its own `[Symbol.toPrimitive]`, `toString` or
+/// `valueOf` answers, called with the object as `this`. Own members come
+/// before inherited ones. `None` when the inherited `toString` is what
+/// answers, which the caller spells.
+fn smelt_object_to_primitive(object: &SmeltObject, hint: &str) -> Option<SmeltUnknown> {
+    let member = |name: &str| object.get(name).or_else(|| object.get(&format!("__smelt_proto:{name}"))).or_else(|| object.get(&format!("__smelt_method:{name}"))).map(|value| smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone()))).filter(|value| !matches!(value, SmeltUnknown::Undefined));
+    let call = |method: &SmeltUnknown, args: Vec<SmeltUnknown>| {
+        let method = smelt_erased_callable(method)?;
+// @smelt:end
+// @smelt:if object_to_primitive & this_channel
+        let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
+// @smelt:end
+// @smelt:if object_to_primitive
+        let answer = smelt_erased_invoke(&method, args);
+        (!matches!(answer, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_))).then_some(answer)
+    };
+    let no_primitive = || -> ! { smelt_panic_throw(smelt_prototype_type_error("Cannot convert object to primitive value".to_owned())) };
+    if let Some(method) = member("__smelt_symbol_to_primitive").filter(|value| !matches!(value, SmeltUnknown::Null)) {
+        return Some(call(&method, Vec::from([SmeltUnknown::String(hint.into())])).unwrap_or_else(|| no_primitive()));
+    }
+    for name in if hint == "string" { ["toString", "valueOf"] } else { ["valueOf", "toString"] } {
+        match member(name) {
+            Some(method) => if let Some(answer) = call(&method, Vec::new()) { return Some(answer); },
+            None if name == "toString" => return None,
+            None => {}
+        }
+    }
+    no_primitive()
+}
+
+/// `ToPrimitive` of an erased value: an object that converts itself is the
+/// primitive it answers, any other value is unchanged.
+#[allow(dead_code)]
+fn smelt_erased_to_primitive(value: SmeltUnknown, hint: &str) -> SmeltUnknown {
+    match &value {
+        SmeltUnknown::Object(object) => smelt_object_to_primitive(object, hint).unwrap_or(value),
+        _ => value,
+    }
+}
+
+// @smelt:end
+/// JavaScript `ToString` of an erased object: the string of the primitive it
+/// converts itself to, the text of an error (`name: message`, or the half that
+/// is not empty), or `[object Object]`.
+//~
+//~ An error is a record carrying the `__smelt_error` class marker. Its own
+//~ `name` field wins over the marker's class name, so `new TypeError('m')` is
+//~ `TypeError: m`.
+//~
+//~ `object_to_primitive` holds when an object of the program declares a
+//~ converting member (`Mir::objects_convert_themselves`).
 #[allow(dead_code)]
 fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
-    let method = object.get("toString").or_else(|| object.get("__smelt_proto:toString")).or_else(|| object.get("__smelt_method:toString"));
-    let Some(SmeltUnknown::Function(to_string)) = method else {
+// @smelt:if object_to_primitive
+    if let Some(primitive) = smelt_object_to_primitive(object, "string") {
+        if matches!(primitive, SmeltUnknown::Symbol(_)) { smelt_panic_throw(smelt_prototype_type_error("Cannot convert a Symbol value to a string".to_owned())); }
+        return smelt_erased_to_js_string(&primitive).to_string();
+    }
+// @smelt:end
+    if let Some(class) = object.get("__smelt_error") {
+        let name = match (object.get("name"), class) {
+            (Some(SmeltUnknown::String(name)), _) | (_, SmeltUnknown::String(name)) => name.to_string(),
+            _ => "Error".to_owned(),
+        };
+        let message = match object.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() };
+        return if message.is_empty() { name } else if name.is_empty() { message } else { format!("{name}: {message}") };
+    }
 // @smelt:if date_timezone_context
-        if let Some(text) = smelt_erased_zoned_date_to_string(object) { return text; }
+    if let Some(text) = smelt_erased_zoned_date_to_string(object) { return text; }
 // @smelt:end
 // @smelt:if class_tags
-        { let tag = smelt_class_tag(object); if !tag.is_empty() { return format!("[object {tag}]"); } }
+    { let tag = smelt_class_tag(object); if !tag.is_empty() { return format!("[object {tag}]"); } }
 // @smelt:end
-        return "[object Object]".to_owned();
-    };
-// @smelt:if this_channel
-    let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
-// @smelt:end
-    match to_string(Vec::new()).unwrap_or_else(|error| smelt_panic_throw(error)) {
-        SmeltUnknown::String(text) => text.to_string(),
-        SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) => "[object Object]".to_owned(),
-        other => smelt_erased_to_js_string(&other).to_string(),
-    }
+    "[object Object]".to_owned()
 }
 
 /// The callable an erased value holds, if it is one.

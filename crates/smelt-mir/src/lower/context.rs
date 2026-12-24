@@ -44,6 +44,8 @@ pub(super) struct LoweringCtx<'hir> {
     /// `instanceof` against one reads a binding that may not be callable, so
     /// [`LoweringCtx::finish_op`] marks it `rebound` (fallible).
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
+    /// See [`crate::Mir::objects_convert_themselves`].
+    pub(super) objects_convert_themselves: bool,
     /// The HIR body being lowered.
     pub(super) body: &'hir Body,
     /// The MIR function being constructed.
@@ -164,6 +166,8 @@ pub(super) struct LoweringShared<'hir> {
     /// `instanceof` against one reads a binding that may not be callable, so
     /// [`LoweringCtx::finish_op`] marks it `rebound` (fallible).
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
+    /// See [`crate::Mir::objects_convert_themselves`].
+    pub(super) objects_convert_themselves: bool,
     /// Numeric type used for generated index-based loop counters.
     pub(super) loop_index_ty: TypeId,
     /// `usize`: the index counter of a Python `for` loop
@@ -394,6 +398,7 @@ impl<'hir> LoweringCtx<'hir> {
             global_ids: shared.global_ids,
             languages: shared.languages,
             rebound_host_classes: shared.rebound_host_classes,
+            objects_convert_themselves: shared.objects_convert_themselves,
             body,
             function,
             closures: Vec::new(),

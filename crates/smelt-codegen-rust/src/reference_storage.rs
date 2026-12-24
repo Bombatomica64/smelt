@@ -620,6 +620,9 @@ pub(crate) fn emit_reference_record_storage(
             "None"
         } else if wrapped_view {
             "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
+        } else if function_token {
+            // Two records built from one object are equal, so they hash as it.
+            "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         } else {
             "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         };
@@ -725,7 +728,10 @@ pub(crate) fn emit_reference_record_storage(
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
-        let live_view = "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))";
+        let live_view = &format!(
+            "SmeltUnknown::Object(SmeltObject::smelt_live_view({}, self))",
+            crate::function_identity::reference_object_id(context, *declared_name, "self")
+        );
         if view_target {
             // The handle may hold another record's cell, which erases as that
             // record (all of its properties, its own identity): the trait
@@ -735,6 +741,7 @@ pub(crate) fn emit_reference_record_storage(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
                     impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
                 },
             );
             writer.block(
@@ -762,6 +769,7 @@ pub(crate) fn emit_reference_record_storage(
                         }
                         fn_writer.line(live_view);
                     });
+                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
                     // `JSON.stringify` of the record writes its fields from
                     // its cell while its shape is closed (`crate::json_typed`).
                     if impl_generics.is_empty()
@@ -813,7 +821,7 @@ pub(crate) fn emit_reference_record_storage(
                 .as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     } else if needs_unknown {
         let view_accessors =
             view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
@@ -872,7 +880,7 @@ pub(crate) fn emit_reference_record_storage(
             view_accessors.as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     }
     writer.blank_line();
     Ok(())
@@ -962,6 +970,36 @@ fn emit_reference_inner_fields(
     }
 }
 
+/// Writes how an instance compares and hashes as a member of a `Set`: by the
+/// object it is.
+///
+/// The trait's own methods erase the whole instance to learn its identity,
+/// which reads the cell an insertion into one of its fields
+/// (`this.links.add(this)`) is writing. A widened class keeps them: the object
+/// is its view's. So does a class compared by contents.
+fn write_member_identity(
+    writer: &mut CodeWriter,
+    mir: &Mir,
+    context: &EmitContext,
+    class: smelt_hir::Symbol,
+    fields: &[smelt_mir::MirField],
+) {
+    if context.is_widened_class(class)
+        || !crate::classify::identity_keyed_classes(mir).contains(&class)
+        || dataclass_contents_equality(mir, context, class, fields).is_some()
+    {
+        return;
+    }
+    let own = crate::function_identity::reference_object_id(context, class, "self");
+    let others = crate::function_identity::reference_object_id(context, class, "other");
+    writer.line(format!(
+        "fn smelt_same_member(&self, other: &Self) -> bool {{ {own} == {others} }}"
+    ));
+    writer.line(format!(
+        "fn smelt_member_hash_key(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}"
+    ));
+}
+
 /// Emit `IntoSmeltUnknown` for a reference class by borrowing the shared cell.
 ///
 /// Mirrors [`emit_record_into_smelt_unknown_impl`] but projects the public
@@ -1003,6 +1041,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
                 impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                write_member_identity(impl_writer, mir, context, class, fields);
             },
         );
         (
@@ -1022,6 +1061,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
             "fn into_smelt_unknown(self) -> SmeltUnknown".to_owned(),
         )
     };
+    let slot_reads =
+        emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
@@ -1038,9 +1079,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // One shared cell is one JavaScript object, so the erased id is
                 // derived from the cell address rather than minted fresh; see
                 // `smelt_reference_object_identity` in the prelude.
-                fn_writer.line(
-                    "let __smelt_id = smelt_reference_object_identity(&self.0);",
-                );
+                fn_writer.line(format!(
+                    "let __smelt_id = {};",
+                    crate::function_identity::reference_object_id(context, class, "self")
+                ));
                 // The prototype members are collected BEFORE the cell is
                 // borrowed: each adapter clones the handle, and taking the
                 // `Ref` first would not conflict but reads worse than keeping
@@ -1106,12 +1148,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             false,
                         ),
                     };
-                    let presence = declared_record(mir, name).is_some_and(|record| {
-                        crate::presence_storage::is_presence_field(mir, record, field.name)
-                    });
-                    let accessor = declared_record(mir, name).is_some_and(|record| {
-                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
-                    });
+                    let presence =
+                        crate::presence_storage::is_presence_field(mir, class, field.name);
+                    let accessor =
+                        crate::accessor_prelude::is_accessor_field(mir, class, field.name);
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else if accessor {
@@ -1122,6 +1162,14 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
+                    let read = match slot_reads.get(&field.name) {
+                        Some(adapted) => RustExpr::atom(format!(
+                            "{{ let smelt_slot = {read}; {adapted} }}",
+                            read = read.delimited(),
+                            adapted = adapted.delimited()
+                        )),
+                        None => read,
+                    };
                     let value = emitter::record_coercion::erased_function_field_expr(
                         mir,
                         context,
@@ -1158,7 +1206,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 // As in the value-record view: an optional field holding `None`
                 // has no key at all, which `Object.keys`, `in` and spread observe.
-                let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
+                let declared = mir.interfaces.iter().find(|interface| interface.name == class);
                 for field in fields {
                     // A field stored with its presence drops its key exactly
                     // when the record lacks it.
@@ -1242,6 +1290,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // yields this instance (see `reference_origin`).
                 fn_writer.line("smelt_finish_reference_view(__smelt_id, __smelt_view, __smelt_entries)");
             });
+            if !polymorphic && view_accessors.is_none() {
+                write_member_identity(impl_writer, mir, context, class, fields);
+            }
         },
     );
     Ok(())
@@ -1316,12 +1367,4 @@ fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool
             .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
         Some(_) => true,
     }
-}
-
-/// The record (object shape) whose rendered type name is `name`, if any.
-fn declared_record(mir: &Mir, name: &str) -> Option<smelt_hir::Symbol> {
-    mir.interfaces
-        .iter()
-        .find(|interface| mir.symbols.get(interface.name) == Some(name))
-        .map(|interface| interface.name)
 }

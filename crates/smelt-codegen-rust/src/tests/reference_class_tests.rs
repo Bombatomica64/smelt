@@ -847,3 +847,25 @@ fn a_shape_that_stays_at_its_own_type_is_a_value_record() {
     );
     assert!(names.is_empty(), "{names:?}");
 }
+
+/// A class whose instances are compared as the interface they answer is shared,
+/// however the comparison reaches them: read through a getter, or converted to
+/// two of the interface's records. The record names the instance by its cell.
+#[test]
+fn an_instance_compared_as_its_interface_is_shared() {
+    let program = |body: &str| {
+        reference_class_names(&format!(
+            "interface Ring {{ next: Ring; n: number }}\nclass Link {{ constructor(public n: number) {{}} get next(): Ring {{ return this; }} }}\nfunction run(link: Link): void {{ {body} }}\n"
+        ))
+    };
+    for body in [
+        "console.log(link.next === link);",
+        "const left: Ring = link; const right: Ring = link; console.log(left === right);",
+        "const rings: Ring[] = [link]; console.log(rings.includes(link));",
+    ] {
+        let names = program(body);
+        assert!(names.contains(&"Link".to_owned()), "{body}: {names:?}");
+    }
+    let names = program("console.log(link.next.n);");
+    assert!(!names.contains(&"Link".to_owned()), "{names:?}");
+}

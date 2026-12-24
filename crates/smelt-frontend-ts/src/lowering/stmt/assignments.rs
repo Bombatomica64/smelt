@@ -374,7 +374,14 @@ impl ModuleBuilder<'_> {
         let right = self.expression_with_hint(&assign.right, body, right_ty_hint)?;
         let value = match assign.operator {
             AssignmentOperator::Assign => {
-                self.absent_static_at_slot(right, Some(store_ty), body)?
+                // What the local holds now says nothing about the value it can
+                // take: `p = stack.pop()!` in `while (p)`.
+                let slot = match body.expr_at(target).map(|expr| &expr.kind) {
+                    Some(ExprKind::Local(local)) => Self::local_ty(body, *local),
+                    _ => store_ty,
+                };
+                let right = self.present_at_slot(right, Some(slot), body);
+                self.absent_static_at_slot(right, Some(slot), body)?
             }
             // `x ??= v` and `x ||= v` test `x` as JavaScript does, `undefined`
             // included: an unproven module read there is not pending.
@@ -467,6 +474,20 @@ impl ModuleBuilder<'_> {
             && let Some(present) = self.checker_present_value_type(assign.right.span())
         {
             observed_ty = present;
+        }
+        // An element read into a local the program tests may be missing: its
+        // type does not say the local holds one.
+        if let Some(ExprKind::Index { receiver, .. }) = body.expr_at(value).map(|expr| &expr.kind)
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, *receiver)),
+                Some(Type::List(_))
+            )
+            && self
+                .presence_test_at(self.expression_span(&assign.right))
+                .is_some_and(|test| self.test_needs_absence(observed_ty, test))
+        {
+            observed_ty =
+                smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, observed_ty);
         }
         self.apply_assignment_observed_type(&assign.left, observed_ty, body);
         Ok(value)

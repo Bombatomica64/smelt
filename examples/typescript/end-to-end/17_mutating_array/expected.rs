@@ -166,8 +166,8 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 fn main() {
     let mut xs: Vec<f64> = vec![1.0, 2.0, 3.0];
     { let smelt_assign_index = 1; let smelt_assign_value = 5.0; let smelt_assign_len = xs.len(); if smelt_assign_index < smelt_assign_len { xs[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { xs.resize_with(smelt_assign_index, || smelt_number_hole()); } xs.push(smelt_assign_value); } }
-    let _smelt_tmp_2: f64 = xs.get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + xs.get(1).cloned().unwrap_or_else(|| smelt_number_hole());
-    let _smelt_tmp_3: f64 = _smelt_tmp_2 + xs.get(2).cloned().unwrap_or_else(|| smelt_number_hole());
+    let _smelt_tmp_2: f64 = xs[0] + xs[1];
+    let _smelt_tmp_3: f64 = _smelt_tmp_2 + xs[2];
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
     return;
 }

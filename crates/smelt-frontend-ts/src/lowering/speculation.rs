@@ -66,7 +66,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> bool {
         let grew = body.exprs.len() > mark.exprs;
-        body.exprs.truncate(mark.exprs);
+        body.truncate_exprs(mark.exprs);
         self.discard_kept_receivers_after(mark.exprs);
         self.discard_identity_slots_after(mark);
         if self.ctx.krate.items.len() == mark.items {

@@ -131,9 +131,7 @@ fn array_from_copies_and_maps_typed() -> TestResult {
     // string-returning mapper gives a `SmeltList<JsString>`, a `Map`'s
     // entries are typed pairs, and none of them goes through `SmeltUnknown`.
     ensure(
-        all.contains(
-            "let mut cp: SmeltList<f64> = Into::<SmeltList<_>>::into(src.clone().fresh_copy())",
-        ),
+        all.contains("let mut cp: SmeltList<f64> = src.clone().fresh_copy();"),
         "the copy of a `number[]` is a `SmeltList<f64>`",
     )?;
     ensure(

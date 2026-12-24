@@ -117,7 +117,10 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list search receiver must be a list"));
         };
         let element_ty = *item_ty;
-        let item_text = if self.operand_ty(item)? == element_ty {
+        let by_identity = self.token_member_search(element_ty, item)?;
+        let item_text = if let Some((needle, _)) = &by_identity {
+            RustExpr::loose(needle.clone())
+        } else if self.operand_ty(item)? == element_ty {
             self.operand_expr(item)?
         } else {
             self.rendered_at_type(
@@ -149,7 +152,7 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            if self.list_item_uses_same_value_zero(element_ty) {
+            if by_identity.is_none() && self.list_item_uses_same_value_zero(element_ty) {
                 if self.mir.types.get(element_ty) == Some(&Type::Float) {
                     return Ok(RustExpr::atom(format!(
                         "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
@@ -166,7 +169,8 @@ impl FunctionEmitter<'_> {
             }
             // A needle built around a local (`Some(row)`) is built once: the
             // closure runs for every element.
-            let found = match self.member_test(element_ty, false)? {
+            let same_type_test = || self.member_test(element_ty, false);
+            let found = match by_identity.map_or_else(same_type_test, |(_, test)| Ok(Some(test)))? {
                 None if matches!(self.mir.types.get(element_ty), Some(Type::Optional(..))) => {
                     Some("*smelt_item == smelt_needle".to_owned())
                 }
@@ -194,7 +198,9 @@ impl FunctionEmitter<'_> {
         // element type from `&_`; spelling it out keeps the standalone binding
         // well-typed (E0282).
         let element_type_text = self.signature_type(element_ty)?;
-        let predicate = if self.list_item_uses_same_value_zero(element_ty) {
+        let predicate = if let Some((_, test)) = by_identity {
+            format!("|smelt_item: &{element_type_text}| {test}")
+        } else if self.list_item_uses_same_value_zero(element_ty) {
             if self.mir.types.get(element_ty) == Some(&Type::Float) {
                 "|item: &f64| *item == smelt_needle".to_owned()
             } else {
@@ -1467,9 +1473,48 @@ impl FunctionEmitter<'_> {
         right: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(items) = self.list_concat_of_records_expr(left, right, dest_ty)? {
+            return Ok(items);
+        }
         let text = self.list_concat_expr(left, right)?;
         let source_ty = self.concat_result_list_ty(left, right)?;
         self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
+    }
+
+    /// `[...left, ...right]` at a list of the record type `dest_ty` holds, where
+    /// a side is a list of another record type: each element enters the new array
+    /// as the record that type sees it as. `None` for any other pair.
+    fn list_concat_of_records_expr(
+        &self,
+        left: &Operand,
+        right: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let record = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::List(item)) => {
+                matches!(self.mir.types.get(*item), Some(Type::Class { .. })).then_some(*item)
+            }
+            _ => None,
+        };
+        let (left_ty, right_ty) = (self.operand_ty(left)?, self.operand_ty(right)?);
+        let (Some(item), Some(left_item), Some(right_item)) =
+            (record(dest_ty), record(left_ty), record(right_ty))
+        else {
+            return Ok(None);
+        };
+        if left_item == right_item
+            || self.has_dynamic_shape(left_ty)
+            || self.has_dynamic_shape(right_ty)
+            || self.has_dynamic_shape(dest_ty)
+        {
+            return Ok(None);
+        }
+        let left_items = self.concat_operand_items(left, left_item, item)?;
+        let right_items = self.concat_operand_items(right, right_item, item)?;
+        Ok(Some(left_items.postfix(format!(
+            ".chain({right_items}).collect::<SmeltList<_>>()",
+            right_items = right_items.delimited()
+        ))))
     }
 
     /// One erased `concat` argument.

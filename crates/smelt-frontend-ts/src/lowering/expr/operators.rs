@@ -71,21 +71,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        let mut lhs = self.equality_operand(op, &binary.left, body)?;
-        let mut rhs = self.equality_operand(op, &binary.right, body)?;
-        // JavaScript `===`/`!==` on erased values compares the ORIGINAL erased
-        // `SmeltUnknown` (reference identity for objects/arrays/functions, value
-        // for primitives). A `typeof`-guard narrows an operand to a concrete
-        // type (e.g. `Function`), which lowers the reference as an
-        // `UnknownCast` that re-materializes the value through an adapter — for
-        // a function that means a FRESH `Rc` whose `Rc::ptr_eq` never matches,
-        // so `f === f` wrongly yields `false`. The narrowing carries no benefit
-        // for a bare strict-equality operand, so peel it back to the pre-cast
-        // erased value and let both sides compare as the untouched originals.
-        if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
-            lhs = self.peel_narrowing_cast_for_identity(body, lhs);
-            rhs = self.peel_narrowing_cast_for_identity(body, rhs);
-        }
+        let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
@@ -134,7 +120,18 @@ impl ModuleBuilder<'_> {
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
     ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+        let (mut lhs, mut rhs) = (lhs, rhs);
         if op == BinOp::Add {
+            // `"x" + m.get(k)!` writes the word of an absent value.
+            let is_string = |this: &Self, operand, body: &Body| {
+                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+            };
+            if is_string(self, lhs, body) {
+                rhs = self.absence_kept(rhs, body);
+            }
+            if is_string(self, rhs, body) {
+                lhs = self.absence_kept(lhs, body);
+            }
             let present_string = |this: &Self, operand| {
                 this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
                     && !this.is_unproven_read(body, operand)
@@ -148,8 +145,18 @@ impl ModuleBuilder<'_> {
         }
         let (mut lhs, mut rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
+            // `m.get(k)! + 1` is `NaN` for an absent number.
+            for operand in [&mut lhs, &mut rhs] {
+                if self.ctx.krate.types.get(Self::expr_ty(body, *operand)) == Some(&Type::Float) {
+                    *operand = self.absence_kept(*operand, body);
+                    *operand = self.erased_number_operand(*operand, body);
+                }
+            }
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
+            if op != BinOp::Add {
+                (lhs, rhs) = self.numeric_primitive_operands(op, lhs, rhs, body);
+            }
         }
         (lhs, rhs)
     }
@@ -187,6 +194,30 @@ impl ModuleBuilder<'_> {
             }),
             _ => false,
         }
+    }
+
+    /// `operand`, a member of an erased value asserted to be a `number`
+    /// (`(x as { length: number }).length + 1`), without the check that it is
+    /// there: converting the erased value makes a missing one `NaN`.
+    fn erased_number_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let read = self.asserted_value(body, operand);
+        if read == operand {
+            return operand;
+        }
+        let ty = Self::expr_ty(body, operand);
+        let span = Self::body_expr_span(body, operand);
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: read,
+                target: ty,
+            },
+            ty,
+            span,
+        })
     }
 
     /// An operand of a numeric operator whose value is a `number` that may be
@@ -249,6 +280,63 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The operand of a unary `-` or `~`, at the type the operator answers: a
+    /// `bigint` stays one and everything else is a `number`, as `ToNumeric`
+    /// converts it (`-"3"`, `-true`, `~date`).
+    ///
+    /// A value that may be absent by its type is present here, or TypeScript
+    /// would not allow the operator: `r.value` after `!r.done`, a field after
+    /// its test.
+    /// An erased value keeps its type, since only the run time knows which of
+    /// the two it is.
+    pub(in crate::lowering) fn numeric_operand(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.present_bigint_operand(operand, body);
+        let ty = Self::expr_ty(body, value);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let kind = self.ctx.krate.types.get(present);
+        let converts = (present != ty
+            || matches!(kind, Some(Type::Bool | Type::String | Type::Class { .. })))
+            && (kind == Some(&Type::Bool) || self.is_date_constructor_arg_type(present));
+        if !converts {
+            return value;
+        }
+        let float = self.ctx.krate.types.intern(Type::Float);
+        let span = self.operand_span(value, body);
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            },
+            ty: float,
+            span,
+        })
+    }
+
+    /// `operand` without the absence its type allows, when it may hold a
+    /// `bigint`: an absent value has no `bigint` to convert to, and TypeScript
+    /// lets an operator take only one that is present.
+    fn present_bigint_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, operand);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if present == ty || !self.type_may_hold_bigint(present) {
+            return operand;
+        }
+        let span = self.operand_span(operand, body);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: operand },
+            ty: present,
+            span,
+        })
+    }
+
     /// Lower one operand of a binary expression.
     ///
     /// `Number`, `String` and `Boolean` lower to conversion closures so they can
@@ -280,10 +368,37 @@ impl ModuleBuilder<'_> {
         }
         let value = self.expression(operand, body)?;
         let relational = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        Ok(if comparing || relational {
+        Ok(if comparing {
             self.inspected_value(body, value)
+        } else if relational {
+            self.asserted_value(body, value)
         } else {
             value
+        })
+    }
+
+    /// The operands of `binary`, which computes `op`, before any conversion.
+    ///
+    /// An equality compares what its operands hold, whatever a test found there:
+    /// a strict one the erased original of a narrowed local
+    /// ([`Self::peel_narrowing_cast_for_identity`]), a loose one the declared
+    /// type of a narrowed place, since `==` converts by the kinds that can meet.
+    /// `===` is one operation for every kind, and `smelt_mir` widens its operands.
+    pub(in crate::lowering) fn binary_operands(
+        &mut self,
+        op: BinOp,
+        binary: &oxc::ast::ast::BinaryExpression<'_>,
+        body: &mut Body,
+    ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let lhs = self.equality_operand(op, &binary.left, body)?;
+        let rhs = self.equality_operand(op, &binary.right, body)?;
+        Ok(match op {
+            BinOp::JsStrictEq | BinOp::JsStrictNotEq => (
+                self.peel_narrowing_cast_for_identity(body, lhs),
+                self.peel_narrowing_cast_for_identity(body, rhs),
+            ),
+            BinOp::Eq | BinOp::NotEq => (body.unnarrowed(lhs), body.unnarrowed(rhs)),
+            _ => (lhs, rhs),
         })
     }
 
@@ -358,6 +473,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value_ty = Self::expr_ty(body, value);
+        self.note_asserted_read(value, body);
         let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
             return value;
         };
@@ -366,12 +482,18 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
+        // The same for any value the source tests.
+        if self.keeps_tested_absence(span, non_null_ty) {
+            self.note_asserted_present(value, body);
+            return value;
+        }
         let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value },
             ty: non_null_ty,
             span,
         });
         self.note_asserted_present(asserted, body);
+        self.require_asserted(asserted, body);
         asserted
     }
 
@@ -773,6 +895,8 @@ impl ModuleBuilder<'_> {
             UnaryOperator::UnaryNegation => UnaryOp::Neg,
             UnaryOperator::UnaryPlus => {
                 let operand = self.expression(&unary.argument, body)?;
+                let span = self.span(unary.span.start, unary.span.end);
+                let operand = self.numeric_primitive_operand(operand, span, body);
                 let operand_ty = Self::expr_ty(body, operand);
                 if self.is_numeric_like_type(operand_ty) {
                     return Ok(operand);
@@ -829,13 +953,14 @@ impl ModuleBuilder<'_> {
             return Ok(absent);
         }
         let operand = if matches!(op, UnaryOp::Not) {
+            let operand = body.unnarrowed(operand);
             let operand = self.inspected_value(body, operand);
             let span = self.span(unary.argument.span().start, unary.argument.span().end);
             self.optional_known_date_presence_condition(operand, span, body)
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                 .unwrap_or(operand)
         } else {
-            operand
+            self.negated_operand(operand, body)
         };
         let ty = match op {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),
@@ -1080,6 +1205,8 @@ impl ModuleBuilder<'_> {
             }));
         }
         let operand = self.expression(&unary.argument, body)?;
+        // `typeof` asks what the place holds now, whatever a test found there.
+        let operand = body.unnarrowed(operand);
         let operand = self.inspected_value(body, operand);
         // `typeof null` is `"object"`, where the storage's one absent case
         // reads as `undefined` (`lowering::null_absent`).
@@ -1093,7 +1220,7 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::String);
         // A keyed record read is retyped to the lookup it is
         // (`Self::keyed_read_as_lookup`), and `typeof` is taken of that value.
-        if self.keyed_read_as_lookup(operand, body) {
+        if self.keyed_read_as_lookup(operand, body) || self.unset_read_as_optional(operand, body) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::TypeofValue { value: operand },
                 ty,
@@ -1109,24 +1236,69 @@ impl ModuleBuilder<'_> {
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
-            if body
-                .expr_at(operand)
-                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
-                || runs_code(&unary.argument)
-            {
-                self.push_stmt_to_sink(body, Stmt::Expr(operand));
-            }
-            return Ok(body.push_expr(Expr {
+            let name = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
-            }));
+            });
+            return Ok(Self::after_named_operand(
+                operand,
+                &unary.argument,
+                name,
+                body,
+            ));
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },
             ty,
             span: self.span(unary.span.start, unary.span.end),
         }))
+    }
+
+    /// `answer`, what the type of a `typeof` operand already says, after the
+    /// operand is evaluated where `answer` is: a call or a write in it still
+    /// runs, and so does a getter it reads. A read that can run none is dropped
+    /// where statements are lowered.
+    pub(in crate::lowering) fn after_named_operand(
+        operand: smelt_hir::ExprId,
+        source: &Expression<'_>,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let mut read = operand;
+        while let Some(ExprKind::TypeAssert { value }) = body.expr_at(read).map(|expr| &expr.kind) {
+            read = *value;
+        }
+        if body.expr_at(read).is_some_and(|value| {
+            matches!(
+                value.kind,
+                ExprKind::Block(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+            )
+        }) || runs_code(source)
+        {
+            Self::after_evaluating(operand, answer, body)
+        } else {
+            answer
+        }
+    }
+
+    /// `answer`, after `value` is evaluated for what it does.
+    pub(in crate::lowering) fn after_evaluating(
+        value: smelt_hir::ExprId,
+        answer: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((ty, span)) = body.expr_at(answer).map(|expr| (expr.ty, expr.span)) else {
+            return answer;
+        };
+        let block = body.push_block(span);
+        body.push_stmt_to_block(block, Stmt::Expr(value));
+        body.blocks[block.0 as usize].tail = Some(answer);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
     }
 
     /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`

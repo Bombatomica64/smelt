@@ -18,7 +18,7 @@ use smelt_hir::{BodyId, Language, Span, Symbol, TypeId, Visibility};
 /// only by [`Mir::push_function`] and the lowering's reserved function slots,
 /// both of which make `mir.functions[id.0].id == id` true by construction.
 /// [`FuncId::SYNTHETIC`] names a body that is not in the table at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct FuncId(pub u32);
 
@@ -124,6 +124,12 @@ pub struct Mir {
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
+    /// Whether an object of the program may convert itself to a primitive: some
+    /// class, interface or object literal declares a `toString`, a `valueOf` or
+    /// a `[Symbol.toPrimitive]`. Where none does, every object converts by the
+    /// inherited rule and the runtime carries no other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub objects_convert_themselves: bool,
     /// Optional record fields whose key presence the program observes, as
     /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
     /// value instead of an `Option`; see [`crate::presence`].
@@ -146,6 +152,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::constructible_functions`].
     #[serde(default)]
     pub constructible_function_items: std::collections::BTreeSet<usize>,
+    /// Functions no other module can name, from
+    /// [`smelt_hir::Crate::private_functions`].
+    #[serde(default)]
+    pub private_functions: std::collections::BTreeSet<FuncId>,
     /// How each test module's tests run, carried from
     /// [`smelt_hir::Crate::test_plans`]: its bodies are the
     /// [`HirOrigin::Body`] of the functions it names.
@@ -212,10 +222,12 @@ impl Mir {
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
             keyed_record_reads: Vec::new(),
+            objects_convert_themselves: false,
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            private_functions: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),
@@ -579,6 +591,10 @@ pub struct MirFunction {
     pub is_test: bool,
     /// Whether this function can return through an uncaught throw path.
     pub can_throw: bool,
+    /// Whether this is a module's top-level body: what evaluating the module
+    /// runs, rather than a function the source declares.
+    #[serde(default)]
+    pub is_module_body: bool,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this function came from `...args`.
@@ -621,6 +637,40 @@ impl MirFunction {
         AbsentSpelling::of(self.language)
     }
 
+    /// Whether evaluating this module does nothing: its body returns without
+    /// running a statement, a call, an `await` or a throw.
+    ///
+    /// Nothing observes whether such a body runs, or when, so a back end need
+    /// not emit it. The answer holds for the body as it stands: ask after the
+    /// optimizer, which may have removed the last statement.
+    #[must_use]
+    pub fn is_idle_module_body(&self) -> bool {
+        if !self.is_module_body {
+            return false;
+        }
+        let mut at = self.entry;
+        // A chain of jumps longer than the block count repeats a block, so the
+        // body never returns: that is not doing nothing.
+        for _ in 0..self.blocks.len() {
+            let Some(block) = self.blocks.iter().find(|block| block.id == at) else {
+                return false;
+            };
+            if !block
+                .statements
+                .iter()
+                .all(|statement| matches!(statement, Statement::StorageLive(_)))
+            {
+                return false;
+            }
+            match &block.terminator {
+                Some(Terminator::Goto(next)) => at = *next,
+                Some(Terminator::Return(Operand::Const(_))) => return true,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// Creates a new MIR function with an empty entry block.
     pub(crate) fn new(
         id: FuncId,
@@ -638,6 +688,7 @@ impl MirFunction {
             is_generator: false,
             is_test: false,
             can_throw: false,
+            is_module_body: false,
             params: Vec::new(),
             rest: None,
             required_params: None,
@@ -961,11 +1012,15 @@ pub enum NegativeIndex {
 /// port writes `xs[i]` where the loop structure proves the index in range and
 /// `xs.get(i)` elsewhere; this is that distinction, made by an analysis
 /// (`opt::index_bounds`) instead of by eye.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexBounds {
     /// Nothing is proven: the read handles every index.
     #[default]
     Total,
+    /// Nothing is proven, and the value is used as an object: an index with no
+    /// element throws JavaScript's `TypeError`, whose message this is, where
+    /// [`Self::Total`] answers the missing value. Only set on a list base read.
+    Required(String),
     /// On every execution reaching this read, the index is an integer with
     /// `0 <= index < len(base)`. Only set on a list base read with a
     /// `FixedInt` index. Codegen indexes with Rust's checked `[]`,
@@ -973,11 +1028,31 @@ pub enum IndexBounds {
     ProvenInBounds,
 }
 
+impl Place {
+    /// Whether reading this throws where there is no element.
+    #[must_use]
+    pub const fn requires_element(&self) -> bool {
+        matches!(
+            self,
+            Self::Index {
+                bounds: IndexBounds::Required(_),
+                ..
+            }
+        )
+    }
+}
+
 impl IndexBounds {
-    /// Whether nothing is proven (the default, omitted when serialized).
+    /// Whether this is the default, omitted when serialized.
     #[must_use]
     pub const fn is_total(&self) -> bool {
         matches!(self, Self::Total)
+    }
+
+    /// Whether the index is proven to name an element.
+    #[must_use]
+    pub const fn is_proven(&self) -> bool {
+        matches!(self, Self::ProvenInBounds)
     }
 }
 

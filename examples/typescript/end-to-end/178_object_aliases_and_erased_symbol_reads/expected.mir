@@ -129,7 +129,6 @@ fn main (FuncId(7)) -> None
     %21 temp: String
     %22 temp: None
   bb0:
-    %0 = symbol_unique symbol("Symbol()@663")
     %4 = call fn0() -> bb1
   bb1:
     %5 = {"label": "custom"}

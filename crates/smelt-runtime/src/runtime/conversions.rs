@@ -284,6 +284,15 @@ pub trait SmeltFromUnknown {
     const LIST_ITEM_KIND: &'static str = "object";
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
+    // @smelt:if int32_values
+    //~ An `int32` has no value for a fraction, so its conversion throws, and
+    //~ the error of a record's property names the property.
+    /// The property `key`, read as this type.
+    fn smelt_from_property(value: SmeltUnknown, _key: &str) -> Self where Self: Sized { Self::smelt_from_unknown(value) }
+    /// Whether the conversion takes `value` rather than throwing for a number
+    /// that is no `int32`.
+    fn smelt_admits(_value: &SmeltUnknown) -> bool { true }
+    // @smelt:end
     //~ This value at an erased slot of a generic body (a lifted `T` handed to
     //~ `unknown`), for a type that also converts back. A value whose erasure
     //~ is a copy that cannot be told apart from it keeps `into_smelt_unknown`.
@@ -328,8 +337,18 @@ impl SmeltFromUnknown for i32 {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "number";
     // @smelt:end
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { f64::smelt_from_unknown(value) as Self }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_int32_of(&value).unwrap_or_else(|| smelt_throw_not_an_int32(&value)) }
+    fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { smelt_int32_of(&value).unwrap_or_else(|| smelt_stray_refuse(key, Some(&value))) }
+    fn smelt_admits(value: &SmeltUnknown) -> bool { smelt_int32_of(value).is_some() }
 }
+/// The `int32` that `value` is: a whole number in range, and not `-0`.
+fn smelt_int32_of(value: &SmeltUnknown) -> Option<i32> {
+    let SmeltUnknown::Number(number) = value else { return None };
+    let whole = *number as i32;
+    (f64::from(whole).to_bits() == number.to_bits()).then_some(whole)
+}
+/// Throw for `value`, read where the program says `int32`.
+fn smelt_throw_not_an_int32(value: &SmeltUnknown) -> ! { smelt_throw_builtin_error("TypeError", format!("expected int32, got {}", smelt_held_text(Some(value)))) }
 
 // @smelt:end
 impl SmeltFromUnknown for i64 {
@@ -432,7 +451,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
 //~ that is a plain array (e.g. produced outside this stage's marker path,
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
-impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
+impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.into_live_smelt_unknown() }

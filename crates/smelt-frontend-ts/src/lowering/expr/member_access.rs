@@ -378,7 +378,9 @@ impl ModuleBuilder<'_> {
         match element {
             ChainElement::CallExpression(call) => self.call_expression(call, body),
             ChainElement::StaticMemberExpression(member) => self.static_member(member, body),
-            ChainElement::ComputedMemberExpression(member) => self.computed_member(member, body),
+            ChainElement::ComputedMemberExpression(member) => {
+                self.computed_member_value(member, None, body)
+            }
             ChainElement::TSNonNullExpression(non_null) => self.non_null_assertion_expression(
                 &non_null.expression,
                 self.span(non_null.span.start, non_null.span.end),
@@ -495,19 +497,12 @@ impl ModuleBuilder<'_> {
         }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
-                // An optional property keeps its declared type, as an element,
-                // an entry and a private field do: only a write narrows those.
-                let declared = self.ctx.krate.types.get(Self::expr_ty(body, read));
-                let read = if matches!(declared, Some(Type::Optional(..))) {
-                    read
-                } else {
-                    self.checker_narrowed_read(
-                        member.span,
-                        Some(MemberRead::of_static(member)),
-                        read,
-                        body,
-                    )
-                };
+                let read = self.checker_narrowed_read(
+                    member.span,
+                    Some(MemberRead::of_static(member)),
+                    read,
+                    body,
+                );
                 Ok(self.erase_prototype_method_receiver(read, body))
             }
             Err(error) => self.detached_prototype_method(member, body)?.ok_or(error),
@@ -2007,7 +2002,39 @@ impl ModuleBuilder<'_> {
         member.property.name == field && self.is_process_env_member(member)
     }
 
-    /// Lower a computed member access expression.
+    /// The value `receiver[key]` reads, at the type the tests and assignments
+    /// around it leave.
+    pub(in crate::lowering) fn computed_member_value(
+        &mut self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let read = self.computed_member(member, body)?;
+        let read = self.keyed_read_into_optional_slot(read, type_hint, body);
+        let own = MemberRead::of_computed(member);
+        Ok(self.checker_narrowed_read(member.span, Some(own), read, body))
+    }
+
+    /// The value `object.#name` reads, at the type the tests and assignments
+    /// around it leave.
+    pub(in crate::lowering) fn private_member_value(
+        &mut self,
+        member: &oxc::ast::ast::PrivateFieldExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let read = self.private_field_member(
+            &member.object,
+            member.field.name.as_str(),
+            member.span,
+            body,
+        )?;
+        let own = MemberRead::of_private(member.object.span());
+        Ok(self.checker_narrowed_read(member.span, Some(own), read, body))
+    }
+
+    /// Lower a computed member access expression to the place it names, at its
+    /// declared type.
     pub(in crate::lowering) fn computed_member(
         &mut self,
         member: &oxc::ast::ast::ComputedMemberExpression<'_>,

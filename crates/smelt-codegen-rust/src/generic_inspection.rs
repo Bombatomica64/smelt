@@ -12,7 +12,8 @@
 //!   `x === null` and their negations;
 //! - its run-time kind: `typeof x`, and a `typeof x === "string"` guard;
 //! - its truthiness: `!x`, `Boolean(x)`, `if (x)`, `x ? a : b`;
-//! - its text: `String(x)`, `` `${x}` ``, `"" + x`.
+//! - its text: `String(x)`, `` `${x}` ``, `"" + x`, and the primitive an
+//!   operator asks it for.
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
@@ -350,7 +351,10 @@ pub(crate) fn is_scalar_inspection(
         return bare(value);
     }
     if let Rvalue::PrimitiveCast {
-        op: PrimitiveCastOp::ToString,
+        op:
+            PrimitiveCastOp::ToString
+            | PrimitiveCastOp::ToPrimitive
+            | PrimitiveCastOp::ToNumericPrimitive,
         operand,
     } = rvalue
     {

@@ -1,7 +1,7 @@
 fn describe (FuncId(0)) -> String
   locals
     %0 param parts: List<String | Future<String>>
-    %1 param index: Float
+    %1 param index: usize
     %2 temp: String
     %3 temp: String
   bb0:
@@ -74,8 +74,8 @@ async fn main (FuncId(1)) -> None throws
     %9 = move %13 + "-tail"
     goto bb3
   bb3:
-    %0[0.0] = move %9
-    %2 = copy %0[0.0]
+    %0[0.0]!inb = move %9
+    %2 = copy %0[0.0]!inb
     %15 = unknown_is String copy %2
     switch move %15 ? bb4 : bb5
   bb4:
@@ -88,8 +88,8 @@ async fn main (FuncId(1)) -> None throws
     %16 = move %20 + "!"
     goto bb6
   bb6:
-    %0[0.0] = move %16
-    %22 = call @console_log(copy %0[0.0]) -> bb7
+    %0[0.0]!inb = move %16
+    %22 = call @console_log(copy %0[0.0]!inb) -> bb7
   bb7:
     %3 = copy %0[0.0] + " and more"
     %24 = call @console_log(move %3) -> bb8
@@ -121,11 +121,11 @@ async fn main (FuncId(1)) -> None throws
     %40 = unknown_cast move %6 as t0
     %41 = call @console_log(move %40) -> bb12
   bb12:
-    %42 = call fn0(move %0, 0.0) -> bb13
+    %42 = call fn0(move %0, 0) -> bb13
   bb13:
     %43 = call @console_log(move %42) -> bb14
   bb14:
-    %44 = call fn0(move %4, 0.0) -> bb15
+    %44 = call fn0(move %4, 0) -> bb15
   bb15:
     %45 = call @console_log(move %44) -> bb16
   bb16:

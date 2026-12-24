@@ -1,0 +1,28 @@
+a1 number 7
+a2 number 7
+a3 string s
+a4 string dflt
+a5 undefined
+a6 undefined true 2 true
+n1 number 7
+b1 number 7
+b2 number 7
+b3 string dflt
+b4 string s
+n2 number 7
+c1 number 7
+c2 number 7
+a1 number 1
+a2 number 1
+a3 number 1
+a4 number 1
+a5 5
+a6 number false 1 false
+n1 number 1
+b1 number 2
+b2 number 2
+b3 number 2
+b4 number 2
+n2 number 2
+c1 number 1
+c2 number 1

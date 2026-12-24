@@ -862,6 +862,27 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The typed function `text`, an erased value, was made from, else one that
+    /// throws when called: for a function whose result no conversion makes from
+    /// an erased value (a generator).
+    pub(in crate::emitter) fn restored_function(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        function: &FunctionType,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let substitution = scope.substitution();
+        let target_text = self.rust_type(target, false, &substitution)?.into_string();
+        let params = self
+            .callback_arg_decls(function, &substitution, MutablePrefix::Apply)?
+            .join(", ");
+        Ok(RustExpr::atom(format!(
+            "match &{text} {{ SmeltUnknown::Function(smelt_function) => smelt_restore_function_origin::<{target_text}>(smelt_function), _ => None }}.unwrap_or_else(|| ::std::rc::Rc::new(move |{params}| smelt_value_not_callable()))",
+            text = text.delimited()
+        )))
+    }
+
     /// [`Self::extract_function`] with its rendering environment explicit:
     /// `substitution` spells the callable's type and parameters, the result
     /// is extracted at `return_target` in `scope`.
@@ -948,7 +969,7 @@ impl FunctionEmitter<'_> {
         // Reading a value that holds no function is legal; only calling it
         // throws, so the adapter answers a callable that does.
         let default_callback = format!(
-            "{{ let smelt_default_callback: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_default_callback }}"
+            "{{ let smelt_not_callable: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_not_callable }}"
         );
         // A callable OBJECT whose `__smelt_call` is the erasure of a
         // typed callable restores that callable, and the object is then

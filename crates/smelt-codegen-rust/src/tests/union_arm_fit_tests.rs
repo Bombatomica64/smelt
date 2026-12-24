@@ -14,7 +14,7 @@ fn conversion(declarations: &str) -> String {
     let source = source_for(&format!(
         "{declarations}\nexport function convert(value: From): To {{ return value; }}\n"
     ));
-    let (_, body) = source.split_once("fn convert").unwrap_or_default();
+    let (_, body) = source.split_once("fn convert(").unwrap_or_default();
     assert!(!body.is_empty(), "`convert` is emitted: {source}");
     body.get(..body.find("\n}").unwrap_or(body.len()))
         .unwrap_or(body)
@@ -24,11 +24,6 @@ fn conversion(declarations: &str) -> String {
 /// How many arms of `text` throw because nothing in the target takes them.
 fn excluded(text: &str) -> usize {
     text.matches("smelt_throw_union_arm(").count()
-}
-
-/// How many arms of `text` throw because they could only enter as a copy.
-fn copied(text: &str) -> usize {
-    text.matches("smelt_throw_union_copy(").count()
 }
 
 /// Two arms have the same fields and only the literal tells them apart: each
@@ -71,20 +66,39 @@ export const keep = (value: From): string => value.k;"#,
 }
 
 /// A required field the value lacks, and a field at another type, exclude the
-/// arm. An optional one it lacks does not: the value fits, but has no place for
-/// the property, and the error names it.
+/// arm. An optional one it lacks does not: the value enters as the object it is.
+/// So does one that code without a type made: the object keeps what it holds
+/// there. When an object of its type is built with the property at another type,
+/// the value enters as a copy, without the property.
 #[test]
 fn required_fields_decide() {
-    let text = conversion(
-        "
+    let declarations = "
 interface Bare { id: number }
 interface Text { id: string; name: string }
 interface To { id: number; name?: string }
-type From = Bare | Text | To;",
-    );
+type From = Bare | Text | To;";
+    let text = conversion(declarations);
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
-    assert_eq!(copied(&text), 1, "`Bare` would be a copy: {text}");
-    assert!(text.contains("Bare has no property name"), "{text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "`Bare` is the same object: {text}"
+    );
+
+    let text = conversion(&format!(
+        "{declarations}\nexport function parsed(text: string): Bare {{ return JSON.parse(text); }}"
+    ));
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert!(
+        text.contains("=> To(value.0.clone())"),
+        "a parsed `Bare` is the same object: {text}"
+    );
+
+    let text = conversion(&format!(
+        "interface Own {{ id: number; name: number }}\n{declarations}\n\
+         export function hide(own: Own): Bare {{ return own; }}"
+    ));
+    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert!(text.contains("name: None"), "`Bare` has no name: {text}");
 }
 
 /// A value that lacks a required field is no value of the arm at all.
@@ -97,7 +111,20 @@ interface To { id: number; name: string }
 type From = Bare | To;",
     );
     assert_eq!(excluded(&text), 1, "`Bare` lacks `name`: {text}");
-    assert_eq!(copied(&text), 0, "{text}");
+}
+
+/// A class answers what an interface asks with a method or a getter, its own or
+/// inherited, as well as with a field.
+#[test]
+fn a_class_answers_with_its_methods() {
+    let text = conversion(
+        "
+class Base { hi(): string { return \"hi\"; } }
+class Page extends Base { title = \"p\"; get size(): number { return 1; } }
+interface To { title: string; size: number; hi(): string }
+type From = Page | To;",
+    );
+    assert_eq!(excluded(&text), 0, "`Page` is a `To`: {text}");
 }
 
 /// An arm is converted when the object stays itself: every property the target
@@ -110,7 +137,7 @@ interface Named { id: number; name: string }
 interface To { id: number }
 type From = Named | To;",
     );
-    assert_eq!(excluded(&text) + copied(&text), 0, "{text}");
+    assert_eq!(excluded(&text), 0, "{text}");
     assert!(text.contains("To(value.0.clone())"), "one cell: {text}");
 }
 
@@ -144,11 +171,7 @@ interface O { k: "l"; extra: number }
 type From = A | C | string;
 type To = B | string;"#,
     );
-    assert_eq!(copied(&text), 1, "`A` fits `B`: {text}");
-    assert!(
-        text.contains("A has property next at another type"),
-        "{text}"
-    );
+    assert!(text.contains("BInner {"), "`A` fits `B`: {text}");
     assert_eq!(excluded(&text), 1, "`O` does not fit `L`'s place: {text}");
 }
 

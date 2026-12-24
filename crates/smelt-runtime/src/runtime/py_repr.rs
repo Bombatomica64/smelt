@@ -19,6 +19,9 @@ trait SmeltPyRepr {
 }
 
 impl SmeltPyRepr for i64 { fn py_repr(&self) -> String { self.to_string() } }
+// @smelt:if int32_values
+impl SmeltPyRepr for i32 { fn py_repr(&self) -> String { self.to_string() } }
+// @smelt:end
 impl SmeltPyRepr for f64 { fn py_repr(&self) -> String { smelt_py_float_repr(*self) } }
 impl SmeltPyRepr for bool { fn py_repr(&self) -> String { if *self { "True".to_owned() } else { "False".to_owned() } } }
 impl SmeltPyRepr for () { fn py_repr(&self) -> String { "None".to_owned() } }
@@ -216,7 +219,7 @@ impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut String) { out.pus
 impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyJson + Clone> SmeltPyJson for SmeltRecord<K, V> {
     fn py_json(&self, out: &mut String) {
         let store = self.store.borrow();
-        smelt_py_json_entries(store.entries().iter().map(|entry| (&entry.key, &entry.value)), out);
+        smelt_py_json_entries(store.entries().map(|entry| (&entry.key, &entry.value)), out);
     }
 }
 // @smelt:end

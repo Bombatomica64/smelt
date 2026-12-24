@@ -70,12 +70,11 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visibility: FreeFunctionVisibility,
     ) -> Result<(), EmitError> {
-        let name = self.symbol_name(self.function.name)?;
         // A test is not a libtest `#[test]` itself: its module's test runner
         // calls it, and the `#[test]` libtest finds is the runner's report
         // stub of the same name (`crate::test_plan`).
         let visibility_text = visibility.text();
-        if !self.function.is_test && name == "main" && self.function.return_ty == self.none_ty {
+        if self.is_program_main() {
             // An async module body ends by running the event loop until the
             // program may exit, and that drain is lowered as the body's last
             // statement rather than wrapped around it here -- see
@@ -110,6 +109,7 @@ impl FunctionEmitter<'_> {
             } else {
                 out.push_str(&format!("{visibility_text}fn main() {{\n"));
             }
+            out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
             }
@@ -190,6 +190,23 @@ impl FunctionEmitter<'_> {
         }
         out.push_str("}\n");
         Ok(())
+    }
+
+    /// Whether this function is the program's `main`.
+    fn is_program_main(&self) -> bool {
+        !self.function.is_test
+            && matches!(self.function.origin, HirOrigin::Body(_))
+            && self.function.return_ty == self.none_ty
+            && self.mir.symbols.get(self.function.name) == Some("main")
+    }
+
+    /// The statement before a `return` that ends the program with no error.
+    pub(super) fn program_end(&self) -> &'static str {
+        if self.is_program_main() {
+            crate::startup::print_end(self.context)
+        } else {
+            ""
+        }
     }
 
     /// Emit a free function's body (parameter preludes, block, and fallthrough
@@ -371,6 +388,7 @@ impl FunctionEmitter<'_> {
         // so the structural tail is terminated either way.
         self.flow.record(flow_state::Flow::Diverges);
         let return_ty = self.body_return_ty();
+        out.push_str(self.program_end());
         if self.function.can_throw {
             self.binding_uses.record_early_return();
             out.push_str(&format!(

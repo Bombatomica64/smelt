@@ -174,23 +174,22 @@ impl FunctionEmitter<'_> {
                 .into())
             }
             Callee::Builtin(BuiltinFn::ConsoleWrite | BuiltinFn::ConsoleErrorWrite) => {
-                // `process.stdout.write` takes a string, so the optional arm is
-                // unreachable from here; the TypeScript spelling is the right
-                // default for a write that only comes from that surface.
+                // The text a Python decorator printed when it ran, so the
+                // optional arm is unreachable from here.
                 let (format_spec, value) = args
                     .first()
                     .map(|argument| self.console_arg(argument, AbsentSpelling::Undefined))
                     .transpose()?
                     .unwrap_or_else(|| ("{}", "\"\"".to_owned()));
-                let macro_name = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
-                    "print"
+                let writer = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
+                    "smelt_print"
                 } else {
-                    "eprint"
+                    "smelt_print_error"
                 };
-                Ok(
-                    RustExpr::atom(format!("{{ {macro_name}!(\"{format_spec}\", {value}); }}"))
-                        .into(),
-                )
+                Ok(RustExpr::atom(format!(
+                    "{{ {writer}(format_args!(\"{format_spec}\", {value})); }}"
+                ))
+                .into())
             }
             Callee::Op(op, Some(ty)) => match self.bound_attempt_of(op)? {
                 Some((call, _)) => Ok(call),
@@ -395,7 +394,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty) else {
             return Ok(None);
         };
-        let callee_text = self.optional_callee_expr(callee)?;
+        let callee_text = self.callable_at_substituted_abi(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
         let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
             let raw_call = if unwrap_errors {
@@ -906,17 +905,16 @@ impl FunctionEmitter<'_> {
             .map(|(format, _)| *format)
             .collect::<Vec<_>>()
             .join(" ");
-        let mut line = format!("\"{format}\"");
+        let python = absent == AbsentSpelling::None;
+        let end = if python { "\\n" } else { "" };
+        let mut line = format!("\"{format}{end}\"");
         for (_, value) in &rendered_args {
             line.push_str(", ");
             line.push_str(value);
         }
-        // Python's `print` fails when the reader is gone; `console` does not.
-        let call = match (absent == AbsentSpelling::None, stderr) {
-            (true, false) if rendered_args.is_empty() => "println!()".to_owned(),
-            (true, true) if rendered_args.is_empty() => "eprintln!()".to_owned(),
-            (true, false) => format!("println!({line})"),
-            (true, true) => format!("eprintln!({line})"),
+        let call = match (python, stderr) {
+            (true, false) => format!("smelt_print(format_args!({line}))"),
+            (true, true) => format!("smelt_print_error(format_args!({line}))"),
             (false, false) => format!("smelt_console_log(format_args!({line}))"),
             (false, true) => format!("smelt_console_error(format_args!({line}))"),
         };

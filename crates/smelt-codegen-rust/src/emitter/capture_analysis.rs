@@ -493,11 +493,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let handle = self.place_expr(place)?.cloned_value();
-        Ok(Some(RustExpr::loose(if in_cell {
-            format!("&mut {{ {handle} }}", handle = handle.as_str())
-        } else {
-            format!("&mut {handle}", handle = handle.tight())
-        })))
+        // A read that ends its own borrow is a block already.
+        Ok(Some(RustExpr::loose(
+            if in_cell && !self.read_is_released(place) {
+                format!("&mut {{ {handle} }}", handle = handle.as_str())
+            } else {
+                format!("&mut {handle}", handle = handle.tight())
+            },
+        )))
     }
 
     /// Whether `place`, a local or a field, is read through a cell's guard: a

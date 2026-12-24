@@ -54,3 +54,9 @@ fn a_value_tested_against_both_absences_is_present() -> TestResult {
 fn a_generic_class_takes_a_callback_of_its_parameter() -> TestResult {
     verify_node_parity("callbacks_of_generic_classes")
 }
+
+/// An object held by its own set or map, and a set field seen untyped.
+#[test]
+fn an_object_joins_the_set_it_holds() -> TestResult {
+    verify_node_parity("sets_of_objects")
+}

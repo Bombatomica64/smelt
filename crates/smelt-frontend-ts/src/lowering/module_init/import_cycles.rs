@@ -112,6 +112,7 @@ impl ModuleBuilder<'_> {
             }
         }
         self.type_reserved_functions_by_body(&functions);
+        self.declare_module_class_fields(program);
         let mut errors = Vec::new();
         self.declare_class_shells(program, early, &mut errors);
         self.declare_constructor_function_shells(program, early, &mut errors);

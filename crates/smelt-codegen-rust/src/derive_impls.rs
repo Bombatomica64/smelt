@@ -134,10 +134,10 @@ pub(crate) fn emit_default_impl_for_storage_type(
     let mut field_defaults = Vec::with_capacity(fields.len());
     for field in fields {
         let field_name = context.names().field(mir, field.name).into_string();
-        let default_value = FunctionEmitter::default_value_for_with_scoped_type_params(
+        let default_value = FunctionEmitter::absent_member_value_for(
             mir,
             context,
-            field.ty,
+            field,
             &TypeSubstitution::lexical(scoped_type_params),
         )
         .unwrap_or_else(|_| RustExpr::atom("Default::default()").delegating_default());

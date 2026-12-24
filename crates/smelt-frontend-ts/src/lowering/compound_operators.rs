@@ -22,11 +22,12 @@
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::to_primitive::{OwnConversion, PrimitiveHint};
 use crate::lowering::union_member_read::ArmGuard;
 use oxc::span::Span as SourceSpan;
 use smelt_hir::{
     BinOp, Body, Expr, ExprId, ExprKind, Literal, LocalDecl, Pattern, PrimitiveCastOp, Stmt, Type,
-    TypeArguments, TypeId, UnknownKind, type_normalize::peel_optional,
+    TypeId, UnknownKind, type_normalize::peel_optional,
 };
 
 /// What a compound write or an update does with the value it reads.
@@ -151,8 +152,12 @@ impl ModuleBuilder<'_> {
                 self.number_operand_of_read(left, body),
                 self.number_operand_of_read(right, body),
             )
+        } else if op == BinOp::Add {
+            let right_at = self.operand_span(right, body);
+            let right_span = SourceSpan::new(right_at.start, right_at.end);
+            self.compound_addition_operands(left, right, right_span, body)
         } else {
-            (left, right)
+            self.numeric_primitive_operands(op, left, right, body)
         };
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         // The checker types the whole expression; one arm of it may still add two
@@ -466,8 +471,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<ExprId> {
         let span = place.span;
-        let left = self.primitive_operand(left, span, body)?;
-        let right = self.primitive_operand(right, span, body)?;
+        let hint = if op == PlaceOperator::Binary(BinOp::Add) {
+            PrimitiveHint::Default
+        } else {
+            PrimitiveHint::Number
+        };
+        let left = self.arm_primitive(left, hint, span, body)?;
+        let right = self.arm_primitive(right, hint, span, body)?;
         let joins = op == PlaceOperator::Binary(BinOp::Add) && self.is_text_operand(left, body);
         let choices = self.arms_of(Self::expr_ty(body, right));
         let split = !joins || !choices.iter().all(|arm| self.is_primitive(*arm));
@@ -550,7 +560,7 @@ impl ModuleBuilder<'_> {
     /// `value` as JavaScript's `ToNumeric` gives it: a bigint stays one, and
     /// everything else is a number. `None` for a type without a rule here.
     fn numeric_arm(&mut self, value: ExprId, span: SourceSpan, body: &mut Body) -> Option<ExprId> {
-        let value = self.primitive_operand(value, span, body)?;
+        let value = self.arm_primitive(value, PrimitiveHint::Number, span, body)?;
         let ty = Self::expr_ty(body, value);
         let number = self.ctx.krate.types.intern(Type::Float);
         let at = self.span(span.start, span.end);
@@ -585,41 +595,28 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// `value` as an operator takes it: the answer of its `valueOf`, for an
-    /// instance of a class that has one, else itself. `None` when that answer is
-    /// no primitive either.
-    fn primitive_operand(
+    /// `value` as an operator takes it under `hint`: the primitive an object
+    /// converts itself to (`lowering::to_primitive`), else itself. `None` when
+    /// only the object can say at run time what it converts to, or when that is
+    /// no primitive.
+    fn arm_primitive(
         &mut self,
         value: ExprId,
+        hint: PrimitiveHint,
         span: SourceSpan,
         body: &mut Body,
     ) -> Option<ExprId> {
         let ty = Self::expr_ty(body, value);
-        let is_class = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }));
-        if !is_class || self.type_is_known_date_value(ty) {
-            return Some(value);
-        }
-        let method = self.intern_source_name("valueOf");
-        let Ok((return_ty, _)) = self.resolve_method(ty, method, span) else {
+        let Some(conversion) = self.own_conversion(ty, hint) else {
             return Some(value);
         };
-        // A record without a `valueOf` of its own answers itself, as
-        // `Object.prototype.valueOf` does, and its text is used.
-        if return_ty == ty {
-            return Some(value);
+        if matches!(conversion, OwnConversion::Dynamic) {
+            return None;
         }
-        self.is_primitive(return_ty).then(|| {
-            body.push_expr(Expr {
-                kind: ExprKind::Method {
-                    receiver: value,
-                    method,
-                    args: Vec::new(),
-                    type_args: TypeArguments::SYNTHESIZED_USE,
-                },
-                ty: return_ty,
-                span: self.span(span.start, span.end),
-            })
-        })
+        let at = self.span(span.start, span.end);
+        let answer = self.call_own_conversion(value, conversion, hint, at, body);
+        self.is_primitive(Self::expr_ty(body, answer))
+            .then_some(answer)
     }
 
     /// `value` as the text JavaScript's `+` joins; `None` for a type without a
@@ -692,7 +689,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The arms of `ty`: its own when it is a union, else itself.
-    fn arms_of(&self, ty: TypeId) -> Vec<TypeId> {
+    pub(in crate::lowering) fn arms_of(&self, ty: TypeId) -> Vec<TypeId> {
         let (present, ..) = peel_optional(&self.ctx.krate.types, ty);
         match self.ctx.krate.types.get(present) {
             Some(Type::Union(arms)) => arms.clone(),
