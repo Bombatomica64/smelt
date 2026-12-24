@@ -2097,8 +2097,18 @@ macro_rules! op_group_transcribed {
                 copies: symbol_pairs,
                 /// Every spread source, in source order.
                 sources: many,
+                /// The properties of the literal in source order: the field an
+                /// explicit one names, or `None` for the next of `sources`.
+                /// JavaScript lists the record's own keys as they were first
+                /// written.
+                written: [Vec<Option<$crate::Symbol>>],
             }
-                => (format!("record_spread {{{}}} copies [{}] sources [{}]", entries.join(", "), copies.join(", "), sources.join(", ")));
+                => (format!(
+                    "record_spread {{{}}} copies [{}] sources [{}] written {written:?}",
+                    entries.join(", "),
+                    copies.join(", "),
+                    sources.join(", ")
+                ));
             /// Return a shallow copy of a dictionary.
             DictCopy {
                 /// Dictionary value to copy.

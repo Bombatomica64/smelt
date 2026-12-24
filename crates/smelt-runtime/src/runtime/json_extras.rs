@@ -93,4 +93,67 @@ impl SmeltJsonExtras {
         });
     }
 }
+
+/// What one property of a record literal with spreads writes: the keys, and the
+/// values of those its source does not declare.
+struct SmeltSpreadPart {
+    keys: Vec<JsString>,
+    extras: SmeltJsonExtras,
+}
+#[allow(dead_code)]
+impl SmeltSpreadPart {
+    /// An explicit property.
+    fn key(name: &str) -> Self { Self { keys: vec![JsString::from(name)], extras: SmeltJsonExtras::default() } }
+    /// A spread of the reference record `record`.
+    fn of_live(record: &dyn SmeltLiveObject) -> Self { Self { keys: smelt_live_own_keys(record), extras: SmeltJsonExtras::of_live(record) } }
+    /// A spread of a record that has those of its `declared` properties that are
+    /// present, and `extras` after them.
+    fn of(declared: &[(&str, bool)], extras: SmeltJsonExtras) -> Self {
+        let keys = declared.iter().filter(|(_, present)| *present).map(|(name, _)| JsString::from(*name)).chain(extras.entries().iter().map(|(key, _)| key.clone())).collect();
+        Self { keys, extras }
+    }
+}
+
+/// The properties of a record literal with spreads, in source order.
+struct SmeltSpreadParts(Vec<SmeltSpreadPart>);
+impl SmeltSpreadParts {
+    /// Give `record`, just built from the typed values of these parts, the own
+    /// keys they write: each where it was first written, with the value of the
+    /// last part that writes it.
+    //~
+    //~ A key a source does not declare may be one the record does: its value goes
+    //~ into the field, or beside it when the field cannot hold it. A declared key
+    //~ that no part writes was deleted from its source.
+    fn adopt_into_live(self, record: &dyn SmeltLiveObject) {
+        let mut order: Vec<JsString> = Vec::new();
+        let mut extras: Vec<(JsString, SmeltUnknown)> = Vec::new();
+        for SmeltSpreadPart { keys, extras: written } in self.0 {
+            extras.retain(|(name, _)| !keys.contains(name));
+            extras.extend(written.into_entries());
+            for key in keys { if !order.contains(&key) { order.push(key); } }
+        }
+        extras.retain(|(key, _)| !key.starts_with("__smelt"));
+        let names = record.smelt_field_names();
+        let extras = extras.into_iter().filter_map(|(key, value)| {
+            if !names.iter().any(|name| key == **name) { return Some((key, value)); }
+            record.smelt_field_set(key.as_js_str(), value).err().map(|value| (key, value))
+        }).collect::<Vec<_>>();
+        let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect::<Vec<_>>();
+        order.retain(|key| present.contains(key) || extras.iter().any(|(name, _)| name == key));
+        let deleted = present.iter().filter(|key| !order.contains(key)).cloned().collect::<Vec<_>>();
+        if extras.is_empty() && order == present { return; }
+        smelt_open_shape_write(record, |shape| { shape.order = order; shape.extras = extras; shape.deleted = deleted; });
+    }
+}
+
+/// The own keys of `record`, in order.
+fn smelt_live_own_keys(record: &dyn SmeltLiveObject) -> Vec<JsString> {
+    let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key));
+    let Some((mut order, deleted)) = smelt_open_shape_read(record.smelt_live_address(), |shape| (shape.order.clone(), shape.deleted.clone())) else { return present.collect() };
+    let present = present.filter(|key| !deleted.contains(key)).collect::<Vec<_>>();
+    let undeclared = |key: &JsString| !record.smelt_field_names().iter().any(|name| *key == **name);
+    order.retain(|key| undeclared(key) || present.contains(key));
+    for key in present { if !order.contains(&key) { order.push(key); } }
+    order
+}
 // @smelt:item-end

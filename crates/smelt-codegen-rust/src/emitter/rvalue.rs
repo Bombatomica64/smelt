@@ -1021,7 +1021,8 @@ impl FunctionEmitter<'_> {
                 entries,
                 copies,
                 sources,
-            } => self.record_spread_expr(entries, copies, sources, dest_ty),
+                written,
+            } => self.record_spread_expr(entries, copies, (sources, written), dest_ty),
             Rvalue::DictProjection { op, dict } => self.dict_projection_expr(*op, dict),
             Rvalue::CollectionIterator {
                 op,
