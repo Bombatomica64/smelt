@@ -27,3 +27,51 @@ fn absence_across_generic_calls() -> TestResult {
 fn absent_primitive_conversions() -> TestResult {
     verified_program("absent_primitive_conversions", &[]).map(|_| ())
 }
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_all() -> TestResult {
+    verified_program("coalesce_forms_all", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_record() -> TestResult {
+    verified_program("coalesce_forms_record", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_string() -> TestResult {
+    verified_program("coalesce_forms_string", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_number() -> TestResult {
+    verified_program("coalesce_forms_number", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_bool() -> TestResult {
+    verified_program("coalesce_forms_bool", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_list() -> TestResult {
+    verified_program("coalesce_forms_list", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_union() -> TestResult {
+    verified_program("coalesce_forms_union", &[]).map(|_| ())
+}
+
+/// Scratch: what main prints.
+#[test]
+fn coalesce_forms_class() -> TestResult {
+    verified_program("coalesce_forms_class", &[]).map(|_| ())
+}

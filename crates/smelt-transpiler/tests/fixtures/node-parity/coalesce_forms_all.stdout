@@ -1,0 +1,54 @@
+chain().x -> 4.5
+chain(undefined, null).x -> 4.5
+chain(undefined, q).x -> 2
+chain(p, q).x -> 1
+chain(p, null).x -> 1
+joined() -> undefined
+joined(undefined, null) -> null
+joined(undefined, q) -> x2
+joined(p, null) -> x1
+orNull(null, null) -> null
+orNull(undefined, null) -> null
+orNull(null, q) -> x2
+orNull(p, q) -> x1
+orUndefined(null) -> undefined
+orUndefined(undefined) -> undefined
+orUndefined(null, q) -> x2
+orUndefined(p, q) -> x1
+dots().x -> 6.5
+dots(undefined, undefined, null).x -> 6.5
+dots(undefined, q).x -> 2
+dots(undefined, undefined, q).x -> 2
+dots(p, q).x -> 1
+words(null, undefined) -> none
+words(undefined, null) -> none
+words(null, "b") -> b
+words("", "b") -> 
+counts() -> undefined
+counts(undefined, null) -> null
+counts(undefined, 0) -> 0
+counts(0, 5) -> 0
+mixed(null, undefined) -> undefined
+mixed(undefined, null) -> null
+mixed(null, "b") -> b
+mixed(0, null) -> 0
+mixed(undefined, 7) -> 7
+mixedNull(null, null) -> null
+mixedNull(undefined, null) -> null
+mixedNull(null, 7) -> 7
+mixedNull("", 7) -> 
+nulls(null, undefined) -> undefined
+nulls(null, null) -> null
+nulls(null, q)?.x -> 2
+nulls(p, null)?.x -> 1
+nulls(p, undefined)?.x -> 1
+lists().length -> 1
+lists(undefined, null)[0] -> 9
+lists(undefined, [])!.length -> 0
+lists([1, 2], null).length -> 2
+p.x -> 8
+q.x -> 7
+lazily(p, q) -> 8,7,8,7,8 0
+lazily(null, q) -> ,7,,7, 3
+lazily(undefined) -> ,,,, 8
+lazily(p) -> 8,,8,,8 10
