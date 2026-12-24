@@ -58,7 +58,7 @@ fn status_header_of (FuncId(1)) -> String
     %2 = unknown_is Object copy %0
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast move %0 as t7
+    %3 = unknown_cast move %0 as t6
     %4 = instanceof copy %3, class2
     switch move %4 ? bb3 : bb4
   bb2:
@@ -101,7 +101,7 @@ fn status_of (FuncId(2)) -> Float
     %1 = unknown_is Object copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = unknown_cast move %0 as t7
+    %2 = unknown_cast move %0 as t6
     %3 = instanceof copy %2, class2
     switch move %3 ? bb3 : bb4
   bb2:

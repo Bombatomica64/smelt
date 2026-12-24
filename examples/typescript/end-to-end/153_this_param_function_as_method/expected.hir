@@ -226,10 +226,10 @@ interned types
   t15 = List<Router>
   t16 = TableRouter
   t17 = SmartRouter
-  t18 = Dict<String, String>
-  t19 = App
-  t20 = R
-  t21 = fn(String) -> String
+  t18 = fn(String) -> String
+  t19 = fn() -> String
+  t20 = App
+  t21 = R
   t22 = fn(String) -> String
   t23 = fn(String, String, String) -> None
   t24 = fn(String, String) -> List<String>
@@ -238,3 +238,4 @@ interned types
   t27 = Bool
   t28 = Dict<String, Unknown>
   t29 = List<List<String>>
+  t30 = Dict<String, String>

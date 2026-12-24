@@ -133,12 +133,12 @@ module examples/typescript/end-to-end/53_top_level_try_tail/input.ts (ModuleId(0
 
 interned types
   t0 = String
-  t1 = Unknown
-  t2 = Bool
-  t3 = Future<String>
-  t4 = async fn(Bool) -> Future<String>
-  t5 = async fn(Bool) -> Future<String>
-  t6 = Dict<String, Unknown>
+  t1 = Bool
+  t2 = Future<String>
+  t3 = async fn(Bool) -> Future<String>
+  t4 = Unknown
+  t5 = Dict<String, Unknown>
+  t6 = async fn(Bool) -> Future<String>
   t7 = None
   t8 = Float
   t9 = Future<None>

@@ -231,7 +231,7 @@ fn main (FuncId(0)) -> None throws
     %66 = call @console_log(copy %9[1.0], copy %9[2.0], copy %9[3.0]) -> bb14
   bb14:
     %67 = instanceof copy %0, class0
-    %68 = instanceof copy %0, class10
+    %68 = instanceof copy %0, class2
     %69 = call @console_log(move %67, move %68) -> bb15
   bb15:
     %70 = instanceof copy %2, class1

@@ -56,12 +56,12 @@ async fn digest_length (FuncId(2)) -> Float
     switch move %3 ? bb1 : bb2
   bb1:
     %4 = text_encoder_new
-    %5 = unknown_cast move %0 as t1
+    %5 = unknown_cast move %0 as t0
     %6 = text_encoder_encode move %4 move %5
     %1 = move %6
     goto bb3
   bb2:
-    %1 = unknown_cast move %0 as t41
+    %1 = unknown_cast move %0 as t39
     goto bb3
   bb3:
     %8 = crypto_digest "SHA-256", move %1

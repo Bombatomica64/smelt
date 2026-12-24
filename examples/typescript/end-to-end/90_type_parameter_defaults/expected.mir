@@ -196,7 +196,7 @@ fn main (FuncId(12)) -> None
     %18 = call @console_log(move %17) -> bb14
   bb14:
     %19 = [false, true]
-    %20 = call fn10<#20 = type 7, #21 = type 23>(true, move %19) -> bb15
+    %20 = call fn10<#20 = type 7, #21 = type 22>(true, move %19) -> bb15
   bb15:
     %3 = move %20
     %21 = copy %3.field23

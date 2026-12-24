@@ -105,7 +105,7 @@ fn main (FuncId(2)) -> None
   bb4:
     %18 = [5.0, 1.0, 7.0]
     %19 = closure ClosureId(3) []
-    %20 = call fn0<#5 = type 21>(move %18, move %19) -> bb5
+    %20 = call fn0<#5 = type 8>(move %18, move %19) -> bb5
   bb5:
     %2 = move %20
     %21 = len copy %2

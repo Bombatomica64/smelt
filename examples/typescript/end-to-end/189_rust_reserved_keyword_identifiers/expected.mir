@@ -31,8 +31,8 @@ fn read_fields (FuncId(2)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %1 = copy %0.field18 + copy %0.field4
-    switch copy %0.field19 ? bb1 : bb2
+    %1 = copy %0.field14 + copy %0.field4
+    switch copy %0.field15 ? bb1 : bb2
   bb1:
     %2 = "!"
     goto bb3

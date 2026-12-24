@@ -5878,11 +5878,11 @@ fn smelt_crypto_digest(algorithm: &(impl SmeltHostText + ?Sized), data: &[u8]) -
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
-pub enum SmeltUnion7 {
+pub enum SmeltUnion6 {
     M0(JsString),
     M1(SmeltBlob),
 }
-impl IntoSmeltUnknown for SmeltUnion7 {
+impl IntoSmeltUnknown for SmeltUnion6 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::String(value.into()),
@@ -5890,31 +5890,31 @@ impl IntoSmeltUnknown for SmeltUnion7 {
         }
     }
 }
-impl SmeltUnion7 {
+impl SmeltUnion6 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
         Self::M1(<SmeltBlob as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
     }
 }
-impl PartialEq for SmeltUnion7 {
+impl PartialEq for SmeltUnion6 {
     fn eq(&self, other: &Self) -> bool {
         self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()
     }
 }
-impl SmeltFromUnknown for SmeltUnion7 {
+impl SmeltFromUnknown for SmeltUnion6 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }
 }
-impl SmeltJsKeyEq for SmeltUnion7 {
+impl SmeltJsKeyEq for SmeltUnion6 {
     fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }
     fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }
 }
-impl ::std::fmt::Debug for SmeltUnion7 {
+impl ::std::fmt::Debug for SmeltUnion6 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)
     }
 }
-impl Default for SmeltUnion7 {
+impl Default for SmeltUnion6 {
     fn default() -> Self {
         Self::M0(JsString::new())
     }
@@ -6098,7 +6098,7 @@ impl Default for SmeltUnion30 {
 }
 
 #[derive(Clone)]
-pub enum SmeltUnion41 {
+pub enum SmeltUnion39 {
     M0(SmeltTypedArray),
     M1(SmeltTypedArray),
     M2(SmeltTypedArray),
@@ -6113,7 +6113,7 @@ pub enum SmeltUnion41 {
     M11(SmeltDataView),
     M12(SmeltArrayBuffer),
 }
-impl IntoSmeltUnknown for SmeltUnion41 {
+impl IntoSmeltUnknown for SmeltUnion39 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => value.clone().into_smelt_unknown(),
@@ -6132,7 +6132,7 @@ impl IntoSmeltUnknown for SmeltUnion41 {
         }
     }
 }
-impl SmeltUnion41 {
+impl SmeltUnion39 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M0(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M1(smelt_origin); } }
@@ -6162,25 +6162,25 @@ impl SmeltUnion41 {
         Self::M12(<SmeltArrayBuffer as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
     }
 }
-impl PartialEq for SmeltUnion41 {
+impl PartialEq for SmeltUnion39 {
     fn eq(&self, other: &Self) -> bool {
         self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()
     }
 }
-impl SmeltFromUnknown for SmeltUnion41 {
+impl SmeltFromUnknown for SmeltUnion39 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }
 }
-impl SmeltJsKeyEq for SmeltUnion41 {
+impl SmeltJsKeyEq for SmeltUnion39 {
     fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }
     fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }
 }
-impl ::std::fmt::Debug for SmeltUnion41 {
+impl ::std::fmt::Debug for SmeltUnion39 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)
     }
 }
-impl Default for SmeltUnion41 {
+impl Default for SmeltUnion39 {
     fn default() -> Self {
         Self::M0(SmeltTypedArray::new())
     }
@@ -6192,7 +6192,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let rec: SmeltRecord<JsString, JsString>;
     let pairs: Vec<(JsString, SmeltRecord<JsString, JsString>)>;
     let xs: Vec<JsString>;
-    let mut entries: SmeltList<SmeltUnion7>;
+    let mut entries: SmeltList<SmeltUnion6>;
     let digest_bytes: SmeltTypedArray;
     let mut queue: SmeltList<SmeltList<JsString>>;
     let head: Option<SmeltList<JsString>>;
@@ -6268,11 +6268,11 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_36 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("/a")]; smelt_list_items }));
     let _smelt_tmp_37: bool = starts_with_slash(_smelt_tmp_36);
     let _ = { println!("{} {}", _smelt_tmp_35, _smelt_tmp_37); };
-    entries = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion7> = vec![SmeltUnion7::M0(JsString::from("a"))]; smelt_list_items }));
-    let _smelt_tmp_40: f64 = collect(&mut entries, SmeltUnion7::M0(JsString::from("b")));
+    entries = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion6> = vec![SmeltUnion6::M0(JsString::from("a"))]; smelt_list_items }));
+    let _smelt_tmp_40: f64 = collect(&mut entries, SmeltUnion6::M0(JsString::from("b")));
     _smelt_tmp_41 = entries.len() as f64;
-    _smelt_tmp_42 = JsString::from(match &entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_42, entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown()); };
+    _smelt_tmp_42 = JsString::from(match &entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion6::M0(JsString::new())) { SmeltUnion6::M0(_) => "string", SmeltUnion6::M1(_) => "object" });
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_42, entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion6::M0(JsString::new())).into_smelt_unknown()); };
     _smelt_tmp_44 = SmeltRegExp::new(JsString::from("a/b"), JsString::new());
     let _ = { println!("{}", JsString::from(&*_smelt_tmp_44.source).clone()); };
     let _smelt_tmp_46 = SmeltFuture::from_future_primed(Box::pin(run()));
@@ -6357,23 +6357,23 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: SmeltTypedArray;
     let _smelt_tmp_10: SmeltTypedArray;
-    let mut source: SmeltUnion41 = SmeltUnion41::M0(SmeltTypedArray::new());
+    let mut source: SmeltUnion39 = SmeltUnion39::M0(SmeltTypedArray::new());
     let _smelt_tmp_3: bool = matches!(data, SmeltUnion30::M0(_));
     if _smelt_tmp_3 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
     _smelt_tmp_5 = match data { SmeltUnion30::M0(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
     _smelt_tmp_6 = _smelt_tmp_4.encode(&_smelt_tmp_5);
-    source = SmeltUnion41::M0(_smelt_tmp_6);
+    source = SmeltUnion39::M0(_smelt_tmp_6);
     } else {
-    source = match data { SmeltUnion30::M1(value) => SmeltUnion41::M0(value), SmeltUnion30::M2(value) => SmeltUnion41::M1(value), SmeltUnion30::M3(value) => SmeltUnion41::M2(value), SmeltUnion30::M4(value) => SmeltUnion41::M3(value), SmeltUnion30::M5(value) => SmeltUnion41::M4(value), SmeltUnion30::M6(value) => SmeltUnion41::M5(value), SmeltUnion30::M7(value) => SmeltUnion41::M6(value), SmeltUnion30::M8(value) => SmeltUnion41::M7(value), SmeltUnion30::M9(value) => SmeltUnion41::M8(value), SmeltUnion30::M10(value) => SmeltUnion41::M9(value), SmeltUnion30::M11(value) => SmeltUnion41::M10(value), SmeltUnion30::M12(value) => SmeltUnion41::M11(value), SmeltUnion30::M13(value) => SmeltUnion41::M12(value), SmeltUnion30::M0(_) => smelt_throw_union_arm("Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer", "string") };
+    source = match data { SmeltUnion30::M1(value) => SmeltUnion39::M0(value), SmeltUnion30::M2(value) => SmeltUnion39::M1(value), SmeltUnion30::M3(value) => SmeltUnion39::M2(value), SmeltUnion30::M4(value) => SmeltUnion39::M3(value), SmeltUnion30::M5(value) => SmeltUnion39::M4(value), SmeltUnion30::M6(value) => SmeltUnion39::M5(value), SmeltUnion30::M7(value) => SmeltUnion39::M6(value), SmeltUnion30::M8(value) => SmeltUnion39::M7(value), SmeltUnion30::M9(value) => SmeltUnion39::M8(value), SmeltUnion30::M10(value) => SmeltUnion39::M9(value), SmeltUnion30::M11(value) => SmeltUnion39::M10(value), SmeltUnion30::M12(value) => SmeltUnion39::M11(value), SmeltUnion30::M13(value) => SmeltUnion39::M12(value), SmeltUnion30::M0(_) => smelt_throw_union_arm("Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer", "string") };
     }
-    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = match &(source) { SmeltUnion41::M0(value) => value.to_bytes(), SmeltUnion41::M1(value) => value.to_bytes(), SmeltUnion41::M2(value) => value.to_bytes(), SmeltUnion41::M3(value) => value.to_bytes(), SmeltUnion41::M4(value) => value.to_bytes(), SmeltUnion41::M5(value) => value.to_bytes(), SmeltUnion41::M6(value) => value.to_bytes(), SmeltUnion41::M7(value) => value.to_bytes(), SmeltUnion41::M8(value) => value.to_bytes(), SmeltUnion41::M9(value) => value.to_bytes(), SmeltUnion41::M10(value) => value.to_bytes(), SmeltUnion41::M11(value) => value.to_bytes(), SmeltUnion41::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = match &(source) { SmeltUnion39::M0(value) => value.to_bytes(), SmeltUnion39::M1(value) => value.to_bytes(), SmeltUnion39::M2(value) => value.to_bytes(), SmeltUnion39::M3(value) => value.to_bytes(), SmeltUnion39::M4(value) => value.to_bytes(), SmeltUnion39::M5(value) => value.to_bytes(), SmeltUnion39::M6(value) => value.to_bytes(), SmeltUnion39::M7(value) => value.to_bytes(), SmeltUnion39::M8(value) => value.to_bytes(), SmeltUnion39::M9(value) => value.to_bytes(), SmeltUnion39::M10(value) => value.to_bytes(), SmeltUnion39::M11(value) => value.to_bytes(), SmeltUnion39::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     buffer = _smelt_tmp_8.await?;
     _smelt_tmp_10 = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &buffer, 0, None);
     return Ok(_smelt_tmp_10.get(0.0).unwrap_or_else(smelt_number_hole));
 }
 
-pub(crate) fn collect(mut into: &mut SmeltList<SmeltUnion7>, value: SmeltUnion7) -> f64 {
+pub(crate) fn collect(mut into: &mut SmeltList<SmeltUnion6>, value: SmeltUnion6) -> f64 {
     let _smelt_tmp_2: f64 = { let smelt_push_item = value; into.borrow_mut().push(smelt_push_item); into.len() as f64 };
     return _smelt_tmp_2;
 }

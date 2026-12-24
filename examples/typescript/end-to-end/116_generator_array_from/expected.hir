@@ -71,18 +71,16 @@ module examples/typescript/end-to-end/116_generator_array_from/input.ts (ModuleI
     s7: #50
 
 interned types
-  t0 = Unknown
-  t1 = Float
-  t2 = None
-  t3 = Generator<Float, None, None>
-  t4 = fn(Float, Float, Float) -> Generator<Float, None, None>
-  t5 = String
-  t6 = Generator<String, None, None>
-  t7 = fn(Float) -> Generator<String, None, None>
-  t8 = fn(Float, Float, Float) -> Generator<Float, None, None>
-  t9 = List<Float>
-  t10 = fn(Float) -> Generator<String, None, None>
-  t11 = List<String>
-  t12 = Optional<Float>
-  t13 = Bool
-  t14 = fn(Float, Float, Optional<Float>) -> Generator<Float, None, None>
+  t0 = Float
+  t1 = List<Float>
+  t2 = String
+  t3 = List<String>
+  t4 = None
+  t5 = Generator<Float, None, None>
+  t6 = fn(Float, Float, Float) -> Generator<Float, None, None>
+  t7 = Generator<String, None, None>
+  t8 = fn(Float) -> Generator<String, None, None>
+  t9 = Optional<Float>
+  t10 = Bool
+  t11 = fn(Float, Float, Optional<Float>) -> Generator<Float, None, None>
+  t12 = fn(Float) -> Generator<String, None, None>

@@ -134,12 +134,12 @@ interned types
   t5 = List<(String, String)> | Dict<String, String> | Headers
   t6 = List<String>
   t7 = List<List<String>>
-  t8 = Unknown
-  t9 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
-  t10 = InitLike
-  t11 = fn(InitLike) -> String
+  t8 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
+  t9 = InitLike
+  t10 = fn(InitLike) -> String
+  t11 = Optional<List<(String, String)> | Dict<String, String> | Headers>
   t12 = Nullable<String>
-  t13 = Optional<List<(String, String)> | Dict<String, String> | Headers>
+  t13 = Unknown
   t14 = String | Unknown
   t15 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
   t16 = None

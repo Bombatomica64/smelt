@@ -63,7 +63,7 @@ async fn main (FuncId(0)) -> None throws
     switch move %11 ? bb4 : bb5
   bb4:
     %15 = move %1
-    %2 = copy %15.field14
+    %2 = copy %15.field20
     goto bb6
   bb5:
     %2 = 0.0

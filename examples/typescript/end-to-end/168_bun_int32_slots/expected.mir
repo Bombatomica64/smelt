@@ -289,22 +289,22 @@ fn main (FuncId(6)) -> None
     %18 = -4.0
     %19 = {"x": 3.0, "y": move %18}
     %1 = move %19
-    %20 = primitive_cast_float copy %1.field19
-    %21 = primitive_cast_float copy %1.field20
+    %20 = primitive_cast_float copy %1.field17
+    %21 = primitive_cast_float copy %1.field18
     %22 = move %20 + move %21
-    %23 = primitive_cast_float copy %1.field21
+    %23 = primitive_cast_float copy %1.field19
     %24 = move %23 == undefined
-    %25 = primitive_cast_float copy %1.field19
+    %25 = primitive_cast_float copy %1.field17
     %26 = "" + move %25
     %27 = move %26 + ","
-    %28 = primitive_cast_float copy %1.field20
+    %28 = primitive_cast_float copy %1.field18
     %29 = move %27 + move %28
     %30 = call @console_log(move %22, move %24, move %29) -> bb7
   bb7:
     %31 = {"x": 1.0, "y": 2.0, "alpha": 255.0}
     %2 = move %31
-    %32 = primitive_cast_float copy %2.field21
-    %33 = primitive_cast_float copy %2.field21
+    %32 = primitive_cast_float copy %2.field19
+    %33 = primitive_cast_float copy %2.field19
     %34 = move %33 ?? 0.0
     %35 = move %34 + 1.0
     %36 = call @console_log(move %32, move %35) -> bb8

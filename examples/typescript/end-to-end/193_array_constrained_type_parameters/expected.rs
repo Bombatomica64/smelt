@@ -5091,11 +5091,11 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
-pub enum SmeltUnion10 {
+pub enum SmeltUnion13 {
     M0(JsString),
     M1(bool),
 }
-impl IntoSmeltUnknown for SmeltUnion10 {
+impl IntoSmeltUnknown for SmeltUnion13 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::String(value.into()),
@@ -5103,31 +5103,31 @@ impl IntoSmeltUnknown for SmeltUnion10 {
         }
     }
 }
-impl SmeltUnion10 {
+impl SmeltUnion13 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
         Self::M1(match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true })
     }
 }
-impl PartialEq for SmeltUnion10 {
+impl PartialEq for SmeltUnion13 {
     fn eq(&self, other: &Self) -> bool {
         self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()
     }
 }
-impl SmeltFromUnknown for SmeltUnion10 {
+impl SmeltFromUnknown for SmeltUnion13 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }
 }
-impl SmeltJsKeyEq for SmeltUnion10 {
+impl SmeltJsKeyEq for SmeltUnion13 {
     fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }
     fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }
 }
-impl ::std::fmt::Debug for SmeltUnion10 {
+impl ::std::fmt::Debug for SmeltUnion13 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)
     }
 }
-impl Default for SmeltUnion10 {
+impl Default for SmeltUnion13 {
     fn default() -> Self {
         Self::M0(JsString::new())
     }
@@ -5136,7 +5136,7 @@ fn main() {
     let numbers: SmeltList<f64>;
     let words: SmeltList<JsString>;
     let explicit: Vec<f64>;
-    let tagged: SmeltUnion10;
+    let tagged: SmeltUnion13;
     let first: Option<JsString>;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: f64;
@@ -5193,7 +5193,7 @@ fn main() {
     _smelt_tmp_21 = explicit.len() as f64;
     _smelt_tmp_22 = explicit.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22)); };
-    tagged = SmeltUnion10::M0(JsString::from("label"));
+    tagged = SmeltUnion13::M0(JsString::from("label"));
     _smelt_tmp_24 = tagged.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::String("label".into()));
     let _ = { println!("{}", _smelt_tmp_24); };
     _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
