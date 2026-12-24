@@ -6697,7 +6697,7 @@ pub(crate) fn keep(sizes: SmeltRecord<JsString, f64>) -> () {
 
 pub(crate) fn reshape(mut sizes: &mut SmeltRecord<JsString, f64>) -> () {
     sizes.insert(JsString::from("depth"), 7.0);
-    let _smelt_tmp_1: bool = (sizes).remove(&JsString::from("width")).is_some();
+    let _smelt_tmp_1: bool = sizes.remove(&JsString::from("width")).is_some();
     sizes.insert(JsString::from("width"), 30.0);
     return;
 }

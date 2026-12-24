@@ -1364,7 +1364,7 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     })?;
     let text = generated_text("exported-read-above")?;
     for (slot, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord090aa22423af227b>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord588eebb19150d038>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",

@@ -123,6 +123,14 @@ pub(crate) struct EvaluationStatics {
     pub(in crate::lowering) captures: Vec<CapturedBinding>,
 }
 
+impl EvaluationStatics {
+    /// Whether `name` is the name of this class or of one it extends.
+    fn names(&self, name: &str) -> bool {
+        self.binding.as_deref() == Some(name)
+            || self.base.as_ref().is_some_and(|base| base.names(name))
+    }
+}
+
 /// One binding of the body a per-evaluation class is declared in that the
 /// class's members use (a parameter or local of that body).
 ///
@@ -151,6 +159,12 @@ pub(in crate::lowering) struct CapturedBinding {
     /// shares it with the enclosing code (`decls::shared_bindings`): the
     /// frame then stores the cell, not a copy of the value.
     pub(in crate::lowering) cell: Option<super::shared_bindings::BindingCell>,
+    /// Whether the binding is another per-evaluation class. Nothing rebinds a
+    /// class name, so the enclosing body keeps its own handle of that class's
+    /// frame and each member reads one from this frame: in both the name stays
+    /// a local holding a frame, which `new`, `instanceof` and a static write
+    /// look for.
+    pub(in crate::lowering) names_class: bool,
 }
 
 /// One static field a per-evaluation subclass inherits from its base.
@@ -258,12 +272,16 @@ impl ModuleBuilder<'_> {
         let depth_for_captures = base.as_ref().map_or(0, |base| base.depth + 1);
         let mut captures = Vec::new();
         for (name, (start, end)) in capture_uses {
-            let Some(ty) = self
-                .checker_binding_type(start, end)
-                .or_else(|| self.bound_type(&name, enclosing))
-            else {
+            let spelled = self.checker_binding_type(start, end);
+            let Some(ty) = spelled.or_else(|| self.bound_type(&name, enclosing)) else {
                 continue;
             };
+            let names_class = spelled.is_none() && self.statics_frame_owner(ty).is_some();
+            // A class this one extends is reached through the frame's base link
+            // (`Self::bind_ancestor_frames`).
+            if names_class && base.as_ref().is_some_and(|base| base.names(&name)) {
+                continue;
+            }
             let field = self.intern_synthesized_name(&level_name(
                 &format!("__smelt_capture_{name}"),
                 depth_for_captures,
@@ -275,6 +293,7 @@ impl ModuleBuilder<'_> {
                 field,
                 ty,
                 cell,
+                names_class,
             });
         }
         let evaluation = EvaluationStatics {
@@ -1693,7 +1712,7 @@ impl ModuleBuilder<'_> {
         for capture in evaluation
             .captures
             .iter()
-            .filter(|capture| capture.cell.is_none())
+            .filter(|capture| capture.cell.is_none() && !capture.names_class)
         {
             self.scope.bind_alias(
                 capture.name.clone(),
