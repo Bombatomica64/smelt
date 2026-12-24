@@ -1268,6 +1268,9 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
+        if let Some(call) = self.viewed_method_call(indirect_callee, &rendered_args)? {
+            return Ok(RustExpr::atom(format!("{call}{suffix}")).into());
+        }
         // A callee read out of a `RefCell` — a reference class's
         // function-typed field, or a shared closure capture — renders as
         // `recv.0.borrow().f.clone()`. The `Ref` guard that read creates

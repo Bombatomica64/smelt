@@ -12,6 +12,10 @@
 //! operand before the call, so the value is the same.
 //!
 //! Runs once, last: copy propagation would put the read back into the call.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the pass over reads inside a `try` types its temporaries by the same table"
+)]
 
 use std::collections::HashMap;
 
@@ -29,7 +33,7 @@ use crate::{
 pub struct CapturedOperands;
 
 /// The declared type of each field and getter, by class or record.
-pub(super) type FieldTypes = HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), TypeId>;
+pub(crate) type FieldTypes = HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), TypeId>;
 
 impl Pass for CapturedOperands {
     /// The emitted program borrows a cell twice without it.
@@ -163,7 +167,7 @@ fn bind_operand(
 }
 
 /// The type of what `place` reads, where the declaration alone says it.
-pub(super) fn place_ty(
+pub(crate) fn place_ty(
     types: &smelt_hir::TypeInterner,
     fields: &FieldTypes,
     locals: &[LocalDecl],
@@ -193,7 +197,7 @@ pub(super) fn place_ty(
 /// The fields and getters of the classes and records without type parameters.
 /// A getter's answer is held like any operand: it may write a variable a later
 /// operand reads.
-pub(super) fn plain_fields(mir: &Mir) -> FieldTypes {
+pub(crate) fn plain_fields(mir: &Mir) -> FieldTypes {
     let getters = mir
         .classes
         .iter()

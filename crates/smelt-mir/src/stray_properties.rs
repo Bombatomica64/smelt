@@ -36,12 +36,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::record_views::property_widens;
+use smelt_hir::record_views::{nested_records, property_widens};
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
+use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
 use crate::type_arguments::substitute_and_intern;
-use crate::{Callee, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use crate::{
+    Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, Operand, Place, Rvalue, Statement,
+    Terminator,
+};
 
 /// The one value of a type that is only an absence: `undefined`, `null`, or an
 /// optional one of them. `None` for every type that has another value.
@@ -97,22 +100,96 @@ pub fn receiver_types(types: &TypeInterner, ty: TypeId) -> Vec<TypeId> {
 pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
     let mut writes = HashSet::new();
     for body in mir.bodies() {
-        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
-            if let Some((base, key)) = written_property(statement)
-                && let Some(decl) = body.local_decl(base)
-            {
-                writes.extend(
-                    receiver_types(&mir.types, decl.ty)
-                        .into_iter()
-                        .map(|ty| (ty, key)),
-                );
+        let mut wrote = |receiver: TypeId, key| {
+            writes.extend(
+                receiver_types(&mir.types, receiver)
+                    .into_iter()
+                    .map(|ty| (ty, key)),
+            );
+        };
+        let of_local = |(base, key)| Some((body.local_decl(base)?.ty, key));
+        let mut unnamed = false;
+        for block in body.blocks {
+            for statement in &block.statements {
+                let written = match statement {
+                    Statement::AssignPlace {
+                        place: Place::Global { base, projection },
+                        ..
+                    } => usize::try_from(*base)
+                        .ok()
+                        .and_then(|index| mir.globals.get(index))
+                        .map(|global| (global.ty, projected_key(projection))),
+                    _ => written_property(statement).and_then(of_local),
+                };
+                if let Some((receiver, key)) = written {
+                    wrote(receiver, key);
+                } else {
+                    unnamed |= statement.value().is_some_and(writes_unnamed_object);
+                }
             }
+            // An operation that can throw ends its block.
+            if let Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            }) = &block.terminator
+            {
+                if let Some((receiver, key)) = changed_property(value).and_then(of_local) {
+                    wrote(receiver, key);
+                } else {
+                    unnamed |= writes_unnamed_object(value);
+                }
+            }
+        }
+        if unnamed {
+            writes.extend(dictionaries(&mir.types).map(|ty| (ty, PropertyKey::Computed)));
         }
     }
     writes
 }
 
-/// The object and the property `statement` writes or deletes.
+/// Whether the operation `value` changes a dictionary in place that no local
+/// names, so that nothing here says of which type.
+const fn writes_unnamed_object(value: &Rvalue) -> bool {
+    let dictionary = matches!(
+        value,
+        Rvalue::DictAssign {
+            merge: RecordMerge::Assign,
+            ..
+        } | Rvalue::DictClear { .. }
+            | Rvalue::DictPop { .. }
+            | Rvalue::DictPopItem { .. }
+            | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictSet { .. }
+            | Rvalue::DictSetDefault { .. }
+            | Rvalue::DictUpdate { .. }
+    );
+    dictionary
+        && matches!(
+            value.mutated_receiver(),
+            Some(Operand::Copy(place) | Operand::Move(place)) if !matches!(place, Place::Local(_))
+        )
+}
+
+/// The dictionary types of a program.
+fn dictionaries(types: &TypeInterner) -> impl Iterator<Item = TypeId> {
+    types
+        .all()
+        .iter()
+        .zip(0_u32..)
+        .filter(|(ty, _)| matches!(ty, Type::Dict(..)))
+        .map(|(_, index)| TypeId(index))
+}
+
+/// The property a write inside a global names.
+const fn projected_key(projection: &GlobalProjection) -> PropertyKey<'_> {
+    match projection {
+        GlobalProjection::Field(field) => PropertyKey::Field(*field),
+        GlobalProjection::Index { index, .. } => PropertyKey::of_index(index),
+    }
+}
+
+/// The object and the property `statement` writes or deletes, where a local
+/// holds the object.
 const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey<'_>)> {
     match statement {
         Statement::AssignPlace {
@@ -126,17 +203,48 @@ const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey
         Statement::DictEntryUpdate { base, index, .. } => {
             Some((*base, PropertyKey::of_index(index)))
         }
-        Statement::Assign {
-            value:
-                Rvalue::DictRemoveKey {
-                    dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-                    key,
-                },
-            ..
-        } => Some((*base, PropertyKey::of_index(key))),
-        Statement::Assign { .. } | Statement::AssignPlace { .. } | Statement::StorageLive(_) => {
-            None
+        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
+            changed_property(value)
         }
+        Statement::StorageLive(_) => None,
+    }
+}
+
+/// The object and the property the operation `value` writes or deletes, where a
+/// local holds the object.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other operation says itself what it changes"
+)]
+const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> {
+    match value {
+        Rvalue::DictRemoveKey {
+            dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
+            key,
+        } => Some((*base, PropertyKey::of_index(key))),
+        Rvalue::PropertySet {
+            property: Operand::Copy(Place::Field { base, field }),
+            ..
+        } => Some((*base, PropertyKey::Field(*field))),
+        // The spread of an object literal fills a new object.
+        Rvalue::DictAssign {
+            merge: RecordMerge::Literal { .. },
+            ..
+        } => None,
+        Rvalue::DictEntryPush {
+            entry:
+                Operand::Copy(Place::Index { base, index, .. })
+                | Operand::Move(Place::Index { base, index, .. }),
+            ..
+        } => Some((*base, PropertyKey::of_index(index))),
+        // `Object.assign(d, ..)` and every other operation that changes an
+        // object in place may write any of its properties.
+        _ => match value.mutated_receiver() {
+            Some(Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) => {
+                Some((*base, PropertyKey::Computed))
+            }
+            _ => None,
+        },
     }
 }
 
@@ -171,6 +279,8 @@ struct Record {
     properties: Vec<Property>,
     /// The classes it extends, at any depth, and itself. Empty for an interface.
     ancestry: HashSet<Symbol>,
+    /// The names its instances answer by a getter or a method.
+    computed: HashSet<Symbol>,
 }
 
 /// What an object is seen as.
@@ -197,8 +307,15 @@ impl Seen {
     /// Whether an object of the record `owner` with the properties `stored` can
     /// be seen as this: it is this record, at any type arguments, or
     /// [`Self::holds`] says so.
-    fn shows(&self, types: &TypeInterner, owner: Symbol, stored: &[Property]) -> bool {
-        matches!(self, Self::Record(name, _) if *name == owner) || self.holds(types, stored)
+    fn shows(
+        &self,
+        types: &TypeInterner,
+        owner: Symbol,
+        stored: &[Property],
+        computed: Option<&HashSet<Symbol>>,
+    ) -> bool {
+        matches!(self, Self::Record(name, _) if *name == owner)
+            || self.holds(types, stored, computed)
     }
 
     /// The properties an object with the properties `stored` may be given through
@@ -219,19 +336,32 @@ impl Seen {
 
     /// Whether an object with the properties `stored` can be seen as this: it has
     /// every one this declares, at the same type or a narrower one, but for those
-    /// that may be missing.
-    fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
+    /// that may be missing. One of `computed` is answered by code, whatever this
+    /// declares.
+    fn holds(
+        &self,
+        types: &TypeInterner,
+        stored: &[Property],
+        computed: Option<&HashSet<Symbol>>,
+    ) -> bool {
         let mut bound = HashMap::new();
         match self {
             Self::Record(_, wanted) => {
                 !wanted.is_empty()
                     && wanted.iter().all(|own| {
+                        let mut shown = |held: TypeId| {
+                            fits(types, held, own.ty, &mut bound)
+                                || nested_records(types, held, own.ty).is_some()
+                        };
                         stored
                             .iter()
                             .find(|held| held.symbol == own.symbol)
                             .map_or_else(
-                                || may_be_missing(types, own.ty),
-                                |held| fits(types, held.ty, own.ty, &mut bound),
+                                || {
+                                    may_be_missing(types, own.ty)
+                                        || computed.is_some_and(|names| names.contains(&own.symbol))
+                                },
+                                |held| shown(held.ty),
                             )
                     })
             }
@@ -296,6 +426,8 @@ fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
 /// does not have.
 fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
     property_widens(types, held, wide)
+        // `next: Link` over `next: Cell`: a `Link` that is no `Cell`.
+        || nested_records(types, held, wide).is_some()
         // `v?: T` over `v: number`: the absence, whatever `T` is.
         || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
@@ -319,6 +451,8 @@ pub struct StrayProperties {
     seen: HashMap<TypeId, Seen>,
     /// By record and property, the wider types it is written at.
     stored: WiderTypes<Symbol>,
+    /// By class, the names its instances answer by a getter or a method.
+    computed: HashMap<Symbol, HashSet<Symbol>>,
 }
 
 impl StrayProperties {
@@ -330,8 +464,14 @@ impl StrayProperties {
             known: mir.types.all().len(),
             seen: HashMap::new(),
             stored: HashMap::new(),
+            computed: HashMap::new(),
         };
         let records = records(mir, &mut found.types);
+        found.computed = records
+            .iter()
+            .filter(|(_, record)| !record.computed.is_empty())
+            .map(|(name, record)| (*name, record.computed.clone()))
+            .collect();
         let stated = stated_views(mir, &mut found.types);
         for index in 0..found.types.all().len() {
             if let Ok(id) = u32::try_from(index)
@@ -384,7 +524,9 @@ impl StrayProperties {
                 .flatten()
             {
                 let mut added = view.added(&self.types, stored).peekable();
-                if added.peek().is_none() || !view.shows(&self.types, *owner, stored) {
+                if added.peek().is_none()
+                    || !view.shows(&self.types, *owner, stored, self.computed.get(owner))
+                {
                     continue;
                 }
                 for own in added {
@@ -472,7 +614,9 @@ impl StrayProperties {
                         .map(|own| (own, own.ty)),
                 )
                 .peekable();
-            if wider.peek().is_none() || !view.shows(&self.types, *name, stored) {
+            if wider.peek().is_none()
+                || !view.shows(&self.types, *name, stored, self.computed.get(name))
+            {
                 continue;
             }
             for (held, wide) in wider {
@@ -609,6 +753,16 @@ fn add_declared(
     if class.is_some() && !record.ancestry.insert(name) {
         return;
     }
+    record.computed.extend(class.into_iter().flat_map(|own| {
+        let methods = own.methods.iter().filter_map(|id| {
+            if let HirOrigin::ClassMethod { method, .. } = mir.function(*id)?.origin {
+                Some(method)
+            } else {
+                None
+            }
+        });
+        methods.chain(own.descriptors.iter().map(|found| found.name))
+    }));
     if outermost {
         record.params = params.iter().map(|param| param.name).collect();
     }

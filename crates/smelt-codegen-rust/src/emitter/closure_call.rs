@@ -776,7 +776,14 @@ impl FunctionEmitter<'_> {
         // precedence and why it matters); `rendered_call`'s
         // `Callee::Indirect` arm consults the same helper.
         let uses_erased_call_method = self.callee_uses_erased_call_method(callee)?;
-        let call_text = if uses_erased_call_method {
+        let viewed = if uses_erased_call_method {
+            None
+        } else {
+            self.viewed_method_call(callee, &args_text)?
+        };
+        let call_text = if let Some(call) = viewed {
+            RustExpr::atom(call)
+        } else if uses_erased_call_method {
             callee_text.postfix(format!(".call({args_text})"))
         } else if self.callee_is_borrowed_function_handle(callee)? {
             callee_text.postfix(format!("({args_text})"))

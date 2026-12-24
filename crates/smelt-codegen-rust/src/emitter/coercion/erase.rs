@@ -944,7 +944,7 @@ impl FunctionEmitter<'_> {
                         ));
                     }
                     // An accessor erases the value its getter answers now.
-                    let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name);
+                    let accessor = self.reads_accessor(target, field.name);
                     let optional_read = if accessor {
                         crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())))
                     } else {

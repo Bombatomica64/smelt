@@ -600,6 +600,10 @@ pub(crate) fn emit_reference_record_storage(
                     // object is the cell the view roots at
                     // (`crate::class_widening`, `crate::view_retarget`).
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
+                } else if context.strays().stands_in(*declared_name) {
+                    // One of them may stand in for the other
+                    // (`crate::stray_storage::records`).
+                    fn_writer.line("smelt_record_identity(&self.0) == smelt_record_identity(&other.0)");
                 } else if polymorphic || view_target {
                     // The address alone: a polymorphic handle's `Rc<dyn ..>`
                     // also carries a vtable, which is no part of identity.
@@ -828,14 +832,16 @@ pub(crate) fn emit_reference_record_storage(
             &subclass_origins,
             true,
             view_target
-                .then(|| crate::structural_views::accessor_names(mir, context, fields))
+                .then(|| {
+                    crate::structural_views::accessor_names(mir, context, *declared_name, fields)
+                })
                 .as_ref(),
             *declared_name,
             &scoped_type_params,
         )?;
     } else if needs_unknown {
-        let view_accessors =
-            view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
+        let view_accessors = view_target
+            .then(|| crate::structural_views::accessor_names(mir, context, *declared_name, fields));
         emit_reference_class_into_smelt_unknown_impl(
             writer,
             mir,
@@ -1118,7 +1124,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     )
                     .unwrap_or(field.ty);
                     let place = match own_accessors.and_then(|names| names.get(&field.name)) {
-                        Some(accessors) => format!("(*self.0.{}())", accessors.get),
+                        Some(accessors) => format!("(*{})", accessors.read_call("self")),
                         None => crate::class_polymorphism::guard_field_place(
                             mir,
                             context,
@@ -1130,8 +1136,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     let presence =
                         crate::presence_storage::is_presence_field(mir, class, field.name);
-                    let accessor =
-                        crate::accessor_prelude::is_accessor_field(mir, class, field.name);
+                    let accessor = own_accessors.is_none()
+                        && crate::accessor_prelude::is_accessor_field(mir, class, field.name);
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else if accessor {
@@ -1198,7 +1204,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         // A view target reads its cell through its accessors.
                         let storage = match own_accessors.and_then(|names| names.get(&field.name)) {
-                            Some(accessors) => format!("self.0.{}()", accessors.get),
+                            Some(accessors) => accessors.read_call("self"),
                             None => format!("__smelt_inner.{}", context.names().field(mir, field.name)),
                         };
                         fn_writer.line(format!(

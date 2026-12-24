@@ -753,3 +753,128 @@ fn a_stray_property_of_a_class_is_one_of_its_hierarchy() {
         vec!["Pt.v", "Sub.v"]
     );
 }
+
+/// The shared cases of `proofs/cases/seen.json`, which `AnTT` runs on the model that
+/// `proofs/src/Seen.antt` proves: `seen_as` answers each as the model does.
+#[test]
+fn the_records_seen_in_place_are_those_of_the_shared_cases() -> Result<(), String> {
+    use smelt_hir::TypeId;
+    use smelt_hir::record_views::{Slot, seen_as};
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/seen.json"
+    ));
+    let file: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let cases = file["cases"].as_array().ok_or("no cases")?;
+    for case in cases {
+        let mut names: Vec<&str> = Vec::new();
+        let mut number = |value| -> Result<TypeId, String> {
+            let name = serde_json::Value::as_str(value).ok_or("a type has no name")?;
+            let at = names.iter().position(|known| *known == name);
+            let index = at.unwrap_or(names.len());
+            if at.is_none() {
+                names.push(name);
+            }
+            Ok(TypeId(
+                u32::try_from(index).map_err(|error| error.to_string())?,
+            ))
+        };
+        let pair = (number(&case["pair"][0])?, number(&case["pair"][1])?);
+        let mut table = Vec::new();
+        for entry in case["table"].as_array().ok_or("no table")? {
+            let slot = match entry[2].as_str() {
+                Some("stored") => Slot::Stored,
+                Some("apart") => Slot::Apart,
+                Some(other) => return Err(format!("unknown slot {other}")),
+                None => Slot::Nested(number(&entry[2][0])?, number(&entry[2][1])?),
+            };
+            table.push(((number(&entry[0])?, number(&entry[1])?), slot));
+        }
+        let seen = seen_as(pair, |asked| {
+            let held = table.iter().filter(|(owner, _)| *owner == asked);
+            Some(held.map(|(_, slot)| *slot).collect())
+        });
+        let answer = if seen.is_some() { "viewed" } else { "copied" };
+        if case["answer"].as_str() != Some(answer) {
+            return Err(format!("{}: {answer}", case["name"]));
+        }
+    }
+    Ok(())
+}
+
+/// A generic record can hold itself at ever larger type arguments. The question ends
+/// there too, and such an object is converted.
+#[test]
+fn pairs_without_an_end_are_given_up() {
+    use smelt_hir::TypeId;
+    use smelt_hir::record_views::{Slot, seen_as};
+    let mut asked = 0_u32;
+    let seen = seen_as((TypeId(0), TypeId(0)), |(held, _)| {
+        asked = asked.saturating_add(1);
+        let next = TypeId(held.0.saturating_add(1));
+        Some(vec![Slot::Nested(next, next)])
+    });
+    assert_eq!((seen, asked), (None, 64));
+}
+
+/// An instance is seen in place wherever its class answers a property by a getter,
+/// also when a subclass overrides that or adds a method the base lacks. An
+/// interface with methods alone holds nothing to be out of date and keeps a record
+/// of bound methods; so does one whose method the program assigns.
+#[test]
+fn an_instance_with_a_getter_is_seen_in_place() {
+    let class = "class Square { constructor(public side: number) {} get area() { return this.side; } grow() { this.side += 1; } }\n\
+                 class Named extends Square { get area() { return 0; } describe() { return 'n'; } }\n";
+    for (slot, uses, expected) in [
+        (
+            "{ area: number }",
+            "",
+            &["Named -> Slot", "Square -> Slot"][..],
+        ),
+        (
+            "{ side: number; grow(): void; describe?(): string }",
+            "",
+            &["Named -> Slot", "Square -> Slot"],
+        ),
+        ("{ grow(): void }", "", &[]),
+        (
+            "{ side: number; grow(): void }",
+            "export function mute(s: Slot): void { s.grow = () => {}; }\n",
+            &[],
+        ),
+    ] {
+        let (pairs, _) = planned_views(&format!(
+            "interface Slot {slot}\n{class}{uses}export function see(s: Square): Slot {{ return s; }}\n"
+        ));
+        assert_eq!(pairs, expected, "{slot}");
+    }
+}
+
+/// A method called through a view runs on the instance at once: no function value
+/// is made for the call.
+#[test]
+fn a_method_called_through_a_view_makes_no_closure() {
+    let source = source_for(
+        "interface Slot { side: number; grow(by: number): number }\n\
+         class Square { constructor(public side: number) {} grow(by: number) { this.side += by; return this.side; } }\n\
+         export function see(s: Square): Slot { return s; }\n\
+         export function call(s: Slot): number { return s.grow(2); }\n\
+         export function pass(s: Slot): (by: number) => number { return s.grow; }\n",
+    );
+    let body = |name: &str| {
+        let start = source.find(&format!("fn {name}(")).unwrap_or_default();
+        let rest = source.get(start..).unwrap_or_default();
+        rest.get(..rest.find("\n}").unwrap_or(rest.len()))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(body("call").contains(".grow_call(2.0)"), "{}", body("call"));
+    assert!(body("pass").contains(".grow()"), "{}", body("pass"));
+    assert!(
+        source.contains("let smelt_method_receiver = Square(self); smelt_method_receiver.grow(")
+            || source.contains(
+                "let mut smelt_method_receiver = Square(self); smelt_method_receiver.grow("
+            ),
+        "{source}"
+    );
+}

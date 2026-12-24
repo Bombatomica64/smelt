@@ -319,6 +319,22 @@ impl FunctionEmitter<'_> {
             out.push('\n');
             return Ok(true);
         }
+        // Through a view, a setter of the object's class
+        // (`crate::structural_views::Code`).
+        if let Some(owner) = self.view_target_name(base_ty)
+            && self.context.structural_views().assigns_field(owner, field)
+        {
+            let wanted = self.place_ty(&Place::Field { base, field })?;
+            let rendered_value = self.rvalue_expr_for_dest(value, wanted)?;
+            let assign = self
+                .view_accessors(owner, field)?
+                .assign_call(&self.local_value(base)?.tight(), "smelt_next_value");
+            out.push_str(&format!(
+                "    {{ let smelt_next_value = {}; {assign} }}\n",
+                rendered_value.delimited()
+            ));
+            return Ok(true);
+        }
         if let Some(Type::Dict(key, item)) = self.mir.types.get(base_ty) {
             let rendered_value = self.rvalue_expr_for_dest(value, *item)?;
             let key_text = self.dict_field_key_expr(*key, field)?;

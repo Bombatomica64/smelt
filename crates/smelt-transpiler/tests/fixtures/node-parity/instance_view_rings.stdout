@@ -1,0 +1,21 @@
+1 true 1
+5 5
+6 6 6 true
+7 7
+3 true true 11
+21 21
+30 30 true
+13
+true 13
+true 21
+undefined true
+98 21
+salon 3 true
+true true
+true 42 m
+43 43
+{ at: { x: 9, y: 8 } } true { at: { x: 9, y: 8 } }
+5 true 5
+ab 2 b
+false true true 2
+true true false true -1

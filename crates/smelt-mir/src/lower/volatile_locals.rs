@@ -675,20 +675,34 @@ fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
 }
 
 /// The reads whose value may go unused, when they can run a getter: a statement
-/// of its own (`level.value;`), and `!level.value` or `level.value === undefined`
+/// of its own (`level.value;`), an arm of one (`on ? a.value : b.value;`), and `!level.value` or `level.value === undefined`
 /// over an object, whose answer is known without it.
 fn discarded_getters<'a>(
     body: &'a Body,
     types: &'a TypeInterner,
     getters: &'a GetterReads<'_>,
 ) -> impl Iterator<Item = ExprId> + 'a {
-    let statements = body.stmts.iter().filter_map(|stmt| {
-        if let Stmt::Expr(discarded) = stmt {
-            Some(*discarded)
+    let mut statements = Vec::new();
+    let mut ahead: Vec<ExprId> = body
+        .stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Expr(discarded) => Some(*discarded),
+            _ => None,
+        })
+        .collect();
+    while let Some(expr) = ahead.pop() {
+        if let Some(ExprKind::Conditional {
+            then_expr,
+            else_expr,
+            ..
+        }) = expr_kind(body, expr)
+        {
+            ahead.extend([*then_expr, *else_expr]);
         } else {
-            None
+            statements.push(expr);
         }
-    });
+    }
     let is_object = |value: ExprId| {
         usize::try_from(value.0)
             .ok()
@@ -727,7 +741,7 @@ fn discarded_getters<'a>(
             .flatten()
             .filter(move |operand| is_object(*operand))
     });
-    statements.chain(tested).filter_map(|unused| {
+    statements.into_iter().chain(tested).filter_map(|unused| {
         let mut read = unused;
         while let Some(ExprKind::TypeAssert { value }) = expr_kind(body, read) {
             read = *value;
@@ -739,6 +753,7 @@ fn discarded_getters<'a>(
 }
 
 /// The field and element reads of `body` followed by a sibling that can run code,
+/// the discarded ones that can run a getter,
 /// and those that run a getter ahead of one that runs code or reads state.
 fn early_reads(
     body: &Body,

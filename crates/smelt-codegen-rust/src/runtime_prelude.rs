@@ -221,14 +221,16 @@ pub(crate) struct ProgramFacts {
 impl ProgramFacts {
     /// The facts of the program `context` emits.
     pub(crate) fn of(context: &EmitContext) -> Self {
+        // An accessor may answer a stand-in, which is not lent either.
+        let converted_views =
+            context.structural_views().has_converted_fields() || context.strays().any_stands_in();
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             live_records: context.has_live_records(),
-            widened_classes: !context.widened_classes().is_empty()
-                || context.structural_views().has_converted_fields(),
-            converted_views: context.structural_views().has_converted_fields(),
+            widened_classes: !context.widened_classes().is_empty() || converted_views,
+            converted_views,
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),
             erased_cycles: context.cycle_plan().erased_cycles(),

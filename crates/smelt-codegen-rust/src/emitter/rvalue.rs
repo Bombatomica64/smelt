@@ -395,6 +395,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::PropertySet { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::CheckedCollectionNext { .. }

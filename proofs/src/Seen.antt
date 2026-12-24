@@ -1,0 +1,109 @@
+-- When is an object of record type a, seen as record type b, one object there and not a copy?
+--
+-- Every property of b has to be answered from the object. One that holds another record is answered by a
+-- view of that record, so the pair asks the same of a second pair, and a type that holds itself asks it of
+-- itself. `seen_as` in record_views.rs follows the pairs from the first one and takes each for a view while
+-- it is asked. The theorem says that this is no circle in the argument: no chain of reads arrives at a
+-- property without an answer. How the pairs were found does not matter: `closed` checks them.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from smelt.Default use In
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- how an object answers one property of the type it is seen as
+pub data Slot : Type 0 where
+  stored : Slot         -- by its field, a getter or a method, or by keeping that it is missing
+  nested : ℕ → ℕ → Slot -- by its field, which holds a record of the first type and is read as the second
+  apart : Slot          -- by nothing: the types are unlike
+
+-- `(a, b), p`: b has a property that an object of type a answers by p
+abbrev pub Entry : Type 0
+Entry = (ℕ × ℕ) × Slot
+
+-- the pairs that reads through a view of the pair (a, b) arrive at
+pub data Reads (table : List Entry) (a b : ℕ) : ℕ → ℕ → Type 0 where
+  here : Reads table a b a b
+  deeper : {c d e f : ℕ} → Reads table a b c d → In ((c, d), nested e f) table → Reads table a b e f
+
+unfoldable pub answered : (ℕ → ℕ → Bool) → Slot → Bool
+answered s stored = true
+answered s (nested a b) = s a b
+answered s apart = false
+
+unfoldable pub closed : (ℕ → ℕ → Bool) → List Entry → Bool
+closed s [] = true
+closed s (e ∷ es) = (not (s e.0.0 e.0.1) || answered s e.1) && closed s es
+
+unfoldable pub leads : Slot → ℕ → ℕ → Bool
+leads stored a b = false
+leads (nested c d) a b = eqb c a && eqb d b
+leads apart a b = false
+
+-- is the pair (a, b) one read away from those of s?
+unfoldable pub arrives : (ℕ → ℕ → Bool) → List Entry → ℕ → ℕ → Bool
+arrives s [] a b = false
+arrives s (e ∷ es) a b = (s e.0.0 e.0.1 && leads e.1 a b) || arrives s es a b
+
+-- the pairs at most so many reads away from (a, b)
+unfoldable pub reached : ℕ → List Entry → ℕ → ℕ → ℕ → ℕ → Bool
+reached zero table a b c d = eqb a c && eqb b d
+reached (suc n) table a b c d = reached n table a b c d || arrives (reached n table a b) table c d
+
+pub data Answer : Type 0 where
+  viewed : Answer
+  copied : Answer
+
+unfoldable pub plan : ℕ → List Entry → ℕ → ℕ → Answer
+plan n table a b = cond (reached n table a b a b && closed (reached n table a b) table) viewed copied
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+-- a property of a pair of s is answered
+kept : (s : ℕ → ℕ → Bool) (table : List Entry) (e : Entry)
+    → closed s table ≡ true → In e table → s e.0.0 e.0.1 ≡ true → answered s e.1 ≡ true
+unfolding closed
+kept s [] e c i h = absurd i
+kept s (x ∷ xs) e c (inl p) h =
+    subst (λ y. answered s y.1 ≡ true) p
+      (implied (s x.0.0 x.0.1) (answered s x.1)
+        (both (not (s x.0.0 x.0.1) || answered s x.1) (closed s xs) c).0
+        (subst (λ y. s y.0.0 y.0.1 ≡ true) (sym p) h))
+kept s (x ∷ xs) e c (inr i) h =
+    kept s xs e (both (not (s x.0.0 x.0.1) || answered s x.1) (closed s xs) c).1 i h
+
+stays : (s : ℕ → ℕ → Bool) (table : List Entry) (a b : ℕ) → closed s table ≡ true → s a b ≡ true
+    → (c d : ℕ) → Reads table a b c d → s c d ≡ true
+unfolding answered
+stays s table a b c h x y here = h
+stays s table a b c h x y (deeper {c = u} {d = v} r i) =
+    kept s table ((u, v), nested x y) c i (stays s table a b c h u v r)
+
+-- where the plan answers `viewed`, no chain of reads comes to a property the object does not answer. So a
+-- view needs no copy at any depth, though the chain have no end
+pub viewed_sound : (n : ℕ) (table : List Entry) (a b : ℕ) → plan n table a b ≡ viewed
+    → (c d : ℕ) → Reads table a b c d → In ((c, d), apart) table → ⊥
+unfolding plan answered
+viewed_sound n table a b e c d r i =
+    go (reached n table a b a b && closed (reached n table a b) table) refl e
+  where
+    go : (k : Bool) → (reached n table a b a b && closed (reached n table a b) table) ≡ k
+        → cond k viewed copied ≡ viewed → ⊥
+    go false h k = absurd (grind_qf k)
+    go true h k =
+        let p = both (reached n table a b a b) (closed (reached n table a b) table) h in
+        absurd (grind_qf (kept (reached n table a b) table ((c, d), apart) p.1 i
+          (stays (reached n table a b) table a b p.1 p.0 c d r)))
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding answered closed leads arrives reached plan
+runs = tt

@@ -511,7 +511,7 @@ pub(crate) fn items_text(
         )
     };
     let (params, impl_params) = (both(args, source_args), both(&bounds, &source_bounds));
-    let names = structural_views::accessor_names(mir, context, fields);
+    let names = structural_views::accessor_names(mir, context, target, fields);
     let mut methods: Vec<String> = Vec::new();
     let callables = callable_properties(mir, target);
     let mut callable_types: Vec<String> = Vec::new();

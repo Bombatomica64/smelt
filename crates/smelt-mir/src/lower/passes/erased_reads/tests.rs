@@ -189,3 +189,60 @@ fn a_typed_read_that_can_throw_is_guarded() {
     assert_eq!(erased_temps(&checked), 0);
     assert_eq!(guarded(&source("return o.v;")).len(), 0);
 }
+
+/// A property a class answers by a getter is read once, under the handler, and an
+/// assignment to it is an operation there. A property no getter of the program can
+/// answer is only a load.
+#[test]
+fn an_accessor_behind_an_interface_runs_under_the_handler() {
+    let source = |class: &str, body: &str| {
+        lower_source(&format!(
+            "interface Seen {{ n: number; own: number }}\nclass Held {{ own = 1; {class} }}\n\
+             export function see(): Seen {{ return new Held(); }}\n\
+             function f(o: Seen) {{\n{body}\n}}\n"
+        ))
+    };
+    let getter = "get n() { return 1; }";
+    let read = source(getter, "try { return o.n; } catch { return 0; }");
+    assert!(matches!(guarded(&read)[..], [value] if is_read(value)));
+    let whole = source(
+        getter,
+        "try { const n = o.n + 1; return n; } catch { return 0; }",
+    );
+    assert!(matches!(guarded(&whole)[..], [Rvalue::Binary { .. }]));
+    let set = source(getter, "try { o.n = 2; } catch { return 0; } return 1;");
+    assert!(matches!(guarded(&set)[..], [Rvalue::PropertySet { .. }]));
+    let updated = source(getter, "try { o.n += 2; } catch { return 0; } return 1;");
+    assert!(matches!(
+        guarded(&updated)[..],
+        [Rvalue::Binary { .. }, Rvalue::PropertySet { .. }]
+    ));
+    for body in [
+        "try { return o.own; } catch { return 0; }",
+        "try { o.own = 2; } catch { return 0; } return 1;",
+    ] {
+        assert_eq!(guarded(&source(getter, body)).len(), 0, "{body}");
+        assert_eq!(guarded(&source("n = 1;", body)).len(), 0, "{body}");
+    }
+}
+
+/// A read whose value nothing takes still runs a getter that may answer it.
+#[test]
+fn a_discarded_read_runs_its_getter() {
+    let reads = |class: &str| {
+        let mir = lower_source(&format!(
+            "interface Seen {{ n: number }}\nclass Held {{ {class} }}\n\
+             export function see(): Seen {{ return new Held(); }}\n\
+             function f(o: Seen, on: boolean) {{ o.n; on ? o.n : 0; }}\n"
+        ));
+        function(&mir)
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::value)
+            .filter(|value| is_read(value))
+            .count()
+    };
+    assert_eq!(reads("get n() { return 1; }"), 2);
+    assert_eq!(reads("n = 1;"), 0);
+}

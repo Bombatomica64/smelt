@@ -14,7 +14,7 @@ use crate::lowering::ty::primitive_params::checker_primitive;
 use crate::lowering::{Body, Expr, ExprKind, Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
-use smelt_hir::record_views::{holds_callable, seen_in_place};
+use smelt_hir::record_views::{Slot, holds_callable, seen_as, slot_of};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
     Absence, CLASS_INDEX_STORE_FIELD, ExprId, Field, FunctionOwner, InterfaceHeritage, Item,
@@ -309,7 +309,7 @@ impl ModuleBuilder<'_> {
     /// the other type, where elsewhere it would build a new one.
     ///
     /// A class holds its own instances and those of the classes that extend it.
-    /// An interface holds what [`seen_in_place`] says, the test codegen plans
+    /// An interface holds what [`seen_as`] says, the test codegen plans
     /// its views by.
     fn holds_record(&mut self, slot: TypeId, value: TypeId) -> bool {
         if slot == value {
@@ -334,32 +334,59 @@ impl ModuleBuilder<'_> {
                         .record_ancestors(held, held_args, Heritage::Stored)
                         .contains(&(name, args));
                 }
-                self.shows_as(held, held_args, name, args)
+                seen_as((value, slot), |pair| self.record_slots(pair)).is_some()
             }
             _ => false,
         }
     }
 
-    /// Whether an object of the declared type `value` is seen in place as the
-    /// interface `slot`, each at its type arguments.
-    fn shows_as(
-        &mut self,
-        value: Symbol,
-        value_args: Vec<TypeId>,
-        slot: Symbol,
-        slot_args: Vec<TypeId>,
-    ) -> bool {
-        let Some(wanted) = self.declared_fields(slot, slot_args) else {
-            return false;
+    /// How an object of the declared type `value` answers the properties of the
+    /// interface `slot`, `None` where it is not seen in place as one.
+    fn record_slots(&mut self, (value_ty, slot_ty): (TypeId, TypeId)) -> Option<Vec<Slot>> {
+        let types = &self.ctx.krate.types;
+        let (
+            Some(Type::Class {
+                name: value,
+                args: value_args,
+            }),
+            Some(Type::Class {
+                name: slot,
+                args: slot_args,
+            }),
+        ) = (types.get(value_ty).cloned(), types.get(slot_ty).cloned())
+        else {
+            return None;
         };
+        let generic = !slot_args.is_empty();
+        let wanted = self.declared_fields(slot, slot_args)?;
         // A callable of a generic record keeps the parameter passing its
         // declaration gave it, which is another Rust type at the arguments.
         if wanted.iter().any(|field| field.respelled) {
-            return false;
+            return None;
         }
-        let Some(own) = self.stored_fields(value, value_args) else {
-            return false;
+        let own = self.stored_fields(value, value_args)?;
+        // A method or a getter of that name is on the object, and answers there.
+        let members = if self.find_class(value).is_some() {
+            let levels = self.record_ancestors(value, Vec::new(), Heritage::Stored);
+            self.members_of(levels)
+        } else {
+            Vec::new()
         };
+        let computed: Vec<&DeclaredField> = wanted
+            .iter()
+            .filter(|field| {
+                !own.iter().any(|stored| stored.name == field.name)
+                    && members.iter().any(|member| member.name == field.name)
+            })
+            .collect();
+        if generic && !computed.is_empty() {
+            return None;
+        }
+        // Methods alone are bound functions, and share nothing.
+        let runs_getter = computed.iter().any(|field| {
+            let present = peel_optional(&self.ctx.krate.types, field.ty).0;
+            !matches!(self.ctx.krate.types.get(present), Some(Type::Function(_)))
+        });
         let stored_at = |fields: &[DeclaredField], name: Symbol| {
             fields
                 .iter()
@@ -374,15 +401,26 @@ impl ModuleBuilder<'_> {
                     .all(|field| stored_at(&fields, field.name) == stored_at(&own, field.name))
             });
             if !as_stored {
-                return false;
+                return None;
             }
         }
-        seen_in_place(
-            &self.ctx.krate.types,
+        let shared = runs_getter
+            || wanted
+                .iter()
+                .any(|field| stored_at(&own, field.name).is_some());
+        shared.then(|| {
             wanted
                 .iter()
-                .map(|field| (stored_at(&own, field.name), field.ty)),
-        )
+                .map(|field| {
+                    if computed.iter().any(|by_code| by_code.name == field.name) {
+                        return Slot::Stored;
+                    }
+                    stored_at(&own, field.name).map_or(Slot::Apart, |held| {
+                        slot_of(&self.ctx.krate.types, held, field.ty)
+                    })
+                })
+                .collect()
+        })
     }
 
     /// The classes lowered so far that extend the class `base`, however far.

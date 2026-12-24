@@ -239,6 +239,26 @@ impl<'mir> FunctionEmitter<'mir> {
         field: Symbol,
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
+        let stored = |write_ty| self.rvalue_expr_for_dest(value, write_ty);
+        self.descriptor_write_on(
+            base_text,
+            (receiver_ty, field),
+            &stored,
+            self.function.can_throw,
+        )
+    }
+
+    /// [`Self::descriptor_write`] of the value `stored` renders at the type the
+    /// setter takes. What it throws propagates with `?` when `propagate` (the
+    /// enclosing Rust body returns `Result`), and takes the panic route of a
+    /// non-fallible seam otherwise.
+    pub(super) fn descriptor_write_on(
+        &self,
+        base_text: &RustExpr,
+        (receiver_ty, field): (TypeId, Symbol),
+        stored: &dyn Fn(TypeId) -> Result<RustExpr, EmitError>,
+        propagate: bool,
+    ) -> Result<Option<String>, EmitError> {
         let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
@@ -274,14 +294,14 @@ impl<'mir> FunctionEmitter<'mir> {
         let write_ty = descriptor
             .write_ty
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
+        let rendered = stored(write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
         let propagated = if !setter.can_throw {
             ""
-        } else if self.function.can_throw {
+        } else if propagate {
             "?"
         } else {
             ".unwrap_or_else(|error| smelt_panic_throw(error))"
@@ -1783,12 +1803,11 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            let read =
-                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    format!("{place}.get()")
-                } else {
-                    format!("{place}.clone()")
-                };
+            let read = if self.reads_accessor(*inner, field) {
+                format!("{place}.get()")
+            } else {
+                format!("{place}.clone()")
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
             } else {
@@ -1804,21 +1823,18 @@ impl FunctionEmitter<'_> {
         {
             let base_text = self.local_value(base)?;
             let field_name = self.context.names().field_text(self.mir, field);
-            let read =
-                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    crate::accessor_prelude::read_expr(&RustExpr::path(format!(
-                        "_smelt_value.{field_name}"
-                    )))
-                } else if crate::presence_storage::is_presence_field_of_type(
-                    self.mir, *inner, field,
-                ) {
-                    crate::presence_storage::read_place(&RustExpr::path(format!(
-                        "_smelt_value.{field_name}"
-                    )))
-                    .cloned_value()
-                } else {
-                    RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
-                };
+            let read = if self.reads_accessor(*inner, field) {
+                crate::accessor_prelude::read_expr(&RustExpr::path(format!(
+                    "_smelt_value.{field_name}"
+                )))
+            } else if crate::presence_storage::is_presence_field_of_type(self.mir, *inner, field) {
+                crate::presence_storage::read_place(&RustExpr::path(format!(
+                    "_smelt_value.{field_name}"
+                )))
+                .cloned_value()
+            } else {
+                RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(
                     ".as_ref().and_then(|_smelt_value| {read})",
@@ -1993,7 +2009,7 @@ impl FunctionEmitter<'_> {
             let read =
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            if self.reads_accessor(base_ty, field) {
                 return Ok(crate::accessor_prelude::read_expr(&read));
             }
             return Ok(read.cloned_value());
@@ -2013,7 +2029,7 @@ impl FunctionEmitter<'_> {
         };
         // An accessor field runs its getter on every read; see
         // `crate::accessor_prelude`.
-        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+        if self.reads_accessor(base_ty, field) {
             return Ok(crate::accessor_prelude::read_expr(&field_text));
         }
         Ok(field_text)

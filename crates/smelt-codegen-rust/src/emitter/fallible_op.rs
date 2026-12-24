@@ -643,6 +643,21 @@ impl FunctionEmitter<'_> {
                     self.none_ty,
                 )
             }
+            Rvalue::PropertySet { property, value } => {
+                let place = property.place().ok_or_else(|| {
+                    EmitError::new("internal: an assigned property needs its place")
+                })?;
+                let mut statement = String::new();
+                self.emit_assign_place_statement(
+                    place,
+                    &Rvalue::Use(value.clone()),
+                    &mut statement,
+                )?;
+                (
+                    RenderedCall::plain(RustExpr::atom(format!("{{ {} }}", statement.trim()))),
+                    self.none_ty,
+                )
+            }
             Rvalue::PropertyReadCheck { read } => (
                 RenderedCall::plain(RustExpr::atom(format!(
                     "drop({})",

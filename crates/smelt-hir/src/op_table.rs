@@ -3158,6 +3158,23 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@property_write_check".to_owned())
                 => (format!("property_write_check {receiver}, {key}"));
+            /// An assignment, inside a `try`, to a property an object may answer for
+            /// by an accessor: it runs the setter, and throws what that does, or a
+            /// `TypeError` when there is only a getter.
+            ///
+            /// MIR lowering makes one of the assignment statement
+            /// (`lower::passes::erased_reads`) so that the throw has the handler's
+            /// unwind edge. It answers nothing.
+            PropertySet {
+                /// The property assigned, always a place naming a field.
+                property: one @READ,
+                /// The value assigned.
+                value: one @STORED,
+            }
+                mutates(Some(property))
+                fallible(true)
+                call("@property_set".to_owned())
+                => (format!("property_set {property}, {value}"));
             /// A check, before a statement that reads a property inside a `try`,
             /// that the property holds a value of the type it is read at. One a
             /// view of the object left with another value throws a `TypeError`.

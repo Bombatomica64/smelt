@@ -1,0 +1,74 @@
+//! An object seen at an interface is that object.
+
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_node_parity_with};
+
+/// Behaviour, against Node: an instance whose class holds instances of itself is
+/// seen at an interface that does too, with no end to the ring: by identity, by a
+/// write through either side, in lists and maps, at a generic interface and beside
+/// a list of children.
+///
+/// Type preservation, on the same source: the view holds the instance's own cell,
+/// and nothing of it is erased.
+#[test]
+fn instance_view_rings() -> TestResult {
+    let program = verified_program(
+        "instance_view_rings",
+        &["rings.ts", "generic.ts", "tree.ts", "identity.ts"],
+    )?;
+    ensure(
+        program.contains("view = Link(a.clone().0.clone().smelt_as_Link());"),
+        format!("the view is not the instance's own cell:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a property written through the view, `undefined`, a
+/// `delete` and an object that is no instance of the field's class are what the
+/// instance has, by its keys, JSON, printing and identity.
+#[test]
+fn instance_view_writes() -> TestResult {
+    verify_node_parity_with(
+        "instance_view_writes",
+        &[
+            "foreign.ts",
+            "stand_ins.ts",
+            "subclasses.ts",
+            "accessors.ts",
+        ],
+    )
+}
+
+/// Behaviour, against Node: a getter runs at each read of the property and at no
+/// other time, in the order the program reads, also when nothing takes the value;
+/// what it or a setter throws reaches the `catch` around the read or the write.
+#[test]
+fn instance_view_getters() -> TestResult {
+    verify_node_parity_with(
+        "instance_view_getters",
+        &["computed.ts", "order.ts", "direct.ts", "literals.ts"],
+    )
+}
+
+/// Behaviour, against Node: `this` in a method called through the view is the
+/// instance, and a subclass answers with its own getters and methods.
+///
+/// Type preservation, on the same source: such a call runs the method itself and
+/// makes no function value.
+#[test]
+fn instance_view_methods() -> TestResult {
+    let program = verified_program(
+        "instance_view_methods",
+        &["bases.ts", "optional.ts", "plain.ts"],
+    )?;
+    ensure(
+        program.contains(".grow_call("),
+        format!("a method called through a view is made a function first:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a record held by a record is seen in place too, at any
+/// depth, and one written through the outer view is the one read.
+#[test]
+fn nested_record_views() -> TestResult {
+    verify_node_parity_with("nested_record_views", &["shared.ts"])
+}

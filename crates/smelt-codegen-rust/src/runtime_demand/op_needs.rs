@@ -537,7 +537,7 @@ impl RuntimeDemand {
                 self.add(Need::ListCheck);
             }
             // Its receiver is erased, which the receiver's type asks for.
-            Rvalue::PropertyWriteCheck { .. } => {}
+            Rvalue::PropertyWriteCheck { .. } | Rvalue::PropertySet { .. } => {}
             // What keeps the other value is asked for by the stray plan.
             Rvalue::PropertyReadCheck { .. } => {}
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),

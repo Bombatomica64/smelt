@@ -60,6 +60,15 @@ impl FunctionEmitter<'_> {
         self.view_target_name(ty).is_some()
     }
 
+    /// Whether a read of the property `field` of a value of the record type `ty` finds
+    /// its accessor and has to run it (`crate::accessor_prelude`). A view answers the
+    /// value.
+    pub(super) fn reads_accessor(&self, ty: TypeId, field: Symbol) -> bool {
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        !self.is_view_target_type(payload)
+            && crate::accessor_prelude::is_accessor_field_of_type(self.mir, ty, field)
+    }
+
     /// The accessor names of the property `field` of the view target `owner`.
     pub(super) fn view_accessors(
         &self,
@@ -69,9 +78,28 @@ impl FunctionEmitter<'_> {
         let shape = crate::structural_views::is_viewable_shape(self.mir, owner)
             .ok_or_else(|| EmitError::new("a view target is not an object shape"))?;
         let fields = crate::classes::effective_interface_fields(self.mir, shape);
-        crate::structural_views::accessor_names(self.mir, self.context, &fields)
+        crate::structural_views::accessor_names(self.mir, self.context, owner, &fields)
             .remove(&field)
             .ok_or_else(|| EmitError::new("a view target does not declare the property read"))
+    }
+
+    /// The call of the method `callee` reads of a view, with the rendered arguments
+    /// `args`: the instance runs it, and no function value is made. `None` for a
+    /// callee that is something else.
+    pub(super) fn viewed_method_call(
+        &self,
+        callee: &Operand,
+        args: &str,
+    ) -> Result<Option<String>, EmitError> {
+        let Some(Place::Field { base, field }) = callee.place() else {
+            return Ok(None);
+        };
+        let Some(owner) = self.view_target_name(self.local_decl(*base)?.ty) else {
+            return Ok(None);
+        };
+        Ok(self
+            .view_accessors(owner, *field)?
+            .method_call(&self.local_value(*base)?.tight(), args))
     }
 
     /// What the view target `owner` lends for its property `field` of the
@@ -87,7 +115,7 @@ impl FunctionEmitter<'_> {
         Ok(if write {
             accessors.write_call(base, self.context.strays().leaves(owner, field))
         } else {
-            format!("(*{base}.0.{}())", accessors.get)
+            format!("(*{})", accessors.read_call(base))
         })
     }
 
@@ -101,11 +129,89 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
         write: bool,
-    ) -> String {
-        self.stray_field(base_ty, field).map_or_else(
-            || format!("{base}.0"),
-            |own| crate::stray_storage::typed_cell(self.mir, &format!("{base}.0"), &own, write),
-        )
+    ) -> Result<String, EmitError> {
+        let cell = format!("{base}.0");
+        let Some(own) = self.stray_field(base_ty, field) else {
+            return Ok(cell);
+        };
+        let stand_in = if write {
+            None
+        } else {
+            self.stand_in_cell(&cell, base_ty, &own)?
+        };
+        Ok(stand_in
+            .unwrap_or_else(|| crate::stray_storage::typed_cell(self.mir, &cell, &own, write)))
+    }
+
+    /// The cell to borrow to read the property `own`, one that holds a record, of the
+    /// record of type `base_ty` whose cell is `cell`
+    /// (`crate::stray_storage::records`).
+    fn stand_in_cell(
+        &self,
+        cell: &str,
+        base_ty: TypeId,
+        own: &MirField,
+    ) -> Result<Option<String>, EmitError> {
+        let record = smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0;
+        let Some(Type::Class { name, args }) = self.mir.types.get(record) else {
+            return Ok(None);
+        };
+        let params = crate::structural_views::record_type_params(self.mir, *name);
+        let mut bound =
+            crate::generic_bindings::CalleeTypeParamBindings::unbound(params.iter().copied());
+        for (param, arg) in params.iter().zip(args) {
+            bound.state(*param, *arg);
+        }
+        let Some(ty) =
+            crate::generic_bindings::substituted_type_id_interning(self.mir, own.ty, &bound)
+        else {
+            return Ok(None);
+        };
+        let field = MirField { ty, ..own.clone() };
+        let accessor = self
+            .field_view_accessors(record, own.name)
+            .map(|(_, get_mut)| get_mut);
+        let stored = self.context.names().field_text(self.mir, own.name);
+        let place = |fresh: &str| match &accessor {
+            Some(get_mut) => format!("*{get_mut}(&mut *{fresh}.borrow_mut())"),
+            None => format!("{fresh}.borrow_mut().{stored}"),
+        };
+        Ok(crate::stray_storage::records::typed_read(
+            self.mir,
+            self.context,
+            &crate::stray_storage::records::Owner {
+                cell,
+                handle: self.rendered_type(record)?.as_str(),
+                place: &place,
+                keyed: crate::presence_storage::is_presence_field_of_type(
+                    self.mir, record, own.name,
+                ),
+            },
+            (&field, self.rendered_type(ty)?.as_str()),
+        ))
+    }
+
+    /// `key in base` for a class instance `base` of type `base_ty` from which a view may
+    /// delete the property; `None` for one that always has it.
+    pub(super) fn instance_presence(
+        &self,
+        base: &RustExpr,
+        base_ty: TypeId,
+        key: &str,
+    ) -> Option<RustExpr> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return None;
+        };
+        crate::classes::find_class(self.mir, *name)?;
+        let field = self
+            .class_or_interface_fields(*name)
+            .into_iter()
+            .find(|own| self.symbol_source_name(own.name) == Ok(key))?;
+        self.stray_field(base_ty, field.name)?;
+        Some(RustExpr::atom(format!(
+            "smelt_stray_get(::std::rc::Rc::as_ptr(&{}.0).cast::<()>() as usize, {key:?}).is_none_or(|smelt_kept| smelt_kept.is_some())",
+            base.tight()
+        )))
     }
 
     /// `field in base` for a property a view may leave holding what its field
@@ -231,7 +337,7 @@ impl FunctionEmitter<'_> {
             )?));
         }
         if self.stray_field(base_ty, field).is_some() {
-            let cell = self.field_cell(&base.tight(), base_ty, field, write);
+            let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
             let borrow = if write { "borrow_mut" } else { "borrow" };
             return Ok(RustExpr::chain(format!(
                 "{cell}.{borrow}().{}",
@@ -267,12 +373,12 @@ impl FunctionEmitter<'_> {
             return Ok(self.stored_value_place(storage, base_ty, field, false));
         }
         if let Some((get, _)) = self.field_view_accessors(base_ty, field) {
-            let cell = self.field_cell(base, base_ty, field, false);
+            let cell = self.field_cell(base, base_ty, field, false)?;
             return Ok(format!("(*{get}(&*{cell}.borrow()))"));
         }
         let place = format!(
             "{}.borrow().{}",
-            self.field_cell(base, base_ty, field, false),
+            self.field_cell(base, base_ty, field, false)?,
             self.context.names().field_text(self.mir, field)
         );
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
@@ -323,12 +429,12 @@ impl FunctionEmitter<'_> {
             return Ok(self.stored_value_place(storage, base_ty, field, true));
         }
         if let Some((_, get_mut)) = self.field_view_accessors(base_ty, field) {
-            let cell = self.field_cell(base, base_ty, field, true);
+            let cell = self.field_cell(base, base_ty, field, true)?;
             return Ok(format!("(*{get_mut}(&mut *{cell}.borrow_mut()))"));
         }
         let place = format!(
             "{}.borrow_mut().{}",
-            self.field_cell(base, base_ty, field, true),
+            self.field_cell(base, base_ty, field, true)?,
             self.context.names().field_text(self.mir, field)
         );
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
@@ -861,7 +967,7 @@ impl FunctionEmitter<'_> {
     /// The cells tried are the ones both types can hold: `target`'s own cell
     /// and, when `target` is a view target too, each shape that implements
     /// both traits.
-    pub(super) fn structural_view_downcast_expr(
+    pub(crate) fn structural_view_downcast_expr(
         &self,
         source: TypeId,
         target: TypeId,
@@ -906,8 +1012,15 @@ impl FunctionEmitter<'_> {
         let mut text = "None".to_owned();
         for cell in cells.iter().rev() {
             let cell_type = self.type_rust_name(*cell)?;
+            // The cell of `target` itself is at its type arguments.
+            let handle = self.rendered_type(target)?.into_string();
+            let args = handle
+                .find('<')
+                .filter(|_| *cell == to)
+                .and_then(|start| handle.get(start..))
+                .unwrap_or_default();
             text = format!(
-                "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner>>() {{ Ok(smelt_cell) => Some({target_type}(smelt_cell)), Err(_) => {text} }}"
+                "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}(smelt_cell)), Err(_) => {text} }}"
             );
         }
         Ok(Some(format!(

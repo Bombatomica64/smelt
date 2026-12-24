@@ -1,0 +1,13 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "stores_all", "table": [["Point", "Named", "stored"]], "pair": ["Point", "Named"], "answer": "viewed"},
+    {"name": "stores_unlike", "table": [["Point", "Named", "stored"], ["Point", "Named", "apart"]], "pair": ["Point", "Named"], "answer": "copied"},
+    {"name": "holds_itself", "table": [["Cell", "Link", ["Cell", "Link"]]], "pair": ["Cell", "Link"], "answer": "viewed"},
+    {"name": "holds_itself_beside_unlike", "table": [["Cell", "Link", ["Cell", "Link"]], ["Cell", "Link", "apart"]], "pair": ["Cell", "Link"], "answer": "copied"},
+    {"name": "unlike_two_reads_on", "table": [["a", "b", ["c", "d"]], ["c", "d", ["e", "f"]], ["e", "f", "apart"]], "pair": ["a", "b"], "answer": "copied"},
+    {"name": "two_that_hold_each_other", "table": [["a", "b", ["c", "d"]], ["c", "d", ["a", "b"]], ["c", "d", "stored"]], "pair": ["a", "b"], "answer": "viewed"},
+    {"name": "unlike_elsewhere", "table": [["a", "b", "stored"], ["c", "d", "apart"]], "pair": ["a", "b"], "answer": "viewed"},
+    {"name": "seen_the_other_way", "table": [["a", "b", ["a", "b"]], ["b", "a", "apart"]], "pair": ["a", "b"], "answer": "viewed"}
+  ]
+}

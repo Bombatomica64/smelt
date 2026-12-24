@@ -43,6 +43,9 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T
 enum SmeltAccessor<T> { Value(T), Getter(::std::rc::Rc<dyn Fn() -> T>) }
 impl<T> SmeltAccessor<T> { fn new(getter: ::std::rc::Rc<dyn Fn() -> T>) -> Self { Self::Getter(getter) } fn constant(value: T) -> Self { Self::Value(value) } }
 impl<T: Clone> SmeltAccessor<T> { fn get(&self) -> T { match self { Self::Value(value) => value.clone(), Self::Getter(getter) => getter() } } }
+//~ Replaces the value; `false`, and nothing changed, when there is a getter.
+#[allow(dead_code)]
+impl<T> SmeltAccessor<T> { fn assign(&mut self, value: T) -> bool { match self { Self::Value(held) => { *held = value; true } Self::Getter(_) => false } } }
 impl<T: Clone> Clone for SmeltAccessor<T> { fn clone(&self) -> Self { match self { Self::Value(value) => Self::Value(value.clone()), Self::Getter(getter) => Self::Getter(getter.clone()) } } }
 impl<T: Default> Default for SmeltAccessor<T> { fn default() -> Self { Self::Value(T::default()) } }
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltAccessor<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Value(value) => value.fmt(formatter), Self::Getter(getter) => getter().fmt(formatter) } } }
