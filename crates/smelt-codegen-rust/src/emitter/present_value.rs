@@ -51,6 +51,14 @@ impl FunctionEmitter<'_> {
             );
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
+        // A missing element read as a `number` is the number hole.
+        if self.mir.types.get(present_ty) == Some(&Type::Float) && present_ty == dest_ty {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_value: f64 = {}; if smelt_is_number_hole(smelt_value) {{ smelt_throw_absent({:?}) }} smelt_value }}",
+                self.operand_expr(value)?.delimited(),
+                message.of(smelt_hir::Absence::Undefined)
+            )));
+        }
         let mut present = self.operand_expr(value)?;
         while let Some(Type::Optional(inner, absence)) = self.mir.types.get(present_ty)
             && present_ty != dest_ty

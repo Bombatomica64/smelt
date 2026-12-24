@@ -988,7 +988,7 @@ impl ModuleBuilder<'_> {
             && !contradicts_actual
         {
             let actual_ty = Self::expr_ty(body, actual);
-            self.argument_with_hint(expected_arg, body, Some(actual_ty))?
+            self.compared_argument(expected_arg, body, Some(actual_ty))?
         } else {
             self.argument(expected_arg, body)?
         };

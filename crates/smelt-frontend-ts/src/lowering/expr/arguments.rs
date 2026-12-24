@@ -224,8 +224,35 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.converted_argument(argument, body, type_hint, true)
+    }
+
+    /// [`Self::argument_with_hint`] for a value that is only compared with one of
+    /// type `type_hint`: an absent one has its answer there.
+    pub(in crate::lowering) fn compared_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.converted_argument(argument, body, type_hint, false)
+    }
+
+    /// `argument` converted for a slot of type `type_hint`, checked to be present
+    /// where it is `handed` over.
+    fn converted_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+        handed: bool,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
-        let value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
+        let mut value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
+        if handed {
+            // Before an absent value gets the conversion of its type.
+            value = self.present_at_slot(value, type_hint, body);
+        }
         let value = self.absent_static_at_slot(value, type_hint, body)?;
         // A hand-written iterator for an `Iterator<T>` parameter, or an
         // iterable for an `Iterable<T>` one, as `expression_with_hint`.

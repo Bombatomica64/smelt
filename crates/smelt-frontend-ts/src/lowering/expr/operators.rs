@@ -346,6 +346,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value_ty = Self::expr_ty(body, value);
+        self.note_asserted_read(value, body);
         let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
             return value;
         };

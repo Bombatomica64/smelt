@@ -50,7 +50,7 @@
 //! The scan is purely syntactic. A test or an assignment in a nested closure
 //! counts for the function that declares the name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     AssignmentExpression, AssignmentTarget, BinaryExpression, BindingPattern,
@@ -71,6 +71,10 @@ pub(in crate::lowering) enum PresenceTest {
     /// Only truthiness tests (`!x`, `if (x)`, `x && ..`): a type whose Rust
     /// default is already falsy answers these without widening.
     Truthiness,
+    /// The value is handed on (an argument, a result, a property, a list
+    /// element, an assigned value) where its type may be required, which is
+    /// where an absent one throws.
+    HandedOver,
     /// An explicit nullish comparison (`x === undefined`, `x == null`): only
     /// an optional type can answer it, whatever the declared type.
     NullishComparison,
@@ -128,6 +132,11 @@ struct Frame {
     /// How often each name is mentioned to be tested, used as an object or
     /// assigned: everywhere an absent value has a meaning of its own.
     answered: HashMap<String, usize>,
+    /// How often each name is handed on ([`PresenceTest::HandedOver`]).
+    handed: HashMap<String, usize>,
+    /// Names given a keyed read (`a[k]`) nothing asserts present: handed on, it
+    /// is the value its type gives a missing element.
+    unasserted: HashSet<String>,
     /// Names given a value only `as` asserts, with the spans of those values.
     asserted: HashMap<String, Vec<(u32, u32)>>,
     /// Names whose presence this function tests, with the strongest test.
@@ -148,10 +157,18 @@ impl Frame {
     /// where some mention passes the value on to a slot of its declared type,
     /// and no mention tests it.
     fn test_of(&self, name: &str) -> Option<PresenceTest> {
-        self.tested.get(name).copied().or_else(|| {
-            let mentions = self.mentions.get(name)?;
-            (self.answered.get(name) == Some(mentions)).then_some(PresenceTest::Object)
-        })
+        let tested = self.tested.get(name).copied();
+        let count = |counts: &HashMap<String, usize>| counts.get(name).copied().unwrap_or(0);
+        let handed = if self.unasserted.contains(name) {
+            0
+        } else {
+            count(&self.handed)
+        };
+        let settled = count(&self.answered).saturating_add(handed) == count(&self.mentions);
+        if handed > 0 && (settled || tested.is_some()) {
+            return tested.max(Some(PresenceTest::HandedOver));
+        }
+        tested.or_else(|| settled.then_some(PresenceTest::Object))
     }
 }
 
@@ -202,7 +219,11 @@ impl PresenceTestedLocalCollector {
         }
         #[expect(clippy::iter_over_hash_type, reason = "`max` per span commutes")]
         for (name, values) in &frame.asserted {
-            if let Some(test) = frame.tested.get(name).copied() {
+            // An object use needs no other type here: the value's own says it.
+            if let Some(test) = frame
+                .test_of(name)
+                .filter(|test| *test != PresenceTest::Object)
+            {
                 for value in values {
                     strengthen(&mut self.tests.observed, *value, test);
                 }
@@ -234,6 +255,19 @@ impl PresenceTestedLocalCollector {
                 *outer.answered.entry(name.clone()).or_default() += count;
             }
         }
+        #[expect(clippy::iter_over_hash_type, reason = "each name has its own entry")]
+        for (name, count) in &frame.handed {
+            if captured(name) {
+                *outer.handed.entry(name.clone()).or_default() += count;
+            }
+        }
+        outer.unasserted.extend(
+            frame
+                .unasserted
+                .iter()
+                .filter(|name| captured(name))
+                .cloned(),
+        );
         #[expect(clippy::iter_over_hash_type, reason = "each name has its own entry")]
         for (name, values) in &frame.unproven {
             if captured(name) {
@@ -307,6 +341,15 @@ impl PresenceTestedLocalCollector {
         }
     }
 
+    /// Record that the source hands `expression` on, when it is a name.
+    fn record_handed(&mut self, expression: &Expression<'_>) {
+        if let Expression::Identifier(identifier) = peel(expression, Wrappers::Transparent)
+            && let Some(frame) = self.frame()
+        {
+            *frame.handed.entry(identifier.name.to_string()).or_default() += 1;
+        }
+    }
+
     /// Record that `name` is given `value`, when it may be absent although its
     /// type says it is present.
     fn record_value(&mut self, name: &str, value: &Expression<'_>) {
@@ -321,6 +364,12 @@ impl PresenceTestedLocalCollector {
                 .or_default()
                 .extend(value_spans(value));
         } else if is_unproven(value) {
+            if matches!(
+                value.without_parentheses(),
+                Expression::ComputedMemberExpression(_)
+            ) {
+                frame.unasserted.insert(name.to_owned());
+            }
             frame
                 .unproven
                 .entry(name.to_owned())
@@ -405,19 +454,59 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         } else {
             self.record_object_use(&call.callee);
         }
-        if let Expression::Identifier(callee) = &call.callee {
-            for (position, argument) in call.arguments.iter().enumerate() {
-                let Some(argument) = argument.as_expression() else {
-                    // The positions after a spread are not known.
-                    break;
-                };
-                let parameter = (callee.name.to_string(), position);
-                if let Some(test) = self.known.get(&parameter).copied() {
-                    self.record_test(argument, test);
-                }
+        let mut callee = match &call.callee {
+            Expression::Identifier(callee) => Some(callee.name.to_string()),
+            _ => None,
+        };
+        for (position, argument) in call.arguments.iter().enumerate() {
+            let Some(argument) = argument.as_expression() else {
+                // The positions after a spread are not known.
+                callee = None;
+                continue;
+            };
+            let test = callee
+                .clone()
+                .and_then(|name| self.known.get(&(name, position)).copied());
+            match test {
+                Some(test) => self.record_test(argument, test),
+                None => self.record_handed(argument),
             }
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
+    }
+
+    /// Visits `new`, which hands its arguments over.
+    fn visit_new_expression(&mut self, created: &oxc::ast::ast::NewExpression<'a>) {
+        for argument in &created.arguments {
+            if let Some(argument) = argument.as_expression() {
+                self.record_handed(argument);
+            }
+        }
+        oxc::ast_visit::walk::walk_new_expression(self, created);
+    }
+
+    /// Visits a `return`, which hands its value over.
+    fn visit_return_statement(&mut self, statement: &oxc::ast::ast::ReturnStatement<'a>) {
+        if let Some(value) = &statement.argument {
+            self.record_handed(value);
+        }
+        oxc::ast_visit::walk::walk_return_statement(self, statement);
+    }
+
+    /// Visits a property of an object literal, which holds the value.
+    fn visit_object_property(&mut self, property: &oxc::ast::ast::ObjectProperty<'a>) {
+        self.record_handed(&property.value);
+        oxc::ast_visit::walk::walk_object_property(self, property);
+    }
+
+    /// Visits an array literal, which holds its elements.
+    fn visit_array_expression(&mut self, array: &oxc::ast::ast::ArrayExpression<'a>) {
+        for element in &array.elements {
+            if let Some(element) = element.as_expression() {
+                self.record_handed(element);
+            }
+        }
+        oxc::ast_visit::walk::walk_array_expression(self, array);
     }
 
     /// Visits a function to collect presence-tested locals.
@@ -448,6 +537,9 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
             ..Frame::default()
         });
         self.record_params(&arrow.params);
+        if let Some(value) = arrow.get_expression() {
+            self.record_handed(value);
+        }
         oxc::ast_visit::walk::walk_arrow_function_expression(self, arrow);
         self.pop_frame();
     }
@@ -481,6 +573,9 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
 
     /// Visits a assignment expression to collect presence-tested locals.
     fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
+        if assign.operator.is_assign() {
+            self.record_handed(&assign.right);
+        }
         if let AssignmentTarget::AssignmentTargetIdentifier(identifier) = &assign.left {
             self.record_value(&identifier.name, &assign.right);
             if assign.operator.is_assign() {

@@ -388,6 +388,7 @@ impl ModuleBuilder<'_> {
                     Some(ExprKind::Local(local)) => Self::local_ty(body, *local),
                     _ => store_ty,
                 };
+                let right = self.present_at_slot(right, Some(slot), body);
                 self.absent_static_at_slot(right, Some(slot), body)?
             }
             // `x ??= v` and `x ||= v` test `x` as JavaScript does, `undefined`

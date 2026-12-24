@@ -312,6 +312,12 @@ pub struct RecordReadFacts {
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
+    /// The reads of a list element or a record entry a type assertion types as
+    /// present, by their own span.
+    pub asserted_reads: HashSet<SourceSpan>,
+    /// The declarations of the `number` locals given an asserted read: a missing
+    /// one is the number hole.
+    pub hole_locals: HashSet<SourceSpan>,
     /// The declarations of the assertion views (`const view = erased as T`),
     /// with the asserted type; see `lowering::assertion_views`.
     pub assertion_views: HashMap<SourceSpan, TypeId>,
@@ -333,6 +339,9 @@ pub enum ObjectUse {
     Destructure,
     /// `key in x`, with the key when the source spells it.
     Contains(Option<String>),
+    /// `f(x)`, `return x`, `{ name: x }`: `x`, asserted present, is handed on
+    /// where its type is required. Holds the source of `x`.
+    HandOver(String),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -357,6 +366,7 @@ impl ObjectUse {
                 format!("Cannot use 'in' operator to search for '{key}' in {value}")
             }
             Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
+            Self::HandOver(source) => format!("{source} is {value} where a value is required"),
             Self::Other(message) => message.clone(),
         }
     }

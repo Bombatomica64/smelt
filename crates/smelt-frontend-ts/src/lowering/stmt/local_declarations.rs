@@ -1017,7 +1017,7 @@ impl ModuleBuilder<'_> {
         // value converted to its type (`args[1] as Node[]` of an erased `args`)
         // is one. Only a list element can be missing without its type saying so.
         if let Some(value) = value
-            && (test == PresenceTest::Object
+            && (matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
                 || matches!(declarator.init, Some(Expression::TSNonNullExpression(_))))
             && !self.is_nullishable_type(Self::expr_ty(body, value))
             && !Self::reads_element(value, body)
@@ -1028,10 +1028,15 @@ impl ModuleBuilder<'_> {
         else {
             return annotated_ty;
         };
+        let declaration = self.span(binding.span.start, binding.span.end);
         if !self.test_needs_absence(declared, test) {
+            if test == PresenceTest::HandedOver
+                && self.ctx.krate.types.get(declared) == Some(&Type::Float)
+            {
+                self.note_hole_local(declaration);
+            }
             return annotated_ty;
         }
-        let declaration = self.span(binding.span.start, binding.span.end);
         self.note_absent_local(declaration);
         Some(
             self.ctx
@@ -1213,8 +1218,7 @@ impl ModuleBuilder<'_> {
     /// declaration: a list element, an object literal's property, a closure's
     /// result, a parameter property.
     ///
-    /// JavaScript stores an absent value there and throws at a later use. A
-    /// record slot has no room for it, so storing it is what throws.
+    /// An absent value throws there ([`Self::present_at_slot`]).
     pub(in crate::lowering) fn expression_at_slot(
         &mut self,
         expression: &Expression<'_>,
@@ -1223,27 +1227,6 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expression, body, slot)?;
         Ok(self.present_at_slot(value, slot, body))
-    }
-
-    /// [`Self::expression_at_slot`] for an expression already lowered.
-    pub(in crate::lowering) fn present_at_slot(
-        &self,
-        value: smelt_hir::ExprId,
-        slot: Option<smelt_hir::TypeId>,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let record = slot.is_some_and(|slot| {
-            !self.admits_absent(slot)
-                && matches!(
-                    self.ctx.krate.types.get(slot),
-                    Some(Type::Class { .. } | Type::Dict(..))
-                )
-        });
-        if record {
-            self.present_value(value, &crate::context::ObjectUse::Read(None), body)
-        } else {
-            value
-        }
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.

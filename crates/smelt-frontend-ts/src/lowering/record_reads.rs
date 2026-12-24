@@ -326,6 +326,11 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
         !self.is_nullishable_type(ty)
             && (self.type_is_always_truthy_object_surface(ty)
+                || test == PresenceTest::HandedOver
+                    && matches!(
+                        self.ctx.krate.types.get(ty),
+                        Some(Type::String | Type::Bool)
+                    )
                 || test >= PresenceTest::NullishComparison
                     && matches!(
                         self.ctx.krate.types.get(ty),
@@ -556,6 +561,110 @@ impl ModuleBuilder<'_> {
             .record_reads
             .asserted_present
             .insert(source_span(span));
+    }
+
+    /// Remember that the `number` local declared at `declaration` may hold the
+    /// number hole.
+    pub(in crate::lowering) fn note_hole_local(&mut self, declaration: Span) {
+        self.ctx
+            .record_reads
+            .hole_locals
+            .insert(source_span(declaration));
+    }
+
+    /// Remember that the source asserts the type of `value`, where that reads a
+    /// list element or a record entry.
+    pub(in crate::lowering) fn note_asserted_read(
+        &mut self,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) {
+        let read = Self::asserted_value(value, body);
+        if Self::reads_element(read, body) || self.record_read_may_miss(body, read) {
+            let span = source_span(Self::body_expr_span(body, read));
+            self.ctx.record_reads.asserted_reads.insert(span);
+        }
+    }
+
+    /// `value` for a slot of type `slot`, the declared type of a parameter, a
+    /// result, a field, a property or a list's element.
+    ///
+    /// JavaScript hands an absent value on. A slot whose type has no room for one
+    /// cannot take it, so handing it over is what throws: the `TypeError` names
+    /// what the source asserted present. A read nothing asserts keeps the value
+    /// its type gives a missing element, and one asserted to be `any` says
+    /// nothing about being present.
+    pub(in crate::lowering) fn present_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(slot) = slot.filter(|slot| !self.admits_absent(*slot)) else {
+            return value;
+        };
+        if matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Unknown)
+        ) {
+            return value;
+        }
+        let read = Self::asserted_value(value, body);
+        let span = Self::body_expr_span(body, read);
+        let hand_over = ObjectUse::HandOver(self.source_at(span));
+        self.check_asserted_present(value, &hand_over, body);
+        let asserted_read = self
+            .ctx
+            .record_reads
+            .asserted_reads
+            .contains(&source_span(span));
+        if asserted_read && Self::reads_element(read, body) {
+            self.require_element(value, &hand_over, body);
+        }
+        if asserted_read && read == value && self.record_read_may_miss(body, value) {
+            let lookup = self.record_lookup(value, body);
+            return self.checked_present(lookup, &hand_over, body);
+        }
+        let types = &self.ctx.krate.types;
+        if let Some(ExprKind::Local(local)) = body.expr_at(value).map(|expr| &expr.kind) {
+            let ty = Self::expr_ty(body, value);
+            let declaration = usize::try_from(local.0)
+                .ok()
+                .and_then(|index| body.locals.get(index))
+                .map(|decl| source_span(decl.span));
+            if matches!(types.get(ty), Some(Type::Float))
+                && declaration.is_some_and(|span| self.ctx.record_reads.hole_locals.contains(&span))
+            {
+                return body.push_expr(Expr {
+                    kind: ExprKind::PresentValue {
+                        value,
+                        message: hand_over.message(Absence::Undefined).into(),
+                    },
+                    ty,
+                    span,
+                });
+            }
+            if matches!(types.get(ty), Some(Type::Optional(..))) {
+                return self.present_value(value, &hand_over, body);
+            }
+        }
+        if matches!(types.get(slot), Some(Type::Class { .. } | Type::Dict(..))) {
+            self.present_value(value, &hand_over, body)
+        } else {
+            value
+        }
+    }
+
+    /// The source text at `span`, of this module.
+    fn source_at(&self, span: Span) -> String {
+        let bounds = usize::try_from(span.start)
+            .ok()
+            .zip(usize::try_from(span.end).ok());
+        bounds
+            .filter(|_| span.file == self.file_id)
+            .and_then(|(start, end)| self.source.get(start..end))
+            .unwrap_or("the value")
+            .to_owned()
     }
 
     /// Record that the local declared at `declaration` may hold an absent value

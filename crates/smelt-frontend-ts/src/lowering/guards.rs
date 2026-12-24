@@ -11,9 +11,7 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Expression, TSType, TSTypeName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
-use smelt_hir::{
-    Absence, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind,
-};
+use smelt_hir::{Absence, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind};
 
 impl ModuleBuilder<'_> {
     /// Return whether a source constructor name resolves to a modeled TypeScript stdlib class.
@@ -1281,6 +1279,7 @@ impl ModuleBuilder<'_> {
         let value = self.expression_with_hint(expression, body, Some(target));
         self.asserted_call_return = previous;
         let value = value?;
+        self.note_asserted_read(value, body);
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }
