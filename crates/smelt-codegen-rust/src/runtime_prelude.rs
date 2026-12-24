@@ -278,6 +278,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::LiveArrays)
                 && demand.has(Need::Unknown),
         ),
+        // The tables keyed by an allocation address: of functions and of linked lists.
+        "address_maps" => Some(
+            demand.has(Need::FunctionIdentity)
+                || (demand.has(Need::ListGroups) && demand.has(Need::SmeltList)),
+        ),
         // The views of one array at several element types. The emitter links
         // only lists the scan already found shared.
         "list_groups" => Some(demand.has(Need::ListGroups) && demand.has(Need::SmeltList)),

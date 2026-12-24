@@ -114,7 +114,7 @@ type SmeltListEntry = (::std::rc::Rc<SmeltListGroup>, ::std::rc::Rc<SmeltListVie
 
 thread_local! {
     //~ Every view of a group, by its buffer's address.
-    static SMELT_LIST_LINKS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltListEntry>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_LIST_LINKS: ::std::cell::RefCell<SmeltAddressMap<SmeltListEntry>> = ::std::cell::RefCell::new(SmeltAddressMap::default());
     //~ The table size at which making a link sweeps the views nobody uses.
     static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
     //~ The addresses of the held views, and their number: with none, no write can be orphaned.
@@ -128,6 +128,10 @@ fn smelt_list_address<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -
 
 /// The group and view of the buffer at `address`, when it has one.
 fn smelt_list_entry(address: usize) -> Option<SmeltListEntry> { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|(group, view)| (::std::rc::Rc::clone(group), ::std::rc::Rc::clone(view)))) }
+
+/// Whether a read of the buffer at `address` has nothing to do first: it holds
+/// the last write, and every view of its group is in use.
+fn smelt_list_in_step(address: usize) -> bool { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).is_none_or(|(group, view)| view.at.get() == group.now.get() && !group.views.borrow().iter().any(|view| view.is_unused()))) }
 
 impl SmeltListGroup {
     fn view(&self, address: usize) -> Option<::std::rc::Rc<SmeltListView>> { self.views.borrow().iter().find(|view| view.address == address).cloned() }
@@ -252,7 +256,14 @@ fn smelt_list_held_changed(address: usize, held: bool) {
 fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, write: bool) {
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return; }
-    if let Err(error) = smelt_list_settle(smelt_list_address(values), write) { smelt_list_throw(error); }
+    smelt_list_sync_linked(smelt_list_address(values), write);
+}
+
+/// [`smelt_list_sync`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_sync_linked(address: usize, write: bool) {
+    if !write && smelt_list_in_step(address) { return; }
+    if let Err(error) = smelt_list_settle(address, write) { smelt_list_throw(error); }
 }
 
 /// Bring the buffer at `address` up to date, or answer the error of a value
@@ -277,10 +288,17 @@ fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, in
 
 /// The view of `values` in its group when it is left behind by a value it
 /// cannot hold; `None` once its own buffer is the answer.
+#[inline]
 fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return None; }
-    let address = smelt_list_address(values);
+    smelt_list_refusing_linked(smelt_list_address(values))
+}
+
+/// [`smelt_list_refusing`] for a buffer that has a weak handle.
+#[inline(never)]
+fn smelt_list_refusing_linked(address: usize) -> Option<SmeltListEntry> {
+    if smelt_list_in_step(address) { return None; }
     let (group, view) = smelt_list_entry(address)?;
     if view.refused_at.get() != group.now.get() { smelt_list_settle(address, false).err()?; }
     Some((group, view))
@@ -288,6 +306,7 @@ fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) 
 
 /// The length of the array `values` is a view of, while it holds a value this
 /// view cannot; `None` when the buffer's own length is the answer.
+#[inline]
 fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
     let (group, _) = smelt_list_refusing(values)?;
     let writer = group.view(group.writer.get())?;

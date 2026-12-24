@@ -84,6 +84,8 @@ impl<T: ?Sized> SmeltAllocationGuard for ::std::rc::Weak<T> {
     fn is_live(&self) -> bool { self.strong_count() != 0 }
 }
 
+// @smelt:item-end
+// @smelt:item SmeltAddressHasher when address_maps
 /// Hasher for keys that are allocation addresses (or ids minted from them).
 //~
 //~ The tables are keyed by `Rc::as_ptr` addresses, which an attacker cannot
@@ -113,6 +115,8 @@ impl ::std::hash::Hasher for SmeltAddressHasher {
 /// `HashMap` keyed by an allocation address, hashed with [`SmeltAddressHasher`].
 type SmeltAddressMap<V> = ::std::collections::HashMap<usize, V, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>;
 
+// @smelt:item-end
+// @smelt:item SmeltAddressTable when function_identity
 /// The size below which an address table never sweeps.
 const SMELT_ADDRESS_TABLE_MIN_SWEEP: usize = 256;
 

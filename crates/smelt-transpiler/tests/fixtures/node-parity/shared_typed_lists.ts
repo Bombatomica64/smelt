@@ -152,3 +152,19 @@ function assigned(given: Dog[]): void {
   console.log("assigned", names(same), same === given, names(fresh), names(stored));
 }
 assigned([new Dog("r")]);
+
+// The callee only reads the list, and what it calls meanwhile writes it. No
+// other list of the program is a `Cat[]`.
+class Cat extends Animal {
+  lives = 9;
+}
+function watched(xs: Animal[], meanwhile: () => void): string {
+  const before = names(xs);
+  meanwhile();
+  return `${before} ${xs.length} ${names(xs)}`;
+}
+const cats: Cat[] = [new Cat("c")];
+const adopt = (): void => {
+  cats.push(new Cat("e"));
+};
+console.log("read meanwhile", watched(cats, adopt));
