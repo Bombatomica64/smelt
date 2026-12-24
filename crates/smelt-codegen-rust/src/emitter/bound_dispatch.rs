@@ -22,6 +22,7 @@ use crate::rust::RustType;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, Operand};
 
+use super::callback_signature::ParameterPassing;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::bound_traits::{BoundMemberKind, BoundTrait, MemberImpl};
 use crate::type_substitution::TypeSubstitution;
@@ -130,7 +131,13 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             });
         out.push_str(&format!("impl {} for {type_name} {{\n", planned.trait_name));
         for (member, how) in planned.members.iter().zip(&implementor.members) {
-            let body = member_body(member, how, reference, view_getters.as_ref())?;
+            let body = member_body(
+                member,
+                how,
+                &member_arguments(mir, context, member, how)?,
+                reference,
+                view_getters.as_ref(),
+            )?;
             let body = match (how, &member.kind) {
                 (
                     MemberImpl::Method {
@@ -181,7 +188,49 @@ fn at_the_bound(
     })
 }
 
-/// The body of one member in one implementor's `impl`.
+/// The trait method's arguments, as the implementor's own function takes them:
+/// a parameter that function only borrows is lent.
+fn member_arguments(
+    mir: &Mir,
+    context: &EmitContext,
+    member: &crate::bound_traits::BoundMember,
+    how: &MemberImpl,
+) -> Result<String, EmitError> {
+    let BoundMemberKind::Method { params, .. } = &member.kind else {
+        return Ok(String::new());
+    };
+    let own = match how {
+        MemberImpl::Method { function, .. } => mir.function(*function),
+        MemberImpl::FunctionField { .. } | MemberImpl::Field => None,
+    };
+    let Some(function) = own else {
+        let names = (0..params.len()).map(|index| format!("smelt_arg_{index}"));
+        return Ok(names.collect::<Vec<_>>().join(", "));
+    };
+    let emitter = FunctionEmitter::for_generated_item(
+        mir,
+        context,
+        function,
+        std::collections::HashSet::new(),
+    )?;
+    let lent = function
+        .params
+        .iter()
+        .skip(1)
+        .enumerate()
+        .map(|(index, param)| {
+            Ok(match emitter.parameter_passing(*param)? {
+                ParameterPassing::MutableReference => format!("&mut {{ smelt_arg_{index} }}"),
+                ParameterPassing::BorrowedCallback => format!("&*smelt_arg_{index}"),
+                ParameterPassing::Owned => format!("smelt_arg_{index}"),
+            })
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?;
+    Ok(lent.join(", "))
+}
+
+/// The body of one member in one implementor's `impl`, given `args`
+/// ([`member_arguments`]).
 ///
 /// `reference` selects the handle representation (`self.0.borrow().x`) over the
 /// by-value struct (`self.x`); `view_getters` the accessors of a view target
@@ -190,6 +239,7 @@ fn at_the_bound(
 fn member_body(
     member: &crate::bound_traits::BoundMember,
     how: &MemberImpl,
+    args: &str,
     reference: bool,
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
@@ -202,16 +252,7 @@ fn member_body(
             format!("self.{name}.clone()")
         }
     };
-    let (args, trait_throws) = match &member.kind {
-        BoundMemberKind::Method { params, throws, .. } => (
-            (0..params.len())
-                .map(|index| format!("smelt_arg_{index}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-            *throws,
-        ),
-        BoundMemberKind::Field { .. } => (String::new(), false),
-    };
+    let trait_throws = matches!(member.kind, BoundMemberKind::Method { throws: true, .. });
     let wrap = |call: String, impl_throws: bool| {
         if trait_throws && !impl_throws {
             format!("Ok({call})")

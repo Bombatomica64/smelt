@@ -11,7 +11,9 @@ use std::sync::OnceLock;
 
 use smelt_hir::Symbol;
 
-use crate::{Callee, FuncId, Mir, MirClass, MirFunction, MirInterface, Terminator};
+use crate::{
+    BasicBlock, Callee, FuncId, Mir, MirClass, MirClosure, MirFunction, MirInterface, Terminator,
+};
 
 /// Two declarations of one kind share a name.
 ///
@@ -118,6 +120,8 @@ struct Lookups {
     /// Positions of the functions that statically call each function, in
     /// function order.
     static_callers: HashMap<FuncId, Vec<usize>>,
+    /// The same of the closures that call each function.
+    static_closure_callers: HashMap<FuncId, Vec<usize>>,
     /// Whether any class has more than one program base (else every MRO is
     /// a base chain, walked without the C3 merge).
     any_multiple_bases: bool,
@@ -146,7 +150,7 @@ impl Mir {
     /// The lookups, built on first use.
     fn lookups(&self) -> &Lookups {
         self.index.0.get_or_init(|| {
-            let mut lookups = Lookups {
+            Lookups {
                 // A program with a duplicate never gets here (lowering and the
                 // validator both reject it); should one be built by hand, the
                 // ambiguous name answers nothing rather than its first entry.
@@ -165,28 +169,16 @@ impl Mir {
                         ),
                     }
                 }),
-                static_callers: HashMap::new(),
+                static_callers: called_from(self.functions.iter().map(|found| &*found.blocks)),
+                static_closure_callers: called_from(
+                    self.closures.iter().map(|found| &*found.blocks),
+                ),
                 any_multiple_bases: self
                     .classes
                     .iter()
                     .any(|class| !class.extra_bases.is_empty()),
                 multiple_inheritance_hierarchy: multiple_inheritance_hierarchy(self),
-            };
-            for (position, function) in self.functions.iter().enumerate() {
-                for block in &function.blocks {
-                    if let Some(Terminator::Call {
-                        callee: Callee::Static(target, _),
-                        ..
-                    }) = &block.terminator
-                    {
-                        let callers = lookups.static_callers.entry(*target).or_default();
-                        if callers.last() != Some(&position) {
-                            callers.push(position);
-                        }
-                    }
-                }
             }
-            lookups
         })
     }
 
@@ -276,6 +268,38 @@ impl Mir {
             .flatten()
             .filter_map(|position| self.functions.get(*position))
     }
+
+    /// The closures holding a static call to `target`, in closure order.
+    pub fn static_closure_callers(&self, target: FuncId) -> impl Iterator<Item = &MirClosure> {
+        self.lookups()
+            .static_closure_callers
+            .get(&target)
+            .into_iter()
+            .flatten()
+            .filter_map(|position| self.closures.get(*position))
+    }
+}
+
+/// The positions in `bodies` of those that statically call each function.
+fn called_from<'mir>(
+    bodies: impl Iterator<Item = &'mir [BasicBlock]>,
+) -> HashMap<FuncId, Vec<usize>> {
+    let mut callers: HashMap<FuncId, Vec<usize>> = HashMap::new();
+    for (position, blocks) in bodies.enumerate() {
+        for block in blocks {
+            if let Some(Terminator::Call {
+                callee: Callee::Static(target, _),
+                ..
+            }) = &block.terminator
+            {
+                let found = callers.entry(*target).or_default();
+                if found.last() != Some(&position) {
+                    found.push(position);
+                }
+            }
+        }
+    }
+    callers
 }
 
 /// The classes connected by base edges to a class with several program bases

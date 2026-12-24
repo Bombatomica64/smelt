@@ -470,6 +470,24 @@ impl Read<'_> {
     }
 }
 
+impl crate::BasicBlock {
+    /// Every rvalue the block evaluates: its statements', then the operation a
+    /// call terminator runs, which is where one that can throw stands.
+    pub fn values(&self) -> impl Iterator<Item = &Rvalue> {
+        let ending = match &self.terminator {
+            Some(Terminator::Call {
+                callee: crate::Callee::Op(value, _),
+                ..
+            }) => Some(value.as_ref()),
+            _ => None,
+        };
+        self.statements
+            .iter()
+            .filter_map(Statement::value)
+            .chain(ending)
+    }
+}
+
 impl Statement {
     /// Visit everything this statement reads: the target's base and index (a
     /// whole-local target is a definition and contributes nothing), then the

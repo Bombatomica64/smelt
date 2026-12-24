@@ -681,7 +681,9 @@ impl LoweringCtx<'_> {
                         .iter()
                         .map(|arg| self.lower_expr(*arg))
                         .collect::<Result<Vec<_>, _>>()?;
-                    self.assign_temp(
+                    // It runs a method body, whose throw an enclosing `try`
+                    // catches.
+                    self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundMethod {

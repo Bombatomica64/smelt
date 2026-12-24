@@ -42,3 +42,10 @@ fn a_class_reads_its_own_length() -> TestResult {
         format!("the property is not a typed field:\n{generated}"),
     )
 }
+
+/// A method that takes a callback, called through a bound: kept, replayed,
+/// overridden, and throwing inside a `try` of the generic function.
+#[test]
+fn a_bounded_method_takes_a_callback() -> TestResult {
+    verify_node_parity("bounded_callback_members")
+}

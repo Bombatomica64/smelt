@@ -1747,6 +1747,18 @@ fn body_uses_bound_only_through_trait(
             {
                 return false;
             }
+            let mut projected = false;
+            value.reads(|operand| {
+                if operand_projects(operand) {
+                    projected = true;
+                }
+            });
+            if projected {
+                return false;
+            }
+        }
+        // In a `try` such a call ends its block.
+        for value in block.values() {
             if let Rvalue::BoundMethod {
                 receiver,
                 bound,
@@ -1764,15 +1776,6 @@ fn body_uses_bound_only_through_trait(
                         .planned
                         .is_none_or(|planned| planned.member(*member).is_none()))
             {
-                return false;
-            }
-            let mut projected = false;
-            value.reads(|operand| {
-                if operand_projects(operand) {
-                    projected = true;
-                }
-            });
-            if projected {
                 return false;
             }
         }
@@ -1933,6 +1936,9 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     if bare_type_param_positions.is_empty() {
         return false;
     }
+    if closure_passes_a_bare_function(mir, function, &bare_type_param_positions) {
+        return true;
+    }
 
     for caller in mir.static_callers(function.id) {
         for block in &caller.blocks {
@@ -2015,6 +2021,35 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         }
     }
     false
+}
+
+/// Whether a call of `function` inside a closure passes, at one of `positions`,
+/// a value no lifted type parameter can hold ([`holds_bare_function`]).
+fn closure_passes_a_bare_function(mir: &Mir, function: &MirFunction, positions: &[usize]) -> bool {
+    mir.static_closure_callers(function.id).any(|caller| {
+        caller.blocks.iter().any(|block| {
+            let Some(Terminator::Call {
+                callee: smelt_mir::Callee::Static(target, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                return false;
+            };
+            *target == function.id
+                && positions.iter().any(|position| {
+                    args.get(*position).is_some_and(|arg| {
+                        generic_bindings::operand_type_in(
+                            mir,
+                            &caller.locals,
+                            function.language,
+                            arg,
+                        )
+                        .is_ok_and(|ty| holds_bare_function(mir, ty))
+                    })
+                })
+        })
+    })
 }
 
 /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a
