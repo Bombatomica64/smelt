@@ -53,13 +53,16 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::support::source_spelling;
+use std::collections::HashSet;
+
 use smelt_hir::{Body, Expr, ExprKind, Literal, ResponseOp, Symbol, Type, TypeId, UnknownKind};
 
 /// How one union arm answers the member read.
 enum ArmRead {
     /// The arm does not carry the member: JavaScript answers `undefined`.
     Absent,
-    /// An ordinary declared member, read as a field off the projected arm.
+    /// A field or a getter the arm declares or inherits, read off the projected
+    /// arm as off any value of that type.
     Field(TypeId),
     /// A modeled `Response` data property, read through its runtime accessor.
     Response(ResponseOp, TypeId),
@@ -266,14 +269,20 @@ impl ModuleBuilder<'_> {
                 let ty = self.class_field_type(arm_ty, field).ok()?;
                 Some(ArmRead::Field(ty))
             }
-            Type::Class { .. } => {
-                if !self.arm_declares_member(arm_ty, field) {
+            Type::Class { name, args } => {
+                let declared = self.declared_class_member_type(arm_ty, name, &args, field);
+                let Some(ty) = declared.ok()? else {
                     return Some(ArmRead::Absent);
-                }
-                let ty = self.class_field_type(arm_ty, field).ok()?;
+                };
                 // An erased member type would defeat the point: the whole
                 // reason to dispatch is to keep a concrete answer.
                 if matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
+                    return None;
+                }
+                // A method is dispatched on the arms by its call.
+                if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)))
+                    && self.member_is_method(name, field)
+                {
                     return None;
                 }
                 Some(ArmRead::Field(ty))
@@ -285,33 +294,34 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Return whether an arm's declared shape carries the member.
-    ///
-    /// Deliberately narrower than [`Self::class_field_type`], which answers an
-    /// erased type for a member it cannot resolve: an unresolved member has to
-    /// read `undefined` here, not `SmeltUnknown`.
-    fn arm_declares_member(&self, arm_ty: TypeId, field: Symbol) -> bool {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(arm_ty).cloned() else {
-            return false;
-        };
-        if self
-            .class_by_symbol(name)
-            .is_some_and(|class| class.fields.iter().any(|item| item.name == field))
-        {
-            return true;
+    /// Whether the class or interface `name` declares or inherits a method `field`.
+    fn member_is_method(&self, name: Symbol, field: Symbol) -> bool {
+        let mut seen = HashSet::new();
+        let mut ahead = vec![name];
+        while let Some(owner) = ahead.pop() {
+            if !seen.insert(owner) {
+                continue;
+            }
+            let class_methods = source_spelling(&self.ctx.krate, owner)
+                .and_then(|spelling| self.classes.methods(spelling))
+                .into_iter()
+                .flatten();
+            let interface_methods = self
+                .find_interface(owner)
+                .into_iter()
+                .flat_map(|interface| &interface.methods);
+            if class_methods
+                .chain(interface_methods)
+                .any(|method| method.name == field)
+            {
+                return true;
+            }
+            ahead.extend(self.class_by_symbol(owner).and_then(|class| class.base));
+            ahead.extend(self.classes.base_of_symbol(owner).map(|(base, _)| *base));
+            let parents = self.interfaces.extends(owner).into_iter().flatten();
+            ahead.extend(parents.map(|heritage| heritage.parent));
         }
-        if self
-            .find_interface(name)
-            .is_some_and(|interface| interface.fields.iter().any(|item| item.name == field))
-        {
-            return true;
-        }
-        let Some(class_name) = source_spelling(&self.ctx.krate, name).map(str::to_owned) else {
-            return false;
-        };
-        self.classes
-            .fields(&class_name)
-            .is_some_and(|fields| fields.iter().any(|item| item.name == field))
+        false
     }
 
     /// The runtime test that selects one arm.

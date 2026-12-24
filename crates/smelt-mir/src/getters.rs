@@ -276,6 +276,11 @@ impl Getters {
         if let Some(Type::Class { name: owner, .. }) = types.get(present) {
             return member.is_some_and(|name| self.members.contains(&(*owner, name)));
         }
+        if let Some(Type::Union(members)) = types.get(present) {
+            return members
+                .iter()
+                .any(|arm| self.read_may_run(types, *arm, member));
+        }
         if let Some(Type::Dict(key, value)) = types.get(present) {
             return matches!(types.get(*key), Some(Type::String | Type::PyStr))
                 && matches!(types.get(*value), Some(Type::Unknown));
