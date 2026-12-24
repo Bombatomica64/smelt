@@ -77,8 +77,23 @@ impl ModuleBuilder<'_> {
         span: SourceSpan,
         body: &mut Body,
     ) -> ExprId {
-        self.value_by_arm(current, ArmOperation::Compound(op, right), span, body)
-            .unwrap_or_else(|| self.operator_value(op, current, right, span, body))
+        if let Some(value) =
+            self.value_by_arm(current, ArmOperation::Compound(op, right), span, body)
+        {
+            return value;
+        }
+        // A place of numbers alone stores a number, whatever is added to it.
+        let place_ty = Self::expr_ty(body, current);
+        let is_narrowed = matches!(
+            body.expr_at(current).map(|read| &read.kind),
+            Some(ExprKind::TypeAssert { .. })
+        );
+        let holds_numbers = matches!(
+            self.ctx.krate.types.get(place_ty),
+            Some(Type::Float | Type::BigInt)
+        );
+        let stored = (holds_numbers && !is_narrowed).then_some(place_ty);
+        self.operator_value(op, (current, right), stored, span, body)
     }
 
     /// The value `current++` or `current--` stores, one `op` step on.
@@ -104,12 +119,13 @@ impl ModuleBuilder<'_> {
             .unwrap_or_else(|| self.number_operand_of_read(current, body))
     }
 
-    /// `left op right` for operands of settled types.
+    /// `left op right` for operands of settled types, of the type `stored` when
+    /// the place it goes into settles that.
     fn operator_value(
         &mut self,
         op: PlaceOperator,
-        left: ExprId,
-        right: ExprId,
+        (left, right): (ExprId, ExprId),
+        stored: Option<TypeId>,
         span: SourceSpan,
         body: &mut Body,
     ) -> ExprId {
@@ -141,7 +157,9 @@ impl ModuleBuilder<'_> {
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         // The checker types the whole expression; one arm of it may still add two
         // numbers where the others join text.
-        let ty = if self.is_countable(lhs_ty) && self.is_countable(rhs_ty) {
+        let ty = if let Some(place_ty) = stored {
+            place_ty
+        } else if self.is_countable(lhs_ty) && self.is_countable(rhs_ty) {
             self.binary_result_type(op, lhs_ty, rhs_ty)
         } else {
             self.operator_value_type(op, lhs_ty, rhs_ty, span)
@@ -329,7 +347,7 @@ impl ModuleBuilder<'_> {
         });
         match operation {
             ArmOperation::Compound(op, right) => {
-                self.operator_value(op, asserted, right, place.span, body)
+                self.operator_value(op, (asserted, right), None, place.span, body)
             }
             ArmOperation::Step(op) => self.step(op, asserted, place.span, body),
             ArmOperation::Numeric => self.number_operand_of_read(asserted, body),
@@ -392,7 +410,7 @@ impl ModuleBuilder<'_> {
         {
             let head = self.text_arm(left, span, body)?;
             let tail = self.text_arm(right, span, body)?;
-            return Some(self.operator_value(op, head, tail, span, body));
+            return Some(self.operator_value(op, (head, tail), None, span, body));
         }
         let lhs = self.numeric_arm(left, span, body)?;
         let rhs = self.numeric_arm(right, span, body)?;
@@ -400,7 +418,7 @@ impl ModuleBuilder<'_> {
         // A bigint beside a number, and `>>>` on bigints, are a `TypeError`.
         let throws =
             bigints[0] != bigints[1] || (bigints[0] && op == PlaceOperator::Binary(BinOp::UShr));
-        (!throws).then(|| self.operator_value(op, lhs, rhs, span, body))
+        (!throws).then(|| self.operator_value(op, (lhs, rhs), None, span, body))
     }
 
     /// [`Self::arm_operation`] for a `right` that is a union itself: by the arm
