@@ -255,6 +255,10 @@ impl ModuleBuilder<'_> {
     /// The type `member` is declared with on the checker's type of its receiver:
     /// a property's, when its presence is certain, an array's element's, or a
     /// tuple's at a written index.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "objects, arrays and tuples declare members; every other kind declares none"
+    )]
     fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<TsTypeId> {
         let object_type =
             self.ts_facts?

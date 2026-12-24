@@ -5194,7 +5194,7 @@ fn main() {
     _smelt_tmp_22 = explicit.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22)); };
     tagged = SmeltUnion10::M0(JsString::from("label"));
-    _smelt_tmp_24 = tagged.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::String("label".into()));
+    _smelt_tmp_24 = matches!(&tagged, SmeltUnion10::M0(smelt_held) if *smelt_held == JsString::from("label"));
     let _ = { println!("{}", _smelt_tmp_24); };
     _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
     let _smelt_tmp_27: Option<JsString> = first_item(_smelt_tmp_26);

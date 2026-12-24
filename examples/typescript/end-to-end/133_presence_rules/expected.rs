@@ -6223,7 +6223,7 @@ pub(crate) fn buckets() -> JsString {
 
 pub(crate) fn matches(matcher: SmeltUnion15, part: JsString) -> bool {
     let mut _smelt_tmp_3: bool;
-    let _smelt_tmp_2: bool = matcher.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::Bool(true));
+    let _smelt_tmp_2: bool = matches!(&matcher, SmeltUnion15::M0(smelt_held) if *smelt_held == true);
     let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.clone().into_smelt_unknown())).test(&part) };
     return _smelt_tmp_3;
 }
