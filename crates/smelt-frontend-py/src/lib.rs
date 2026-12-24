@@ -94,7 +94,7 @@ pub fn is_unshadowable_module(module: &str) -> bool {
 
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
-pub use lowering::ProgramClasses;
+pub use lowering::{ProgramClasses, imported_module_name};
 pub use smelt_py_types::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
 
 use std::path::Path;

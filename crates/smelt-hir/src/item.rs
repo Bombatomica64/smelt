@@ -263,6 +263,12 @@ pub enum ClassProtocol {
         /// Method implementing the protocol.
         method: ItemId,
     },
+    /// A Python class that leaves its `__repr__` to `object`: an instance is
+    /// shown as `<app.Engine object at 0x7f3c5a1b2d90>`.
+    ObjectRepr {
+        /// The class's qualified name after its module's (`app.Outer.Inner`).
+        name: Symbol,
+    },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught
     /// exception (`docs/design/python-exceptions.md`). The class's chain is its

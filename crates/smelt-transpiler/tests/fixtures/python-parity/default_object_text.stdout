@@ -1,0 +1,12 @@
+{} [] {} []
+{'a': <__main__.Engine object at ADDR>} [<__main__.Engine object at ADDR>] (<__main__.Engine object at ADDR>, 1)
+<__main__.Engine object at ADDR> <__main__.Engine object at ADDR> <__main__.Engine object at ADDR> <__main__.Engine object at ADDR>
+True True False
+[<__main__.Turbo object at ADDR>, Shown(3), <__main__.Named object at ADDR>, <__main__.Engine object at ADDR>]
+<__main__.Turbo object at ADDR> <__main__.Turbo object at ADDR>
+Shown(3) Shown(3)
+named 4 <__main__.Named object at ADDR>
+<__main__.Engine object at ADDR> <__main__.Engine object at ADDR>
+<__main__.Turbo object at ADDR>
+[1, <__main__.Token object at ADDR>]
+(<__main__.Engine object at ADDR>, 'broken')

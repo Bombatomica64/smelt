@@ -155,26 +155,71 @@ class Overwrites(Exception):
     Ok(())
 }
 
+/// An instance with no `__repr__` has the text `object` writes; a function has
+/// none yet.
 #[test]
 fn kept_args_need_python_text() -> TestResult {
-    let source = py!(r#"
+    let kept = |argument: &str, value: &str| {
+        format!(
+            r#"
+from typing import Callable
+
 class Token:
     def __init__(self, text: str) -> None:
         self.text = text
 
 class Keeps(Exception):
-    def __init__(self, token: Token) -> None:
-        self.token = token
+    def __init__(self, kept: {argument}) -> None:
+        self.kept = kept
+
+def one(n: int) -> int:
+    return n
 
 def run() -> None:
-    raise Keeps(Token("x"))
-"#);
+    raise Keeps({value})
+"#
+        )
+    };
     let mut ctx = HirCtx::new();
-    let errors = lower_errors(source, &mut ctx)?;
+    to_hir(&kept("Token", r#"Token("x")"#), FileId(0), &mut ctx)
+        .map_err(|errors| format!("an instance was refused: {errors:?}"))?;
+    let mut refused = HirCtx::new();
+    let errors = lower_errors(&kept("Callable[[int], int]", "one"), &mut refused)?;
     ensure(
         first_error(&errors)?
             .message
             .contains("keeps this argument in `args`"),
         "expected a constructor argument `args` must show to need Python text",
     )
+}
+
+/// A dataclass has a `__repr__` of its own, so one Smelt cannot write is
+/// refused, for it and for a class below, instead of shown as an `object`.
+#[test]
+fn a_dataclass_is_not_written_as_an_object() -> TestResult {
+    for class in ["Data", "Below"] {
+        let source = format!(
+            r"
+from dataclasses import dataclass
+from typing import Callable
+
+@dataclass
+class Data:
+    run: Callable[[int], int]
+
+class Below(Data):
+    pass
+
+def shown(value: {class}) -> str:
+    return str(value)
+"
+        );
+        let mut ctx = HirCtx::new();
+        let errors = lower_errors(&source, &mut ctx)?;
+        ensure(
+            first_error(&errors)?.message.contains("str()/repr() needs"),
+            "a dataclass without a text was written",
+        )?;
+    }
+    Ok(())
 }

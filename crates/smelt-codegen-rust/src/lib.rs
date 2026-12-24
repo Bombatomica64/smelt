@@ -111,6 +111,7 @@ pub(crate) mod loose_equality;
 pub(crate) mod missing_elements;
 mod module_map;
 pub(crate) mod names;
+mod object_text;
 mod options;
 pub(crate) mod place_types;
 mod prepared;

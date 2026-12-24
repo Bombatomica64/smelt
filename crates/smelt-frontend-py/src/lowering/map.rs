@@ -330,12 +330,19 @@ impl ModuleBuilder<'_> {
         ))
     }
 
+    /// The `__name__` of this module.
+    fn module_name(&self) -> String {
+        if self.is_entry {
+            return "__main__".to_owned();
+        }
+        self.ctx.program_classes.module_names.get(&self.path).cloned().unwrap_or_else(|| module_name_from_path(&self.path))
+    }
+
     /// Return the source-level value for supported module dunder variables.
     fn module_dunder_value(&self, name: &str) -> Option<String> {
         match name {
             "__file__" => Some(self.path.clone()),
-            "__name__" if self.is_entry => Some("__main__".to_owned()),
-            "__name__" => Some(module_name_from_path(&self.path)),
+            "__name__" => Some(self.module_name()),
             _ => None,
         }
     }

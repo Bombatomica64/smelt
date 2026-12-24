@@ -31,6 +31,19 @@
 // attribute shadowing the inherited one), are refused with a diagnostic
 // rather than lowered to a write of the shared value.
 
+/// The name by which a program entered in the directory `root` imports the
+/// module at `path`: `shop.base` for `shop/base.py`, `shop` for
+/// `shop/__init__.py`. `None` for a module outside `root`.
+#[must_use]
+pub fn imported_module_name(root: &Path, path: &Path) -> Option<String> {
+    let inside = path.strip_prefix(root).ok()?.with_extension("");
+    let mut parts = inside.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>();
+    if parts.last().is_some_and(|last| last == "__init__") {
+        parts.pop();
+    }
+    (!parts.is_empty()).then(|| parts.join("."))
+}
+
 /// What the classes of a program and the stores to their attributes say, read
 /// off the source before any module is lowered: whether a class attribute has
 /// one value is a question about every module.
@@ -46,6 +59,8 @@ pub struct ProgramClasses {
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of the program's `@contextmanager` functions.
     context_managers: HashSet<String>,
+    /// The name by which the program imports each module, by its path.
+    module_names: std::collections::BTreeMap<String, String>,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
     /// The answer of [`Self::method_init_classes`].
@@ -68,6 +83,14 @@ impl ProgramClasses {
             }
         }
         program
+    }
+
+    /// The same program, whose module at each path is imported by the name
+    /// beside it (see [`imported_module_name`]).
+    #[must_use]
+    pub fn with_module_names(mut self, names: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.module_names = names.into_iter().collect();
+        self
     }
 
     /// Add what one module says.

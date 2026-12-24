@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
 
 use crate::lowering::ManifestDiagnostic;
-use crate::manifest::ManifestImport;
+use crate::manifest::{ManifestImport, ManifestSource};
 
 /// Cross-file Python module/package namespaces threaded between manifest entries.
 pub(crate) type PyModuleNamespaces = HashMap<String, HashMap<String, ItemId>>;
@@ -58,10 +58,25 @@ pub(crate) type PyProgramClasses = std::rc::Rc<smelt_frontend_py::ProgramClasses
 
 /// Reads the classes of the Python modules `sources`, before any is lowered.
 #[cfg(feature = "python")]
-pub(crate) fn read_program_classes(sources: &[&str]) -> PyProgramClasses {
-    std::rc::Rc::new(smelt_frontend_py::ProgramClasses::read(
-        sources.iter().copied(),
-    ))
+pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClasses {
+    // Python looks for the modules it imports beside the entry.
+    let roots = sources
+        .iter()
+        .filter(|source| source.is_entry)
+        .filter_map(|source| source.canonical.parent())
+        .collect::<Vec<_>>();
+    let names = sources.iter().filter_map(|source| {
+        let name = roots
+            .iter()
+            .find_map(|root| smelt_frontend_py::imported_module_name(root, &source.canonical))?;
+        Some((source.path.display().to_string(), name))
+    });
+    std::rc::Rc::new(
+        smelt_frontend_py::ProgramClasses::read(
+            sources.iter().map(|source| source.source.as_str()),
+        )
+        .with_module_names(names),
+    )
 }
 
 /// Lowers one Python manifest entry, threading cross-file Python state through.
@@ -205,7 +220,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
 /// could not run (ty failed to open the program) vouches for nothing.
 #[cfg(feature = "ty")]
 pub(crate) fn check_sources(
-    sources: &[&crate::manifest::ManifestSource],
+    sources: &[&ManifestSource],
     project_dir: &std::path::Path,
     stubs: &crate::check_program::CrossLanguageStubs,
 ) -> crate::type_gate::LanguageCheck {
@@ -265,7 +280,7 @@ pub(crate) fn check_sources(
 /// Without ty there is no Python checker: Python sources are unverified.
 #[cfg(not(feature = "ty"))]
 pub(crate) fn check_sources(
-    sources: &[&crate::manifest::ManifestSource],
+    sources: &[&ManifestSource],
     _project_dir: &std::path::Path,
     _stubs: &crate::check_program::CrossLanguageStubs,
 ) -> crate::type_gate::LanguageCheck {
@@ -310,7 +325,7 @@ pub(crate) type PyProgramClasses = ();
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) const fn read_program_classes(_sources: &[&str]) -> PyProgramClasses {}
+pub(crate) const fn read_program_classes(_sources: &[&ManifestSource]) -> PyProgramClasses {}
 
 /// Returns the Python state unchanged with a "not compiled in" diagnostic.
 #[cfg(not(feature = "python"))]

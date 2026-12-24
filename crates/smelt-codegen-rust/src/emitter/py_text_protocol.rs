@@ -1,5 +1,6 @@
 //! A Python class's text: `SmeltPyRepr` impls for classes that define
-//! `__repr__` (and optionally `__str__`).
+//! `__repr__` (and optionally `__str__`), and for those that leave it to
+//! `object`.
 //!
 //! `repr(x)`, `str(x)` and `print(x)` of a class instance call its method
 //! directly (the frontend lowers them to the method call). A class instance
@@ -11,16 +12,17 @@
 //! * `py_str` calls `__str__`, or `__repr__` when the class has no `__str__`
 //!   (`object.__str__` is `repr`).
 //!
-//! A class with only `__str__` gets no impl: its `repr` is `CPython`'s
-//! `<__main__.C object at 0x...>`, an address no port can reproduce, so the
-//! frontend refuses to put one where its `repr` would be shown.
+//! A class with no `__repr__` is written as `object` writes it, by its class and
+//! its identity: `<app.C object at 0x7f3c5a1b2d90>`. Only the classes a
+//! program writes that way get the impl (`crate::object_text`).
 //!
 //! A raising text method re-raises through the panic route, the channel a
 //! raising callback of a builtin uses; `SmeltPyRepr` answers a plain `String`.
 
 use smelt_hir::Symbol;
-use smelt_mir::{HirOrigin, Mir, MirFunction};
+use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirFunction};
 
+use super::python_value::descendant_args;
 use super::{EmitContext, EmitError, FunctionEmitter};
 
 /// The `impl SmeltPyRepr for <class>` text, or nothing when the class has no
@@ -70,15 +72,75 @@ pub(crate) fn text_method_call(
     })
 }
 
-/// Whether the class named `class` has a `SmeltPyRepr` impl (a `__repr__`).
-pub(crate) fn class_has_python_repr(mir: &Mir, class: Symbol) -> bool {
-    mir.classes.iter().any(|candidate| {
-        candidate.name == class
-            && candidate
-                .protocols
-                .iter()
-                .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::Repr { .. }))
-    })
+/// The `impl SmeltPyRepr for <class>` text of a class with no `__repr__`, whose
+/// own `__str__` is `str_method` ([`EmitContext::has_object_text`]).
+///
+/// An instance held at the type of a class above its own is written by its own
+/// class's impl.
+pub(crate) fn object_text_impl_text(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+    (class_name, impl_generics, type_args): (&str, &str, &str),
+    str_method: Option<&MirFunction>,
+) -> Result<String, EmitError> {
+    let shown = crate::object_text::object_text_name(class)
+        .and_then(|name| mir.symbols.get(name))
+        .ok_or_else(|| EmitError::new("class without `object`'s text"))?;
+    let object_text = format!(
+        "format!({:?}, ::std::rc::Rc::as_ptr(&self.0).cast::<()>().addr())",
+        format!("<{shown} object at {{:#x}}>")
+    );
+    let mut below = Vec::new();
+    if context.is_polymorphic_class(class.name) {
+        for concrete in crate::class_polymorphism::concrete_classes(
+            mir,
+            context.polymorphic_classes(),
+            class.name,
+        ) {
+            if concrete != class.name
+                && class_has_python_repr(mir, context, concrete)
+                && let Some(args) = descendant_args(mir, context, concrete, class)?
+            {
+                below.push((context.names().type_name(concrete)?.as_str(), args));
+            }
+        }
+    }
+    let text = |method: &str, own: &str| {
+        if below.is_empty() {
+            return own.to_owned();
+        }
+        let probes = below
+            .iter()
+            .map(|(name, args)| {
+                format!(
+                    "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyRepr::{method}(&{name}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
+                )
+            })
+            .collect::<String>();
+        format!("let smelt_any = self.0.clone().smelt_any(); {probes}let _ = smelt_any; {own}")
+    };
+    let str_call = match str_method {
+        Some(method) => text_method_call(mir, context, method, "self")?,
+        None => object_text.clone(),
+    };
+    Ok(format!(
+        "\nimpl{impl_generics} SmeltPyRepr for {class_name}{type_args} {{\n    fn py_repr(&self) -> String {{ {repr} }}\n    fn py_str(&self) -> String {{ {str_text} }}\n}}\n",
+        repr = text("py_repr", &object_text),
+        str_text = text("py_str", &str_call)
+    ))
+}
+
+/// Whether the class named `class` has a `SmeltPyRepr` impl.
+pub(crate) fn class_has_python_repr(mir: &Mir, context: &EmitContext, class: Symbol) -> bool {
+    context.has_object_text(class)
+        || mir.classes.iter().any(|candidate| {
+            candidate.name == class
+                && candidate
+                    .protocols
+                    .iter()
+                    .any(|protocol| matches!(protocol, MirClassProtocol::Repr { .. }))
+        })
 }
 
 /// The `impl SmeltPyExceptionObject for <class>` text of a Python exception

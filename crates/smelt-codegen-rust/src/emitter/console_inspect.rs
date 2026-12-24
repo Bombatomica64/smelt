@@ -656,7 +656,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::PyInt | Type::PyStr | Type::PyValue) => true,
             Some(Type::Class { name, .. }) => {
-                py_text_protocol::class_has_python_repr(self.mir, *name)
+                py_text_protocol::class_has_python_repr(self.mir, self.context, *name)
                     || self.is_py_exception_type(ty)
             }
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
@@ -699,7 +699,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Union(_)) => self.union_has_py_repr(ty),
             Some(Type::Class { .. }) if self.py_collection_has_repr(ty) => true,
             Some(Type::Class { name, .. })
-                if py_text_protocol::class_has_python_repr(self.mir, *name) =>
+                if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {
                 true
             }

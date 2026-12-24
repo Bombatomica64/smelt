@@ -432,7 +432,7 @@ impl ModuleBuilder<'_> {
         }
         Err(SmeltError::unsupported(
             self.span(range),
-            "an exception keeps this argument in `args`, so it must be a str, int, float, bool, None, an exception, a class with `__repr__`, or a list or tuple of those",
+            "an exception keeps this argument in `args`, so it must be a str, int, float, bool, None, an instance of a class, or a list or tuple of those",
         ))
     }
 
@@ -589,14 +589,13 @@ impl ModuleBuilder<'_> {
                 (1..=6).contains(&items.len()) && items.iter().all(|item| self.has_python_text(*item))
             }
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
-            // A class instance shows its `__repr__` inside a container; a
-            // class with only `__str__` has `CPython`'s address-bearing repr,
-            // which no port can reproduce.
+            // A class instance shows its `__repr__` inside a container, or
+            // what `object` writes: its class and its address.
             Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
-            Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() => true,
+            Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
                 Some(
@@ -614,8 +613,23 @@ impl ModuleBuilder<'_> {
     /// `collections`, and a value that is, or holds, one of a type parameter.
     fn prints_through_text(&self, ty: TypeId) -> bool {
         self.class_text_method(ty, false).is_some()
+            || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
             || self.holds_type_param(ty) && self.has_python_text(ty)
+    }
+
+    /// Whether `ty` is a class of the program that leaves its `repr` to
+    /// `object`. An exception class does not, nor does a dataclass, which has
+    /// none only when Smelt cannot write one of its fields.
+    fn has_object_text(&self, ty: TypeId) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        let is_exception = self.ctx.krate.symbols.get(name).is_some_and(|class| self.exception_classes.contains_key(class));
+        let has_generated_text = || {
+            self.class_mro(name).into_iter().filter_map(|owner| self.class_item_named(owner)).any(|class| matches!(class.kind, ClassKind::DataclassLike { .. }))
+        };
+        self.class_item_named(name).is_some() && !is_exception && self.class_text_method(ty, true).is_none() && !has_generated_text()
     }
 
     /// Whether a value of type `ty` is, or holds, one of a type parameter.

@@ -88,7 +88,10 @@ pub fn check_sources(
     let dir = crate::unique_temp_dir();
     std::fs::create_dir_all(&dir).context("create ty check project dir")?;
     let guard = crate::TempDirGuard(dir.clone());
-    let base = std::path::absolute(project_root).unwrap_or_else(|_| project_root.to_path_buf());
+    // The directory of a bare `Smelt.toml` is the empty path, which `absolute`
+    // refuses; it is the current one.
+    let base =
+        std::path::absolute(project_root.join(".")).unwrap_or_else(|_| project_root.to_path_buf());
     let mut laid = Vec::with_capacity(sources.len());
     for (index, source) in sources.iter().chain(declarations).enumerate() {
         let relative = relative_location(source.path, &base, index);

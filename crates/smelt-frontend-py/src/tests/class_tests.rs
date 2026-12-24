@@ -978,8 +978,11 @@ def combine(left: Vector, right: Vector) -> Vector:
         })
         .ok_or("expected Vector class")?;
     ensure(
-        matches!(vector.protocols.as_slice(), [ClassProtocol::Add { .. }]),
-        "expected one typed Add protocol",
+        matches!(
+            vector.protocols.as_slice(),
+            [ClassProtocol::Add { .. }, ClassProtocol::ObjectRepr { .. }]
+        ),
+        "expected one typed Add protocol, and the text `object` gives the class",
     )?;
     Ok(())
 }

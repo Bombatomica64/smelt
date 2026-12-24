@@ -1063,6 +1063,9 @@ impl RuntimeDemand {
                 demand.add(Need::StringToNumber);
             }
         }
+        if !crate::object_text::object_text_classes(mir).is_empty() {
+            demand.add(Need::PyRepr);
+        }
         // A class's `__str__`/`__repr__` is called through its `SmeltPyRepr`
         // impl, which cannot answer an error; a raising one re-raises through
         // the panic route.

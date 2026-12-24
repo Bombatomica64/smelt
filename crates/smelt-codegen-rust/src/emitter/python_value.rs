@@ -662,11 +662,12 @@ pub(crate) fn python_typed_class_impl_text(
         );
     }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
-    let has_repr = super::py_text_protocol::class_has_python_repr(mir, class.name);
+    let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::Str { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Add { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let repr = if has_repr {
@@ -727,7 +728,7 @@ fn class_and_bases(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<Symbol> {
 /// The type arguments of `concrete`, a class below `class`, in terms of
 /// `class`'s own parameters, as `<A, B>` or nothing; `None` when they do not
 /// follow from them.
-fn descendant_args(
+pub(super) fn descendant_args(
     mir: &Mir,
     context: &EmitContext,
     concrete: Symbol,
@@ -767,6 +768,7 @@ fn class_add_text(
         MirClassProtocol::Add { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let Some(method) = own_add else {

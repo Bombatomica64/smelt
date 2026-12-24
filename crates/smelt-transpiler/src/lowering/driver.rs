@@ -146,10 +146,10 @@ impl SeededLowering {
             .collect();
         self.ts.decide_own_method_fields(&typescript, ts_facts);
         // So is whether a Python class attribute has one value.
-        let python: Vec<&str> = sources
+        let python: Vec<&ManifestSource> = sources
             .iter()
+            .copied()
             .filter(|source| source.lang == SourceLang::Python)
-            .map(|source| source.source.as_str())
             .collect();
         // What every module imports, exports and names statically, for EVERY
         // source first: a surface below may name a declaration of another

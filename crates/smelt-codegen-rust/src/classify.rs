@@ -46,6 +46,8 @@
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
 //!   parameter, about (see [`collect_dynamic_class_triggers`]), or
+//! - it is a Python class with no `__repr__` whose instances are printed (see
+//!   `crate::object_text`), or
 //! - its instances reach a slot of an ancestor that lacks one of its fields
 //!   (see `crate::class_upcasts`), or
 //! - it contains itself by value, directly or through other shapes (see
@@ -131,6 +133,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
+    // The text of an instance without a `__repr__` names its identity.
+    references.extend(crate::object_text::object_text_classes(mir));
     // A subclass instance in a slot of an ancestor whose struct cannot hold
     // it (`crate::class_upcasts`).
     references.extend(crate::class_upcasts::lossy_upcasts(mir));

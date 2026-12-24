@@ -1054,6 +1054,10 @@ impl ModuleBuilder<'_> {
         }
 
         let mut protocols = self.python_class_protocols(method_ids)?;
+        if self.has_object_text(class_ty) {
+            let name = format!("{}.{class_name_str}", self.module_name());
+            protocols.push(ClassProtocol::ObjectRepr { name: self.intern_synthesized_name(&name) });
+        }
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
         let class_item = Item::Class(Class {
             name: class_sym,

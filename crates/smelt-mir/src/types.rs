@@ -434,6 +434,11 @@ pub enum MirClassProtocol {
         /// MIR function implementing the protocol.
         method: FuncId,
     },
+    /// `object`'s `__repr__` (`smelt_hir::ClassProtocol::ObjectRepr`).
+    ObjectRepr {
+        /// The class's qualified name after its module's.
+        name: Symbol,
+    },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {
         /// The builtin exception class the class's topmost program base
