@@ -74,7 +74,8 @@
 //! an array element, a tuple member, a dictionary value, through `Optional`),
 //! and `S` [`shares`] with `T`: both are plain object shapes
 //! ([`is_viewable_shape`]) and every property `T` declares is declared by `S`
-//! at the same type. `T` is then a view target, every shape that reaches it
+//! at the same type, or is one `T` declares optional and `S` does not declare.
+//! `T` is then a view target, every shape that reaches it
 //! through such conversions implements its trait, and both are reference
 //! records (`classify::reference_classes`).
 //!
@@ -99,7 +100,7 @@
 //!
 //! A pair that does not [`shares`]: `T` declares a property at a type `S`'s
 //! does not widen to (a different type, or a widening other than the three
-//! above), `T` declares an optional property `S` lacks, a class as the
+//! above), a class as the
 //! TARGET (a class slot is nominal), a class source whose instances do not
 //! store `T`'s properties as data fields (a method, a `get`/`set` accessor,
 //! a generic class, a subclass redeclaring the property narrower), a callable
@@ -117,6 +118,25 @@
 //! the same instance when it decides its type arguments
 //! (`emitter::call_generics`), so it never keeps a `T` its argument is copied
 //! for.
+//!
+//! # Properties the source does not declare
+//!
+//! ```text
+//! interface Named { name: string }
+//! interface Labeled { name: string; size?: number }
+//! const n: Named = { name: "a" };  const l: Labeled = n;  l.size = 3;
+//! ```
+//!
+//! `l` is `n`, so the object now has a `size`, for which `NamedInner` has no
+//! field. What it has is kept beside its cell ([`FieldAccess::Missing`],
+//! `crate::stray_storage`). A program that never gives such an object a `size`
+//! has nothing to ask there: the accessor answers absent. `n` may also be an
+//! object built as a record `X` that does declare `size`. Its cell is `X`'s,
+//! which implements `Labeled`'s trait with `X`'s own field, at whatever type
+//! ([`FieldAccess::Apart`]).
+//!
+//! A pair of this kind is a view only where someone could tell it from a copy
+//! ([`settle_open_edges`]).
 //!
 //! # Values the source's property cannot hold
 //!
@@ -151,7 +171,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::record_views::{
-    counts_as_number, holds_callable, property_widens, seen_in_place, widened_arm,
+    counts_as_number, holds_callable, may_lack, property_widens, seen_in_place, widened_arm,
 };
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
@@ -205,9 +225,17 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
 /// `{ n: number | string }` or `{ n: unknown }`) the accessor answers the
 /// field converted to the target's type and writes a value back into the
 /// source's field (`SmeltFieldRead`/`SmeltFieldWrite`, the guards
-/// `crate::class_widening` introduced): the object stays one object.
+/// `crate::class_widening` introduced): the object stays one object. An optional
+/// property `source` does not declare is kept beside the object.
 pub(crate) fn shares(mir: &Mir, source: Symbol, target: Symbol) -> bool {
-    view_instance(mir, source, target).is_some()
+    view_instance(mir, source, target).is_some_and(|instance| {
+        let mut properties = instance.fields.iter().map(|field| (field.held, field.wanted));
+        // An empty type says nothing of its object, so it is any record.
+        let empty = properties.clone().all(|(held, _)| held.is_none())
+            && view_source_fields(mir, source).is_some_and(|fields| fields.is_empty());
+        empty && properties.all(|(_, wanted)| may_lack(&mir.types, wanted))
+            || seen_in_place(&mir.types, properties)
+    })
 }
 
 /// The instance of a generic view target a source record is.
@@ -230,8 +258,8 @@ pub(crate) struct ViewInstance {
 pub(crate) struct ViewedField {
     /// The property's name.
     pub(crate) name: Symbol,
-    /// The type the source stores it at.
-    pub(crate) held: TypeId,
+    /// The type the source stores it at, `None` when it does not declare it.
+    pub(crate) held: Option<TypeId>,
     /// The type the view answers it at.
     pub(crate) wanted: TypeId,
 }
@@ -254,8 +282,13 @@ pub(crate) fn record_type_params(mir: &Mir, name: Symbol) -> Vec<Symbol> {
         .collect()
 }
 
-/// The [`ViewInstance`] of `target` that `source` is, or `None` when it is
-/// none in place ([`shares`]).
+/// The [`ViewInstance`] of `target` that an object built as a `source` is, or
+/// `None` when it is none.
+///
+/// The object may be handed to `target` straight, for which [`shares`] asks
+/// more, or through a record that does not declare one of `target`'s optional
+/// properties. TypeScript then compared no type with `source`'s own
+/// ([`FieldAccess::Apart`]).
 pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInstance> {
     use crate::generic_bindings::{TypeParamBinding, type_param_occurs};
     if source == target {
@@ -265,14 +298,16 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
     let target_fields =
         crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
     let params = record_type_params(mir, target);
-    let pairs: Vec<(MirField, TypeId)> = target_fields
+    let pairs: Vec<(MirField, Option<TypeId>)> = target_fields
         .into_iter()
         .map(|wanted| {
             let held = source_fields
                 .iter()
-                .find(|candidate| candidate.name == wanted.name)?
-                .ty;
-            Some((wanted, held))
+                .find(|candidate| candidate.name == wanted.name)
+                .map(|found| found.ty);
+            let answered = held.is_some()
+                || may_lack(&mir.types, wanted.ty) && !answers_by_code(mir, source, wanted.name);
+            answered.then_some((wanted, held))
         })
         .collect::<Option<_>>()?;
     if pairs.is_empty() {
@@ -282,15 +317,20 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
     // what the optional holds.
     let declared: Vec<TypeId> = pairs
         .iter()
-        .map(
-            |(wanted, held)| match (mir.types.get(wanted.ty), mir.types.get(*held)) {
+        .filter_map(|(wanted, held)| {
+            let stored = mir.types.get((*held)?);
+            Some(match (mir.types.get(wanted.ty), stored) {
                 (Some(Type::Optional(..)), Some(Type::Optional(..))) => wanted.ty,
                 (Some(Type::Optional(inner, _)), _) => *inner,
                 _ => wanted.ty,
-            },
-        )
+            })
+        })
         .collect();
-    let stored: Vec<Option<TypeId>> = pairs.iter().map(|(_, held)| Some(*held)).collect();
+    let stored: Vec<Option<TypeId>> = pairs
+        .iter()
+        .filter(|(_, held)| held.is_some())
+        .map(|(_, held)| *held)
+        .collect();
     let bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
         mir,
         &params,
@@ -301,10 +341,20 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
     );
     let args = params
         .iter()
-        .map(|param| match bindings.get(*param)? {
+        .enumerate()
+        .map(|(index, param)| match bindings.get(*param)? {
             TypeParamBinding::Concrete(bound) => Some(bound),
             // The source stores `unknown` there.
             TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
+            // Only properties the source does not declare name it: every
+            // instance is one the source is, and the program's first is taken.
+            TypeParamBinding::Unbound
+                if pairs.iter().any(|(wanted, held)| {
+                    held.is_none() && type_param_occurs(mir, wanted.ty, *param)
+                }) =>
+            {
+                first_instance(mir, target)?.get(index).copied()
+            }
             TypeParamBinding::Unbound
             | TypeParamBinding::Conflict { .. }
             | TypeParamBinding::Unsupported(_) => None,
@@ -339,8 +389,73 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let properties = fields.iter().map(|field| (Some(field.held), field.wanted));
-    seen_in_place(&mir.types, properties).then_some(ViewInstance { args, fields })
+    let reached = fields.iter().all(|field| {
+        may_lack(&mir.types, field.wanted) || field_access(mir, field) != FieldAccess::Apart
+    });
+    (reached && !holds_unlike_callable(mir, &fields)).then_some(ViewInstance { args, fields })
+}
+
+/// Whether a function property of `fields` is stored at another type than the
+/// view's, which no accessor converts.
+fn holds_unlike_callable(mir: &Mir, fields: &[ViewedField]) -> bool {
+    fields.iter().any(|field| {
+        field_access(mir, field) == FieldAccess::Apart
+            && std::iter::once(field.wanted)
+                .chain(field.held)
+                .any(|ty| holds_callable(&mir.types, ty))
+    })
+}
+
+/// The type arguments of the first instance of the generic record `name` that
+/// the program names.
+fn first_instance(mir: &Mir, name: Symbol) -> Option<&[TypeId]> {
+    mir.types.all().iter().find_map(|ty| match ty {
+        Type::Class { name: found, args }
+            if *found == name
+                && !args.is_empty()
+                && !args.iter().any(|arg| {
+                    crate::generic_bindings::visit_type_params(mir, *arg, &mut |_| true)
+                }) =>
+        {
+            Some(args.as_slice())
+        }
+        _ => None,
+    })
+}
+
+/// Whether an instance of the class `name` answers its property `property` by
+/// code: a method, a getter, or a field no view may read. `false` for a record
+/// that is no class.
+fn answers_by_code(mir: &Mir, name: Symbol, property: Symbol) -> bool {
+    crate::classes::find_class(mir, name).is_some_and(|class| {
+        crate::union_arm_fit::class_answers(mir, name, property)
+            || crate::classes::effective_class_fields(mir, class)
+                .iter()
+                .any(|field| field.name == property)
+                && view_source_fields(mir, name)
+                    .is_none_or(|fields| fields.iter().all(|field| field.name != property))
+    })
+}
+
+/// The properties of the shape `target` that the record `source` does not
+/// declare.
+fn undeclared_properties(mir: &Mir, source: Symbol, target: Symbol) -> Vec<Symbol> {
+    view_instance(mir, source, target)
+        .into_iter()
+        .flat_map(|instance| instance.fields)
+        .filter(|field| field.held.is_none())
+        .map(|field| field.name)
+        .collect()
+}
+
+/// Whether the record `source` declares a property the record `target` does not.
+fn declares_more(mir: &Mir, source: Symbol, target: Symbol) -> bool {
+    let names = |record| {
+        let fields = view_source_fields(mir, record);
+        fields.into_iter().flatten().map(|field| field.name)
+    };
+    let known: HashSet<Symbol> = names(target).collect();
+    names(source).any(|name| !known.contains(&name))
 }
 
 /// The optional properties that must be stored with their presence because
@@ -497,7 +612,7 @@ impl<'mir> Subclasses<'mir> {
 /// Whether an instance of the subclass `cell` of `base` lends the view
 /// target `target` exactly what `base` lends it: `cell` is a view source
 /// itself ([`is_viewable_class`]) and stores each of `target`'s properties at
-/// the type `base` declares. A subclass redeclaring one narrower stores it
+/// the type `base` declares, or `base` does not declare it. A subclass redeclaring one narrower stores it
 /// at the declaring level's type
 /// (`class_polymorphism::redeclared_field_storage`), which a lent accessor
 /// cannot answer, so the conversion keeps copying.
@@ -518,8 +633,13 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
                     .find(|field| field.name == wanted.name)
                     .map(|field| field.ty)
             };
-            at(&cell_fields).is_some() && at(&cell_fields) == at(&base_fields)
+            if at(&base_fields).is_none() {
+                !answers_by_code(mir, cell, wanted.name)
+            } else {
+                at(&cell_fields) == at(&base_fields)
+            }
         })
+        && instance_args(mir, cell, target) == instance_args(mir, base, target)
 }
 
 /// Whether the `f64` named `number` is one of the integer type's: `-0`, `NaN`,
@@ -537,17 +657,31 @@ pub(crate) enum FieldAccess {
     Lent,
     /// A wider type ([`property_widens`]): each access converts.
     Converted,
+    /// The record has no such field: the property is absent, or kept beside the
+    /// object (`crate::stray_storage`).
+    Missing,
+    /// A type that is no wider one, which TypeScript did not compare because the
+    /// object came through a record without the property. A value the target's
+    /// type has is read, any other throws.
+    Apart,
 }
 
-/// The [`FieldAccess`] of a property stored at `held` seen at `wanted`;
-/// `None` when the view cannot reach it.
-pub(crate) fn field_access(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<FieldAccess> {
+/// The [`FieldAccess`] of `field`.
+pub(crate) fn field_access(mir: &Mir, field: &ViewedField) -> FieldAccess {
+    match field.held {
+        None => FieldAccess::Missing,
+        Some(held) => stored_access(mir, held, field.wanted),
+    }
+}
+
+/// The [`FieldAccess`] of a property stored at `held` seen at `wanted`.
+pub(crate) fn stored_access(mir: &Mir, held: TypeId, wanted: TypeId) -> FieldAccess {
     if held == wanted {
-        Some(FieldAccess::Lent)
+        FieldAccess::Lent
     } else if property_widens(&mir.types, held, wanted) {
-        Some(FieldAccess::Converted)
+        FieldAccess::Converted
     } else {
-        None
+        FieldAccess::Apart
     }
 }
 
@@ -656,10 +790,15 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
     };
     let held = static_side_fields(mir, class);
     let wanted = crate::classes::effective_interface_fields(mir, shape);
-    let properties = wanted
-        .iter()
-        .map(|field| (held.get(&field.name).copied(), field.ty));
-    seen_in_place(&mir.types, properties)
+    // A property that is no static has nowhere to be: the class is no object of
+    // the program's own.
+    wanted.iter().all(|field| held.contains_key(&field.name))
+        && seen_in_place(
+            &mir.types,
+            wanted
+                .iter()
+                .map(|field| (held.get(&field.name).copied(), field.ty)),
+        )
 }
 
 /// Call `found(class, target)` for every place a class is read as an object of
@@ -725,10 +864,13 @@ fn is_generic(mir: &Mir, name: Symbol) -> bool {
     !record_type_params(mir, name).is_empty()
 }
 
-/// Move into `edges` every generic pair one of whose records is shared for
+/// Move into `edges` every pair of `open` one of whose records is shared for
 /// another reason, or through a pair already in `edges`; the others are
 /// answered as copies.
-fn settle_generic_edges(
+///
+/// `open` has the pairs with a generic record, and those whose source lacks a
+/// property of the target without losing one of its own.
+fn settle_open_edges(
     mir: &Mir,
     edges: &mut BTreeSet<(usize, usize)>,
     mut open: BTreeSet<(usize, usize)>,
@@ -762,6 +904,124 @@ fn settle_generic_edges(
         .collect()
 }
 
+/// The pairs of `open` whose copy would differ from the object, whoever shares
+/// it, in a program with a pair of `lacking`.
+///
+/// A copy has the target's declared properties alone. So it differs when the
+/// source declares more, and when its object may have a property the source does
+/// not declare: one built from erased code or JSON.
+fn told_from_copies(
+    mir: &Mir,
+    open: &BTreeSet<(usize, usize)>,
+    lacking: &HashMap<(usize, usize), Vec<Symbol>>,
+    name_at: &impl Fn(usize) -> Option<Symbol>,
+) -> BTreeSet<(usize, usize)> {
+    let absent: HashSet<Symbol> = lacking.values().flatten().copied().collect();
+    let reached = crate::absent_properties::erased_records(mir);
+    open.iter()
+        .copied()
+        .filter(|edge| {
+            let (Some(source), Some(target)) = (name_at(edge.0), name_at(edge.1)) else {
+                return false;
+            };
+            if source == target {
+                return false;
+            }
+            if !lacking.contains_key(edge) {
+                // The property a later view asks for would be left behind.
+                let known: HashSet<Symbol> = view_source_fields(mir, target)
+                    .into_iter()
+                    .flatten()
+                    .map(|field| field.name)
+                    .collect();
+                return view_source_fields(mir, source)
+                    .into_iter()
+                    .flatten()
+                    .any(|field| absent.contains(&field.name) && !known.contains(&field.name));
+            }
+            crate::classes::find_class(mir, source).is_some()
+                || declares_more(mir, source, target)
+                || crate::json_extras::keeps_extras(mir, source)
+                || reached.contains(&source)
+                || reached.contains(&target)
+        })
+        .collect()
+}
+
+/// What `start` reaches by following `steps`, `start` included.
+fn reached_from(steps: &HashMap<usize, Vec<usize>>, start: usize) -> BTreeSet<usize> {
+    let mut found = BTreeSet::from([start]);
+    let mut pending = vec![start];
+    while let Some(current) = pending.pop() {
+        for next in steps.get(&current).into_iter().flatten() {
+            if found.insert(*next) {
+                pending.push(*next);
+            }
+        }
+    }
+    found
+}
+
+/// Take out of `edges` those of `lacking` that would hand an object to a target
+/// its cell cannot answer for. An object built as `X` and seen as `S` is seen as
+/// `T` too: `X` may answer by a method what `S` does not declare, or be `T` at
+/// other type arguments. The static side of a class has no place for a property
+/// that is no static.
+fn drop_unanswered(
+    mir: &Mir,
+    edges: &mut BTreeSet<(usize, usize)>,
+    lacking: &HashMap<(usize, usize), Vec<Symbol>>,
+    name_at: &impl Fn(usize) -> Option<Symbol>,
+) {
+    let mut statics: Vec<(Symbol, Symbol)> = Vec::new();
+    if !lacking.is_empty() {
+        for_each_static_side_view(mir, |class, target| statics.push((class, target)));
+    }
+    loop {
+        let mut onward: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut back: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (from, to) in edges.iter() {
+            onward.entry(*from).or_default().push(*to);
+            back.entry(*to).or_default().push(*from);
+        }
+        let refused = edges.iter().copied().find(|edge| {
+            let (Some(source), Some(target)) = (name_at(edge.0), name_at(edge.1)) else {
+                return false;
+            };
+            if !lacking.contains_key(edge) {
+                return false;
+            }
+            let own = instance_args(mir, source, target);
+            let named = |found: BTreeSet<usize>| -> Vec<Symbol> {
+                found.into_iter().filter_map(name_at).collect()
+            };
+            let cells = named(reached_from(&back, edge.0));
+            let further = named(reached_from(&onward, edge.1));
+            let unanswered = cells.iter().any(|cell| {
+                further
+                    .iter()
+                    .any(|seen| cell != seen && view_instance(mir, *cell, *seen).is_none())
+                    || is_generic(mir, target)
+                        && !is_generic(mir, *cell)
+                        && !is_generic(mir, source)
+                        && *cell != target
+                        && instance_args(mir, *cell, target) != own
+            });
+            let of_class = statics.iter().any(|(class, seen)| {
+                cells.contains(seen)
+                    && further
+                        .iter()
+                        .any(|shape| !static_side_shares(mir, *class, *shape))
+            });
+            unanswered || of_class
+        });
+        let Some(edge) = refused else {
+            return;
+        };
+        edges.remove(&edge);
+    }
+}
+
 impl StructuralViews {
     /// Plan the views of `mir`: one `source -> target` conversion per value
     /// flow between two shapes that [`shares`].
@@ -790,9 +1050,11 @@ impl StructuralViews {
         // The edges a pair adds depend on the pair alone: each is judged once,
         // however many value flows carry it.
         let mut judged: HashSet<(Symbol, Symbol)> = HashSet::new();
-        // Pairs with a generic record, a view only where someone could tell it
-        // from a copy (the module docs, "Generic records").
-        let mut generic_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+        // Pairs that are a view only where someone could tell it from a copy
+        // ([`settle_open_edges`]).
+        let mut open_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+        // Those whose source lacks a property of the target.
+        let mut lacking: HashMap<(usize, usize), Vec<Symbol>> = HashMap::new();
         let subclasses = Subclasses::of(mir);
         let facts = RecordFacts::default();
         crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
@@ -806,7 +1068,7 @@ impl StructuralViews {
                     if crate::view_retarget::wrappable(mir, to)
                         && let Some(index) = position.get(&to)
                     {
-                        generic_edges.insert((*index, *index));
+                        open_edges.insert((*index, *index));
                     }
                     return;
                 }
@@ -816,14 +1078,19 @@ impl StructuralViews {
                 if shares(mir, from, to)
                     && cells.iter().all(|cell| lends_as_base(mir, *cell, from, to))
                 {
+                    let absent = undeclared_properties(mir, from, to);
                     for cell in std::iter::once(from).chain(cells) {
                         if let (Some(from_index), Some(to_index)) =
                             (position.get(&cell), position.get(&to))
                         {
-                            if is_generic(mir, cell) || is_generic(mir, to) {
-                                generic_edges.insert((*from_index, *to_index));
+                            let edge = (*from_index, *to_index);
+                            if is_generic(mir, cell) || is_generic(mir, to) || !absent.is_empty() {
+                                open_edges.insert(edge);
                             } else {
-                                edges.insert((*from_index, *to_index));
+                                edges.insert(edge);
+                            }
+                            if !absent.is_empty() {
+                                lacking.insert(edge, absent.clone());
                             }
                         }
                     }
@@ -831,7 +1098,13 @@ impl StructuralViews {
             });
         });
         let name_at = |index: usize| order.get(index).copied();
-        let copies = settle_generic_edges(mir, &mut edges, generic_edges, &name_at);
+        if !lacking.is_empty() {
+            let told = told_from_copies(mir, &open_edges, &lacking, &name_at);
+            open_edges.retain(|edge| !told.contains(edge));
+            edges.extend(told);
+        }
+        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at);
+        drop_unanswered(mir, &mut edges, &lacking, &name_at);
         let mut direct_sources: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
         for (from, to) in &edges {
             if let (Some(source), Some(target)) = (name_at(*from), name_at(*to)) {
@@ -908,8 +1181,7 @@ impl StructuralViews {
                         || view_instance(mir, *source, *target).is_some_and(|instance| {
                             instance.fields.iter().any(|field| {
                                 field.name == wanted.name
-                                    && field_access(mir, field.held, field.wanted)
-                                        == Some(FieldAccess::Converted)
+                                    && field_access(mir, field) != FieldAccess::Lent
                             })
                         })
                 });
@@ -1322,7 +1594,7 @@ pub(crate) fn view_impl_text(
         let (lend_read, lend_write) = slot.lent();
         let (read, write) = guard_types(context, target, field.name);
         let (held, wanted) = if concrete == target {
-            (field.ty, field.ty)
+            (Some(field.ty), field.ty)
         } else {
             instance
                 .as_ref()
@@ -1339,19 +1611,27 @@ pub(crate) fn view_impl_text(
                     )
                 })?
         };
+        let Some(held) = held else {
+            methods.extend(undeclared_accessors(
+                mir,
+                context,
+                (target, concrete, field.name),
+                accessors,
+                wanted,
+                &scope,
+            )?);
+            continue;
+        };
         let answered = if concrete == target {
             field_type.clone()
         } else {
             accessor_type_text(mir, context, (target, field.name), wanted, &scope)?
         };
-        let access = field_access(mir, held, wanted).map(|found| {
+        let access = match stored_access(mir, held, wanted) {
             // A property with no presence of its own is present in the view.
-            if slot.target_keyed && !slot.source_keyed {
-                FieldAccess::Converted
-            } else {
-                found
-            }
-        });
+            FieldAccess::Lent if slot.target_keyed && !slot.source_keyed => FieldAccess::Converted,
+            found => found,
+        };
         let held_text = scoped_type_text(mir, context, held, &scope)?;
         let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
         let stray = crate::stray_storage::StrayField {
@@ -1367,12 +1647,29 @@ pub(crate) fn view_impl_text(
         let leaves = context.strays().leaves(target, field.name);
         let strays = context.strays().stores(concrete, field.name);
         let (read_body, write_body) = match access {
-            Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
-            Some(FieldAccess::Lent) => (
+            FieldAccess::Lent if read == LENT_READ => (lend_read, lend_write),
+            FieldAccess::Lent => (
                 format!("SmeltFieldRead::Cell({lend_read})"),
                 format!("SmeltFieldWrite::Cell({lend_write})"),
             ),
-            Some(FieldAccess::Converted) if strays => {
+            FieldAccess::Apart => {
+                let current = stray.current_apart();
+                let on_write = if leaves {
+                    stray.written_beside(
+                        &accessors.get_mut,
+                        &crate::stray_storage::erased_held_text(mir, wanted, "smelt_held"),
+                    )
+                } else {
+                    unwritten_text(mir, field.name)
+                };
+                (
+                    format!("SmeltFieldRead::Owned({current})"),
+                    format!(
+                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }})"
+                    ),
+                )
+            }
+            FieldAccess::Converted if strays => {
                 let current =
                     stray
                         .current(&slot.seen(&|value| {
@@ -1394,7 +1691,7 @@ pub(crate) fn view_impl_text(
                     ),
                 )
             }
-            Some(FieldAccess::Converted) => {
+            FieldAccess::Converted => {
                 let seen =
                     slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
                 let kept = slot.kept(&|value| {
@@ -1405,13 +1702,13 @@ pub(crate) fn view_impl_text(
                     format!("SmeltFieldWrite::converted({seen}, move |smelt_value| {{ {kept} }})"),
                 )
             }
-            None => {
+            FieldAccess::Missing => {
                 return Err(crate::EmitError::new(
-                    "a structural view's implementor stores a property its target cannot view",
+                    "a stored property of a structural view has no field",
                 ));
             }
         };
-        let (before_read, before_write) = if strays && access == Some(FieldAccess::Lent) {
+        let (before_read, before_write) = if strays && access == FieldAccess::Lent {
             (
                 format!("{} ", stray.before_lent(false)),
                 format!("{} ", stray.before_lent(true)),
@@ -1429,12 +1726,7 @@ pub(crate) fn view_impl_text(
             cell_param(leaves)
         ));
         if leaves {
-            let order = own_keys_text(
-                context,
-                concrete,
-                &concrete_type,
-                &own_generics_text(mir, context, concrete)?,
-            );
+            let order = own_keys_text(context, concrete, &concrete_type, &concrete_generics);
             methods.push(stray.store_text(&accessors.get_mut, &order));
         }
     }
@@ -1482,6 +1774,67 @@ pub(crate) fn view_impl_text(
         instance_args_text(mir, context, concrete, target)?,
         methods.join(" ")
     ))
+}
+
+/// The accessors of the view target `target` for its property `field`, which the
+/// record `concrete` does not declare: what the object keeps for it beside its
+/// cell, or nothing in a program that never gives such an object one
+/// (`crate::stray_storage`).
+fn undeclared_accessors(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    (target, concrete, field): (Symbol, Symbol, Symbol),
+    accessors: &AccessorNames,
+    wanted: TypeId,
+    scope: &HashSet<Symbol>,
+) -> Result<Vec<String>, crate::EmitError> {
+    let concrete_type = context.names().type_name(concrete)?.as_str().to_owned();
+    let view_trait = view_trait_name(context.names().type_name(target)?.as_str());
+    let answered = accessor_type_text(mir, context, (target, field), wanted, scope)?;
+    let wanted_text = scoped_type_text(mir, context, wanted, scope)?;
+    let property = crate::stray_storage::UndeclaredField {
+        mir,
+        name: field,
+        wanted: (wanted, &wanted_text),
+        target_keyed: crate::presence_storage::is_presence_field(mir, target, field),
+        view_trait: &view_trait,
+    };
+    let leaves = context.strays().leaves(target, field);
+    let current = property.current(context.strays().stores(concrete, field));
+    let on_write = if leaves {
+        property.written(
+            &accessors.get_mut,
+            &crate::stray_storage::erased_held_text(mir, wanted, "smelt_held"),
+        )
+    } else {
+        unwritten_text(mir, field)
+    };
+    let (get, get_mut) = (&accessors.get, &accessors.get_mut);
+    let mut methods = Vec::from([
+        format!(
+            "fn {get}(&self) -> SmeltFieldRead<'_, {answered}> {{ SmeltFieldRead::Owned({current}) }}"
+        ),
+        format!(
+            "fn {get_mut}(&self{}) -> SmeltFieldWrite<'_, {answered}> {{ SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }}) }}",
+            cell_param(leaves)
+        ),
+    ]);
+    if leaves {
+        let generics = own_generics_text(mir, context, concrete)?;
+        let order = own_keys_text(context, concrete, &concrete_type, &generics);
+        methods.push(property.store_text(get_mut, &order));
+    }
+    Ok(methods)
+}
+
+/// The body of a write no statement of the program makes
+/// (`crate::stray_storage::StrayPlan`). A write that reaches it was missed by
+/// that plan, and stops the program instead of being lost.
+fn unwritten_text(mir: &Mir, field: Symbol) -> String {
+    let name = mir.symbols.source(field).unwrap_or("field");
+    format!(
+        "drop(smelt_value); ::std::unreachable!(\"no statement writes `{name}` through this view\")"
+    )
 }
 
 /// The unit struct standing for the static side of the class whose Rust name is

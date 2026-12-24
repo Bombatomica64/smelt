@@ -351,6 +351,18 @@ impl ModuleBuilder<'_> {
         let Some(own) = self.stored_fields(value, value_args) else {
             return false;
         };
+        // A method or a getter of that name is on the object, and no data.
+        if self.find_class(value).is_some() {
+            let members = self.record_ancestors(value, Vec::new(), Heritage::Stored);
+            let members = self.members_of(members);
+            let answered = |field: &DeclaredField| {
+                !own.iter().any(|stored| stored.name == field.name)
+                    && members.iter().any(|member| member.name == field.name)
+            };
+            if wanted.iter().any(answered) {
+                return false;
+            }
+        }
         let stored_at = |fields: &[DeclaredField], name: Symbol| {
             fields
                 .iter()

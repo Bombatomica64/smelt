@@ -53,6 +53,27 @@ pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     declared
 }
 
+/// The records one operation of the program handles beside an erased value: an
+/// object of one may have any property.
+pub(crate) fn erased_records(mir: &Mir) -> HashSet<Symbol> {
+    Reached::of(mir).records
+}
+
+/// The records a dictionary is handed to or that are handed to one: their objects
+/// may have any property a dictionary has.
+pub(crate) fn dictionary_records(mir: &Mir) -> HashSet<Symbol> {
+    let mut found = HashSet::new();
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        let of = |ty| mir.types.get(peel_optional(&mir.types, ty).0);
+        if let (Some(Type::Class { name, .. }), Some(Type::Dict(..)))
+        | (Some(Type::Dict(..)), Some(Type::Class { name, .. })) = (of(source), of(slot))
+        {
+            found.insert(*name);
+        }
+    });
+    found
+}
+
 /// Every property whose type is only an absence, by the record declaring it.
 fn absent_properties(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     let interfaces = mir.interfaces.iter().map(|interface| interface.name);

@@ -8,14 +8,15 @@
 //! it types an expression that answers one of two records (`a ?? b`): both ask
 //! [`seen_in_place`].
 
-use crate::{Type, TypeId, TypeInterner};
+use crate::{Absence, Type, TypeId, TypeInterner};
 
 /// Whether an object can be seen in place as a record with `properties`: for
 /// each, the type the object stores it at, `None` where it stores no such
 /// property, and the type the record declares.
 ///
-/// A property the object lacks has no place to lend, though the record declare
-/// it optional. A record that declares nothing is not a view.
+/// A property the object lacks may be one the record says can be missing
+/// ([`may_lack`]): the object keeps what is written there. A record that declares
+/// nothing is not a view.
 #[must_use]
 pub fn seen_in_place(
     types: &TypeInterner,
@@ -23,9 +24,23 @@ pub fn seen_in_place(
 ) -> bool {
     let mut properties = properties.into_iter().peekable();
     properties.peek().is_some()
+        && properties.clone().any(|(held, _)| held.is_some())
         && properties.all(|(held, wanted)| {
-            held.is_some_and(|held| held == wanted || property_widens(types, held, wanted))
+            held.map_or_else(
+                || may_lack(types, wanted),
+                |held| held == wanted || property_widens(types, held, wanted),
+            )
         })
+}
+
+/// Whether an object with no property at all reads as a value of `ty`:
+/// `undefined` is one.
+#[must_use]
+pub fn may_lack(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(
+        types.get(ty),
+        Some(Type::Optional(_, Absence::Undefined))
+    )
 }
 
 /// Whether `ty` holds a callable anywhere.

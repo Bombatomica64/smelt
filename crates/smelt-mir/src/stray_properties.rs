@@ -24,6 +24,19 @@
 //! every record of a program with a value of no static type: an object converted
 //! from such a value may hold anything there.
 //!
+//! And so is a property that `S` does not declare and `W` declares optional:
+//!
+//! ```ts
+//! interface Named { name: string }
+//! interface Labeled { name: string; size?: number }
+//! const n: Named = JSON.parse(text); const l: Labeled = n; l.size;
+//! ```
+//!
+//! `S` has no field for what a write through `W`, or code without static types,
+//! gives the object there. Nor does `S` say what the object already has: it may
+//! have been built as a record that declares the property at a type `W` does not
+//! ([`StrayProperties::bridged`]).
+//!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
@@ -31,12 +44,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::record_views::property_widens;
+use smelt_hir::record_views::{may_lack, property_widens};
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
+use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
 use crate::type_arguments::substitute_and_intern;
-use crate::{Callee, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use crate::{
+    Callee, Constant, GlobalProjection, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 /// The one value of a type that is only an absence: `undefined`, `null`, or an
 /// optional one of them. `None` for every type that has another value.
@@ -93,21 +108,77 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
     let mut writes = HashSet::new();
     for body in mir.bodies() {
         for statement in body.blocks.iter().flat_map(|block| &block.statements) {
-            if let Some((base, key)) = written_property(statement)
-                && let Some(decl) = body.local_decl(base)
-            {
+            let written = match statement {
+                Statement::AssignPlace {
+                    place: Place::Global { base, projection },
+                    ..
+                } => usize::try_from(*base)
+                    .ok()
+                    .and_then(|index| mir.globals.get(index))
+                    .map(|global| (global.ty, projected_key(projection))),
+                _ => written_property(statement)
+                    .and_then(|(base, key)| Some((body.local_decl(base)?.ty, key))),
+            };
+            if let Some((receiver, key)) = written {
                 writes.extend(
-                    receiver_types(&mir.types, decl.ty)
+                    receiver_types(&mir.types, receiver)
                         .into_iter()
                         .map(|ty| (ty, key)),
                 );
+            } else if writes_unnamed_object(statement) {
+                writes.extend(dictionaries(&mir.types).map(|ty| (ty, PropertyKey::Computed)));
             }
         }
     }
     writes
 }
 
-/// The object and the property `statement` writes or deletes.
+/// Whether `statement` changes a dictionary in place that no local names, so
+/// that nothing here says of which type.
+const fn writes_unnamed_object(statement: &Statement) -> bool {
+    let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) = statement else {
+        return false;
+    };
+    let dictionary = matches!(
+        value,
+        Rvalue::DictAssign {
+            merge: RecordMerge::Assign,
+            ..
+        } | Rvalue::DictClear { .. }
+            | Rvalue::DictPop { .. }
+            | Rvalue::DictPopItem { .. }
+            | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictSet { .. }
+            | Rvalue::DictSetDefault { .. }
+            | Rvalue::DictUpdate { .. }
+    );
+    dictionary
+        && matches!(
+            value.mutated_receiver(),
+            Some(Operand::Copy(place) | Operand::Move(place)) if !matches!(place, Place::Local(_))
+        )
+}
+
+/// The dictionary types of a program.
+fn dictionaries(types: &TypeInterner) -> impl Iterator<Item = TypeId> {
+    types
+        .all()
+        .iter()
+        .zip(0_u32..)
+        .filter(|(ty, _)| matches!(ty, Type::Dict(..)))
+        .map(|(_, index)| TypeId(index))
+}
+
+/// The property a write inside a global names.
+const fn projected_key(projection: &GlobalProjection) -> PropertyKey<'_> {
+    match projection {
+        GlobalProjection::Field(field) => PropertyKey::Field(*field),
+        GlobalProjection::Index { index, .. } => PropertyKey::of_index(index),
+    }
+}
+
+/// The object and the property `statement` writes or deletes, where a local
+/// holds the object.
 const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey<'_>)> {
     match statement {
         Statement::AssignPlace {
@@ -129,8 +200,35 @@ const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey
                 },
             ..
         } => Some((*base, PropertyKey::of_index(key))),
-        Statement::Assign { .. } | Statement::AssignPlace { .. } | Statement::StorageLive(_) => {
-            None
+        // The spread of an object literal fills a new object.
+        Statement::Assign {
+            value:
+                Rvalue::DictAssign {
+                    merge: RecordMerge::Literal { .. },
+                    ..
+                },
+            ..
+        }
+        | Statement::StorageLive(_) => None,
+        Statement::Assign {
+            value:
+                Rvalue::DictEntryPush {
+                    entry:
+                        Operand::Copy(Place::Index { base, index, .. })
+                        | Operand::Move(Place::Index { base, index, .. }),
+                    ..
+                },
+            ..
+        } => Some((*base, PropertyKey::of_index(index))),
+        // `Object.assign(d, ..)` and every other operation that changes an
+        // object in place may write any of its properties.
+        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
+            match value.mutated_receiver() {
+                Some(Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) => {
+                    Some((*base, PropertyKey::Computed))
+                }
+                _ => None,
+            }
         }
     }
 }
@@ -197,17 +295,24 @@ impl Seen {
     }
 
     /// Whether an object with the properties `stored` can be seen as this: it has
-    /// every one this declares, at the same type or a narrower one.
+    /// every one this declares, at the same type or a narrower one, or lacks one
+    /// that this declares optional.
     fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
+        self.holds_but(types, stored, false)
+    }
+
+    /// [`Self::holds`], for an object that may have come through a third record:
+    /// when `bridged`, a property this declares optional may be stored at any type.
+    fn holds_but(&self, types: &TypeInterner, stored: &[Property], bridged: bool) -> bool {
         let mut bound = HashMap::new();
         match self {
             Self::Record(_, wanted) => {
                 !wanted.is_empty()
                     && wanted.iter().all(|own| {
-                        stored
-                            .iter()
-                            .find(|held| held.symbol == own.symbol)
-                            .is_some_and(|held| fits(types, held.ty, own.ty, &mut bound))
+                        let held = stored.iter().find(|held| held.symbol == own.symbol);
+                        held.is_none_or(|held| bridged || fits(types, held.ty, own.ty, &mut bound))
+                            && may_lack(types, own.ty)
+                            || held.is_some_and(|held| fits(types, held.ty, own.ty, &mut bound))
                     })
             }
             Self::Dictionary(value) => {
@@ -218,6 +323,20 @@ impl Seen {
             }
         }
     }
+}
+
+/// The properties of `wanted` that an object with the properties `stored` lacks.
+fn lacked<'seen>(
+    wanted: &'seen Seen,
+    stored: &'seen [Property],
+) -> impl Iterator<Item = &'seen Property> {
+    let declared = match wanted {
+        Seen::Record(_, properties) => properties.as_slice(),
+        Seen::Dictionary(_) => &[],
+    };
+    declared
+        .iter()
+        .filter(|own| stored.iter().all(|held| held.symbol != own.symbol))
 }
 
 /// Whether a property stored at `held` can be seen at `wanted`, a type parameter
@@ -287,8 +406,13 @@ pub struct StrayProperties {
     known: usize,
     /// What each record type and typed dictionary is seen as.
     seen: HashMap<TypeId, Seen>,
-    /// By record and property, the wider types it is written at.
+    /// By record and property, the wider types it is written at, or for a
+    /// property the record does not declare, those it may be given at.
     stored: WiderTypes<Symbol>,
+    /// The records some object without one of their optional properties is seen
+    /// as. Such an object says nothing of the property, and so may be one that
+    /// was built with it, at any type.
+    bridged: HashSet<Symbol>,
 }
 
 impl StrayProperties {
@@ -300,6 +424,7 @@ impl StrayProperties {
             known: mir.types.all().len(),
             seen: HashMap::new(),
             stored: HashMap::new(),
+            bridged: HashSet::new(),
         };
         let records = records(mir, &mut found.types);
         let stated = stated_views(mir, &mut found.types);
@@ -310,13 +435,19 @@ impl StrayProperties {
                 found.seen.insert(TypeId(id), seen);
             }
         }
+        found.bridged = found.bridges();
         let mut written = WiderTypes::<TypeId>::new();
         for (through, key) in property_writes(mir) {
+            if matches!(found.types.get(through), Some(Type::TypeParam { .. })) {
+                found.see_write_of_any(key, &mut written);
+                continue;
+            }
             for view in found.views_of(through, &stated, &records) {
                 found.see_write(&view, key, &records, &mut written);
             }
         }
         found.keep_absences(&mut written);
+        found.keep_undeclared(&mut written);
         found.store(&written, &records);
         found
     }
@@ -339,6 +470,85 @@ impl StrayProperties {
                         .or_default()
                         .insert(erased);
                 }
+            }
+        }
+    }
+
+    /// The records an object without one of their optional properties is seen as.
+    fn bridges(&self) -> HashSet<Symbol> {
+        let mut found = HashSet::new();
+        for view in self.seen.values() {
+            let Seen::Record(name, wanted) = view else {
+                continue;
+            };
+            let optional = wanted.iter().any(|own| may_lack(&self.types, own.ty));
+            if optional
+                && !found.contains(name)
+                && self.seen.values().any(|other| {
+                    matches!(other, Seen::Record(owner, stored)
+                        if owner != name
+                            && lacked(view, stored).next().is_some()
+                            && view.holds(&self.types, stored))
+                })
+            {
+                found.insert(*name);
+            }
+        }
+        found
+    }
+
+    /// Whether an object of the record `owner` with the properties `stored` can be
+    /// seen as `view`, straight or through a third record.
+    fn shows(&self, view: &Seen, owner: Symbol, stored: &[Property]) -> bool {
+        view.shows(&self.types, owner, stored)
+            || matches!(view, Seen::Record(name, _) if self.bridged.contains(name))
+                && view.holds_but(&self.types, stored, true)
+    }
+
+    /// Adds to `written` what a write of `key` through a type parameter, which may
+    /// stand for any record, gives the objects without that property.
+    fn see_write_of_any(&self, key: PropertyKey<'_>, written: &mut WiderTypes<TypeId>) {
+        for view in self.seen.values() {
+            if matches!(view, Seen::Record(name, _) if self.bridged.contains(name)) {
+                self.see_undeclared(view, |own| own.is(key).then_some(own.ty), written);
+            }
+        }
+    }
+
+    /// Adds to `written` the properties objects lack in some record they are seen
+    /// as, when the program has a value of no static type: code without types may
+    /// have given the object anything there.
+    fn keep_undeclared(&self, written: &mut WiderTypes<TypeId>) {
+        let Some(erased) = self.types.lookup(&Type::Unknown) else {
+            return;
+        };
+        for view in self.seen.values() {
+            if matches!(view, Seen::Record(name, _) if self.bridged.contains(name)) {
+                self.see_undeclared(view, |_| Some(erased), written);
+            }
+        }
+    }
+
+    /// Adds to `written`, for every record seen as `view`, each property of `view`
+    /// it lacks, at the type `given` answers.
+    fn see_undeclared(
+        &self,
+        view: &Seen,
+        given: impl Fn(&Property) -> Option<TypeId>,
+        written: &mut WiderTypes<TypeId>,
+    ) {
+        for (source, seen) in &self.seen {
+            let Seen::Record(owner, stored) = seen else {
+                continue;
+            };
+            let mut absent = lacked(view, stored)
+                .filter_map(|own| Some((own.symbol, given(own)?)))
+                .peekable();
+            if absent.peek().is_none() || !self.shows(view, *owner, stored) {
+                continue;
+            }
+            for (property, ty) in absent {
+                written.entry((*source, property)).or_default().insert(ty);
             }
         }
     }
@@ -388,6 +598,10 @@ impl StrayProperties {
         records: &HashMap<Symbol, Record>,
         written: &mut WiderTypes<TypeId>,
     ) {
+        let bridged = matches!(view, Seen::Record(name, _) if self.bridged.contains(name));
+        if bridged {
+            self.see_undeclared(view, |own| own.is(key).then_some(own.ty), written);
+        }
         for (source, seen) in &self.seen {
             let Seen::Record(name, stored) = seen else {
                 continue;
@@ -403,9 +617,14 @@ impl StrayProperties {
                 .iter()
                 .filter(|held| held.is(key))
                 .filter_map(|held| Some((held, view.property(held)?)))
-                .filter(|(held, wide)| leaves_stray(&self.types, held.ty, *wide))
+                .filter(|(held, wide)| {
+                    leaves_stray(&self.types, held.ty, *wide)
+                        || bridged
+                            && may_lack(&self.types, *wide)
+                            && !fits(&self.types, held.ty, *wide, &mut HashMap::new())
+                })
                 .peekable();
-            if wider.peek().is_none() || !view.shows(&self.types, *name, stored) {
+            if wider.peek().is_none() || !self.shows(view, *name, stored) {
                 continue;
             }
             for (held, wide) in wider {
@@ -469,15 +688,27 @@ impl StrayProperties {
             let Seen::Record(owner, stored) = seen else {
                 return false;
             };
+            let bridged = matches!(view, Seen::Record(name, _) if self.bridged.contains(name));
+            let holds_other = |property: Symbol, read: TypeId| {
+                let kept = self.stored.get(&(*owner, property));
+                kept.into_iter()
+                    .flatten()
+                    .any(|kept| !self.admits(read, *kept))
+            };
             let throws = stored.iter().filter(|held| held.is(key)).any(|held| {
-                let wide = self.stored.get(&(*owner, held.symbol));
                 view.property(held).is_some_and(|read| {
-                    wide.into_iter()
-                        .flatten()
-                        .any(|kept| !self.admits(read, *kept))
+                    holds_other(held.symbol, read)
+                        // The object was built with the property at a type this one
+                        // does not have.
+                        || bridged
+                            && may_lack(&self.types, read)
+                            && !fits(&self.types, held.ty, read, &mut HashMap::new())
                 })
-            });
-            throws && view.shows(&self.types, *owner, stored)
+            }) || bridged
+                && lacked(view, stored)
+                    .filter(|own| own.is(key))
+                    .any(|own| holds_other(own.symbol, own.ty));
+            throws && self.shows(view, *owner, stored)
         })
     }
 

@@ -17,6 +17,14 @@
 //! So is a property whose type is only an absence (`error?: undefined`), on a
 //! record an erased value reaches (`crate::absent_properties`).
 //!
+//! And so is a property a record does not declare, on an object seen as a type
+//! that declares it optional (`{ name: string }` as `{ name: string; size?:
+//! number }`): there is no field at all. The object has one when the program
+//! writes the property through such a view, or when code without static types
+//! may have given it one ([`StrayPlan::keep_undeclared`]). A write this module
+//! does not see would find no place, so what it cannot follow counts as a write
+//! of every property ([`Written`]).
+//!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
 //!
@@ -62,30 +70,57 @@ use crate::{
     structural_views::{self, FieldAccess, StructuralViews},
 };
 
-/// Every property written or deleted through a record type, by record and name.
-/// A key computed at run time may name any property.
-fn written_properties(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
-    let mut written = HashSet::new();
-    for (through, key) in property_writes(mir) {
-        let Some(Type::Class { name, .. }) = mir.types.get(through) else {
-            continue;
-        };
-        match key {
-            PropertyKey::Field(field) => {
-                written.insert((*name, field));
+/// The properties written or deleted through a record type. A key computed at run
+/// time may name any property, and a type parameter may stand for any record.
+#[derive(Default)]
+struct Written {
+    /// By record and name.
+    of_records: HashSet<(Symbol, Symbol)>,
+    /// Those written through a type parameter.
+    of_params: HashSet<Symbol>,
+    /// Whether one is written through a type parameter at a computed key.
+    any: bool,
+}
+
+impl Written {
+    /// Those `mir` writes.
+    fn of(mir: &Mir) -> Self {
+        let mut written = Self::default();
+        for (through, key) in property_writes(mir) {
+            match (mir.types.get(through), key) {
+                (Some(Type::Class { name, .. }), PropertyKey::Field(field)) => {
+                    written.of_records.insert((*name, field));
+                }
+                (Some(Type::Class { name, .. }), PropertyKey::Named(text)) => {
+                    written.of_records.extend(
+                        crate::classify::record_property(mir, *name, text)
+                            .map(|field| (*name, field.name)),
+                    );
+                }
+                (Some(Type::Class { name, .. }), PropertyKey::Computed) => {
+                    written.of_records.extend(
+                        structural_views::view_source_fields(mir, *name)
+                            .into_iter()
+                            .flatten()
+                            .map(|field| (*name, field.name)),
+                    );
+                }
+                (Some(Type::TypeParam { .. }), PropertyKey::Field(field)) => {
+                    written.of_params.insert(field);
+                }
+                (Some(Type::TypeParam { .. }), PropertyKey::Named(_) | PropertyKey::Computed) => {
+                    written.any = true;
+                }
+                _ => {}
             }
-            PropertyKey::Named(text) => written.extend(
-                crate::classify::record_property(mir, *name, text).map(|field| (*name, field.name)),
-            ),
-            PropertyKey::Computed => written.extend(
-                structural_views::view_source_fields(mir, *name)
-                    .into_iter()
-                    .flatten()
-                    .map(|field| (*name, field.name)),
-            ),
         }
+        written
     }
-    written
+
+    /// Whether the property `field` may be written through a `record`.
+    fn reaches(&self, record: Symbol, field: Symbol) -> bool {
+        self.any || self.of_params.contains(&field) || self.of_records.contains(&(record, field))
+    }
 }
 
 /// The properties the program writes or deletes through typed dictionaries.
@@ -241,6 +276,9 @@ pub(crate) struct StrayPlan {
     stored: BTreeSet<(u32, u32)>,
     /// By the view target whose accessors may be handed such a value.
     seen: BTreeSet<(u32, u32)>,
+    /// Whether some view reads a property at a type that is no wider one than its
+    /// record stores ([`FieldAccess::Apart`]).
+    apart: bool,
 }
 
 impl StrayPlan {
@@ -253,7 +291,7 @@ impl StrayPlan {
             .map(|name| name.0)
             .collect();
         if !targets.is_empty() && views.has_converted_fields() {
-            let written = written_properties(mir);
+            let written = Written::of(mir);
             let named = instances(mir);
             for target in targets.into_iter().map(Symbol) {
                 let at = named.get(&target).map_or(&[][..], Vec::as_slice);
@@ -261,6 +299,7 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        plan.keep_undeclared(mir, views);
         for (record, absent) in crate::absent_properties::kept_absences(mir) {
             plan.stored
                 .extend(absent.into_iter().map(|field| (record.0, field.0)));
@@ -300,7 +339,7 @@ impl StrayPlan {
         mir: &Mir,
         views: &StructuralViews,
         target: Symbol,
-        written: &HashSet<(Symbol, Symbol)>,
+        written: &Written,
         (seen_at, named): (&[Vec<TypeId>], &HashMap<Symbol, Vec<Vec<TypeId>>>),
     ) {
         let Some(shape) = structural_views::is_viewable_shape(mir, target) else {
@@ -318,7 +357,7 @@ impl StrayPlan {
             })
             .collect();
         for own in crate::classes::effective_interface_fields(mir, shape) {
-            if !written.contains(&(target, own.name)) {
+            if !written.reaches(target, own.name) {
                 continue;
             }
             let elsewhere: Vec<TypeId> = seen_at
@@ -326,7 +365,7 @@ impl StrayPlan {
                 .filter_map(|args| at_arguments(mir, own.ty, &params, args))
                 .collect();
             let wider = |held: TypeId, wanted: TypeId| {
-                structural_views::field_access(mir, held, wanted) == Some(FieldAccess::Converted)
+                structural_views::stored_access(mir, held, wanted) == FieldAccess::Converted
             };
             let mut sources: Vec<Symbol> = instances
                 .iter()
@@ -335,6 +374,10 @@ impl StrayPlan {
                         .fields
                         .iter()
                         .find(|found| found.name == own.name)?;
+                    let access = structural_views::field_access(mir, field);
+                    let Some(own_type) = field.held.filter(|_| access != FieldAccess::Apart) else {
+                        return Some(*source);
+                    };
                     // A generic source stores the property at each of its own
                     // type arguments.
                     let own_params = structural_views::record_type_params(mir, *source);
@@ -342,9 +385,9 @@ impl StrayPlan {
                         .get(source)
                         .into_iter()
                         .flatten()
-                        .filter_map(|args| at_arguments(mir, field.held, &own_params, args));
-                    (wider(field.held, field.wanted)
-                        || std::iter::once(field.held)
+                        .filter_map(|args| at_arguments(mir, own_type, &own_params, args));
+                    (access == FieldAccess::Converted
+                        || std::iter::once(own_type)
                             .chain(held)
                             .any(|stored| elsewhere.iter().any(|wanted| wider(stored, *wanted))))
                     .then_some(*source)
@@ -384,8 +427,8 @@ impl StrayPlan {
                         .get(field.name)
                         .or_else(|| mir.symbols.get(field.name));
                     if key.is_some_and(|name| written.reaches(dictionary, name))
-                        && structural_views::field_access(mir, field.ty, value)
-                            == Some(FieldAccess::Converted)
+                        && structural_views::stored_access(mir, field.ty, value)
+                            == FieldAccess::Converted
                     {
                         self.stored.insert((own.0, field.name.0));
                     }
@@ -394,9 +437,43 @@ impl StrayPlan {
         });
     }
 
+    /// Add those a record does not declare and some view of it does, where code
+    /// without static types may have given its objects one: an erased value or a
+    /// dictionary beside the record or a view of it, and a typed JSON decode.
+    fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews) {
+        let mut undeclared: Vec<(Symbol, Symbol)> = Vec::new();
+        let targets = views.participants().filter(|name| views.is_target(*name));
+        for target in targets.collect::<BTreeSet<_>>() {
+            for source in views.implementors(target) {
+                let instance = structural_views::view_instance(mir, *source, target);
+                for field in instance.into_iter().flat_map(|found| found.fields) {
+                    match structural_views::field_access(mir, &field) {
+                        FieldAccess::Missing => undeclared.push((*source, field.name)),
+                        FieldAccess::Apart => self.apart = true,
+                        FieldAccess::Lent | FieldAccess::Converted => {}
+                    }
+                }
+            }
+        }
+        if undeclared.is_empty() {
+            return;
+        }
+        let mut reached = crate::absent_properties::erased_records(mir);
+        reached.extend(crate::absent_properties::dictionary_records(mir));
+        for (record, field) in undeclared {
+            let open = crate::json_extras::keeps_extras(mir, record)
+                || std::iter::once(&record)
+                    .chain(views.targets(record))
+                    .any(|name| reached.contains(name));
+            if open {
+                self.stored.insert((record.0, field.0));
+            }
+        }
+    }
+
     /// Whether the program has none.
     pub(crate) fn is_empty(&self) -> bool {
-        self.stored.is_empty()
+        self.stored.is_empty() && !self.apart
     }
 
     /// Whether the property `field` stored by the record `owner` is one.
@@ -695,6 +772,41 @@ impl StrayField<'_> {
         }
     }
 
+    /// The property as a view that declares it at an unrelated type answers it:
+    /// what is kept for it, else the field's value. Either throws when the view's
+    /// type does not have it.
+    pub(crate) fn current_apart(&self) -> String {
+        let key = key_text(self.mir, self.name);
+        let field = format!("::std::cell::RefCell::borrow(self).{}.clone()", self.stored);
+        let erased = |held: &str| erased_held_text(self.mir, self.held.0, held);
+        let own = if self.source_keyed {
+            format!(
+                "match {field} {{ {} => None, {}::Present(smelt_held) => Some({}) }}",
+                presence_storage::ABSENT,
+                presence_storage::PRESENCE_TYPE,
+                erased("smelt_held")
+            )
+        } else {
+            format!("{{ let smelt_held = {field}; Some({}) }}", erased("smelt_held"))
+        };
+        format!(
+            "{{ let smelt_stray: Option<SmeltUnknown> = smelt_stray_get({OWN_ADDRESS}, {key}).unwrap_or_else(|| {own}); {} }}",
+            seen_text(
+                self.mir,
+                self.name,
+                self.wanted.0,
+                &taken_text(self.mir, self.wanted, "smelt_present"),
+                self.target_keyed
+            )
+        )
+    }
+
+    /// The statements storing `smelt_value`, which such a view was assigned:
+    /// `erased` is its value `smelt_held`, erased.
+    pub(crate) fn written_beside(&self, get_mut: &str, erased: &str) -> String {
+        written_beside(self.view_trait, self.target_keyed, get_mut, erased)
+    }
+
     /// The [`store_method`] of the cell. `order` answers the object's own keys
     /// from `smelt_cell`.
     pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
@@ -726,6 +838,93 @@ impl StrayField<'_> {
             "{} {{ match smelt_value {{ Some({ERASED}) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => {{ {removed} }} }} }}",
             store_signature(get_mut),
             self.assign("smelt_stored")
+        )
+    }
+}
+
+/// `value`, an owned value of the type `ty`, erased, each `None` of an optional
+/// being the absence that optional has.
+pub(crate) fn erased_held_text(mir: &Mir, ty: TypeId, value: &str) -> String {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, absence)) => format!(
+            "match {value} {{ None => {}, Some(smelt_present) => {} }}",
+            absent_text(*absence),
+            erased_held_text(mir, *inner, "smelt_present")
+        ),
+        _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
+    }
+}
+
+/// The statements storing `smelt_value` beside the object, through the
+/// [`store_method`] of `view_trait`: a missing one when the view keeps its
+/// presence (`keyed`), else `erased`, its value `smelt_held` erased.
+fn written_beside(view_trait: &str, keyed: bool, get_mut: &str, erased: &str) -> String {
+    let store = format!("{view_trait}::{}", store_method(get_mut));
+    if keyed {
+        format!(
+            "let smelt_kept = match smelt_value {{ {} => None, {}::Present(smelt_held) => Some({erased}) }}; {store}(self, smelt_cell, smelt_kept)",
+            presence_storage::ABSENT,
+            presence_storage::PRESENCE_TYPE
+        )
+    } else {
+        format!(
+            "let smelt_held = smelt_value; let smelt_kept = {erased}; {store}(self, smelt_cell, Some(smelt_kept))"
+        )
+    }
+}
+
+/// A property a view declares and the record of the cell does not.
+pub(crate) struct UndeclaredField<'text> {
+    /// The program.
+    pub(crate) mir: &'text Mir,
+    /// The property's name.
+    pub(crate) name: Symbol,
+    /// The type the view answers it at, and as Rust.
+    pub(crate) wanted: (TypeId, &'text str),
+    /// Whether the view answers its presence.
+    pub(crate) target_keyed: bool,
+    /// The view's trait, which names the method when a record has several views.
+    pub(crate) view_trait: &'text str,
+}
+
+impl UndeclaredField<'_> {
+    /// The property as the view answers it: what the object keeps for it when it
+    /// may keep something (`kept`), else that it is absent.
+    pub(crate) fn current(&self, kept: bool) -> String {
+        let absent = if self.target_keyed {
+            presence_storage::ABSENT
+        } else {
+            "None"
+        };
+        if !kept {
+            return absent.to_owned();
+        }
+        format!(
+            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ Some(smelt_stray) => {}, None => {absent} }}",
+            key_text(self.mir, self.name),
+            seen_text(
+                self.mir,
+                self.name,
+                self.wanted.0,
+                &taken_text(self.mir, self.wanted, "smelt_present"),
+                self.target_keyed
+            )
+        )
+    }
+
+    /// The statements storing `smelt_value`, which the view was assigned:
+    /// `erased` is its value `smelt_held`, erased.
+    pub(crate) fn written(&self, get_mut: &str, erased: &str) -> String {
+        written_beside(self.view_trait, self.target_keyed, get_mut, erased)
+    }
+
+    /// The [`store_method`] of the cell. `order` answers the object's own keys
+    /// from `smelt_cell`.
+    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
+        let key = key_text(self.mir, self.name);
+        format!(
+            "{} {{ match smelt_value {{ Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => smelt_stray_remove(&smelt_cell, || {order}, {key}) }} }}",
+            store_signature(get_mut)
         )
     }
 }
