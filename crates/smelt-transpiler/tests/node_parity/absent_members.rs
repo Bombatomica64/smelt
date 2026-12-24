@@ -109,3 +109,18 @@ fn getter_values_not_needed() -> TestResult {
 fn same_object_of_two_reads() -> TestResult {
     verified_program("same_object_of_two_reads", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a function that asks whether its parameter is there
+/// (`typeof x === "undefined"`, `!x`, `x ? a : b`, `x && y`, `x ||= y`, a default)
+/// is given the missing element it asks about.
+#[test]
+fn absence_asked_of_parameters() -> TestResult {
+    verified_program("absence_asked_of_parameters", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a record built from a function is that function also
+/// where a read of it, or of the function, may find nothing.
+#[test]
+fn function_records_that_may_be_absent() -> TestResult {
+    verified_program("function_records_that_may_be_absent", &[]).map(drop)
+}

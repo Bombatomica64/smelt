@@ -1238,6 +1238,25 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The token a record built from the function `text`, of type `function_ty`,
+    /// carries ([`FunctionKeyForm::Token`]).
+    pub(super) fn function_reference_token(
+        &self,
+        text: &RustExpr,
+        function_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let erased = self
+            .rendered_type(function_ty)?
+            .to_string()
+            .starts_with("SmeltErasedFunction");
+        Ok(format!(
+            "{token}::of(&{text}{callback})",
+            token = crate::function_identity::FUNCTION_TOKEN_TYPE,
+            text = text.tight(),
+            callback = if erased { ".callback" } else { "" }
+        ))
+    }
+
     /// The identity key of the function value `operand` (`usize`), or, for
     /// [`FunctionKeyForm::Token`], the `SmeltFunctionToken` a record built from
     /// it carries ([`crate::function_identity`]).

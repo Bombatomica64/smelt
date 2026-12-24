@@ -541,7 +541,11 @@ impl FunctionEmitter<'_> {
             // built from them; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                match self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                match self.function_record_expr(
+                    crate::emitter::function_name::FunctionValue::Operand(arg),
+                    source_ty,
+                    *target_ty,
+                )? {
                     Some(record) => record,
                     None => self.default_value(*target_ty)?,
                 }

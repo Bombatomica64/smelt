@@ -53,7 +53,7 @@
 use std::collections::HashMap;
 
 use oxc::ast::ast::{
-    AssignmentExpression, AssignmentTarget, BinaryExpression, BindingPattern,
+    AssignmentExpression, AssignmentOperator, AssignmentTarget, BinaryExpression, BindingPattern,
     ConditionalExpression, Expression, IfStatement, LogicalExpression, Program, UnaryExpression,
     UnaryOperator, VariableDeclarator, WhileStatement,
 };
@@ -133,8 +133,9 @@ struct Frame {
     /// Names whose presence this function tests, with the strongest test.
     tested: HashMap<String, PresenceTest>,
     /// Names this function asks the presence of in its own body, with the
-    /// strongest test: by truthiness, `?.`, `??` or a comparison with `null` or
-    /// `undefined`. `typeof x` and `x === y` read the value and ask nothing.
+    /// strongest test: by truthiness, `?.`, `??`, a comparison with `null` or
+    /// `undefined`, or one of `typeof x` with `"undefined"`. Any other `typeof x`
+    /// and `x === y` read the value and ask nothing.
     guarded: HashMap<String, PresenceTest>,
     /// Binding span start of each simple parameter of this function, with its
     /// position.
@@ -368,6 +369,22 @@ fn is_nullish_literal(expression: &Expression<'_>) -> bool {
     }
 }
 
+/// `x`, where `left` is `typeof x` and `right` is `"undefined"`: the comparison
+/// asks whether `x` is there.
+fn typeof_undefined_operand<'e, 'a>(
+    left: &'e Expression<'a>,
+    right: &Expression<'_>,
+) -> Option<&'e Expression<'a>> {
+    match (left.without_parentheses(), right.without_parentheses()) {
+        (Expression::UnaryExpression(unary), Expression::StringLiteral(text))
+            if unary.operator == UnaryOperator::Typeof && text.value == "undefined" =>
+        {
+            Some(&unary.argument)
+        }
+        _ => None,
+    }
+}
+
 /// Whether the value of `expression` may be absent although its type says it is
 /// present: a read by computed key (`a[k]`), whatever asserts its type, or one
 /// `!` says is present.
@@ -482,6 +499,18 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
     /// Visits a assignment expression to collect presence-tested locals.
     fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
         if let AssignmentTarget::AssignmentTargetIdentifier(identifier) = &assign.left {
+            // `x ??= y`, `x ||= y` and `x &&= y` test `x` first.
+            let test = match assign.operator {
+                AssignmentOperator::LogicalNullish => Some(PresenceTest::Value),
+                AssignmentOperator::LogicalOr | AssignmentOperator::LogicalAnd => {
+                    Some(PresenceTest::Truthiness)
+                }
+                _ => None,
+            };
+            if let (Some(test), Some(frame)) = (test, self.frame()) {
+                strengthen(&mut frame.guarded, identifier.name.to_string(), test);
+                strengthen(&mut frame.tested, identifier.name.to_string(), test);
+            }
             self.record_value(&identifier.name, &assign.right);
             if assign.operator.is_assign() {
                 self.record_answered(&identifier.name);
@@ -504,6 +533,25 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
     fn visit_if_statement(&mut self, statement: &IfStatement<'a>) {
         self.record_guard(&statement.test, PresenceTest::Truthiness);
         oxc::ast_visit::walk::walk_if_statement(self, statement);
+    }
+
+    /// Visits `switch (typeof x)`, which asks whether `x` is there where a case
+    /// is `"undefined"`.
+    fn visit_switch_statement(&mut self, switch: &oxc::ast::ast::SwitchStatement<'a>) {
+        let value = switch
+            .cases
+            .iter()
+            .filter_map(|case| case.test.as_ref())
+            .find_map(|test| typeof_undefined_operand(&switch.discriminant, test));
+        if let Some(value) = value {
+            self.record_guard(value, PresenceTest::Value);
+        }
+        for test in switch.cases.iter().filter_map(|case| case.test.as_ref()) {
+            if is_nullish_literal(test) {
+                self.record_guard(&switch.discriminant, PresenceTest::NullishComparison);
+            }
+        }
+        oxc::ast_visit::walk::walk_switch_statement(self, switch);
     }
 
     /// Visits a while statement to collect presence-tested locals.
@@ -563,7 +611,11 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         // `x === undefined`, `x == null`, and their negations test presence
         // just as `!x` does.
         if binary.operator.is_equality() {
-            if is_nullish_literal(&binary.right) {
+            if let Some(value) = typeof_undefined_operand(&binary.left, &binary.right)
+                .or_else(|| typeof_undefined_operand(&binary.right, &binary.left))
+            {
+                self.record_guard(value, PresenceTest::Value);
+            } else if is_nullish_literal(&binary.right) {
                 self.record_guard(&binary.left, PresenceTest::NullishComparison);
             } else if is_nullish_literal(&binary.left) {
                 self.record_guard(&binary.right, PresenceTest::NullishComparison);
