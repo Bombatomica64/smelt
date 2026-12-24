@@ -698,6 +698,7 @@ impl FunctionEmitter<'_> {
                     self.string_repeat_expr(operand, count)
                 }
             }
+            Rvalue::StringFromCodes { kind, codes } => self.string_from_codes_expr(*kind, codes),
             Rvalue::StringPad {
                 op,
                 operand,
@@ -1043,6 +1044,10 @@ impl FunctionEmitter<'_> {
                 global,
                 value: stored,
             } => self.global_set_expr(*global, stored, dest_ty),
+            Rvalue::GlobalTextPush { global, piece } => Ok(RustExpr::atom(format!(
+                "{{ {} }}",
+                self.global_text_push_statement(*global, piece)?
+            ))),
             Rvalue::DateNow => self.date_now_expr(dest_ty),
             Rvalue::DateSetNow { timestamp } => self.date_set_now_expr(timestamp, dest_ty),
             Rvalue::DateResetNow => self.date_reset_now_expr(dest_ty),

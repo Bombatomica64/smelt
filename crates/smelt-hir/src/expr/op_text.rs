@@ -12,8 +12,8 @@ use super::{
     NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp, ResponseOp,
     ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, StringAffixOp,
     StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringSliceKind, StringTrimSide, TextDecoderOp, TextEncoderOp, UriTranscodeOp,
-    UrlField, UrlSearchParamsOp,
+    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
+    UriTranscodeOp, UrlField, UrlSearchParamsOp,
 };
 
 impl NumericRoundOp {
@@ -296,6 +296,23 @@ impl StringSliceKind {
             Self::Substring => "string_substring",
             Self::Substr => "string_substr",
         }
+    }
+}
+
+impl TextCodeKind {
+    /// The operation's `dump` spelling.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::CodeUnit => "string_from_char_codes",
+            Self::CodePoint => "string_from_code_points",
+        }
+    }
+}
+
+impl fmt::Display for TextCodeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
     }
 }
 
