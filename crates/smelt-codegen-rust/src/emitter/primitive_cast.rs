@@ -146,7 +146,7 @@ impl FunctionEmitter<'_> {
             self.context.note_carrier_use();
             let primitive = RustExpr::chain(format!(
                 "smelt_erased_to_primitive({value}, \"{hint}\")",
-                value = self.erase(operand)?.delimited(),
+                value = self.converted_operand_expr(operand)?.delimited(),
                 hint = if op == smelt_hir::PrimitiveCastOp::ToPrimitive {
                     "default"
                 } else {
@@ -656,11 +656,36 @@ impl FunctionEmitter<'_> {
         if !self.may_convert_itself(self.operand_ty(operand)?) {
             return Ok(None);
         }
-        let erased = self.erase(operand)?;
+        let erased = self.converted_operand_expr(operand)?;
         Ok(Some(RustExpr::chain(self.carrier_format(
             self.carrier()?,
             format_args!("smelt_unknown_to_number(&{})", erased.tight()),
         ))))
+    }
+
+    /// The erased value of `operand`, for a conversion that may call a method
+    /// of the program. That method may write what `operand` was read from, so a
+    /// read that borrows its storage ends before the conversion starts.
+    pub(super) fn converted_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        let erased = self.erase(operand)?;
+        let borrows = match operand {
+            Operand::Const(_) => false,
+            Operand::Copy(place) | Operand::Move(place) => match place {
+                Place::Local(local) => self.local_shared_cell(*local)?.is_some(),
+                Place::Field { base, .. } | Place::Index { base, .. } => {
+                    self.local_shared_cell(*base)?.is_some()
+                        || !self.renders_erased(self.local_decl(*base)?.ty)?
+                }
+                Place::Global { .. } => true,
+            },
+        };
+        if !borrows || !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(erased);
+        }
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_operand = {}; smelt_operand }}",
+            erased.delimited()
+        )))
     }
 
     /// Whether a value of `ty` may be an object only the running program knows

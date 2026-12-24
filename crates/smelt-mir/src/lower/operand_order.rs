@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt, Type, TypeInterner};
+use smelt_hir::{
+    BinOp, Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt, Type, TypeInterner,
+};
 
 use super::volatile_locals::assigned_local;
 
@@ -35,7 +37,7 @@ pub(super) fn operand_groups(
     let of_expressions = body
         .exprs
         .iter()
-        .flat_map(|expr| expression_operands(types, body, &expr.kind, converting));
+        .flat_map(|expr| expression_operands(types, body, expr, converting));
     let of_assignments = body.stmts.iter().filter_map(|stmt| {
         let (Stmt::Assign { target, value }
         | Stmt::WhileUpdate {
@@ -62,40 +64,40 @@ pub(super) fn operand_groups(
         .collect()
 }
 
-/// The operands of the expression `kind`, in groups whose later members run
-/// after its earlier ones are read.
+/// The operands of `expr`, in groups whose later members run after its earlier
+/// ones are read.
 ///
 /// A binary operator evaluates both of its operands before it converts either
 /// to a primitive, the left one first. A conversion may call a method of the
-/// program, so a value the operator reads after it, or whose storage is still
-/// borrowed while it runs, is the earlier member of a group it ends.
+/// program, so a value the operator reads after it is the earlier member of a
+/// group it ends. A converted operand is handed to its own conversion, which
+/// takes the left one before the right one converts. A `+` or an ordering that
+/// decides at run time between text and number binds both values before it
+/// converts any.
 fn expression_operands(
     types: &TypeInterner,
     body: &Body,
-    kind: &ExprKind,
+    expr: &Expr,
     converting: bool,
 ) -> OperandGroups {
-    let ExprKind::BinOp { lhs, rhs, .. } = kind else {
-        return vec![kind.child_exprs()];
+    let ExprKind::BinOp { op, lhs, rhs } = &expr.kind else {
+        return vec![expr.kind.child_exprs()];
     };
     let (left, left_conversion) = converted_value(body, *lhs);
     let (right, right_conversion) = converted_value(body, *rhs);
     let mut groups = vec![vec![left, right]];
-    if !converting {
-        return groups;
-    }
-    let mut runs_after = |value: ExprId, conversion: Option<ExprId>| {
-        groups.extend(conversion.map(|run| vec![value, run]));
+    let decides_at_run_time = if *op == BinOp::Add {
+        types.get(expr.ty) == Some(&Type::Unknown)
+    } else {
+        matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte)
+            && left_conversion.is_some()
+            && right_conversion.is_some()
     };
-    runs_after(right, left_conversion);
-    // An operand is handed to its own conversion, and the left one is used
-    // before the right one converts, so only a borrow can outlive the read.
-    if !answers_an_owned_value(types, body, left) {
-        runs_after(left, left_conversion);
-        runs_after(left, right_conversion);
-    }
-    if !answers_an_owned_value(types, body, right) {
-        runs_after(right, right_conversion);
+    if converting && !decides_at_run_time {
+        groups.extend(left_conversion.map(|run| vec![right, run]));
+        if left_conversion.is_none() {
+            groups.extend(right_conversion.map(|run| vec![left, run]));
+        }
     }
     groups
 }
@@ -110,17 +112,6 @@ fn converted_value(body: &Body, operand: ExprId) -> (ExprId, Option<ExprId>) {
         return (*value, Some(operand));
     }
     (operand, None)
-}
-
-/// Whether the read `expr` answers a value of its own and leaves no storage
-/// borrowed: a member of an erased value, which the runtime copies out.
-fn answers_an_owned_value(types: &TypeInterner, body: &Body, expr: ExprId) -> bool {
-    let Some(ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) =
-        expr_at(body, expr).map(|found| &found.kind)
-    else {
-        return false;
-    };
-    expr_at(body, *receiver).is_some_and(|found| types.get(found.ty) == Some(&Type::Unknown))
 }
 
 /// Whether `target = value` stores what it computed from the target itself

@@ -159,6 +159,27 @@ console.log(writes(turn, turn), turns, [turns, String(turn as unknown), turns].j
 console.log(turns + (turn as any), (turn as any) + turns, turns, turn.mark + `${turn as unknown}` + turn.mark);
 function textOf<T>(items: T[], at: number): string { const item = items[at]; return "" + item + `|${item}`; }
 function lessOne<T>(items: T[], at: number): number { const item = items[at] as any; return item - 1; }
+// The object converted is read from storage its own conversion writes.
+class Shelf {
+  held: unknown = this.make("a");
+  list: unknown[] = [this.make("b")];
+  writes = 0;
+  make(name: string): unknown {
+    return { valueOf: () => { this.writes += 1; this.held = this.writes; this.list = [name]; return this.writes; } };
+  }
+  read(): string {
+    const first = (this.held as any) - 1;
+    this.held = this.make("c");
+    const second = (this.held as any) < (this.list[0] as any);
+    this.held = this.make("d");
+    const third = "" + this.held;
+    this.held = this.make("e");
+    const fourth = (this.held as any) + (this.held as any);
+    this.held = this.make("f");
+    return `${first} ${second} ${third} ${fourth} ${Number(this.held)} ${this.writes} ${this.list}`;
+  }
+}
+console.log(new Shelf().read());
 console.log(textOf([turn], 0), textOf([turn], 1), textOf(["a"], 0), textOf<string>([], 0), lessOne([turn], 0), lessOne<number>([], 0));
 
 // A base-typed value converts through the class it really is.

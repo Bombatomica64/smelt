@@ -885,8 +885,8 @@ impl FunctionEmitter<'_> {
         lhs: &Operand,
         rhs: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let lhs_text = self.erase(lhs)?;
-        let rhs_text = self.erase(rhs)?;
+        let lhs_text = self.converted_operand_expr(lhs)?;
+        let rhs_text = self.converted_operand_expr(rhs)?;
         // The callers admit only the four relational operators, so the `Gte`
         // wildcard is the only remaining case.
         #[expect(
