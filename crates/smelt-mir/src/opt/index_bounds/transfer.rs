@@ -48,6 +48,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, Type, TypeInterner, UnaryOp};
 
+use super::Reach;
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
     BasicBlock, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -161,15 +162,18 @@ impl Definition {
 }
 
 impl Vars {
-    /// The variables of a body. `captured` are the locals it takes from the body
-    /// that made it.
+    /// The variables of a body. `reach` holds the captures the body takes from
+    /// the one that made it; those of the closures it makes are added here.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         types: &TypeInterner,
-        confined: HashSet<LocalId>,
-        mut captured: HashSet<LocalId>,
+        reach: Reach,
     ) -> Self {
+        let Reach {
+            confined,
+            mut captured,
+        } = reach;
         for statement in blocks.iter().flat_map(|block| &block.statements) {
             if let Statement::Assign { value, .. }
             | Statement::AssignPlace { value, .. }
