@@ -2041,6 +2041,37 @@ impl ModuleBuilder<'_> {
         Ok(body.push_expr(HirExpr { kind: ExprKind::Index { receiver, index }, ty, span }))
     }
 
+    /// `read`, the `d[k]` of `d[k] += 1`, over names for `d` and `k` when the
+    /// store makes a `float` of `k`. That conversion can raise, and `CPython`
+    /// reads the item and adds first, so the store is a statement of its own
+    /// ([`Self::aug_assign`]) that still writes the dict and key first read. The
+    /// name shares the dict: one with `float`s in its key is a shared handle.
+    fn named_update_read(&mut self, read: smelt_hir::ExprId, body: &mut Body, block: smelt_hir::BlockId) -> smelt_hir::ExprId {
+        let item = &body.exprs[usize::try_from(read.0).unwrap_or(usize::MAX)];
+        let (ty, span) = (item.ty, item.span);
+        let ExprKind::PythonDictRead { dict, key } = item.kind else {
+            return read;
+        };
+        let dict_ty = Self::expr_ty(body, dict);
+        let Some(&Type::Dict(slot, _)) = self.ctx.krate.types.get(dict_ty) else {
+            return read;
+        };
+        let given_ty = Self::expr_ty(body, key);
+        if !self.holds_float(slot) || !self.has_int_at_float(given_ty, slot) {
+            return read;
+        }
+        let dict_name = self.bind_temporary(dict, span, body, block);
+        let key_name = self.bind_temporary(key, span, body, block);
+        let named_dict = body.push_expr(HirExpr { kind: ExprKind::Local(dict_name), ty: dict_ty, span });
+        let named_key = body.push_expr(HirExpr { kind: ExprKind::Local(key_name), ty: given_ty, span });
+        body.push_expr(HirExpr { kind: ExprKind::PythonDictRead { dict: named_dict, key: named_key }, ty, span })
+    }
+
+    /// Whether a value of type `ty` has a `float` in it.
+    fn holds_float(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| matches!(kind, Type::Float) || kind.children().any(|child| self.holds_float(child)))
+    }
+
     /// The value `d[k] += 1` reads: the item under the key equal to `k`, which
     /// is not yet the key the store makes of it.
     fn subscript_update_read(&self, target: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {

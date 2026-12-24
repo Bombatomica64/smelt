@@ -352,7 +352,8 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let written = self.expression(&aug.target, body)?;
+        let place = self.expression(&aug.target, body)?;
+        let written = self.named_update_read(place, body, block);
         let current = self.subscript_update_read(written, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
@@ -399,14 +400,15 @@ impl ModuleBuilder<'_> {
             );
             return Ok(());
         }
+        // A key the store converts is converted after the new value is computed.
+        let value = if written == place {
+            compound
+        } else {
+            let updated = self.bind_temporary(compound, span, body, block);
+            body.push_expr(HirExpr { kind: ExprKind::Local(updated), ty: compound_ty, span })
+        };
         let target = self.subscript_store_target(written, body)?;
-        body.push_stmt_to_block(
-            block,
-            HirStmt::Assign {
-                target,
-                value: compound,
-            },
-        );
+        body.push_stmt_to_block(block, HirStmt::Assign { target, value });
         Ok(())
     }
 

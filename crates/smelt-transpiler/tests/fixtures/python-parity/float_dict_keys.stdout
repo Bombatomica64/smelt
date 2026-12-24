@@ -20,3 +20,17 @@ asked 1
 missing 9007199254740993
 2 7 2
 2 1
+table
+no such count
+no such pair
+no such option
+no such list
+no such list
+no such set
+table
+asked 1
+asked 3
+asked 6
+asked 7
+{1.0: 4} {1.0: [1, 6, 1, 6]} [1, 7] 1 1
+{1.0: 11} {1.0: 100, 7.0: 700} 7

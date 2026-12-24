@@ -80,11 +80,74 @@ def updates() -> None:
     print(places[pair], len(places))
 
 
+class Table:
+    def __init__(self) -> None:
+        self.counts: dict[float, int] = {1.0: 1}
+        self.key = 1
+
+    def replace(self) -> int:
+        self.counts = {1.0: 100, 7.0: 700}
+        self.key = 7
+        return 10
+
+
+def table(counts: dict[float, int]) -> dict[float, int]:
+    print("table")
+    return counts
+
+
+def update_order() -> None:
+    # The item is read, and the new value computed, before the key is stored.
+    huge = 10**400
+    counts: dict[float, int] = {1.0: 1}
+    pairs: dict[tuple[float, str], int] = {(1.0, "a"): 1}
+    options: dict[float | None, int] = {None: 1}
+    lists: dict[float, list[int]] = {1.0: [1]}
+    sets: dict[float, set[int]] = {1.0: {1}}
+    try:
+        table(counts)[huge] += ask(3)
+    except KeyError:
+        print("no such count")
+    try:
+        pairs[(huge, "a")] += ask(4)
+    except KeyError:
+        print("no such pair")
+    maybe: int | None = huge
+    try:
+        options[maybe] += ask(5)
+    except KeyError:
+        print("no such option")
+    try:
+        lists[huge] += [ask(6)]
+    except KeyError:
+        print("no such list")
+    try:
+        lists[huge] *= ask(2)
+    except KeyError:
+        print("no such list")
+    try:
+        sets[huge] |= {ask(7)}
+    except KeyError:
+        print("no such set")
+    table(counts)[ask(1)] += ask(3)
+    one = 1
+    lists[one] += [ask(6)]
+    lists[one] *= 2
+    sets[one] |= {ask(7)}
+    print(counts, lists, sorted(sets[1.0]), len(pairs), len(options))
+    # The store goes to the dict and the key that were read.
+    held = Table()
+    first = held.counts
+    held.counts[held.key] += held.replace()
+    print(first, held.counts, held.key)
+
+
 def main() -> None:
     lookups()
     pairs()
     optionals()
     updates()
+    update_order()
 
 
 main()
