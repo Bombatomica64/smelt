@@ -1,0 +1,11 @@
+5
+interface set 1, add 1, increment 1, old value 1, push 1, add to an element 1, absent element 1, length 1
+class set 1, add 1, increment 1, old value 1, push 1, add to an element 1
+5 4 [ 'az' ]
+1,2 1 2
+interface join 1, destructure 1
+1,2
+class join 1
+5 5 yes 6 7
+interface or 1, or kept 1, and 1, nullish 1, condition 1, old value 1
+class two reads 2, loop 5

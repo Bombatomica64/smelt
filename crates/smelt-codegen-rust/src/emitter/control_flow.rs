@@ -4,7 +4,6 @@
 use super::catch_region::RegionStart;
 use super::flow_state::{Flow, LoopJump};
 use super::*;
-use crate::emitter::union::union_name;
 use crate::rust::RustExpr;
 
 mod assign;
@@ -944,7 +943,7 @@ impl FunctionEmitter<'_> {
                 self.absent_value_at(target, absence)?.delimited()
             )
         } else {
-            let name = union_name(ty);
+            let name = self.union_name(ty);
             self.concrete_union_members(ty)
                 .unwrap_or_default()
                 .iter()

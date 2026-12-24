@@ -327,11 +327,23 @@ impl LoweringCtx<'_> {
         if let Place::Local(local) = place {
             return Ok((local, writebacks));
         }
+        // `h.p.x += 1` reads and writes one object: the getter `p` runs once, for
+        // whichever half is lowered first.
+        let runs_once = self.may_run_accessor(&receiver_expr.kind)?;
+        let answered = self.exprs.get(&receiver).and_then(Operand::local);
+        if runs_once && let Some(local) = answered {
+            writebacks.push((WritebackTarget::Place(place), local));
+            return Ok((local, writebacks));
+        }
         let local = self.push_temp(receiver_expr.ty, span);
         self.block_mut()?.statements.push(crate::Statement::Assign {
             dest: local,
             value: crate::Rvalue::Use(Operand::Copy(place.clone())),
         });
+        if runs_once {
+            let answer = Operand::Copy(Place::Local(local));
+            self.exprs.insert(receiver, answer);
+        }
         writebacks.push((WritebackTarget::Place(place), local));
         Ok((local, writebacks))
     }

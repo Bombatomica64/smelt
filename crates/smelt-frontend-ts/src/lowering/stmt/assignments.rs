@@ -1273,7 +1273,9 @@ impl ModuleBuilder<'_> {
         if matches!(target_expr.kind, ExprKind::Field { .. }) {
             let read = target_expr.clone();
             let read = body.push_expr(read);
-            return self.record_lookup(read, body);
+            let current = self.record_lookup(read, body);
+            // A property that is no lookup is the target itself, read once.
+            return if current == read { target } else { current };
         }
         let ExprKind::Index { receiver, index } = target_expr.kind else {
             return target;

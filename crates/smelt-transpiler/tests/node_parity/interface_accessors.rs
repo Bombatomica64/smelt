@@ -113,3 +113,12 @@ fn a_setter_runs_after_its_value() -> TestResult {
     verified_program("accessor_write_order", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a getter runs once for each time the source reads
+/// the property, in a compound or logical assignment, in a condition and as the
+/// receiver of a call, on the class and behind an interface.
+#[test]
+fn a_getter_runs_once_a_read() -> TestResult {
+    verified_program("getter_runs", &[])?;
+    Ok(())
+}
