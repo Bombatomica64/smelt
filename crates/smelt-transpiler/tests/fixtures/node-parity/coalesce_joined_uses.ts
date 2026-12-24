@@ -2,7 +2,6 @@
 interface A { kind: string }
 interface B { name?: string; n?: number; list?: number[] }
 type S = A | string;
-function log(...v: unknown[]): void { console.log(...v); }
 function text(p: B | undefined, q: A | null | undefined): string { const r = p?.name ?? q; return r === null ? "null" : r === undefined ? "undefined" : typeof r === "string" ? r : r.kind; }
 function strict(p: B | undefined, q: number | null | undefined): boolean[] { const r = p?.name ?? q; return [r === null, r === undefined, typeof r === "number"]; }
 function show(p: B | undefined, q: string | null | undefined): string { return `${p?.n ?? q}`; }
@@ -17,13 +16,13 @@ function assigned(o: { v?: string | number }, p: B): string | number | undefined
 class C { b: B | null; constructor(b: B | null) { this.b = b; } get(q: A): S { return this.b?.name ?? q; } }
 async function later(p: B | undefined, f: () => Promise<number>): Promise<string> { const r = p?.name ?? (await f()); return typeof r + r; }
 const a: A = { kind: "ka" }; const b: B = { name: "nb", n: 2, list: [1, 2] }; const e: B = {};
-log(text(b, a), text(e, a), text(e, null), text(undefined, undefined));
-log(strict(b, 1), strict(e, 1), strict(e, null), strict(undefined, undefined));
-log(show(b, "q"), show(e, "q"), show(e, null), show(e, undefined));
-log(passed(b, null), passed(e, a), passed(e, null), passed(undefined, "s"));
-log(hinted(b, a), hinted(e, a), lists(b, null), lists(e, null), lists(e, "t"));
-log(returned(b, null), returned(e, a), returned(e, null), returned(e, a) === a);
-log(nested(b, b, true), nested(e, b, true), nested(e, e, true), element(["x"], 0, 1), element(["x"], 3, 1), element([], 0, null));
-log(assigned({}, b), assigned({}, { n: 4 }), assigned({}, e), new C(b).get(a), new C(null).get(a) === a);
+console.log(text(b, a), text(e, a), text(e, null), text(undefined, undefined));
+console.log(strict(b, 1), strict(e, 1), strict(e, null), strict(undefined, undefined));
+console.log(show(b, "q"), show(e, "q"), show(e, null), show(e, undefined));
+console.log(passed(b, null), passed(e, a), passed(e, null), passed(undefined, "s"));
+console.log(hinted(b, a), hinted(e, a), lists(b, null), lists(e, null), lists(e, "t"));
+console.log(returned(b, null), returned(e, a), returned(e, null), returned(e, a) === a);
+console.log(nested(b, b, true), nested(e, b, true), nested(e, e, true), element(["x"], 0, 1), element(["x"], 3, 1), element([], 0, null));
+console.log(assigned({}, b), assigned({}, { n: 4 }), assigned({}, e), new C(b).get(a), new C(null).get(a) === a);
 let ran = 0;
-later(b, async () => { ran += 1; return 5; }).then((x) => { log(x, ran); return later(e, async () => { ran += 1; return 5; }); }).then((x) => log(x, ran));
+later(b, async () => { ran += 1; return 5; }).then((x) => { console.log(x, ran); return later(e, async () => { ran += 1; return 5; }); }).then((x) => console.log(x, ran));
