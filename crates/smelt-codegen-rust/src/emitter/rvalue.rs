@@ -411,10 +411,10 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(format!("smelt_process_stream({stderr})")))
             }
             Rvalue::StreamWrite { text, stderr } => {
-                let value = self.operand_expr(text)?;
-                let shown = value
+                let written = self.operand_expr(text)?;
+                let shown = written
                     .string_literal_token()
-                    .map_or_else(|| format!("&{}", value.tight()), ToOwned::to_owned);
+                    .map_or_else(|| format!("&{}", written.tight()), ToOwned::to_owned);
                 Ok(RustExpr::atom(format!(
                     "smelt_stream_write({shown}, {stderr})"
                 )))

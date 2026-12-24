@@ -42,6 +42,9 @@ pub(super) struct ManifestSeed {
     /// Whether any source sets an object integrity level; see
     /// `HirCtx::sets_integrity_levels`.
     sets_integrity_levels: bool,
+    /// Whether any source names a stream of `process`; see
+    /// `HirCtx::names_process_streams`.
+    names_process_streams: bool,
     /// Project source files the dependency closure did not reach; see
     /// `HirCtx::project_sources_outside_crate`.
     project_sources_outside_crate: HashSet<String>,
@@ -70,6 +73,12 @@ impl ManifestSeed {
         Self {
             written_host_globals: scan_written_host_globals(sources),
             sets_integrity_levels: scan_sets_integrity_levels(sources),
+            names_process_streams: sources.iter().any(|source| {
+                source.lang.is_typescript()
+                    && ["stdout", "stderr"]
+                        .iter()
+                        .any(|name| source.source.contains(name))
+            }),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
             top_level_type_names: declared.into_iter().flatten().collect(),
@@ -101,6 +110,7 @@ impl SeededLowering {
         let mut ts = smelt_frontend_ts::HirCtx::new();
         ts.written_host_globals = seed.written_host_globals;
         ts.sets_integrity_levels = seed.sets_integrity_levels;
+        ts.names_process_streams = seed.names_process_streams;
         ts.project_sources_outside_crate = seed.project_sources_outside_crate;
         ts.type_renames = seed.type_renames;
         ts.top_level_type_names = seed.top_level_type_names;

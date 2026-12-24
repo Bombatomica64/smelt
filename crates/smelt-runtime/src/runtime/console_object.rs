@@ -120,13 +120,14 @@ fn smelt_process_stream_write(args: &[SmeltUnknown], stderr: bool) -> Result<Sme
         Some(value) if smelt_host_buffer_marker_of(value) => smelt_host_buffer_raw_bytes(value).unwrap_or_default().iter().map(|byte| if let SmeltUnknown::Number(byte) = byte { *byte as u8 } else { 0 }).collect(),
         other => return Err(smelt_stream_chunk_error(other.unwrap_or(&SmeltUnknown::Undefined))),
     };
-    let written = match ::std::str::from_utf8(&bytes) {
-        Ok(text) => smelt_stream_write(text, stderr),
-        Err(_) => {
-            use ::std::io::Write;
-            let result = if stderr { ::std::io::stderr().write_all(&bytes) } else { let mut stdout = ::std::io::stdout().lock(); stdout.write_all(&bytes).and_then(|()| stdout.flush()) };
-            smelt_output_written(result, stderr, false)
-        }
+    let text = String::from_utf8_lossy(&bytes);
+    let written = if matches!(text, ::std::borrow::Cow::Borrowed(_)) {
+        smelt_stream_write(text, stderr)
+    } else {
+        //~ Bytes that are no text are written as they are.
+        use ::std::io::Write;
+        let result = if stderr { ::std::io::stderr().write_all(&bytes) } else { let mut stdout = ::std::io::stdout().lock(); stdout.write_all(&bytes).and_then(|()| stdout.flush()) };
+        smelt_output_written(result, stderr, false)
     };
     if let Some(SmeltUnknown::Function(callback)) = args.iter().skip(1).find(|argument| matches!(argument, SmeltUnknown::Function(_))) {
         let callback = callback.clone();

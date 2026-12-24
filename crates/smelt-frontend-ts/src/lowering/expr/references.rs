@@ -1399,7 +1399,12 @@ impl ModuleBuilder<'_> {
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
         let mut entries = vec![version_entry, (versions_key, versions)];
-        for (field, stderr) in [("stdout", false), ("stderr", true)] {
+        let streams: &[(&str, bool)] = if self.ctx.names_process_streams {
+            &[("stdout", false), ("stderr", true)]
+        } else {
+            &[]
+        };
+        for &(field, stderr) in streams {
             let key = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(field.to_owned())),
                 ty: string_ty,
