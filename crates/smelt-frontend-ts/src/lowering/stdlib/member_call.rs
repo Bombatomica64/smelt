@@ -91,6 +91,9 @@ impl ModuleBuilder<'_> {
         };
         let callback_param_hints =
             self.class_method_callback_param_hints(access_receiver_ty, method);
+        let slots = self
+            .class_method_fixed_params(access_receiver_ty, method)
+            .unwrap_or_default();
         let rest_signature = self.class_method_rest_signature(access_receiver_ty, method);
         let spread_positions = expanded
             .iter()
@@ -118,8 +121,9 @@ impl ModuleBuilder<'_> {
                     span: self.span(source.span().start, source.span().end),
                 }));
             } else {
+                let slot = Self::asserted_slot(&arg, &slots, index);
                 let hint = callback_param_hints.get(index).copied().flatten();
-                args.push(self.lower_call_arg(arg, hint, body)?);
+                args.push(self.lower_call_arg(arg, hint.or(slot), body)?);
             }
         }
         // A resolved generic method instantiates its OWN type parameters (to
@@ -951,8 +955,12 @@ impl ModuleBuilder<'_> {
             .map(|arg| matches!(arg, CallArg::UnexpandedSpread(_)))
             .collect::<Vec<_>>();
         let mut args = Vec::with_capacity(expanded.len());
-        for argument in expanded {
-            args.push(self.lower_call_arg(argument, None, body)?);
+        let fixed = params
+            .get(..rest.unwrap_or(params.len()))
+            .unwrap_or_default();
+        for (index, argument) in expanded.into_iter().enumerate() {
+            let slot = Self::asserted_slot(&argument, fixed, index);
+            args.push(self.lower_call_arg(argument, slot, body)?);
         }
         if let Some(rest_index) = rest
             && rest_index < params.len()
@@ -1505,9 +1513,17 @@ impl ModuleBuilder<'_> {
         } else {
             (expanded, arg_count)
         };
+        let selected = self
+            .function_member_type_for_args(callee_ty, Some(arg_count), &probed_arg_tys)
+            .and_then(|selected| self.ctx.krate.types.get(selected).cloned());
+        let slots = match selected {
+            Some(Type::Function(function)) if function.rest.is_none() => function.params,
+            _ => Vec::new(),
+        };
         let mut args = Vec::with_capacity(expanded.len());
-        for argument in expanded {
-            args.push(self.lower_call_arg(argument, None, body)?);
+        for (index, argument) in expanded.into_iter().enumerate() {
+            let slot = Self::asserted_slot(&argument, &slots, index);
+            args.push(self.lower_call_arg(argument, slot, body)?);
         }
         // A member read off an ERASED value (`anyValue.at(-1)`, `anyValue.run()`)
         // is resolved by the runtime on the value it meets, and one that holds
@@ -1824,7 +1840,11 @@ impl ModuleBuilder<'_> {
                 self.distribute_trailing_list_spread(expanded, &function.params, body)?;
             return expanded
                 .into_iter()
-                .map(|argument| self.lower_call_arg(argument, None, body))
+                .enumerate()
+                .map(|(index, argument)| {
+                    let slot = Self::asserted_slot(&argument, &function.params, index);
+                    self.lower_call_arg(argument, slot, body)
+                })
                 .collect();
         }
         call.arguments

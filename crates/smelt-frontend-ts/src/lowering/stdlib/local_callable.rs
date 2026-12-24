@@ -594,8 +594,10 @@ impl ModuleBuilder<'_> {
         // parameter 0 and synthesize typed `None` for the other two.
         let expanded = self.expanded_call_arguments(arguments, body)?;
         let mut supplied = Vec::with_capacity(expanded.len());
-        for argument in expanded {
-            supplied.push(self.lower_call_arg(argument, None, body)?);
+        for (index, argument) in expanded.into_iter().enumerate() {
+            let fixed = function.params.get(..fixed_param_count);
+            let slot = Self::asserted_slot(&argument, fixed.unwrap_or_default(), index);
+            supplied.push(self.lower_call_arg(argument, slot, body)?);
         }
         let mut args = Vec::with_capacity(function.params.len());
         for index in 0..fixed_param_count {
