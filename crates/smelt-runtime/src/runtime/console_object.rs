@@ -36,6 +36,7 @@ fn smelt_check_output() {
     SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
         let Some(error) = stream.failure.take() else { continue };
         if !stream.absorbed.take() {
+            /*@if py_print*/smelt_flush_print();/*@end*/
             let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
             ::std::process::exit(1);
         }
@@ -67,6 +68,7 @@ fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bo
         if stderr { eprint!("{text}"); } else { print!("{text}"); }
         return true;
     }
+    /*@if py_print*/smelt_flush_print();/*@end*/
     let written = if stderr {
         ::std::io::stderr().write_fmt(text)
     } else {
@@ -126,6 +128,7 @@ fn smelt_process_stream_write(args: &[SmeltUnknown], stderr: bool) -> Result<Sme
     } else {
         //~ Bytes that are no text are written as they are.
         use ::std::io::Write;
+        /*@if py_print*/smelt_flush_print();/*@end*/
         let result = if stderr { ::std::io::stderr().write_all(&bytes) } else { let mut stdout = ::std::io::stdout().lock(); stdout.write_all(&bytes).and_then(|()| stdout.flush()) };
         smelt_output_written(result, stderr, false)
     };

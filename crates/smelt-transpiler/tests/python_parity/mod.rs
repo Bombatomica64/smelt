@@ -23,6 +23,7 @@ mod literal_types;
 mod loops;
 mod method_arguments;
 mod operand_order;
+mod printed_text;
 mod subclass_slots;
 mod super_members;
 mod text_appends;

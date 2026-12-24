@@ -3264,7 +3264,7 @@ macro_rules! op_group_transcribed {
                 exception: one,
             }
                 => (format!("py_exception_type_name {exception}"));
-            /// Python's `print(...)` with `sep=`, `end=` or `file=`: write
+            /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.
             PyWrite {
@@ -3272,8 +3272,10 @@ macro_rules! op_group_transcribed {
                 text: one @READ,
                 /// Whether it goes to standard error (`file=sys.stderr`).
                 stderr: [bool],
+                /// Whether it may not wait in the output buffer (`flush=True`).
+                flush: [bool],
             }
-                => (format!("py_write {text}, stderr {stderr}"));
+                => (format!("py_write {text}, stderr {stderr}, flush {flush}"));
             /// `e.value` of a `StopIteration`: its first argument, or `None`,
             /// as the runtime's `SmeltPyExceptionArg`.
             PyExceptionValue {

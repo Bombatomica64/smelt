@@ -477,6 +477,7 @@ impl RuntimeDemand {
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
+            Rvalue::PyWrite { .. } => self.add(Need::PyPrint),
             Rvalue::HostModuleCall { op, .. } => {
                 if matches!(op, smelt_hir::HostModuleOp::Path(_)) {
                     self.add(Need::NodePath);
@@ -623,7 +624,6 @@ impl RuntimeDemand {
             | Rvalue::GeneratorTake { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::PyWrite { .. }
             | Rvalue::GeneratorValue { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }

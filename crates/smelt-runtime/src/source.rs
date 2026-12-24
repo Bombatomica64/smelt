@@ -347,6 +347,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_str.rs"),
     },
     RuntimeModule {
+        name: "py_print",
+        source: include_str!("runtime/py_print.rs"),
+    },
+    RuntimeModule {
         name: "py_repr",
         source: include_str!("runtime/py_repr.rs"),
     },

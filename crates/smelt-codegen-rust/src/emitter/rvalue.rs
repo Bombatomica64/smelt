@@ -303,11 +303,19 @@ impl FunctionEmitter<'_> {
             Rvalue::PyExceptionTypeName { exception } => Ok(self
                 .operand_expr(exception)?
                 .postfix(".type_name().to_owned()")),
-            Rvalue::PyWrite { text, stderr } => {
+            Rvalue::PyWrite {
+                text,
+                stderr,
+                flush,
+            } => {
                 let written = self.operand_expr(text)?;
-                let writer = if *stderr { "eprint" } else { "print" };
+                let writer = match (stderr, flush) {
+                    (true, _) => "smelt_print_error",
+                    (false, true) => "smelt_print_now",
+                    (false, false) => "smelt_print",
+                };
                 Ok(RustExpr::atom(format!(
-                    "{{ {writer}!(\"{{}}\", {}); }}",
+                    "{{ {writer}(format_args!(\"{{}}\", {})); }}",
                     written.delimited()
                 )))
             }

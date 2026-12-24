@@ -957,6 +957,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ));
             }
+            out.push_str(self.program_end());
             if self.function.can_throw || self.function.is_async {
                 self.binding_uses.record_early_return();
                 if self.function.is_generator {

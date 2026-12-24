@@ -147,6 +147,7 @@ mod runtime {
     include!("runtime/property_access.rs");
     include!("runtime/record.rs");
     include!("runtime/reflection.rs");
+    include!("runtime/py_print.rs");
     include!("runtime/py_repr.rs");
     include!("runtime/py_exception.rs");
     include!("runtime/py_int.rs");

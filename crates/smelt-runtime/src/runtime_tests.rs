@@ -2863,3 +2863,15 @@ mod list_link_family {
         assert_eq!(thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception").message, "no name");
     }
 }
+
+/// Python's `print` may wait in a burst, but not once the buffer is full, on a
+/// terminal at the end of a line, or with `PYTHONUNBUFFERED` set.
+#[test]
+fn printed_text_waits_only_where_it_may() {
+    let buffer = |mode, held: usize| SmeltPrintBuffer { text: vec![b'x'; held], mode, last: None, burst: 0, flusher: false, failure: None };
+    assert!(!buffer(SmeltPrintMode::Bursts, 5).must_write("line\n"));
+    assert!(buffer(SmeltPrintMode::Bursts, SMELT_PRINT_FULL).must_write("line\n"));
+    assert!(buffer(SmeltPrintMode::Lines, 5).must_write("line\n"));
+    assert!(!buffer(SmeltPrintMode::Lines, 5).must_write("part"));
+    assert!(buffer(SmeltPrintMode::Unbuffered, 5).must_write("part"));
+}

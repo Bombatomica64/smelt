@@ -78,6 +78,40 @@ pub(crate) fn output_check(context: &EmitContext) -> &'static str {
     }
 }
 
+/// The first statement of a `main` that runs Python's `print`: from here on
+/// printed text may wait, until [`print_end`] or an error writes it.
+pub(crate) fn print_scope(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "let _print_scope = SmeltPrintScope::start();\n"
+    } else {
+        ""
+    }
+}
+
+/// The last statement of such a `main` before it returns with no error.
+pub(crate) fn print_end(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "smelt_end_print();\n"
+    } else {
+        ""
+    }
+}
+
+/// What comes before a write to standard error in such a program, so that both
+/// streams keep the program's order.
+pub(crate) fn print_flush(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "smelt_flush_print(); "
+    } else {
+        ""
+    }
+}
+
+/// Whether the program has a Python `print`.
+fn prints(context: &EmitContext) -> bool {
+    context.demand().has(crate::runtime_demand::Need::PyPrint)
+}
+
 /// The statements calling the start-up bodies of `context` other than
 /// `skip`, for a caller that returns `Result` when `caller_throws`.
 ///
@@ -119,7 +153,8 @@ pub(crate) fn startup_calls(
             out.push_str(&format!("{name}()?;\n"));
         } else {
             out.push_str(&format!(
-                "if let Err(smelt_error) = {name}() {{ eprintln!(\"Uncaught {{smelt_error}}\"); ::std::process::exit(1); }}\n"
+                "if let Err(smelt_error) = {name}() {{ {}eprintln!(\"Uncaught {{smelt_error}}\"); ::std::process::exit(1); }}\n",
+                print_flush(context)
             ));
         }
     }
