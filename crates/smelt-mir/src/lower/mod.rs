@@ -56,6 +56,7 @@ mod closures;
 mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
+pub use passes::read_kept_values;
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};

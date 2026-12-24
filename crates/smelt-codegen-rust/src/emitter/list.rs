@@ -706,7 +706,7 @@ impl FunctionEmitter<'_> {
     /// The elements of `operand`, a list of `source`s, as an iterator of
     /// `item`s: a new array takes them one by one, so the list they come from
     /// is only read.
-    fn concat_operand_items(
+    pub(super) fn concat_operand_items(
         &self,
         operand: &Operand,
         source: TypeId,
@@ -1387,9 +1387,9 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("array with receiver must be a list"));
         };
-        if dest_ty != list_ty || self.operand_ty(value)? != *item_ty {
+        if dest_ty != list_ty {
             return Err(EmitError::new(
-                "array with value and destination must match the list type",
+                "array with destination must match the list type",
             ));
         }
         // The emitted body appends its own `.clone()` to the backing `Vec`: cloning
@@ -1405,7 +1405,7 @@ impl FunctionEmitter<'_> {
             ),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
-        let value_text = self.operand_expr(value)?;
+        let value_text = self.value_at_type(value, *item_ty)?;
         Ok(RustExpr::atom(format!(
             "{{ let mut smelt_with_items = {items_text}; let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
             value_text = value_text.delimited()

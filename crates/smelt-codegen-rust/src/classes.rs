@@ -614,6 +614,23 @@ fn chain_type_substitutions(mir: &Mir, chain: &[&MirClass]) -> Vec<HashMap<Symbo
     levels
 }
 
+/// The type at which a generic base of `owner` declares the property `field` that
+/// `owner` inherits, with the arguments of that base's type parameters in
+/// `owner`'s scope. `None` for a property no generic base declares.
+pub(crate) fn inherited_generic_slot(
+    mir: &Mir,
+    owner: Symbol,
+    field: Symbol,
+) -> Option<(TypeId, HashMap<Symbol, TypeId>)> {
+    let (declaring, slot) = mir.class_mro(owner).into_iter().find_map(|name| {
+        let class = find_class(mir, name)?;
+        let slot = class.fields.iter().find(|own| own.name == field)?;
+        Some((name, slot.ty))
+    })?;
+    let arguments = inherited_type_substitution(mir, owner, declaring);
+    (declaring != owner && !arguments.is_empty()).then_some((slot, arguments))
+}
+
 /// The type parameters of `declaring`, mapped to their arguments in `owner`'s
 /// scope, when `owner` (transitively) extends `declaring`.
 ///
@@ -977,6 +994,33 @@ pub(crate) fn effective_class_methods(mir: &Mir, class: &MirClass) -> Vec<FuncId
         }
     }
     methods
+}
+
+/// Whether an instance of `class` answers the property `name` by a member of the
+/// class or of one it extends: a field of any visibility, an accessor or a
+/// method, abstract ones included.
+pub(crate) fn class_declares(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
+    let method = |id: &FuncId| {
+        usize::try_from(id.0)
+            .ok()
+            .and_then(|index| mir.functions.get(index))
+            .and_then(class_method_name)
+            == Some(name)
+    };
+    effective_class_fields(mir, class)
+        .iter()
+        .any(|field| field.name == name)
+        || effective_class_methods(mir, class).iter().any(method)
+        || std::iter::successors(Some(class.name), |own| find_class(mir, *own)?.base)
+            // An `extends` cycle is refused earlier; the bound keeps this total.
+            .take(mir.classes.len())
+            .chain(mir.class_mro(class.name))
+            .filter_map(|own| find_class(mir, own))
+            .any(|own| {
+                own.descriptors.iter().any(|found| found.name == name)
+                    || own.own_methods.iter().any(|found| found.name == name)
+                    || own.abstract_methods.iter().any(|found| found.name == name)
+            })
 }
 
 /// The class `class` directly extends, when it extends one this crate declares.

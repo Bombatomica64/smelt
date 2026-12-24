@@ -71,21 +71,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        let mut lhs = self.equality_operand(op, &binary.left, body)?;
-        let mut rhs = self.equality_operand(op, &binary.right, body)?;
-        // JavaScript `===`/`!==` on erased values compares the ORIGINAL erased
-        // `SmeltUnknown` (reference identity for objects/arrays/functions, value
-        // for primitives). A `typeof`-guard narrows an operand to a concrete
-        // type (e.g. `Function`), which lowers the reference as an
-        // `UnknownCast` that re-materializes the value through an adapter — for
-        // a function that means a FRESH `Rc` whose `Rc::ptr_eq` never matches,
-        // so `f === f` wrongly yields `false`. The narrowing carries no benefit
-        // for a bare strict-equality operand, so peel it back to the pre-cast
-        // erased value and let both sides compare as the untouched originals.
-        if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
-            lhs = self.peel_narrowing_cast_for_identity(body, lhs);
-            rhs = self.peel_narrowing_cast_for_identity(body, rhs);
-        }
+        let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
@@ -344,6 +330,31 @@ impl ModuleBuilder<'_> {
             self.inspected_value(body, value)
         } else {
             value
+        })
+    }
+
+    /// The operands of `binary`, which computes `op`, before any conversion.
+    ///
+    /// An equality compares what its operands hold, whatever a test found there:
+    /// a strict one the erased original of a narrowed local
+    /// ([`Self::peel_narrowing_cast_for_identity`]), a loose one the declared
+    /// type of a narrowed place, since `==` converts by the kinds that can meet.
+    /// `===` is one operation for every kind, and `smelt_mir` widens its operands.
+    pub(in crate::lowering) fn binary_operands(
+        &mut self,
+        op: BinOp,
+        binary: &oxc::ast::ast::BinaryExpression<'_>,
+        body: &mut Body,
+    ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let lhs = self.equality_operand(op, &binary.left, body)?;
+        let rhs = self.equality_operand(op, &binary.right, body)?;
+        Ok(match op {
+            BinOp::JsStrictEq | BinOp::JsStrictNotEq => (
+                self.peel_narrowing_cast_for_identity(body, lhs),
+                self.peel_narrowing_cast_for_identity(body, rhs),
+            ),
+            BinOp::Eq | BinOp::NotEq => (body.unnarrowed(lhs), body.unnarrowed(rhs)),
+            _ => (lhs, rhs),
         })
     }
 
@@ -891,6 +902,7 @@ impl ModuleBuilder<'_> {
             return Ok(absent);
         }
         let operand = if matches!(op, UnaryOp::Not) {
+            let operand = body.unnarrowed(operand);
             let operand = self.inspected_value(body, operand);
             let span = self.span(unary.argument.span().start, unary.argument.span().end);
             self.optional_known_date_presence_condition(operand, span, body)
@@ -1142,6 +1154,8 @@ impl ModuleBuilder<'_> {
             }));
         }
         let operand = self.expression(&unary.argument, body)?;
+        // `typeof` asks what the place holds now, whatever a test found there.
+        let operand = body.unnarrowed(operand);
         let operand = self.inspected_value(body, operand);
         // `typeof null` is `"object"`, where the storage's one absent case
         // reads as `undefined` (`lowering::null_absent`).

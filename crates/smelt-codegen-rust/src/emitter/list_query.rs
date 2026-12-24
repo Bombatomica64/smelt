@@ -1473,9 +1473,48 @@ impl FunctionEmitter<'_> {
         right: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(items) = self.list_concat_of_records_expr(left, right, dest_ty)? {
+            return Ok(items);
+        }
         let text = self.list_concat_expr(left, right)?;
         let source_ty = self.concat_result_list_ty(left, right)?;
         self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
+    }
+
+    /// `[...left, ...right]` at a list of the record type `dest_ty` holds, where
+    /// a side is a list of another record type: each element enters the new array
+    /// as the record that type sees it as. `None` for any other pair.
+    fn list_concat_of_records_expr(
+        &self,
+        left: &Operand,
+        right: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let record = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::List(item)) => {
+                matches!(self.mir.types.get(*item), Some(Type::Class { .. })).then_some(*item)
+            }
+            _ => None,
+        };
+        let (left_ty, right_ty) = (self.operand_ty(left)?, self.operand_ty(right)?);
+        let (Some(item), Some(left_item), Some(right_item)) =
+            (record(dest_ty), record(left_ty), record(right_ty))
+        else {
+            return Ok(None);
+        };
+        if left_item == right_item
+            || self.has_dynamic_shape(left_ty)
+            || self.has_dynamic_shape(right_ty)
+            || self.has_dynamic_shape(dest_ty)
+        {
+            return Ok(None);
+        }
+        let left_items = self.concat_operand_items(left, left_item, item)?;
+        let right_items = self.concat_operand_items(right, right_item, item)?;
+        Ok(Some(left_items.postfix(format!(
+            ".chain({right_items}).collect::<SmeltList<_>>()",
+            right_items = right_items.delimited()
+        ))))
     }
 
     /// One erased `concat` argument.

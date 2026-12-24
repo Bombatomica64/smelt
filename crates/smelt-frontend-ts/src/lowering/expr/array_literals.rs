@@ -167,7 +167,7 @@ impl ModuleBuilder<'_> {
                 self.new_expression_with_hint(new_expr, body, None)
             }
             ArrayExpressionElement::ComputedMemberExpression(member) => {
-                self.computed_member(member, body)
+                self.computed_member_value(member, None, body)
             }
             ArrayExpressionElement::StaticMemberExpression(member) => {
                 self.static_member(member, body)

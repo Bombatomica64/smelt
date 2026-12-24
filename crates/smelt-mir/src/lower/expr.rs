@@ -367,16 +367,7 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::TypeAssert { value } => {
-                let source = self.hir_expr(*value)?;
-                let source_ty = source.ty;
-                // A read of a member, or the value a compound write stored there.
-                let reads_member = matches!(
-                    source.kind,
-                    ExprKind::Field { .. }
-                        | ExprKind::Index { .. }
-                        | ExprKind::Block(_)
-                        | ExprKind::GlobalSet { .. }
-                );
+                let source_ty = self.hir_expr(*value)?.ty;
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
@@ -393,8 +384,8 @@ impl LoweringCtx<'_> {
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
                 };
-                if reads_member
-                    && drops_arm
+                if drops_arm
+                    && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
                 {
                     self.narrowed_reads.push((temp, source_ty));

@@ -172,18 +172,15 @@ impl ModuleBuilder<'_> {
             Argument::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, None)
             }
-            Argument::ComputedMemberExpression(member) => self.computed_member(member, body),
+            Argument::ComputedMemberExpression(member) => {
+                self.computed_member_value(member, None, body)
+            }
             Argument::StaticMemberExpression(member) => self.static_member(member, body),
             // A private-name field read is a member read like any other; the
             // `#` sigil only puts the property in a separate namespace. It is
             // delegated to the same helper the expression position uses, so
             // `f(this.#field)` and `const x = this.#field` cannot diverge.
-            Argument::PrivateFieldExpression(member) => self.private_field_member(
-                &member.object,
-                member.field.name.as_str(),
-                member.span,
-                body,
-            ),
+            Argument::PrivateFieldExpression(member) => self.private_member_value(member, body),
             // Delegated so an awaited call argument lowers through the same rule
             // as an awaited expression.
             Argument::AwaitExpression(await_expr) => self.await_expression(await_expr, None, body),

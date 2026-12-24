@@ -41,13 +41,16 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults")
+CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
+              "views")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 STORAGES = ("plain", "option")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
+MEMBERS = ("string", "number", "boolean")
+VERDICTS = ("view", "kept", "copy")
 CAPTURE_ANSWERS = ("copied", "shared")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -427,6 +430,34 @@ def render_integers(case):
     return f"{call} ≡ {result}"
 
 
+def members(kinds):
+    """A property's type, the list of its members; null for a record without the property."""
+    if kinds is None:
+        return "none"
+    if not kinds or set(kinds) - set(MEMBERS):
+        raise CaseError(f"{kinds!r} is not a list of {MEMBERS}")
+    return "some (members " + " ".join(str(kind in kinds).lower() for kind in MEMBERS) + ")"
+
+
+def render_view(case):
+    """The AnTT type of one case of views.json."""
+    only_keys(case, ("name", "records", "untyped", "views", "asked", "answer"))
+    numbers = {record: number for number, record in enumerate(case["records"])}
+    if case["answer"] not in VERDICTS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    if case["asked"] not in case["views"]:
+        raise CaseError("the view asked for is not one of the program's")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    views = many([f"({numbers[left]}, {numbers[right]})" for left, right in case["views"]])
+    records = many([members(kinds) for kinds in case["records"].values()])
+    untyped = many([str(numbers[record]) for record in case.get("untyped", [])])
+    left, right = case["asked"]
+    return f"judge {views} {records} {untyped} {numbers[left]} {numbers[right]} ≡ {case['answer']}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -450,6 +481,8 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
+from smelt.View use copy, judge, kept, members, view
+use smelt.View
 from native.Int use computes, neg_of_nat, of_nat
 from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌
@@ -457,17 +490,18 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
-             ("cycle", cycles, render_cycle), ("default", defaults, render_default))
+             ("cycle", cycles, render_cycle), ("default", defaults, render_default),
+             ("view", views, render_view))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -490,6 +524,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(STORAGES) - {case["answer"] for case in defaults}
     if missing:
         raise CaseError(f"no default case expects {sorted(missing)}")
+    missing = set(VERDICTS) - {case["answer"] for case in views}
+    if missing:
+        raise CaseError(f"no view case expects {sorted(missing)}")
     return "\n".join(text)
 
 
