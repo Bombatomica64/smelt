@@ -777,7 +777,10 @@ impl ModuleBuilder<'_> {
                 span,
             });
         }
-        if Self::expr_ty(body, key) != key_ty {
+        // A number names a record's property by its text (`7 in r`).
+        let names_property = self.ctx.krate.types.get(key_ty) == Some(&Type::String)
+            && self.is_numeric_like_type(Self::expr_ty(body, key));
+        if Self::expr_ty(body, key) != key_ty && !names_property {
             return Err(SmeltError::unsupported(
                 span,
                 "`in` check key must match the record or map key type",
