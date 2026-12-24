@@ -18,3 +18,12 @@ function join(t: R<string>): string { return typeof t === "string" ? t : join(t.
 if (typeof words !== "string" && typeof words.r !== "string") { words.r.l = "z"; const inner = words.r; inner.r = "y"; }
 console.log(join(words), JSON.stringify(words));
 export {};
+
+// Written through the alias, two objects down.
+type Nest = { k: "leaf"; v: number } | { k: "in"; o: Nest };
+function depth(nest: Nest): number { return nest.k === "leaf" ? nest.v : depth(nest.o) + 1; }
+const leaf: Nest = { k: "leaf", v: 4 };
+const nest: Nest = { k: "in", o: { k: "in", o: leaf } };
+console.log(depth(nest));
+if (nest.k === "in" && nest.o.k === "in" && nest.o.o.k === "leaf") { nest.o.o.v = 7; }
+console.log(depth(nest), JSON.stringify(leaf));

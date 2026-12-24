@@ -379,8 +379,13 @@ fn an_absent_property_strays_when_an_erased_value_reaches_its_record() {
     };
     for (rest, expected) in [
         (
-            "function run(u: unknown): number { const d = u as Done; return d.n; }",
+            "function run(u: any): number { const d: Done = u; return d.n; }",
             vec!["Done.v"],
+        ),
+        // An asserted object is read where it is: no `Done` is made of it.
+        (
+            "function run(u: unknown): number { const d = u as Done; return d.n; }",
+            vec![],
         ),
         (
             "function run(u: any): number { const c: Cut = u; return c.n; }",
