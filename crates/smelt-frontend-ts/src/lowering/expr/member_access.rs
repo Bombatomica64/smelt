@@ -795,6 +795,14 @@ impl ModuleBuilder<'_> {
         {
             return Ok(selected);
         }
+        if let Some(expr) = self.super_member_read(
+            &member.object,
+            member.property.name.as_str(),
+            member.span,
+            body,
+        )? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.global_alias_member_read(member, body)? {
             return Ok(expr);
         }
@@ -1965,6 +1973,11 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::ComputedMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some((name, false)) = self.resolve_static_computed_key_name_expr(&member.expression)
+            && let Some(expr) = self.super_member_read(&member.object, &name, member.span, body)?
+        {
+            return Ok(expr);
+        }
         if let Some(expr) = self.dynamic_math_member_expression(member, body) {
             return Ok(expr);
         }

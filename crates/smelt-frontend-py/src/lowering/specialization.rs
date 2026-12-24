@@ -431,21 +431,44 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .map(|provenance| self.source_item_for_provenance(provenance, span))
             .transpose()?;
+        // A property's type is what its own accessors declare. The manifest
+        // carries an annotation's text under `from __future__ import
+        // annotations`, which names no class.
+        let read_ty = getter
+            .and_then(|item| {
+                let accessor = self.property_accessor(item, "get", &descriptor.name)?;
+                Some(accessor.return_ty)
+            })
+            .unwrap_or_else(|| self.materialized_static_type(&descriptor.read_type));
+        let written = setter
+            .and_then(|item| self.property_accessor(item, "set", &descriptor.name))
+            .and_then(|accessor| accessor.params.get(1))
+            .map(|value| value.ty);
         let value_fields = self.materialized_descriptor_value_fields(descriptor.value, span)?;
         self.merge_materialized_descriptor_state_class(descriptor.value, &value_fields, span)?;
         Ok(smelt_hir::Descriptor {
             name: self.intern_name(&descriptor.name),
-            read_ty: self.materialized_static_type(&descriptor.read_type),
+            read_ty,
             write_ty: descriptor
                 .write_type
                 .as_ref()
-                .map(|ty| self.materialized_static_type(ty)),
+                .map(|ty| written.unwrap_or_else(|| self.materialized_static_type(ty))),
             getter,
             setter,
             data_descriptor: descriptor.data_descriptor,
             is_static: descriptor.is_static,
             value_fields,
         })
+    }
+
+    /// The function `item` when it is the `@property` (`half` `get`) or
+    /// setter (`set`) method of the property `name`
+    /// ([`Self::rename_materialized_descriptor_callable`]).
+    fn property_accessor(&self, item: ItemId, half: &str, name: &str) -> Option<&Function> {
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        (self.ctx.krate.symbols.get(function.name)? == format!("__smelt_{half}_{name}")).then_some(function)
     }
 
     /// Resolves callable provenance to the nearest already-lowered source item.

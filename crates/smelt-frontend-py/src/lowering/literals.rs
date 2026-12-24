@@ -376,6 +376,9 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
+                if Self::super_attribute(attr).is_some() {
+                    return self.super_property_read(attr, body);
+                }
                 if let Some(constant) = self.math_constant_expression(attr, body) {
                     return Ok(constant);
                 }

@@ -2700,7 +2700,9 @@ macro_rules! op_group_transcribed {
                 // field read or write and the class value do not.
                 fallible(matches!(
                     member,
-                    $crate::StaticMember::Construct | $crate::StaticMember::Call(_)
+                    $crate::StaticMember::Construct
+                        | $crate::StaticMember::Call(_)
+                        | $crate::StaticMember::Super(_)
                 ))
                 call(format!("@static_dispatch_{member:?}"))
                 => (format!(

@@ -2124,7 +2124,8 @@ impl ModuleBuilder<'_> {
 
     /// Record, for every class in `stmts` (qualified by `outer`), the methods
     /// its bodies call as `super().name(...)` (`super().__init__` is a
-    /// statement of its own, `super_init_statement`).
+    /// statement of its own, `super_init_statement`), and the getters they
+    /// read as `super().name`.
     fn collect_super_called_methods(&mut self, stmts: &[Stmt], outer: Option<&str>) {
         /// Collects the method names of `super().name(...)` calls.
         struct SuperCalls(HashSet<String>);
@@ -2137,6 +2138,12 @@ impl ModuleBuilder<'_> {
                     && let Some(method) = ModuleBuilder::super_receiver_method(call)
                 {
                     self.0.insert(method.to_owned());
+                }
+                // A property read through `super()` calls its getter.
+                if let Expr::Attribute(attribute) = expr
+                    && let Some(property) = ModuleBuilder::super_attribute(attribute)
+                {
+                    self.0.insert(ModuleBuilder::super_getter_name(property));
                 }
                 ruff_python_ast::visitor::walk_expr(self, expr);
             }

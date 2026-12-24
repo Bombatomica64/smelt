@@ -228,6 +228,38 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
+        let (target, return_ty, receiver) = self.super_target(method, span, body)?;
+        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
+        self.super_alias_call((receiver, span), (method, args), return_ty, body)
+    }
+
+    /// Lower `super().name` read as a value where the class after the
+    /// enclosing one defines `name` as a property: a call of that property's
+    /// getter on `self`, through the same alias a method call takes.
+    fn super_property_read(
+        &mut self,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range());
+        let getter = Self::super_getter_name(attr.attr.as_str());
+        let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
+        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
+    }
+
+    /// The method a property `name` read through `super()` calls.
+    fn super_getter_name(name: &str) -> String {
+        format!("__smelt_get_{name}")
+    }
+
+    /// What `super().method` reaches from the class whose body is being
+    /// lowered: the definition, its return type, and `self` as the receiver.
+    fn super_target(
+        &mut self,
+        method: &str,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(Option<ItemId>, TypeId, smelt_hir::ExprId), SmeltError> {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return Err(SmeltError::unsupported(
                 span,
@@ -260,9 +292,12 @@ impl ModuleBuilder<'_> {
             Some(Item::Function(function)) => function.return_ty,
             _ if method == "__init__" => self.intern_type(Type::UNDEFINED),
             _ => {
+                let (kind, member) = method
+                    .strip_prefix("__smelt_get_")
+                    .map_or(("method", method), |property| ("property", property));
                 return Err(SmeltError::unsupported(
                     span,
-                    format!("no class after `{class_name}` in its method resolution order has a method `{method}`"),
+                    format!("no class after `{class_name}` in its method resolution order has a {kind} `{member}`"),
                 ));
             }
         };
@@ -271,9 +306,23 @@ impl ModuleBuilder<'_> {
             ty: class_ty,
             span,
         });
-        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
-        // The enclosing class's definer alias (`reserve_super_call_aliases`),
-        // resolved on whichever class runs this body.
+        Ok((target, return_ty, receiver))
+    }
+
+    /// The call of `method` on `receiver` (`self`) through the enclosing
+    /// class's definer alias (`reserve_super_call_aliases`), resolved on
+    /// whichever class runs this body.
+    fn super_alias_call(
+        &mut self,
+        (receiver, span): (smelt_hir::ExprId, Span),
+        (method, args): (&str, Vec<smelt_hir::ExprId>),
+        return_ty: TypeId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let class_sym = match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
+            Some(Type::Class { name, .. }) => *name,
+            _ => return Err(SmeltError::unsupported(span, "super() class is not resolvable")),
+        };
         let Some(definer) = self.ctx.krate.symbols.source(class_sym).map(ToOwned::to_owned) else {
             return Err(SmeltError::unsupported(span, "super() class is not resolvable"));
         };
