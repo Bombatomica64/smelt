@@ -5705,11 +5705,11 @@ impl SmeltFromUnknown for Context {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Context", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "res") { result.0.borrow_mut().res = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Context", "res"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "headers") { result.0.borrow_mut().headers = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Context", "headers"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Context", "count"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "res") { smelt_result.0.borrow_mut().res = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Context", "res"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "headers") { smelt_result.0.borrow_mut().headers = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Context", "headers"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Context", "count"); }
+        smelt_result
     }
 }
 
@@ -5763,10 +5763,10 @@ impl SmeltFromUnknown for Point {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Point", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "y") { result.0.borrow_mut().y = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "y"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "y") { smelt_result.0.borrow_mut().y = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "y"); }
+        smelt_result
     }
 }
 

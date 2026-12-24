@@ -6120,9 +6120,9 @@ impl SmeltFromUnknown for Bag {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Bag", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Bag", "items"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { smelt_result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Bag", "items"); }
+        smelt_result
     }
 }
 

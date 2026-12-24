@@ -6245,10 +6245,10 @@ impl SmeltFromUnknown for Wrapper {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Wrapper", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { smelt_result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
+        smelt_result
     }
 }
 

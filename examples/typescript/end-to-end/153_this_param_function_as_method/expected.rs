@@ -6212,15 +6212,15 @@ impl SmeltFromUnknown for TableRouter {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("TableRouter", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "TableRouter", "name"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "table") { result.0.borrow_mut().table = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, string[]>", "TableRouter", "table"); }
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "TableRouter", "name"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "table") { smelt_result.0.borrow_mut().table = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, string[]>", "TableRouter", "table"); }
         if let Some(smelt_field) = smelt_object.get("match") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().match_ = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().match_ = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "match").is_none() { smelt_throw_missing_record_field("value", "TableRouter", "match"); }
-        result
+        smelt_result
     }
 }
 
@@ -6294,14 +6294,14 @@ impl SmeltFromUnknown for SmartRouter {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("SmartRouter", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmartRouter", "name"); }
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmartRouter", "name"); }
         if let Some(smelt_field) = smelt_object.get("match") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().match_ = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().match_ = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "match").is_none() { smelt_throw_missing_record_field("value", "SmartRouter", "match"); }
-        result
+        smelt_result
     }
 }
 
@@ -6375,18 +6375,18 @@ impl SmeltFromUnknown for App {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("App", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("get") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().get = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().get = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "get").is_none() { smelt_throw_missing_record_field("value", "App", "get"); }
         if let Some(smelt_field) = smelt_object.get("post") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().post = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().post = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "post").is_none() { smelt_throw_missing_record_field("value", "App", "post"); }
-        result
+        smelt_result
     }
 }
 

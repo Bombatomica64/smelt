@@ -5796,8 +5796,8 @@ impl SmeltFromUnknown for Memo {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Memo", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        result
+        let smelt_result = Self::default();
+        smelt_result
     }
 }
 

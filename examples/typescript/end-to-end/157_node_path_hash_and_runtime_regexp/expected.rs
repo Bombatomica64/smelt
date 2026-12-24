@@ -6337,12 +6337,12 @@ impl SmeltFromUnknown for UnsupportedPathError {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("UnsupportedPathError", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { smelt_result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { smelt_result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { smelt_result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        smelt_result
     }
 }
 
