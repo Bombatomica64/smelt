@@ -6,8 +6,8 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use crate::common::{
-    TempProject, TestResult, ensure, ensure_eq, output_within, program_run_limit,
-    python_runs_corpus, with_generated_binary,
+    TempProject, TestResult, edit_generated_main, ensure, ensure_eq, hold_print_flusher_back,
+    output_within, program_run_limit, python_runs_corpus, with_generated_binary,
 };
 use crate::{build_python_fixture, python_fixtures, python_golden, verify_python_parity};
 
@@ -16,6 +16,21 @@ fn with_fixture_binary(name: &str, check: impl FnOnce(&Path) -> TestResult) -> T
     let project = TempProject::new()?;
     build_python_fixture(name, project.path())?;
     with_generated_binary(&project.path().join("dist/Cargo.toml"), check)
+}
+
+/// [`with_fixture_binary`] with the flusher thread held back and `edit` made to
+/// the generated crate: only the program's own flushes write.
+fn with_held_binary(
+    name: &str,
+    edit: impl FnOnce(&Path) -> TestResult,
+    check: impl FnOnce(&Path) -> TestResult,
+) -> TestResult {
+    let project = TempProject::new()?;
+    build_python_fixture(name, project.path())?;
+    let dist = project.path().join("dist");
+    hold_print_flusher_back(&dist)?;
+    edit(&dist)?;
+    with_generated_binary(&dist.join("Cargo.toml"), check)
 }
 
 /// Bursts of `print` around a computation, the last one up to the end of the
@@ -74,16 +89,20 @@ fn both_streams_keep_the_order_of_the_program() -> TestResult {
         })
         .collect::<String>();
     expected.push_str("no newline");
-    with_fixture_binary("print_streams", |binary| {
-        let merged = merged_streams(binary)?;
-        let report = merged
-            .strip_prefix(&expected)
-            .ok_or_else(|| format!("the streams are out of order:\n{merged}"))?;
-        ensure(
-            report.contains("boom"),
-            format!("no report of the exception: {report}"),
-        )
-    })
+    with_held_binary(
+        "print_streams",
+        |_| Ok(()),
+        |binary| {
+            let merged = merged_streams(binary)?;
+            let report = merged
+                .strip_prefix(&expected)
+                .ok_or_else(|| format!("the streams are out of order:\n{merged}"))?;
+            ensure(
+                report.contains("boom"),
+                format!("no report of the exception: {report}"),
+            )
+        },
+    )
 }
 
 /// The same for an exception a `__str__` raises, which ends the program from
@@ -91,16 +110,46 @@ fn both_streams_keep_the_order_of_the_program() -> TestResult {
 #[test]
 fn an_exception_in_str_is_reported_after_the_printed_lines() -> TestResult {
     let printed = python_golden("print_raising_text")?;
-    with_fixture_binary("print_raising_text", |binary| {
-        let merged = merged_streams(binary)?;
-        let report = merged
-            .strip_prefix(&printed)
-            .ok_or_else(|| format!("the report is out of order:\n{merged}"))?;
-        ensure(
-            report.contains("no text"),
-            format!("no report of the exception: {report}"),
-        )
-    })
+    with_held_binary(
+        "print_raising_text",
+        |_| Ok(()),
+        |binary| {
+            let merged = merged_streams(binary)?;
+            let report = merged
+                .strip_prefix(&printed)
+                .ok_or_else(|| format!("the report is out of order:\n{merged}"))?;
+            ensure(
+                report.contains("no text"),
+                format!("no report of the exception: {report}"),
+            )
+        },
+    )
+}
+
+/// The same for a Rust panic, put in place of the end of the program.
+#[test]
+fn a_panic_is_reported_after_the_printed_lines() -> TestResult {
+    let printed = python_golden("print_burst")?;
+    with_held_binary(
+        "print_burst",
+        |dist| {
+            edit_generated_main(
+                dist,
+                "\nsmelt_end_print();\n",
+                "\npanic!(\"stopped here\");\n",
+            )
+        },
+        |binary| {
+            let merged = merged_streams(binary)?;
+            let report = merged
+                .strip_prefix(&printed)
+                .ok_or_else(|| format!("the report is out of order:\n{merged}"))?;
+            ensure(
+                report.contains("stopped here"),
+                format!("no report of the panic: {report}"),
+            )
+        },
+    )
 }
 
 /// Runs `program` with standard output on a pipe nobody reads.
