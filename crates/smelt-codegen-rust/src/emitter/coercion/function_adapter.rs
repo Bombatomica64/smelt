@@ -914,6 +914,25 @@ impl FunctionEmitter<'_> {
         self.extract_rendered(item, param_ty, &scope)
     }
 
+    /// The typed list a rest parameter at `index` takes from an erased argument
+    /// vector: every argument from there on.
+    pub(in crate::emitter) fn erased_rest_list_text(
+        &self,
+        index: usize,
+        item_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let rest = format!("smelt_args.iter().skip({index}).cloned()");
+        if self.mir.types.get(item_ty) == Some(&Type::Unknown) {
+            return Ok(format!("{rest}.collect::<SmeltList<_>>()"));
+        }
+        let item = RustExpr::path("smelt_value");
+        let item_text = self.extract_rendered(&item, item_ty, &self.render_scope())?;
+        Ok(format!(
+            "{rest}.map(|smelt_value| {item_text}).collect::<SmeltList<_>>()",
+            item_text = item_text.delimited()
+        ))
+    }
+
     /// Render concrete callback arguments extracted from an erased JS argument vector.
     ///
     /// `target_abi` says which ABI the callee behind `smelt_callback` was
@@ -942,17 +961,13 @@ impl FunctionEmitter<'_> {
                     let by_ref = target_abi == ErasedCallTargetAbi::Declared
                         && self.callback_param_is_shared_reference(function, index, *param_ty);
                     let (open, close) = if by_ref { ("&(", ")") } else { ("", "") };
-                    if self.mir.types.get(*item_ty) == Some(&Type::Unknown) {
-                        return Ok(format!(
-                            "{open}smelt_args.iter().skip({index}).cloned().collect::<SmeltList<_>>(){close}"
-                        ));
-                    }
-                    let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item_ty, &self.render_scope())?;
-                    return Ok(format!(
-                        "{open}smelt_args.iter().skip({index}).cloned().map(|smelt_value| {item_text}).collect::<SmeltList<_>>(){close}", item_text = item_text.delimited()
-                    ));
+                    let list = self.erased_rest_list_text(index, *item_ty)?;
+                    return Ok(format!("{open}{list}{close}"));
                 }
-                let item = RustExpr::chain(self.carrier_format(self.carrier()?, format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)")));
+                let item = RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
+                ));
                 let value = self.erased_argument_at_param_expr(&item, *param_ty)?;
                 let arg = if function
                     .required_params
@@ -960,7 +975,9 @@ impl FunctionEmitter<'_> {
                 {
                     let default = self.default_value(*param_ty)?;
                     format!(
-                        "if smelt_args.get({index}).is_some() {{ {value} }} else {{ {default} }}", value = value.delimited(), default = default.delimited()
+                        "if smelt_args.get({index}).is_some() {{ {value} }} else {{ {default} }}",
+                        value = value.delimited(),
+                        default = default.delimited()
                     )
                 } else {
                     value.into_string()

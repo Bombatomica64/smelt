@@ -2202,7 +2202,7 @@ impl ModuleBuilder<'_> {
                 name: None,
                 // The item's own `Function.length`, truncated wrapper included:
                 // capping the Rust arity does not change the JavaScript value.
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: if truncated { None } else { Some(item) },
                 // A function item's value wrapper forwards its call's receiver
                 // to the item: it is not a JavaScript function of its own.
@@ -2345,7 +2345,7 @@ impl ModuleBuilder<'_> {
                 captures: Vec::new(),
                 body: body_id,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Forwarded,
                 span,

@@ -1148,7 +1148,7 @@ impl ModuleBuilder<'_> {
                 captures,
                 body: body_id,
                 name: self.closure_name_at(span.start),
-                length,
+                length: length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: if matches!(kind, BodyKind::Arrow) {
                     smelt_hir::ClosureThis::Lexical

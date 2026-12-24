@@ -376,7 +376,7 @@ fn smelt_canonical_function_identity<F: ?Sized + 'static>(function: &::std::rc::
 fn smelt_function_identity_of(key: usize) -> usize { SMELT_CALLABLES.with(|table| table.borrow().get(key).and_then(|meta| meta.identity.as_ref().map(SmeltFunctionIdentity::key))).unwrap_or(key) }
 
 /// Record that `derived` wraps `origin`, so both denote one JavaScript function.
-fn smelt_link_function_identity<D: ?Sized + 'static, O: ?Sized + 'static>(derived: &::std::rc::Rc<D>, origin: &::std::rc::Rc<O>) { smelt_link_function_identity_key(derived, smelt_canonical_function_identity(origin)); }
+fn smelt_link_function_identity<D: ?Sized + 'static, O: ?Sized + 'static>(derived: &::std::rc::Rc<D>, origin: &::std::rc::Rc<O>) { smelt_link_function_identity_key(derived, smelt_canonical_function_identity(origin));/*@if function_names*/ smelt_share_function_name(derived, origin);/*@end*/ }
 
 /// Link `derived` to an already-resolved canonical identity.
 //~
@@ -610,27 +610,33 @@ fn smelt_own_method_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>, key: 
 //~ function's name pays for this (`function_names`).
 // @smelt:item SMELT_TYPED_FUNCTION_NAMES when function_names
 thread_local! {
-    static SMELT_TYPED_FUNCTION_NAMES: ::std::cell::RefCell<(::std::collections::HashMap<usize, (Box<dyn Fn() -> bool>, &'static str)>, usize)> = ::std::cell::RefCell::new((::std::collections::HashMap::new(), 256));
+    static SMELT_TYPED_FUNCTION_NAMES: ::std::cell::RefCell<(::std::collections::HashMap<usize, (Box<dyn Fn() -> bool>, ::std::borrow::Cow<'static, str>)>, usize)> = ::std::cell::RefCell::new((::std::collections::HashMap::new(), 256));
 }
 
 /// Record `name` as the `Function.prototype.name` of the callable allocation
 /// `function`, unless a live registration already names it; answers `function`.
-fn smelt_named_function<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, name: &'static str) -> ::std::rc::Rc<F> {
+fn smelt_named_function<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, name: impl Into<::std::borrow::Cow<'static, str>>) -> ::std::rc::Rc<F> {
     let key = ::std::rc::Rc::as_ptr(&function).cast::<()>() as usize;
     let weak = ::std::rc::Rc::downgrade(&function);
     SMELT_TYPED_FUNCTION_NAMES.with(|table| {
         let (names, sweep_at) = &mut *table.borrow_mut();
         if names.get(&key).is_some_and(|(live, _)| live()) { return; }
         if names.len() >= *sweep_at { names.retain(|_, (live, _)| live()); *sweep_at = (names.len() * 2).max(256); }
-        names.insert(key, (Box::new(move || weak.strong_count() != 0), name));
+        names.insert(key, (Box::new(move || weak.strong_count() != 0), name.into()));
     });
     function
 }
 
+/// Name `derived`, an adapter of the typed function `origin`, as it is named.
+fn smelt_share_function_name<D: ?Sized + 'static, O: ?Sized>(derived: &::std::rc::Rc<D>, origin: &::std::rc::Rc<O>) {
+    let name = smelt_typed_function_name(&**origin);
+    if !name.is_empty() { smelt_named_function(derived.clone(), name); }
+}
+
 /// The `Function.prototype.name` registered for the allocation `function`
 /// points into, or `""` (an anonymous function's name) when none is.
-fn smelt_typed_function_name<F: ?Sized>(function: &F) -> &'static str {
+fn smelt_typed_function_name<F: ?Sized>(function: &F) -> String {
     let key = ::std::ptr::from_ref(function).cast::<()>() as usize;
-    SMELT_TYPED_FUNCTION_NAMES.with(|table| table.borrow().0.get(&key).filter(|(live, _)| live()).map_or("", |(_, name)| *name))
+    SMELT_TYPED_FUNCTION_NAMES.with(|table| table.borrow().0.get(&key).filter(|(live, _)| live()).map_or_else(String::new, |(_, name)| name.clone().into_owned()))
 }
 // @smelt:item-end

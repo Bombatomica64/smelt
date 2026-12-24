@@ -410,6 +410,14 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, param)| {
                 let param_ty = self.function_local_decl(function, *param)?.ty;
+                // `function.rest` counts the receiver, the argument list does not.
+                if function.rest == Some(index + 1)
+                    && let Some(Type::List(item_ty)) = self.mir.types.get(param_ty)
+                {
+                    return self
+                        .erased_rest_list_text(index, *item_ty)
+                        .map(RustExpr::chain);
+                }
                 let item = RustExpr::chain(self.carrier_format(
                     self.carrier()?,
                     format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),

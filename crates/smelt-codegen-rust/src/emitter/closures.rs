@@ -1,5 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
+use super::bound_functions::BoundTarget;
 use super::catch_region::RegionStart;
 use super::core::terminator_successors;
 use super::*;
@@ -320,7 +321,8 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string()
                 };
-                let length = function_name::closure_length(source_closure);
+                let length = self.created_length_expr(source_closure)?.into_string();
+                let source_closure_is_bound = BoundTarget::of(source_closure).is_some();
                 // A closure on a possible cycle is registered with the cycle
                 // collector, adapter included (`cycle_capture`).
                 let callback = if binds_captures && !cycle_edges.is_empty() {
@@ -334,9 +336,17 @@ impl FunctionEmitter<'_> {
                         "{{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}"
                     )
                 };
-                let erased_function = RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}"
-                )));
+                // A length read off a bound function's target is read before the
+                // callback takes the target.
+                let erased_function = RustExpr::loose(if source_closure_is_bound {
+                    self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltErasedFunction {{ length: {length}, callback: {callback}, object: None }}"
+                    ))
+                } else {
+                    self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltErasedFunction {{ callback: {callback}, length: {length}, object: None }}"
+                    ))
+                });
                 // A bare function-item-as-value wrapper carries a stable item
                 // key. Building this `SmeltErasedFunction` inline would mint a
                 // fresh callback `Rc` on every call, so two calls of the same
@@ -574,7 +584,10 @@ impl FunctionEmitter<'_> {
             params: closure.params.clone(),
             rest: closure.rest,
             required_params: closure.required_params,
-            length: closure.length,
+            length: closure.length.and_then(|length| match length {
+                smelt_hir::FunctionLength::Declared(declared) => Some(declared),
+                smelt_hir::FunctionLength::Bound { .. } => None,
+            }),
             return_ty: closure_return_ty,
             locals: closure_locals,
             blocks: closure.blocks.clone(),

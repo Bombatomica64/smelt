@@ -332,9 +332,10 @@ impl FunctionEmitter<'_> {
                 .closures
                 .get(id_index(closure_id.0, "closure index does not fit usize")?)
         {
-            return Ok(function_name::closure_length(closure));
-        }
-        if let Some(length) = self.static_closure_length(operand)? {
+            if let Some(length) = self.static_length_of(closure)? {
+                return Ok(length);
+            }
+        } else if let Some(length) = self.static_closure_length(operand)? {
             return Ok(length);
         }
 

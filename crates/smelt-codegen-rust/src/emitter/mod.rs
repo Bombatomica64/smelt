@@ -110,6 +110,7 @@ mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
 pub(crate) mod bound_dispatch;
+mod bound_functions;
 mod call;
 pub(crate) mod call_attribution;
 mod call_decision;
@@ -648,8 +649,8 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let owned_callback_params = compute_owned_callback_params(mir, &demand)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
         crate::stray_storage::trace(mir, &structural_views, &strays);
@@ -1354,9 +1355,21 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 /// if it is forwarded to another function parameter that itself needs
 /// ownership. The latter is a fixpoint because helper functions often pass
 /// callbacks through multiple layers before one layer returns or stores them.
-fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
+fn compute_owned_callback_params(
+    mir: &Mir,
+    demand: &RuntimeDemand,
+) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
+    let bound_targets_are_read =
+        demand.has(Need::FunctionLengths) || demand.has(Need::FunctionNames);
     for function in &mir.functions {
+        // A bound function reads its length and name off its target, which only
+        // an owned handle carries.
+        let bound_targets = if bound_targets_are_read {
+            bound_functions::bound_target_locals(mir, function)
+        } else {
+            HashSet::new()
+        };
         for param in &function.params {
             let local = function
                 .locals
@@ -1372,6 +1385,7 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
                 || callback_param_reads_function_length(function, *param)
+                || bound_targets.contains(param)
             {
                 owned.insert((function.id, *param));
             }

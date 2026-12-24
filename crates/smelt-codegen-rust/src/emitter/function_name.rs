@@ -22,6 +22,7 @@ use super::binary_ops::FunctionKeyForm;
 use super::slot_function_names::{FunctionSlot, SlotFunctions};
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::FunctionLength;
 
 /// How many `a = b` copies are followed back to a closure definition.
 const COPY_CHAIN_LIMIT: usize = 16;
@@ -43,13 +44,15 @@ enum StaticFunction<'m> {
 
 /// The `Function.prototype.length` a closure reports: its recorded length (a
 /// builtin's specified one), else its leading required parameters, else the
-/// parameters before a rest parameter.
+/// parameters before a rest parameter. A bound function's is its target's
+/// (`FunctionEmitter::static_length_of`); this is what its parameters imply.
 pub(super) fn closure_length(closure: &MirClosure) -> usize {
-    closure.length.unwrap_or_else(|| {
-        closure
+    match closure.length {
+        Some(FunctionLength::Declared(length)) => length,
+        Some(FunctionLength::Bound { .. }) | None => closure
             .required_params
-            .unwrap_or_else(|| closure.rest.unwrap_or(closure.params.len()))
-    })
+            .unwrap_or_else(|| closure.rest.unwrap_or(closure.params.len())),
+    }
 }
 
 /// The `Function.prototype.length` a static signature implies when the value
@@ -74,7 +77,7 @@ impl FunctionEmitter<'_> {
                     Some(Type::String) => {
                         RustExpr::atom(format!("JsString::from({})", read.delimited()))
                     }
-                    _ => RustExpr::atom(format!("{}.to_owned()", read.tight())),
+                    _ => read,
                 });
             }
             return Ok(match self.mir.types.get(dest_ty) {
@@ -94,7 +97,10 @@ impl FunctionEmitter<'_> {
     /// `FunctionEmitter::register_typed_function_name`), `""` for an anonymous
     /// function. `None` when the operand is not an `Rc<dyn Fn>` or `&dyn Fn`
     /// handle, or the program carries no name table.
-    fn dynamic_function_name_expr(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
+    pub(super) fn dynamic_function_name_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
         if !self.context.demand().has(Need::FunctionNames) {
             return Ok(None);
         }
@@ -115,15 +121,19 @@ impl FunctionEmitter<'_> {
 
     /// The name of the one function `operand` can hold, when that is known
     /// ([`Self::static_function_value`]).
-    fn static_function_name(&self, operand: &Operand) -> Result<Option<String>, EmitError> {
+    pub(super) fn static_function_name(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<String>, EmitError> {
         Ok(match self.static_function_value(operand)? {
-            Some(StaticFunction::Closure(closure)) => Some(self.closure_source_name(closure)),
+            Some(StaticFunction::Closure(closure)) => self.static_name_of(closure)?,
             Some(StaticFunction::Method { base, field }) => {
                 match self.method_value_name(base, field)? {
                     Some(name) => Some(name),
-                    None => self
-                        .field_slot_closure(base, field)?
-                        .map(|closure| self.closure_source_name(closure)),
+                    None => match self.field_slot_closure(base, field)? {
+                        Some(closure) => self.static_name_of(closure)?,
+                        None => None,
+                    },
                 }
             }
             None => None,
@@ -137,9 +147,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<Option<usize>, EmitError> {
         Ok(match self.static_function_value(operand)? {
-            Some(StaticFunction::Closure(closure)) => Some(closure_length(closure)),
+            Some(StaticFunction::Closure(closure)) => self.static_length_of(closure)?,
             Some(StaticFunction::Method { base, field }) => {
-                self.field_slot_closure(base, field)?.map(closure_length)
+                match self.field_slot_closure(base, field)? {
+                    Some(closure) => self.static_length_of(closure)?,
+                    None => None,
+                }
             }
             None => None,
         })
@@ -174,7 +187,17 @@ impl FunctionEmitter<'_> {
                         .ok_or_else(|| EmitError::new("function name read of a missing closure"))?;
                     return Ok(Some(StaticFunction::Closure(closure)));
                 }
-                Some(Rvalue::Use(Operand::Copy(source) | Operand::Move(source))) => {
+                // A receiver installed for its calls leaves it that function.
+                Some(
+                    Rvalue::Use(Operand::Copy(source) | Operand::Move(source))
+                    | Rvalue::BindThis {
+                        callee: Operand::Copy(source) | Operand::Move(source),
+                        ..
+                    }
+                    | Rvalue::BindOwnThis {
+                        callee: Operand::Copy(source) | Operand::Move(source),
+                    },
+                ) => {
                     place = source.clone();
                 }
                 Some(Rvalue::GlobalGet { global }) => {
@@ -226,7 +249,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// A closure's `Function.prototype.name` (`""` when anonymous).
-    fn closure_source_name(&self, closure: &MirClosure) -> String {
+    pub(super) fn closure_source_name(&self, closure: &MirClosure) -> String {
         closure
             .name
             .and_then(|name| self.symbol_source_name(name).ok())
@@ -257,7 +280,7 @@ impl FunctionEmitter<'_> {
     /// definite-assignment check rejects a read before the real assignment, so
     /// that write is never observed and does not count. Any other second write
     /// (`f = g` later) answers `None`, as does a write through a dict entry.
-    fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
+    pub(super) fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
         let writes: Vec<&Rvalue> = self
             .function
             .blocks

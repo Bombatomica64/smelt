@@ -36,9 +36,12 @@ impl FunctionEmitter<'_> {
             return Ok(false);
         }
         if let Some(local) = operand.local()
-            && self.closure_definitions().contains_key(&local)
+            && let Some(closure) = self.closure_definitions().get(&local)
         {
-            return Ok(false);
+            // Only a bound function's own length may be its target's to know.
+            return Ok(self
+                .static_length_of(self.mir_closure(*closure)?)?
+                .is_none());
         }
         Ok(true)
     }

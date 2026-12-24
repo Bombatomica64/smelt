@@ -177,7 +177,7 @@ impl FunctionEmitter<'_> {
             } else {
                 direct_call
             };
-            return Ok(RustExpr::atom(format!(
+            let bound = RustExpr::atom(format!(
                 "{{ let smelt_bound_callee = {callee};                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); smelt_bound }}",
                 callee = self.operand_expr(callee)?.cloned_value().tight(),
                 // `impl Trait` is illegal in a `let` annotation, and the
@@ -185,7 +185,8 @@ impl FunctionEmitter<'_> {
                 // here, so the boxed `dyn` spelling is required.
                 ty = self.rendered_type(callee_ty)?,
                 forwarded = forwarded.delimited(),
-            )));
+            ));
+            return self.record_bound_target(callee, &function, bound);
         }
         {
             Ok(RustExpr::chain(format!(
@@ -251,7 +252,7 @@ impl FunctionEmitter<'_> {
         if !closure.escapes && captures_parameter {
             return Ok(value);
         }
-        let length = function_name::closure_length(closure);
+        let length = self.static_length_of(closure)?;
         // A trailing parameter typed `Option<T>` may be optional in another
         // signature of the same Rust type (`(a, b) => ..` stored in a
         // `(a: number, b?: number) => number` slot, no adapter between them),
@@ -267,9 +268,9 @@ impl FunctionEmitter<'_> {
                 )
                 .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))))
         });
-        let every_parameter_counts = fixed.is_some_and(|counted| counted.len() == length);
+        let every_parameter_counts = fixed.is_some_and(|counted| Some(counted.len()) == length);
         if every_parameter_counts
-            && length == function_name::signature_length(signature)
+            && length == Some(function_name::signature_length(signature))
             && !optional_tail
         {
             return Ok(value);
@@ -278,8 +279,19 @@ impl FunctionEmitter<'_> {
         if !rendered.starts_with("::std::rc::Rc<") || rendered.contains('\'') {
             return Ok(value);
         }
+        // Read before the closure takes the target it may be read off.
+        let (measure, own_length) = match length {
+            Some(known) => (String::new(), format!("{known}.0")),
+            None => (
+                format!(
+                    " let smelt_own_length = {};",
+                    self.created_length_expr(closure)?.delimited()
+                ),
+                "smelt_own_length".to_owned(),
+            ),
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_function_value = {value}; {register}(&smelt_function_value, {length}.0); smelt_function_value }}",
+            "{{{measure} let smelt_function_value = {value}; {register}(&smelt_function_value, {own_length}); smelt_function_value }}",
             value = value.delimited(),
             register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
         )))
@@ -305,15 +317,18 @@ impl FunctionEmitter<'_> {
         {
             return Ok(value);
         }
-        let Some(name) = self
-            .mir_closure(id)
-            .ok()
-            .and_then(|closure| closure.name)
-            .and_then(|name| self.symbol_source_name(name).ok())
-            .filter(|name| !name.is_empty())
-        else {
-            return Ok(value);
+        let closure = self.mir_closure(id)?;
+        let Some(name) = self.static_name_of(closure)? else {
+            // Read before the closure takes the target it is read off.
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_own_name = {name}; smelt_named_function({value}, smelt_own_name) }}",
+                name = self.bound_name_expr(closure)?.delimited(),
+                value = value.delimited()
+            )));
         };
+        if name.is_empty() {
+            return Ok(value);
+        }
         Ok(RustExpr::atom(format!(
             "smelt_named_function({value}, {name:?})",
             value = value.delimited()

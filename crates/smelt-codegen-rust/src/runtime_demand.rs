@@ -472,6 +472,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::JsonExtras, &[Need::Unknown]),
     // The length a function was created with is on its identity.
     (Need::FunctionLengths, &[Need::FunctionIdentity]),
+    // An adapter of a function takes the name with the identity.
+    (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
