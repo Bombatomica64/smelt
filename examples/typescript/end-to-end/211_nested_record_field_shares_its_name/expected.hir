@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/input.ts (ModuleId(0))
   body BodyId(0)
   items
-    interface Video fields [Public type: String, Public id: Float, Public content: Dict<String, String>] methods []
+    interface Video fields [Public type: String, Public id: Float, Public content: SmeltRecord2257120b23142496] methods []
     interface Post fields [Public type: String, Public id: Float, Public content: SmeltRecord968560a5e083af63] methods []
   locals
     %0 const post: Post
@@ -21,7 +21,7 @@ module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/in
     #12: String = "content"
     #13: String = "src"
     #14: String = "clip.mp4"
-    #15: Dict<String, String> = {#13: #14}
+    #15: SmeltRecord2257120b23142496 = {#13: #14}
     #16: Video = {#8: #9, #10: #11, #12: #15}
     #17: SmeltRecord968560a5e083af63 = {#5: #6, #7: #16}
     #18: Post = {#0: #1, #2: #3, #4: #17}
@@ -30,11 +30,11 @@ module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/in
     #21: List<String> = dict_keys #20
     #22: String = ","
     #23: String = string_join #21, #22
-    #24: None = @3(console_log)
+    #24: None = @4(console_log)
     #25: None = call #24(#23)
     #26: Post = %0
     #27: String = json_stringify #26
-    #28: None = @4(console_log)
+    #28: None = @5(console_log)
     #29: None = call #28(#27)
   stmts
     s0: let %0: Post = #18
@@ -44,11 +44,12 @@ module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/in
 interned types
   t0 = String
   t1 = Float
-  t2 = Dict<String, String>
+  t2 = SmeltRecord2257120b23142496
   t3 = Video
   t4 = SmeltRecord968560a5e083af63
   t5 = Post
-  t6 = Unknown
-  t7 = Dict<String, Unknown>
-  t8 = List<String>
-  t9 = None
+  t6 = Dict<String, String>
+  t7 = Unknown
+  t8 = Dict<String, Unknown>
+  t9 = List<String>
+  t10 = None

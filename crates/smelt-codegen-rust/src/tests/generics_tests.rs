@@ -273,7 +273,7 @@ export function main(): void {
         r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { println!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2)); };
+let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2))); };
 return a;
 }
 
@@ -1646,10 +1646,12 @@ interface Sink<T> {
   add: (label: string, value: T) => void;
   size: () => number;
 }
-export function fill(raw: unknown): number {
-  const sink = raw as Sink<[string, number]>;
+function store(sink: Sink<[string, number]>): number {
   sink.add('first', ['x', 1]);
   return sink.size();
+}
+export function fill(raw: unknown): number {
+  return store(raw as Sink<[string, number]>);
 }
 ",
     );

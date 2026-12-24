@@ -75,6 +75,9 @@ impl ModuleBuilder<'_> {
         if let Some(read) = self.pinned_read(expression, body) {
             return Ok(read);
         }
+        let expression = self
+            .incomplete_literal_at_dictionary(expression, type_hint)
+            .unwrap_or(expression);
         let anchor = self.expression_span(expression);
         // A value for an `Iterable<T>` slot is spelled as the array it most
         // often is (`[["a", 1]]` takes its tuples from `T`), then converted.
@@ -91,6 +94,8 @@ impl ModuleBuilder<'_> {
         // an `Iterable<T>` one, is converted as the protocol converts it.
         let lowered = self.protocol_value_at_slot(lowered, type_hint, body)?;
         let lowered = self.in_own_language_view(lowered, body);
+        let lowered = self.value_at_slot(lowered, type_hint, body);
+        self.class_at_object_slot(lowered, type_hint, body);
         Ok(self.present_at_object_position(lowered, anchor, body))
     }
 
@@ -501,6 +506,7 @@ impl ModuleBuilder<'_> {
                     return Ok(absent);
                 }
                 let operand = if matches!(op, UnaryOp::Not) {
+                    let operand = self.inspected_value(body, operand);
                     let span = self.expression_span(&unary.argument);
                     self.optional_known_date_presence_condition(operand, span, body)
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
@@ -666,6 +672,7 @@ impl ModuleBuilder<'_> {
                 self.lower_in_place(body, span, |this, body| {
                     for effect in effects {
                         let operand = this.expression(effect, body)?;
+                        let operand = this.inspected_value(body, operand);
                         this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(operand));
                     }
                     this.expression_with_hint(last, body, type_hint)

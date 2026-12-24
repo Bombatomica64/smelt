@@ -18,3 +18,13 @@ rename(pt);
 try { console.log(pt.twice()); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); }
 pt.v = 2;
 console.log(pt.twice());
+
+// The same record, written through its own type at wider type arguments.
+interface Slot<T> { held: T; test(value: T): string; }
+const slot: Slot<number> = { held: 1, test: (value) => `n${value}` };
+const slots: Slot<number | string>[] = [];
+slots.push(slot);
+slots[0].held = "s";
+try { console.log(slot.held + 1); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); }
+slots[0].held = 6;
+console.log(slot.held + 1, slot.test(3));

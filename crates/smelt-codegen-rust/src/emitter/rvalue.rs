@@ -365,6 +365,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::ListIndex { .. }
             | Rvalue::ErasedPatternCall { .. }
+            | Rvalue::GlobalPattern { .. }
             | Rvalue::GeneratorNext { .. }
             | Rvalue::GeneratorCollect { .. }
             | Rvalue::GeneratorTake { .. }
@@ -403,6 +404,22 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
+            Rvalue::ConsoleValue => {
+                self.context.mark_console_inspect_used();
+                Ok(RustExpr::atom("smelt_console()"))
+            }
+            Rvalue::ProcessStream { stderr } => {
+                Ok(RustExpr::atom(format!("smelt_process_stream({stderr})")))
+            }
+            Rvalue::StreamWrite { text, stderr } => {
+                let written = self.operand_expr(text)?;
+                let shown = written
+                    .string_literal_token()
+                    .map_or_else(|| format!("&{}", written.tight()), ToOwned::to_owned);
+                Ok(RustExpr::atom(format!(
+                    "smelt_stream_write({shown}, {stderr})"
+                )))
+            }
             Rvalue::EventEmitterNew => Ok(RustExpr::atom("SmeltEventEmitter::new()")),
             Rvalue::SqliteOpen { path } => self.sqlite_open_expr(path),
             Rvalue::SqliteOp { op, receiver, args } => {
@@ -498,7 +515,7 @@ impl FunctionEmitter<'_> {
                 ..
             } => self.instance_of_expr(operand, *class),
             Rvalue::ClassValue { class, constructor } => {
-                self.class_value(*class, constructor.as_ref())
+                self.class_value_at(*class, constructor.as_ref(), dest_ty)
             }
             Rvalue::StaticDispatch {
                 class,
@@ -1029,6 +1046,11 @@ impl FunctionEmitter<'_> {
                 limit,
             } => self.string_split_expr(haystack, separator, limit.as_ref(), dest_ty),
             Rvalue::StringChars { haystack } => self.string_chars_expr(haystack, dest_ty),
+            Rvalue::PyStrByteLen { text } => self.py_str_byte_len_expr(text),
+            Rvalue::PyStrCharAt { text, byte } => self.py_str_char_at_expr(text, byte),
+            Rvalue::PyStrSlice { text, start, end } => {
+                self.py_str_slice_expr(text, start.as_ref(), end.as_ref())
+            }
             Rvalue::StringJoin { items, separator } => self.string_join_expr(items, separator),
             Rvalue::JsonStringify {
                 value: json_value,

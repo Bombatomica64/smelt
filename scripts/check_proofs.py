@@ -41,9 +41,11 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "int32", "integers")
+CASE_FILES = ("zones", "intervals", "calls", "int32", "integers", "cycles")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+COLLECTIONS = ("plain", "traced", "malformed")
+REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -207,6 +209,25 @@ def render_interval(case):
         call += f" [ {', '.join(thresholds)} ]" if thresholds else " []"
     only_keys(case, allowed)
     return f"{call} ≡ {interval(case['result'])}"
+
+
+def render_cycle(case):
+    """The AnTT type of one case of cycles.json."""
+    only_keys(case, ("name", "components", "edges", "type", "answer"))
+    if case["answer"] not in COLLECTIONS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    members = [(name, number) for number, names in enumerate(case["components"]) for name in names]
+    numbers = {name: index for index, (name, _) in enumerate(members)}
+    if len(numbers) != len(members):
+        raise CaseError("a type is in two components")
+    edges = [f"link {numbers[source]} {numbers[target]} {REFERENCES[when]}"
+             for source, target, when in case["edges"]]
+
+    def items(values):
+        return f"[ {', '.join(values)} ]" if values else "[]"
+
+    return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
+            f"{numbers[case['type']]} ≡ {case['answer']}")
 
 
 def positions(entry):
@@ -373,6 +394,8 @@ from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
+from smelt.Cycle use collection, link, malformed, plain, traced
+use smelt.Cycle
 from smelt.Differ use apart, cuts, shrinks, steps, walked
 use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
@@ -390,16 +413,17 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Differ.runs Int32.runs Integers.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Cycle.runs Differ.runs Int32.runs Integers.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, int32s, integers):
+def render(zones, intervals, calls, int32s, integers, cycles):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
-             ("int32", int32s, render_int32), ("integers", integers, render_integers))
+             ("int32", int32s, render_int32), ("integers", integers, render_integers),
+             ("cycle", cycles, render_cycle))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -416,6 +440,9 @@ def render(zones, intervals, calls, int32s, integers):
     missing = set(ANSWERS) - {case["answer"] for case in zones}
     if missing:
         raise CaseError(f"no zone case expects {sorted(missing)}")
+    missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
+    if missing:
+        raise CaseError(f"no cycle case expects {sorted(missing)}")
     return "\n".join(text)
 
 

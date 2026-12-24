@@ -180,8 +180,19 @@ what is traced; everything else stays exactly as before (byte-identical output).
   that can outlive its frame (`closure_frame.rs`: a closure only ever called where it is built cannot), through
   a cell when the capture is shared or written after creation, and *an erased value* owns what the program
   writes into erased objects (the written local's type).
-* **Cyclic** = a strongly connected component of that graph (or a self-edge) that contains a mutable node (a
-  list, map, record, capture cell or erased object): only a mutation can close a cycle after creation.
+* **Early and late references.** A reference made while nothing points to its owner yet (a field a constructor
+  stores, a literal's fields, a closure's captures, the value in an `Option`) leads to an older value: it is
+  *early*. Every other one is *late*: the elements of a list or map, the content of a capture cell, a property
+  of an erased object, and a record field the program can write after something points to the record.
+  `cycle_collection/late_writes.rs` decides the last one for the whole program, by the field's name in every
+  record, because the write may go through a base class, an interface or an erased view. A write whose field is
+  known only at run time (`x[k] = v`, `Object.assign` through an erased view, a property definition) makes
+  every field late. A constructor's own writes are late when it uses `this` in a way that may keep it.
+* **Cyclic** = a strongly connected component of that graph (or a self-edge) with a late edge inside it: early
+  references alone always lead to older values and form no cycle. `proofs/src/Cycle.antt` proves both
+  (`early_only`, `plain_sound`), and the shared cases are `proofs/cases/cycles.json`. A binary tree whose nodes
+  are only filled by their constructor therefore carries no collector; the same tree with one `node.left = x`
+  outside it does.
 * **Traced** = every type that reaches a cyclic node and has `SmeltCcTrace` impls (records, lists, maps,
   options, functions `Rc<F>` of any signature, erased values and erased function values, primitives as leaves).
   A garbage record is cleared by taking its whole inner value (`mem::take`, leaving the record's `Default`):

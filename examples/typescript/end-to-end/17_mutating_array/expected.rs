@@ -130,12 +130,44 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut xs: Vec<f64> = vec![1.0, 2.0, 3.0];
     { let smelt_assign_index = 1; let smelt_assign_value = 5.0; let smelt_assign_len = xs.len(); if smelt_assign_index < smelt_assign_len { xs[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { xs.resize_with(smelt_assign_index, || smelt_number_hole()); } xs.push(smelt_assign_value); } }
     let _smelt_tmp_2: f64 = xs[0] + xs[1];
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + xs[2];
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
     return;
 }

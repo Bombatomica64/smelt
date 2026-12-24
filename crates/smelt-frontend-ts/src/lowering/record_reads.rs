@@ -29,12 +29,13 @@ use smelt_hir::{
     Absence, AbsentMessage, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId,
 };
 use smelt_ts_model::model::TsObjectType;
-use smelt_ts_model::{TsTypeId, TsTypeKind};
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
 use super::stdlib::present_callee::not_a_function_message;
+use super::support::source_spelling;
 use crate::context::{ObjectPosition, ObjectUse};
 
 /// What a receiver's source type says about one key.
@@ -122,7 +123,7 @@ impl ModuleBuilder<'_> {
                 self.record_lookup_may_miss(body, *receiver, key, key_span)
             }
             ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
-                let key = self.ctx.krate.symbols.get(*field);
+                let key = source_spelling(&self.ctx.krate, *field);
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
             }
             // A conversion that keeps the absent case.
@@ -326,25 +327,31 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(read).cloned() else {
             return read;
         };
-        let (ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. }) = expr.kind
+        let (ExprKind::Index { receiver, .. }
+        | ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. }) = expr.kind
         else {
             return read;
         };
-        let Some(Type::Dict(key_ty, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::expr_ty(body, receiver))
-            .cloned()
-        else {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        // `record?.key` looks the key up in the record there is.
+        let record_ty = if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+            smelt_hir::type_normalize::peel_optional(types, receiver_ty).0
+        } else {
+            receiver_ty
+        };
+        let Some(&Type::Dict(key_ty, _)) = types.get(record_ty) else {
             return read;
         };
         if !self.record_read_may_miss(body, read) {
             return read;
         }
         let kind = match expr.kind {
-            ExprKind::Field { field, .. } => {
-                let Some(key) = self.ctx.krate.symbols.get(field).map(str::to_owned) else {
+            ExprKind::Field { field, .. } | ExprKind::OptionalField { field, .. } => {
+                // The key is the name as the source spells it, not the Rust
+                // name it renders as (`fooBar`, never `foo_bar`).
+                let Some(key) = source_spelling(&self.ctx.krate, field).map(str::to_owned) else {
                     return read;
                 };
                 if self.ctx.krate.types.get(key_ty) != Some(&Type::String) {
@@ -355,7 +362,15 @@ impl ModuleBuilder<'_> {
                     ty: key_ty,
                     span: expr.span,
                 });
-                ExprKind::Index { receiver, index }
+                if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+                    ExprKind::OptionalIndex {
+                        receiver,
+                        index,
+                        from_end: false,
+                    }
+                } else {
+                    ExprKind::Index { receiver, index }
+                }
             }
             kind => kind,
         };
@@ -572,7 +587,10 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if self.record_read_may_miss(body, value) || self.is_nullish_record(body, value) {
+        if self.record_read_may_miss(body, value)
+            || self.is_nullish_record(body, value)
+            || self.lacks_a_declared_property(body, value)
+        {
             self.checked_present(value, object_use, body)
         } else {
             value
@@ -588,6 +606,34 @@ impl ModuleBuilder<'_> {
         let (record, undefined, null) =
             smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
         undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
+    }
+
+    /// Whether `value` reads a property the source's type says is there, out of
+    /// a record that may lack it: the result of `pick(user, keys)`, whose keys
+    /// only the run knows, has the property as an optional one.
+    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let Some(expr) = body.expr_at(value) else {
+            return false;
+        };
+        let ExprKind::Field { receiver, field } = &expr.kind else {
+            return false;
+        };
+        if !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
+            return false;
+        }
+        let (Some(facts), Some(name)) = (self.ts_facts, self.ctx.krate.symbols.get(*field)) else {
+            return false;
+        };
+        let holder = Self::body_expr_span(body, *receiver);
+        let object = facts
+            .type_id_at(&self.path, holder.start, holder.end)
+            .and_then(|id| facts.types.get(id));
+        let Some(TsTypeKind::Object(object)) = object.map(|ty| &ty.kind) else {
+            return false;
+        };
+        object.properties.iter().any(|property| {
+            property.name == name && !property.optional && always_present(facts, property.ty)
+        })
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -619,6 +665,27 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })
+    }
+}
+
+/// Whether no value of checker type `id` is `null` or `undefined`, whatever a
+/// type parameter in it stands for.
+fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Union { members, .. }) => {
+            members.iter().all(|member| always_present(facts, *member))
+        }
+        Some(
+            TsTypeKind::Any
+            | TsTypeKind::Unknown
+            | TsTypeKind::Undefined
+            | TsTypeKind::Void
+            | TsTypeKind::Null
+            | TsTypeKind::TypeParameter { .. }
+            | TsTypeKind::Deferred(_),
+        )
+        | None => false,
+        Some(_) => true,
     }
 }
 

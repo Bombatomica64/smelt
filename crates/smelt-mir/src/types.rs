@@ -1459,6 +1459,8 @@ pub enum BuiltinFn {
     ConsoleLog {
         /// How this call site's language spells an absent value.
         absent: AbsentSpelling,
+        /// Whether it goes to standard error (`console.error`, `console.warn`).
+        stderr: bool,
     },
     /// Write exact text to stdout.
     ConsoleWrite,

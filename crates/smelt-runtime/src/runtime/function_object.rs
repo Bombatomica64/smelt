@@ -360,6 +360,28 @@ fn smelt_same_prototype_link(left: &SmeltUnknown, right: &SmeltUnknown) -> bool 
 
 // @smelt:item-end
 
+// @smelt:item smelt_instance_of_object when instance_of_object & unknown
+/// `value instanceof Object`: whether the prototype chain of `value` reaches
+/// `Object.prototype`.
+//~
+//~ Every object's and function's does, unless `null` ends the chain first
+//~ (`Object.create(null)`). A primitive has none.
+fn smelt_instance_of_object(value: &SmeltUnknown) -> bool {
+    let mut object = match value {
+        SmeltUnknown::Function(_) | SmeltUnknown::Array(_) | SmeltUnknown::Promise(_) => return true,
+        SmeltUnknown::Object(object) => object.clone(),
+        _ => return false,
+    };
+    loop {
+        match smelt_recorded_object_prototype(object.id) {
+            Some(SmeltUnknown::Null) => return false,
+            Some(SmeltUnknown::Object(prototype)) => object = prototype,
+            _ => return true,
+        }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_class_value when class_value & unknown
 //~ A class as a runtime value: callable through `__smelt_call` when its
 //~ constructor is known, named, carrying the classes `instanceof` accepts
@@ -498,7 +520,7 @@ impl SmeltObject {
         smelt_class_value_view(self)?;
         let object: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(SmeltClassStatics(self.clone()));
         let record = SmeltRecord { id: self.id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
-        *record.store.live.borrow_mut() = Some(SmeltLiveLink { object, key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false });
+        *record.store.live.borrow_mut() = Some(SmeltLiveLink { object, key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false/*@if strays*/, fits: None/*@end*/ });
         Some(record)
     }
 }

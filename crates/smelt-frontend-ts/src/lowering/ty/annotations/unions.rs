@@ -384,9 +384,8 @@ impl ModuleBuilder<'_> {
     /// class or interface is when it is declared (or a stdlib class with a
     /// concrete runtime type), since an undeclared one renders erased; a record,
     /// map or function arm, `unknown`, `never`, a type parameter, and a nullish
-    /// or optional arm are not. A class
-    /// declared later than this annotation reads as undeclared here, which only
-    /// keeps the union in its erased form.
+    /// or optional arm are not. A class declared later than this annotation is
+    /// declared.
     pub(in crate::lowering) fn union_arm_has_concrete_storage(
         &self,
         ty: smelt_hir::TypeId,
@@ -428,6 +427,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Class { name, args }) => {
                 let declared = self.find_class(*name).is_some()
                     || self.find_interface(*name).is_some()
+                    || self.class_lowers_later(*name)
                     || self.ctx.krate.symbols.get(*name).is_some_and(|text| {
                         smelt_stdlib::typescript_stdlib_class(text)
                             .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)

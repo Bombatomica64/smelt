@@ -63,6 +63,9 @@ ERASURE_BASELINES = sorted({row[1] for row in (*readme_results.TYPEDNESS_BASELIN
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
 
+# The selector of the random programs compared with Node.
+RANDOM_PROGRAMS_FILTER = "binary_id(smelt-codegen-rust::random_programs)"
+
 # Versions and commits that belong in .github/compat/libraries.json.
 LITERAL_PINS = (
     re.compile(r"typescript@\d[\w.]*"),
@@ -122,6 +125,15 @@ def tier_violations(on_disk, ci_text):
         return []
     return [f"ci.yml: job `runtime-tiers` no longer runs every runtime tier "
             f"(`--run-ignored only -E '{TIER_FILTER}'`); {len(on_disk)} tier(s) on disk"]
+
+
+def random_program_violations(jobs):
+    """The large random-program run is `#[ignore]`d, so only this job reaches it."""
+    job = jobs.get("random-programs", "")
+    if RANDOM_PROGRAMS_FILTER in job and "--run-ignored only" in job and f"{STRICT_ENV}:" in job:
+        return []
+    return ["ci.yml: job `random-programs` no longer compares the large random-program run with Node "
+            f"(`{STRICT_ENV}`, `--run-ignored only -E '{RANDOM_PROGRAMS_FILTER}'`)"]
 
 
 def undeclared_test_modules(binary_dir, main_text, module_files, stray_tiers=()):
@@ -199,6 +211,7 @@ def workflow_violations(name, text):
     found += corpus_identity_violations(jobs)
     found += baseline_report_violations(jobs)
     found += compile_violations(jobs)
+    found += random_program_violations(jobs)
     return found
 
 

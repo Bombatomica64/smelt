@@ -12,10 +12,8 @@ fn main() {
     let lower: JsString = word.clone().to_lower_case();
     let upper: JsString = word.clone().to_upper_case();
     let trimmed: JsString = word.clone().trim().to_js_string();
-    let _smelt_tmp_16: JsString = word.clone();
     let _smelt_tmp_17: JsString = JsString::from("Sm");
     let starts: bool = word.clone().starts_with(&_smelt_tmp_17);
-    let _smelt_tmp_19: JsString = word.clone();
     let _smelt_tmp_20: JsString = JsString::from("lt");
     let ends: bool = word.clone().ends_with(&_smelt_tmp_20);
     let first: f64 = word.index_of(&JsString::from("m"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);

@@ -1096,9 +1096,11 @@ interface Leaf { value: number; label: string }
 interface Branch { leaf: Leaf; weight: number }
 interface Trunk { left: Branch; right: Branch }
 interface Tree { trunk: Trunk; name: string }
-export function weigh(raw: unknown): number {
-  const tree = raw as Tree;
+function product(tree: Tree): number {
   return tree.trunk.left.leaf.value * tree.trunk.right.weight;
+}
+export function weigh(raw: unknown): number {
+  return product(raw as Tree);
 }
 ",
     );

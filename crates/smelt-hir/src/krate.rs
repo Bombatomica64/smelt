@@ -10,6 +10,8 @@ use crate::ty::TypeInterner;
 
 /// Symbol name used for console.log function.
 pub const CONSOLE_LOG_SYMBOL: &str = "console_log";
+/// Symbol name used for `console.error` and `console.warn`.
+pub const CONSOLE_ERROR_SYMBOL: &str = "console_error";
 /// Internal exact stdout write builtin used for specialization replay.
 pub const CONSOLE_WRITE_SYMBOL: &str = "console_write";
 /// Internal exact stderr write builtin used for specialization replay.

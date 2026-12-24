@@ -435,7 +435,6 @@ fn main (FuncId(27)) -> None throws
     %5 = move %49
     %50 = call @console_log(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
   bb33:
-    %6 = copy %3
     %7 = "b"
     %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
     %52 = call @console_log(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34

@@ -272,7 +272,13 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        self.expression(operand, body)
+        let value = self.expression(operand, body)?;
+        let relational = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
+        Ok(if comparing || relational {
+            self.inspected_value(body, value)
+        } else {
+            value
+        })
     }
 
     /// Peel a narrowing [`ExprKind::UnknownCast`] off a strict-equality operand.
@@ -426,6 +432,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         self.lower_in_place(body, span, |this, body| {
             let operand = this.expression(&unary.argument, body)?;
+            let operand = this.inspected_value(body, operand);
             this.push_stmt_to_sink(body, Stmt::Expr(operand));
             let ty = this.ctx.krate.types.intern(Type::UNDEFINED);
             Ok(body.push_expr(Expr {
@@ -443,6 +450,36 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(binary.span.start, binary.span.end);
         self.key_in_expression(&binary.left, &binary.right, span, body)
+    }
+
+    /// The right operand of `in`, read as present when its type is an
+    /// optional class, union or record.
+    ///
+    /// The checker accepts `in` only on an operand it narrowed to an object
+    /// (`this.#ctx && "respondWith" in this.#ctx`), and JavaScript throws a
+    /// `TypeError` on an absent one. Reading the value itself keeps the test
+    /// on its declared shape, where the optional would erase it.
+    fn present_in_receiver(
+        &self,
+        receiver: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let Some(&Type::Optional(inner, _)) = types.get(Self::expr_ty(body, receiver)) else {
+            return receiver;
+        };
+        if !matches!(
+            types.get(inner),
+            Some(Type::Class { .. } | Type::Union(_) | Type::Dict(..))
+        ) {
+            return receiver;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: receiver },
+            ty: inner,
+            span,
+        })
     }
 
     /// Lower `key in receiver`: whether `receiver` (or its prototype chain) has
@@ -533,8 +570,10 @@ impl ModuleBuilder<'_> {
         }
 
         let receiver = self.expression(receiver_expr, body)?;
-        let receiver_ty = Self::expr_ty(body, receiver);
+        let receiver = self.inspected_value(body, receiver);
         let mut key = self.expression(key_expr, body)?;
+        let receiver = self.present_in_receiver(receiver, span, body);
+        let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
         if matches!(
@@ -784,6 +823,7 @@ impl ModuleBuilder<'_> {
             return Ok(absent);
         }
         let operand = if matches!(op, UnaryOp::Not) {
+            let operand = self.inspected_value(body, operand);
             let span = self.span(unary.argument.span().start, unary.argument.span().end);
             self.optional_known_date_presence_condition(operand, span, body)
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
@@ -992,6 +1032,7 @@ impl ModuleBuilder<'_> {
             }));
         }
         let operand = self.expression(&unary.argument, body)?;
+        let operand = self.inspected_value(body, operand);
         // `typeof null` is `"object"`, where the storage's one absent case
         // reads as `undefined` (`lowering::null_absent`).
         let argument_span = unary.argument.span();
@@ -1132,8 +1173,10 @@ impl ModuleBuilder<'_> {
     ///
     /// ECMA-262 `IsLooselyEqual` between two values of one kind is that kind's
     /// strict equality, and `null`/`undefined` equal each other: so operands of
-    /// one primitive kind (with or without `null`) keep [`BinOp::Eq`], whose
-    /// typed comparisons are exactly that; operands that are only objects compare
+    /// one primitive kind keep [`BinOp::Eq`], whose typed comparisons are exactly
+    /// that; optional ones are [`BinOp::JsStrictEq`], since [`BinOp::Eq`] compares
+    /// the number inside an optional as a leaf (`NaN` equals `NaN`), or
+    /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that are only objects compare
     /// by reference ([`BinOp::JsStrictEq`]), never field by field; and operands
     /// that can hold different kinds (a union, `unknown`, `bigint` against
     /// `number`) get [`BinOp::JsLooseEq`], which converts across kinds at run
@@ -1167,8 +1210,30 @@ impl ModuleBuilder<'_> {
                 .get(*ty)
                 .is_some_and(Type::is_bare_absent)
         });
-        if kinds.object && !against_nullish {
+        if against_nullish {
+            return same_kind;
+        }
+        if kinds.object {
             return objects;
+        }
+        let types = &self.ctx.krate.types;
+        let (left, left_undefined, left_null) =
+            smelt_hir::type_normalize::peel_optional(types, lhs);
+        let (right, right_undefined, right_null) =
+            smelt_hir::type_normalize::peel_optional(types, rhs);
+        let optional = left_undefined || left_null || right_undefined || right_null;
+        if optional
+            && left == right
+            && matches!(
+                types.get(left),
+                Some(Type::Float | Type::BigInt | Type::String | Type::Bool)
+            )
+        {
+            return if (left_undefined && right_null) || (left_null && right_undefined) {
+                crossing
+            } else {
+                objects
+            };
         }
         same_kind
     }
