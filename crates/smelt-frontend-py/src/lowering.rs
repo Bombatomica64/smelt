@@ -797,6 +797,10 @@ include!("lowering/class.rs");
 include!("lowering/class_variables.rs");
 // The values a class body gives its instances.
 include!("lowering/class_defaults.rs");
+// What a constructor does with an attribute.
+include!("lowering/construction_flow.rs");
+// Attributes an instance may be left without.
+include!("lowering/unset_attributes.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
 // Class initializer synthesis helpers.

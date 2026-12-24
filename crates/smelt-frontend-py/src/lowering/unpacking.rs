@@ -253,7 +253,8 @@ impl ModuleBuilder<'_> {
             Expr::Attribute(_) | Expr::Subscript(_) => {
                 let read = self.expression(element, body)?;
                 let target = Self::subscript_store_target(read, body);
-                body.push_stmt_to_block(block, HirStmt::Assign { target, value: item });
+                let value = self.stored_in(item, target, body);
+                body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
             }
             _ => Err(SmeltError::unsupported(span, "an unpacking target must be a name, an attribute, an item, or a tuple of them")),

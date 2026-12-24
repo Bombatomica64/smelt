@@ -1,0 +1,10 @@
+'Square' object has no attribute 'side'
+grow: 'Square' object has no attribute 'side'
+3.5
+'Base' object has no attribute 'size'
+'Sub' object has no attribute 'size'
+size 4
+tile 4.0
+circle 3.5
+eager: 'Eager' object has no attribute 'count'
+1

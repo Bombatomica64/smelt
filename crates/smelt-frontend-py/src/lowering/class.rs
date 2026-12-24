@@ -607,7 +607,8 @@ impl ModuleBuilder<'_> {
         // Instance fields Python declares by assignment in `__init__` rather
         // than by a class-level annotation. Seeded before the body walk so that
         // every method lowered below sees them.
-        for field in self.implicit_constructor_fields(class)? {
+        for declared in self.implicit_constructor_fields(class)? {
+            let field = self.kept_field(class_name_str, &declared);
             self.class_fields
                 .entry(class_name_str.to_owned())
                 .or_default()
@@ -675,13 +676,14 @@ impl ModuleBuilder<'_> {
                         self.ctx.krate.types.get(field_ty),
                         Some(Type::Optional(..))
                     );
-                    let field = Field {
+                    let declared = Field {
                         name: field_sym,
                         ty: field_ty,
                         visibility: Visibility::Public,
                         optional: field_optional,
                         span: self.span(ann.range),
                     };
+                    let field = self.kept_field(class_name_str, &declared);
                     if !self.declares_field_of(class_name_str, field_sym) {
                         self.class_fields
                             .entry(class_name_str.to_owned())

@@ -387,7 +387,7 @@ impl ModuleBuilder<'_> {
             // data field, matching how the ordinary `AnnAssign` path records
             // `Optional[T]` / `T | None` fields.
             let optional = matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..)));
-            let lowered = Field {
+            let declared = Field {
                 name,
                 ty,
                 visibility: if field.is_private {
@@ -398,6 +398,7 @@ impl ModuleBuilder<'_> {
                 optional,
                 span,
             };
+            let lowered = self.kept_field(class_name, &declared);
             if let Some(existing) = fields.iter_mut().find(|existing| existing.name == name) {
                 *existing = lowered.clone();
             } else {

@@ -31,76 +31,61 @@ struct ClassSketch {
     bases: Vec<String>,
     /// The attributes its body gives a value.
     valued: HashSet<String>,
-    /// Its own `__init__`.
-    initializer: Option<StmtFunctionDef>,
-    /// The names of its methods, a property's among them.
-    methods: HashSet<String>,
+    /// Those it declares without one: `side: float`.
+    declared: HashSet<String>,
+    /// Those its `__init__` stores somewhere.
+    initialized: HashSet<String>,
+    /// Its functions, a property's among them.
+    functions: Vec<StmtFunctionDef>,
+    /// Whether `@dataclass` writes its constructor.
+    is_dataclass: bool,
+    /// Whether a decorator or a metaclass may change what it is.
+    is_altered: bool,
 }
 
 impl ClassSketch {
     /// Read `class`.
     fn of(class: &StmtClassDef) -> Self {
-        let mut sketch = Self::default();
+        let mut sketch = Self {
+            is_dataclass: is_decorated_with(&class.decorator_list, "dataclass"),
+            is_altered: !class.decorator_list.is_empty() || class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta")),
+            ..Self::default()
+        };
         for stmt in &class.body {
             match stmt {
-                Stmt::AnnAssign(StmtAnnAssign { target, value: Some(_), .. }) => sketch.valued.extend(expr_simple_name(target).map(ToOwned::to_owned)),
-                Stmt::Assign(assign) => sketch.valued.extend(assign.targets.iter().filter_map(expr_simple_name).map(ToOwned::to_owned)),
-                Stmt::FunctionDef(function) => {
-                    if function.name.as_str() == "__init__" {
-                        sketch.initializer = Some(function.clone());
-                    }
-                    sketch.methods.insert(function.name.to_string());
+                Stmt::AnnAssign(StmtAnnAssign { target, value, .. }) => {
+                    let names = if value.is_some() { &mut sketch.valued } else { &mut sketch.declared };
+                    names.extend(expr_simple_name(target).map(ToOwned::to_owned));
                 }
+                Stmt::Assign(assign) => sketch.valued.extend(assign.targets.iter().filter_map(expr_simple_name).map(ToOwned::to_owned)),
+                Stmt::FunctionDef(function) => sketch.functions.push(function.clone()),
                 _ => {}
             }
         }
+        sketch.initialized = sketch.initializer().map_or_default(Self::initialized_by);
         sketch
     }
-}
 
-/// What building an instance does with one of its attributes before the
-/// constructor returns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AttributeUse {
-    /// Nothing.
-    Untouched,
-    /// It is stored, always, and not read before.
-    Stored,
-    /// It may be read before it is stored, or is stored only on some paths.
-    Observed,
-}
-
-/// Whether some code may look at attribute `name` of the instance `receiver`:
-/// it names the attribute, calls a method or reads a property of the instance,
-/// or hands the instance to something else.
-struct AttributeSearch<'a> {
-    /// The instance's name in the code.
-    receiver: &'a str,
-    /// The attribute.
-    name: &'a str,
-    /// The method names of the program's classes.
-    methods: &'a HashSet<String>,
-    /// Whether it may.
-    found: bool,
-    /// Whether the code returns.
-    returns: bool,
-}
-
-impl<'a> ruff_python_ast::visitor::Visitor<'a> for AttributeSearch<'_> {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        self.returns |= matches!(stmt, Stmt::Return(_));
-        ruff_python_ast::visitor::walk_stmt(self, stmt);
+    /// The attributes `initializer` stores somewhere on its instance.
+    fn initialized_by(initializer: &StmtFunctionDef) -> HashSet<String> {
+        let receiver = initializer.parameters.iter_non_variadic_params().next().map(|param| param.parameter.name.as_str());
+        let stores = ModuleBuilder::assigned_attribute_paths(&initializer.body);
+        stores.into_iter().filter(|(owner, _)| Some(owner.as_str()) == receiver).map(|(_, name)| name).collect()
     }
 
-    fn visit_expr(&mut self, expr: &'a Expr) {
-        match expr {
-            Expr::Attribute(attribute) if expr_simple_name(&attribute.value) == Some(self.receiver) => {
-                let member = attribute.attr.as_str();
-                self.found |= member == self.name || self.methods.contains(member);
-            }
-            Expr::Name(name) => self.found |= name.id.as_str() == self.receiver,
-            _ => ruff_python_ast::visitor::walk_expr(self, expr),
-        }
+    /// Its own `__init__`.
+    fn initializer(&self) -> Option<&StmtFunctionDef> {
+        self.functions.iter().rev().find(|function| function.name.as_str() == "__init__")
+    }
+
+    /// Whether it defines the function `name`.
+    fn has_function(&self, name: &str) -> bool {
+        self.functions.iter().any(|function| function.name.as_str() == name)
+    }
+
+    /// Whether its instances have an attribute `name` by what it says itself.
+    fn has_attribute(&self, name: &str) -> bool {
+        self.declared.contains(name) || self.valued.contains(name) || self.initialized.contains(name)
     }
 }
 
@@ -294,75 +279,7 @@ impl ModuleBuilder<'_> {
         let (Some(class_name), Some(attribute)) = (self.ctx.krate.symbols.get(class), self.ctx.krate.symbols.get(name)) else {
             return AttributeUse::Untouched;
         };
-        let base = self.class_item_named(class).and_then(|item| item.base);
-        let base_use = || base.map_or(AttributeUse::Untouched, |parent| self.construction_use(parent, name));
-        let Some(sketch) = self.program_classes.sketches.get(class_name) else {
-            return AttributeUse::Untouched;
-        };
-        if self.class_item_named(class).is_some_and(|item| matches!(item.kind, ClassKind::DataclassLike { .. })) && self.declares_instance_field(class, name) {
-            return AttributeUse::Stored;
-        }
-        let Some(initializer) = &sketch.initializer else {
-            return base_use();
-        };
-        let Some(receiver) = initializer.parameters.iter_non_variadic_params().next() else {
-            return AttributeUse::Untouched;
-        };
-        let methods = self.program_classes.sketches.values().flat_map(|found| found.methods.iter().cloned()).collect::<HashSet<_>>();
-        self.initializer_use(initializer, receiver.parameter.name.as_str(), attribute, &methods, &base_use)
-    }
-
-    /// What the statements of `initializer`, whose instance is `receiver`, do
-    /// with attribute `name`; `base_use` is what `super().__init__(..)` does.
-    #[expect(clippy::too_many_arguments, reason = "one initializer and what is asked of it")]
-    #[expect(clippy::unused_self, reason = "one of the questions the constructor lowering asks")]
-    fn initializer_use(
-        &self,
-        initializer: &StmtFunctionDef,
-        receiver: &str,
-        name: &str,
-        methods: &HashSet<String>,
-        base_use: &dyn Fn() -> AttributeUse,
-    ) -> AttributeUse {
-        let search = |visit: &dyn Fn(&mut AttributeSearch<'_>)| {
-            let mut found = AttributeSearch { receiver, name, methods, found: false, returns: false };
-            visit(&mut found);
-            found
-        };
-        let is_the_attribute = |target: &Expr| matches!(target, Expr::Attribute(attribute) if attribute.attr.as_str() == name && expr_simple_name(&attribute.value) == Some(receiver));
-        let mut may_have_returned = false;
-        for stmt in &initializer.body {
-            let stored = match stmt {
-                Stmt::Assign(assign) if matches!(assign.targets.as_slice(), [target] if is_the_attribute(target)) => Some(assign.value.as_ref()),
-                Stmt::AnnAssign(assign) if is_the_attribute(&assign.target) => assign.value.as_deref(),
-                _ => None,
-            };
-            let base_call = match stmt {
-                Stmt::Expr(expression) => match expression.value.as_ref() {
-                    Expr::Call(call) if Self::super_receiver_method(call) == Some("__init__") => Some(call),
-                    _ => None,
-                },
-                _ => None,
-            };
-            let seen = search(&|found| match (stored, base_call) {
-                (Some(value), _) => ruff_python_ast::visitor::Visitor::visit_expr(found, value),
-                (None, Some(call)) => ruff_python_ast::visitor::Visitor::visit_arguments(found, &call.arguments),
-                (None, None) => ruff_python_ast::visitor::Visitor::visit_stmt(found, stmt),
-            });
-            may_have_returned |= seen.returns;
-            let step = match (seen.found, stored, base_call) {
-                (true, ..) => AttributeUse::Observed,
-                (false, Some(_), _) => AttributeUse::Stored,
-                (false, None, Some(_)) => base_use(),
-                (false, None, None) => AttributeUse::Untouched,
-            };
-            match step {
-                AttributeUse::Untouched => {}
-                AttributeUse::Stored if may_have_returned => return AttributeUse::Observed,
-                AttributeUse::Stored | AttributeUse::Observed => return step,
-            }
-        }
-        AttributeUse::Untouched
+        self.program_classes.construction_use(class_name, attribute)
     }
 
     /// The values the constructor of `class` takes from a subclass's: those a
@@ -387,7 +304,7 @@ impl ModuleBuilder<'_> {
             let name = self.ctx.krate.symbols.get(default.value.name).unwrap_or_default().to_owned();
             let param_name = class_value_param(&name);
             let param_sym = self.intern_synthesized_name(&param_name);
-            let passed_ty = self.passed_class_value_type(default.value.ty);
+            let passed_ty = self.beside_absence(default.value.ty);
             let optional_ty = self.intern_type(Type::Optional(passed_ty, smelt_hir::Absence::Undefined));
             let param = body.push_local(LocalDecl { name: Some(param_sym), ty: optional_ty, mutable: false, span });
             body.params.push(param);
@@ -396,7 +313,7 @@ impl ModuleBuilder<'_> {
             let Some(fallback) = Self::class_variable_read(&default.value, span, body) else {
                 continue;
             };
-            let own = self.passed_class_value(fallback, passed_ty, body);
+            let own = self.beside_absence_value(fallback, passed_ty, body);
             let value = body.push_expr(HirExpr { kind: ExprKind::OptionalCoalesce { optional, fallback: own }, ty: passed_ty, span });
             let given = body.push_local(LocalDecl { name: Some(param_sym), ty: default.value.ty, mutable: false, span });
             let binding = body.push_pattern(HirPattern::Binding(given));
@@ -405,23 +322,6 @@ impl ModuleBuilder<'_> {
             self.scope.locals.insert(param_name, given);
         }
         Ok(())
-    }
-
-    /// The type a value of type `ty` is passed to such a parameter as: itself,
-    /// or where it may be None, which there means no value, a tuple of it.
-    fn passed_class_value_type(&mut self, ty: TypeId) -> TypeId {
-        if self.type_admits_none(ty) { self.intern_type(Type::Tuple(vec![ty])) } else { ty }
-    }
-
-    /// `value` as such a parameter of type `passed_ty` takes it.
-    fn passed_class_value(&self, value: smelt_hir::ExprId, passed_ty: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        let is_wrapped = Self::expr_ty(body, value) != passed_ty
-            && matches!(self.ctx.krate.types.get(passed_ty), Some(Type::Tuple(items)) if matches!(items.as_slice(), [item] if self.type_admits_none(*item)));
-        if !is_wrapped {
-            return value;
-        }
-        let span = Self::expr_span(body, value);
-        body.push_expr(HirExpr { kind: ExprKind::TupleLit(vec![value]), ty: passed_ty, span })
     }
 
     /// The value `default` of the class whose constructor is being lowered: the
@@ -448,10 +348,10 @@ impl ModuleBuilder<'_> {
             let Some(given) = self.instance_default_value(default, body) else {
                 continue;
             };
-            let field_ty = self.field_type(class_ty, default.value.name)?;
-            let value = self.at_dynamic_slot(given, field_ty, body)?;
             let receiver = body.push_expr(HirExpr { kind: ExprKind::Local(self_local), ty: class_ty, span });
-            let target = body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field: default.value.name }, ty: field_ty, span });
+            let target = self.attribute_place(receiver, default.value.name, span, body)?;
+            let written = self.at_dynamic_slot(given, self.place_value_type(target, body), body)?;
+            let value = self.stored_in(written, target, body);
             body.push_stmt(HirStmt::Assign { target, value });
         }
         Ok(())
@@ -517,7 +417,7 @@ impl ModuleBuilder<'_> {
                 args.push(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span }));
             }
             if let Some(value) = self.instance_default_value(&default, body) {
-                args.push(self.passed_class_value(value, passed_ty, body));
+                args.push(self.beside_absence_value(value, passed_ty, body));
             }
         }
         Ok(())

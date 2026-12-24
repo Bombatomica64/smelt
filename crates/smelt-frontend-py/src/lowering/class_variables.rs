@@ -41,6 +41,12 @@ pub struct ProgramClasses {
     stores: HashSet<(String, String)>,
     /// Each class, by qualified name (`Outer.Inner`), with what its source says.
     sketches: std::collections::BTreeMap<String, ClassSketch>,
+    /// The names of the program's `@contextmanager` functions.
+    context_managers: HashSet<String>,
+    /// How the classes are related, worked out when first asked.
+    hierarchy: std::cell::OnceCell<ClassHierarchy>,
+    /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
+    unset: std::cell::RefCell<HashMap<(String, String), bool>>,
 }
 
 impl ProgramClasses {
@@ -61,6 +67,7 @@ impl ProgramClasses {
     fn add(&mut self, module: ClassAttributeStores) {
         self.stores.extend(module.stores);
         self.sketches.extend(module.sketches);
+        self.context_managers.extend(module.context_managers);
     }
 }
 
@@ -80,6 +87,8 @@ struct ClassAttributeStores {
     class_bases: Vec<(String, Vec<String>)>,
     /// Each class of the module, by qualified name, with what its source says.
     sketches: std::collections::BTreeMap<String, ClassSketch>,
+    /// The names of its `@contextmanager` functions.
+    context_managers: HashSet<String>,
     /// The enclosing class names while walking, innermost last.
     classes: Vec<String>,
 }
@@ -153,6 +162,9 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
                 ruff_python_ast::visitor::walk_stmt(self, stmt);
                 self.classes.pop();
                 return;
+            }
+            Stmt::FunctionDef(function) if is_decorated_with(&function.decorator_list, "contextmanager") => {
+                self.context_managers.insert(function.name.to_string());
             }
             Stmt::ImportFrom(import) => {
                 let renamed = import.names.iter().filter_map(|alias| Some((alias.asname.as_ref()?.to_string(), alias.name.to_string())));
@@ -283,13 +295,14 @@ impl ModuleBuilder<'_> {
             } else if annotation.is_some() || (inherited.is_none() && varies && !self.declares_field_of(&class_name, name_sym)) {
                 // Known before any method is lowered: a constructor above the
                 // attribute stores it too.
-                let instance_field = Field {
+                let declared_field = Field {
                     name: name_sym,
                     ty: field.ty,
                     visibility: Visibility::Public,
                     optional: matches!(self.ctx.krate.types.get(field.ty), Some(Type::Optional(..))),
                     span,
                 };
+                let instance_field = self.kept_field(&class_name, &declared_field);
                 self.class_fields.entry(class_name.clone()).or_default().push(instance_field.clone());
                 if annotation.is_none() {
                     instance_fields.push(instance_field);

@@ -414,12 +414,11 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let field = self.intern_name(attr.attr.as_str());
-                let field_ty = self.field_type(receiver_ty, field)?;
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::Field { receiver, field },
-                    ty: field_ty,
-                    span: self.span(attr.range),
-                }))
+                let span = self.span(attr.range);
+                if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
+                    return self.attribute_place(receiver, field, span, body);
+                }
+                self.attribute_read(receiver, field, span, body)
             }
 
             // --- Subscript: `obj[index]` ---

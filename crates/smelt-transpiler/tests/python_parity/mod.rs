@@ -24,4 +24,5 @@ mod subclass_slots;
 mod text_appends;
 mod type_parameter_text;
 mod union_type_arguments;
+mod unset_attributes;
 mod value_positions;
