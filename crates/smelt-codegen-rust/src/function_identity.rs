@@ -377,7 +377,7 @@ fn compared_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<T
         Place::Field { base, field } => {
             let base_ty = local_ty(locals, *base)?;
             match mir.types.get(base_ty)? {
-                Type::Class { name, .. } => crate::classify::record_field_type(mir, *name, *field),
+                Type::Class { name, .. } => crate::classify::property_read_type(mir, *name, *field),
                 _ => Some(base_ty),
             }
         }
