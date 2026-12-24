@@ -109,17 +109,17 @@ impl RequiredMembers {
         for statement in &program.body {
             match statement {
                 Statement::TSInterfaceDeclaration(interface) => {
-                    members.add_interface(interface, can_be_missing)
+                    members.add_interface(interface, can_be_missing);
                 }
                 Statement::TSTypeAliasDeclaration(alias) => {
-                    members.add_alias(alias, can_be_missing)
+                    members.add_alias(alias, can_be_missing);
                 }
                 Statement::ExportDeclaration(export) => match &export.declaration {
                     Declaration::TSInterfaceDeclaration(interface) => {
                         members.add_interface(interface, can_be_missing);
                     }
                     Declaration::TSTypeAliasDeclaration(alias) => {
-                        members.add_alias(alias, can_be_missing)
+                        members.add_alias(alias, can_be_missing);
                     }
                     _ => {}
                 },

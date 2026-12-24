@@ -2630,7 +2630,7 @@ mod erased_method_family {
         assert_eq!(list.len(), 2, "the method gets as many elements");
         assert!(caller.live_view().is_none(), "the caller's array stays its own");
         let kept = caller.into_vec();
-        assert!(matches!(kept.get(1), Some(SmeltUnknown::String(text)) if text.to_string() == "x"), "the text is still there");
+        assert!(matches!(kept.get(1), Some(SmeltUnknown::String(text)) if *text == "x"), "the text is still there");
     }
 }
 
