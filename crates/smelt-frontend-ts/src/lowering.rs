@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
 mod early_reads;
 mod erasure;

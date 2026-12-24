@@ -179,9 +179,11 @@ impl ModuleBuilder<'_> {
     /// number` lowers to. Any other answer (no narrowing, a type that does not
     /// lower, a type outside the union) leaves the read as it was.
     ///
-    /// The absence of an optional declared type is the read's own (a missing key
-    /// too, which TypeScript does not type): it is dropped with the arms a test
-    /// excluded, and kept when the checker leaves every arm.
+    /// The absence of an optional declared type is the read's own: it is dropped
+    /// with the arms a test excluded, and kept when the checker leaves every arm.
+    /// A missing key TypeScript does not type is kept beside any arm, as it is for
+    /// a record of one type: `typeof d.k === "number"` says nothing about it on
+    /// the other branch.
     ///
     /// Only flow analysis narrows: a type at the read that is the member's own
     /// declared type on its receiver is no narrowing, even where Smelt's field is
@@ -208,9 +210,15 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return read;
         };
-        if member.is_some_and(|own| self.checker_declared_member_type(&own) == Some(id)) {
+        let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
+        if own_type == Some(id) {
             return read;
         }
+        // No test of a record entry rules out a key that is missing, unless
+        // TypeScript types the absence too.
+        let may_miss = declared != present
+            && self.record_read_may_miss(body, read)
+            && own_type.is_some_and(|own| !checker_type_admits_undefined(facts, own));
         let records_before = self.ctx.krate.erasures.len();
         let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
         if self.ctx.krate.erasures.len() != records_before {
@@ -231,9 +239,14 @@ impl ModuleBuilder<'_> {
         if !within {
             return read;
         }
+        let ty = if may_miss {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
+        } else {
+            narrowed
+        };
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::TypeAssert { value: read },
-            ty: narrowed,
+            ty,
             span: self.span(span.start, span.end),
         })
     }

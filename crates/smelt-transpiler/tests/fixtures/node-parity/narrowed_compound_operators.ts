@@ -1,0 +1,169 @@
+// A compound write on a place whose member another name changed after the test.
+// Each function takes the object twice, so `b` can be a second name for it.
+type U = number | string;
+type Flag = number | string | boolean;
+
+function field(o: { v: U }, b: { v: U }, op: string): U {
+  if (typeof o.v === "number") {
+    b.v = "4";
+    switch (op) {
+      case "+": o.v += 1; break;
+      case "-": o.v -= 1; break;
+      case "*": o.v *= 3; break;
+      case "/": o.v /= 8; break;
+      case "%": o.v %= 3; break;
+      case "**": o.v **= 2; break;
+      case "<<": o.v <<= 2; break;
+      case ">>": o.v >>= 1; break;
+      case ">>>": o.v >>>= 1; break;
+      case "&": o.v &= 6; break;
+      case "|": o.v |= 3; break;
+      case "^": o.v ^= 5; break;
+      case "++": o.v++; break;
+      case "--": --o.v; break;
+    }
+  }
+  return o.v;
+}
+for (const op of ["+", "-", "*", "/", "%", "**", "<<", ">>", ">>>", "&", "|", "^", "++", "--"]) {
+  const same: { v: U } = { v: 1 };
+  console.log(op, field(same, same, op), typeof same.v, field({ v: 9 }, { v: 1 }, op));
+}
+
+function element(a: U[], b: U[]): string {
+  if (typeof a[0] === "number") {
+    b[0] = "4";
+    a[0] += 1;
+  }
+  return a.join();
+}
+const list: U[] = [1];
+console.log(element(list, list), element([1], [1]));
+
+function steppedElement(a: U[], b: U[]): string {
+  if (typeof a[0] === "number") {
+    b[0] = "4";
+    a[0]++;
+  }
+  return JSON.stringify(a);
+}
+const steps: U[] = [1];
+console.log(steppedElement(steps, steps), steppedElement([1], [1]));
+
+function entry(d: Record<string, U>, b: Record<string, U>): string {
+  if (typeof d["k"] === "number") {
+    b["k"] = "4";
+    d["k"] += 1;
+  }
+  return JSON.stringify(d);
+}
+const dict: Record<string, U> = { k: 1 };
+console.log(entry(dict, dict), entry({ k: 1 }, { k: 1 }));
+
+class Box {
+  #p: U = 1;
+  static s: U = 1;
+  bump(b: Box): U {
+    if (typeof this.#p === "number") {
+      b.#p = "4";
+      this.#p += 1;
+    }
+    return this.#p;
+  }
+}
+const box = new Box();
+console.log(box.bump(box), box.bump(new Box()));
+function retext(): void {
+  Box.s = "4";
+}
+if (typeof Box.s === "number") {
+  retext();
+  Box.s += 1;
+}
+console.log(Box.s);
+
+// Three members, a missing one, and a list.
+function flagged(o: { v: Flag }, b: { v: Flag }, next: Flag): string {
+  if (typeof o.v === "number") {
+    b.v = next;
+    o.v += 1;
+  }
+  return typeof o.v + String(o.v);
+}
+for (const next of [true, "x", 5]) {
+  const cell: { v: Flag } = { v: 1 };
+  console.log(flagged(cell, cell, next));
+}
+function removed(o: { v?: U }, b: { v?: U }): string {
+  if (typeof o.v === "number") {
+    delete b.v;
+    o.v += 1;
+  }
+  return String(o.v);
+}
+const gone: { v?: U } = { v: 1 };
+console.log(removed(gone, gone), removed({ v: 1 }, {}));
+function listed(o: { v: string | number[] }, b: { v: string | number[] }): string {
+  if (typeof o.v === "string") {
+    b.v = [1, 2];
+    o.v += "!";
+  }
+  return String(o.v);
+}
+const texts: { v: string | number[] } = { v: "a" };
+console.log(listed(texts, texts), listed({ v: "a" }, { v: "a" }));
+
+// The object, the key and the right side run once, in order.
+let count = 0;
+function by(): number {
+  count++;
+  return 2;
+}
+function once(o: { v: U }[], b: { v: U }, at: () => number): U {
+  if (typeof o[0]!.v === "number") {
+    b.v = "4";
+    o[0]!.v += by() + at();
+  }
+  return o[0]!.v;
+}
+const held: { v: U } = { v: 1 };
+console.log(once([held], held, () => { count += 10; return 0; }), count);
+
+// The value of the expression.
+function shown(o: { v: U }, b: { v: U }): string {
+  if (typeof o.v === "number") {
+    b.v = "4";
+    return String((o.v += 1));
+  }
+  return "no";
+}
+const text: { v: U } = { v: 1 };
+console.log(shown(text, text), shown({ v: 1 }, { v: 1 }));
+function postfix(o: { v: U }, b: { v: U }): number {
+  if (typeof o.v === "number") {
+    b.v = "4";
+    const old: number = o.v++;
+    return old * 10 + Number(o.v);
+  }
+  return 0;
+}
+const counted: { v: U } = { v: 1 };
+console.log(postfix(counted, counted), postfix({ v: 1 }, { v: 1 }));
+
+// `**=` on a plain number, and every step on a bigint member.
+let plain = 3;
+plain **= 2;
+console.log(plain);
+function big(o: { v: bigint | number }): bigint | number {
+  if (typeof o.v === "bigint") {
+    o.v += 2n;
+    o.v++;
+    o.v **= 2n;
+  } else {
+    o.v += 2;
+    o.v++;
+    o.v **= 2;
+  }
+  return o.v;
+}
+console.log(big({ v: 1n }), big({ v: 1 }));

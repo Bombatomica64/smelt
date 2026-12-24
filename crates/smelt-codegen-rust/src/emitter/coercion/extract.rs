@@ -434,6 +434,15 @@ impl FunctionEmitter<'_> {
         if let Some(projected) = self.project_union_value(&value_text, source, target)? {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
+        // An optional union is an `Option` of its enum, and converts as it does
+        // in any other slot of the target's type.
+        if let Some(Type::Optional(..)) = self.mir.types.get(source)
+            && let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source)
+            && self.concrete_union_members(present).is_some()
+        {
+            let converted = self.value_at_type(unknown_value, target)?;
+            return self.rendered_at_type(&converted, target, dest_ty, &self.render_scope());
+        }
         // A value of a polymorphic class cast to one of its descendants (a
         // Python read narrowed by `isinstance`) is the checked downcast of the
         // same object, never an extraction from an erased value.

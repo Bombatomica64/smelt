@@ -1,0 +1,29 @@
++ 41 string 10
+- 3 number 8
+* 12 number 27
+/ 0.5 number 1.125
+% 1 number 0
+** 16 number 81
+<< 16 number 36
+>> 2 number 4
+>>> 2 number 4
+& 4 number 0
+| 7 number 11
+^ 1 number 12
+++ 5 number 10
+-- 3 number 8
+41 2
+[5] [2]
+{"k":"41"} {"k":2}
+41 41
+41
+number2
+stringx1
+number6
+NaN 2
+1,2! a!
+42 11
+41 2
+45 12
+9
+16n 16

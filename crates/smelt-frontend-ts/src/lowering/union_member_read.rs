@@ -85,7 +85,7 @@ impl ArmRead {
     variant_size_differences,
     reason = "the whole enum is 8 bytes; boxing the `Symbol` would add a heap allocation to save 7"
 )]
-enum ArmGuard {
+pub(in crate::lowering) enum ArmGuard {
     /// A `typeof`-style tag test; the emitter renders it as a `matches!` over
     /// the arms of that JavaScript kind.
     Kind(UnknownKind),
@@ -196,7 +196,7 @@ impl ModuleBuilder<'_> {
     /// guard, in the order given, the last arm by exhaustion.
     ///
     /// `None` for no arms, and when an arm no test selects is not the last.
-    fn union_arm_chain(
+    pub(in crate::lowering) fn union_arm_chain(
         &mut self,
         receiver: smelt_hir::ExprId,
         arm_values: Vec<(ArmGuard, smelt_hir::ExprId)>,
@@ -425,7 +425,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The runtime test that selects one arm.
-    fn union_arm_guard(&self, arm_ty: TypeId) -> ArmGuard {
+    pub(in crate::lowering) fn union_arm_guard(&self, arm_ty: TypeId) -> ArmGuard {
         match self.ctx.krate.types.get(arm_ty).cloned() {
             Some(Type::Float | Type::Int) => ArmGuard::Kind(UnknownKind::Number),
             Some(Type::BigInt) => ArmGuard::Kind(UnknownKind::BigInt),

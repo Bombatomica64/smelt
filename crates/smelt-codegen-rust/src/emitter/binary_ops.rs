@@ -319,7 +319,7 @@ impl FunctionEmitter<'_> {
             if !known
                 || !matches!(
                     self.mir.types.get(primitive_ty),
-                    Some(Type::String | Type::Float | Type::Bool)
+                    Some(Type::String | Type::Float | Type::Bool | Type::Symbol)
                 )
             {
                 continue;

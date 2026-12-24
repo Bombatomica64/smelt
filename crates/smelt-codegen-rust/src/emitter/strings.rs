@@ -1152,10 +1152,9 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// Renders an operand as a Rust `String` expression for string methods.
-    ///
-    /// `String(value)` for a concrete union whose every arm has a typed string
-    /// conversion, as one `match` over the arms; `None` for any other operand.
+    /// `String(value)` for a concrete union, optional or not, whose every arm has
+    /// a typed string conversion, as one `match` over the absences and the arms;
+    /// `None` for any other operand.
     ///
     /// A hand port matches the enum. Erasing it to `SmeltUnknown` first, which
     /// the general path does for every union, gives the same text but routes
@@ -1163,41 +1162,28 @@ impl FunctionEmitter<'_> {
     /// conversion is not modeled here (a record, a user class) keeps the
     /// general path for the whole union.
     fn concrete_union_string_expr(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
-        let union_ty = self.operand_ty(operand)?;
-        let Some(members) = self.concrete_union_members(union_ty) else {
+        let mut layer = self.operand_ty(operand)?;
+        let mut arms = Vec::new();
+        let (mut open, mut close) = (String::new(), String::new());
+        while let Some(Type::Optional(inner, _)) = self.mir.types.get(layer) {
+            arms.push(format!(
+                "{open}None{close} => {}",
+                self.text_literal(self.absent_text_of(layer)).delimited()
+            ));
+            open.push_str("Some(");
+            close.push(')');
+            layer = *inner;
+        }
+        let Some(members) = self.concrete_union_members(layer) else {
             return Ok(None);
         };
-        let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
-        let union_enum_name = union::union_name(union_ty);
-        let mut arms = Vec::with_capacity(members.len());
+        let enum_name = union::union_name(layer);
         for (index, member) in members.iter().enumerate() {
-            let conversion = match self.mir.types.get(*member) {
-                Some(Type::String | Type::PyStr) => "smelt_union_arm.clone()".to_owned(),
-                Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
-                Some(Type::Int | Type::FixedInt(_)) => {
-                    format!("{number_to_string}(*smelt_union_arm as f64)")
-                }
-                Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
-                Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
-                    Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
-                    Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
-                        "smelt_union_arm.to_text()".to_owned()
-                    }
-                    _ => return Ok(None),
-                },
-                _ => return Ok(None),
-            };
-            let arm_conversion = if self.indexes_utf16()
-                && !matches!(
-                    self.mir.types.get(*member),
-                    Some(Type::String | Type::PyStr)
-                ) {
-                self.text_from_string(&conversion)
-            } else {
-                conversion
+            let Some(conversion) = self.union_arm_text(*member)? else {
+                return Ok(None);
             };
             arms.push(format!(
-                "{union_enum_name}::M{index}(smelt_union_arm) => {arm_conversion}"
+                "{open}{enum_name}::M{index}(smelt_union_arm){close} => {conversion}"
             ));
         }
         Ok(Some(RustExpr::atom(format!(
@@ -1205,6 +1191,35 @@ impl FunctionEmitter<'_> {
             self.operand_borrow_expr(operand)?.tight(),
             arms.join(", ")
         ))))
+    }
+
+    /// The text of a union arm of type `member`, held by reference as
+    /// `smelt_union_arm`; `None` when its conversion is not modeled.
+    fn union_arm_text(&self, member: TypeId) -> Result<Option<String>, EmitError> {
+        let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
+        let conversion = match self.mir.types.get(member) {
+            Some(Type::String | Type::PyStr) => {
+                return Ok(Some("smelt_union_arm.clone()".to_owned()));
+            }
+            Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
+            Some(Type::Int | Type::FixedInt(_)) => {
+                format!("{number_to_string}(*smelt_union_arm as f64)")
+            }
+            Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
+            Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
+                Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
+                Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
+                    "smelt_union_arm.to_text()".to_owned()
+                }
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        Ok(Some(if self.indexes_utf16() {
+            self.text_from_string(&conversion)
+        } else {
+            conversion
+        }))
     }
 
     /// Statically known strings are emitted directly. Unknown values use the

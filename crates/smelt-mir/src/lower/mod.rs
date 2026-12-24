@@ -126,7 +126,7 @@ struct LoweredFunction {
 
 /// The temporaries of one body that hold a read of a member at a type narrower
 /// than it is declared, each with the declared type.
-type NarrowedReads = Vec<(crate::LocalId, TypeId)>;
+type NarrowedReads = Vec<(LocalId, TypeId)>;
 
 /// What lowering knows about the bodies it produced that the MIR does not
 /// record, for the finalization passes.

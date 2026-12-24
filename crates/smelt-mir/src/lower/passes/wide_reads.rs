@@ -22,7 +22,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, PrimitiveCastOp, Type, TypeId};
+use smelt_hir::{BinOp, PrimitiveCastOp, Type, TypeId, type_normalize::peel_optional};
 
 use crate::{
     BasicBlock, BodyOwner, BuiltinFn, Callee, LocalDecl, LocalId, Mir, Operand, Place, Rvalue,
@@ -185,29 +185,23 @@ impl Uses<'_> {
     /// Whether `value` is an operation on its operands themselves whose answer
     /// is the same from the declared type as from the narrowed one.
     fn accepts_any_arm(&self, value: &Rvalue) -> bool {
-        match value {
-            Rvalue::Binary {
-                op: BinOp::JsStrictEq | BinOp::JsStrictNotEq,
-                lhs,
-                rhs,
-            } => {
-                [lhs, rhs].into_iter().all(is_plain)
-                    && (self.read(lhs).is_none() || self.read(rhs).is_none())
-            }
-            Rvalue::Binary {
-                op: BinOp::Add,
-                lhs,
-                rhs,
-            } => {
-                (self.is_text(lhs) && self.converts_to_text(rhs))
-                    || (self.is_text(rhs) && self.converts_to_text(lhs))
-            }
-            Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToString,
-                operand,
-            } => self.converts_to_text(operand),
-            _ => false,
+        if let Rvalue::PrimitiveCast {
+            op: PrimitiveCastOp::ToString,
+            operand,
+        } = value
+        {
+            return self.converts_to_text(operand);
         }
+        let Rvalue::Binary { op, lhs, rhs } = value else {
+            return false;
+        };
+        if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
+            return [lhs, rhs].into_iter().all(is_plain)
+                && (self.read(lhs).is_none() || self.read(rhs).is_none());
+        }
+        *op == BinOp::Add
+            && ((self.is_text(lhs) && self.converts_to_text(rhs))
+                || (self.is_text(rhs) && self.converts_to_text(lhs)))
     }
 
     /// Whether `operand` is text whatever the narrowed reads are typed.
@@ -225,12 +219,13 @@ impl Uses<'_> {
     }
 
     /// Whether `operand` is a narrowed read every arm of whose declared type has
-    /// a text of its own. An object's text can run its `toString`, which lowering
+    /// a text of its own, as an absence has. An object's text can run its `toString`, which lowering
     /// resolves from the narrowed type.
     fn converts_to_text(&self, operand: &Operand) -> bool {
         self.read(operand).is_some_and(|(_, declared)| {
+            let (present, ..) = peel_optional(&self.mir.types, declared);
             matches!(
-                self.mir.types.get(declared),
+                self.mir.types.get(present),
                 Some(Type::Union(arms)) if arms.iter().all(|arm| matches!(
                     self.mir.types.get(*arm),
                     Some(Type::String | Type::Float | Type::FixedInt(_) | Type::Bool | Type::BigInt)

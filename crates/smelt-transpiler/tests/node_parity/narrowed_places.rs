@@ -30,7 +30,23 @@ fn a_compound_write_reads_the_narrowed_type() -> TestResult {
 #[test]
 fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
     verify_node_parity("reassigned_reads")?;
-    verify_node_parity("reassigned_object_reads")
+    verify_node_parity("reassigned_object_reads")?;
+    verify_node_parity("narrowed_entry_reads")
+}
+
+/// `o.v += 1` after a test that found a number, where another name put a text
+/// there since: every operator is the one of the member the place holds, as in
+/// JavaScript (`"4" + 1` is `"41"`, `"4" - 1` is `3`).
+#[test]
+fn a_compound_write_uses_the_member_the_place_holds() -> TestResult {
+    verify_node_parity("narrowed_compound_operators")
+}
+
+/// `static size: number | string = 1` has storage of its declared type: it had
+/// the type of `1`, and a later `C.size = "4"` stored the number `4`.
+#[test]
+fn a_mutable_static_holds_its_declared_type() -> TestResult {
+    verify_node_parity("static_declared_types")
 }
 
 /// A union member compared with a primitive, and turned into text.
@@ -47,7 +63,7 @@ fn a_union_member_compares_and_converts() -> TestResult {
 #[test]
 fn a_union_with_a_symbol_arm_compares_by_arm() -> TestResult {
     let program = verified_program("loose_equality_symbols", &[])?;
-    let function = generated_fn(&program, "main")?;
+    let function = generated_fn(&program, "compare")?;
     ensure(
         !function.contains("smelt_js_loose_eq") && !function.contains("js_strict_eq"),
         format!("the comparisons are typed:\n{function}"),
