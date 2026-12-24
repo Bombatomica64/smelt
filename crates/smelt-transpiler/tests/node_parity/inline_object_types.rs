@@ -315,12 +315,15 @@ fn named_records_at_written_types() -> TestResult {
 #[test]
 fn arms_left_by_two_tests() -> TestResult {
     let program = verified_program("arms_left_by_two_tests", &[])?;
-    for name in ["either", "named", "and"] {
+    for name in ["either", "named"] {
         let read = generated_fn(&program, name)?;
         ensure(
             !read.contains("SmeltUnknown"),
             format!("`{name}` reads an erased property:\n{read}"),
         )?;
     }
-    Ok(())
+    ensure(
+        generated_fn(&program, "and")?.contains(": K;"),
+        "`and` reads the property off the record",
+    )
 }
