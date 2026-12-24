@@ -801,8 +801,7 @@ impl<'mir> FunctionEmitter<'mir> {
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if let smelt_mir::IndexBounds::Required(message) = bounds {
-            self.context
-                .note_emitted_need(Need::AbsentRead);
+            self.context.note_emitted_need(Need::AbsentRead);
             return Ok(RustExpr::chain(format!("smelt_throw_absent({message:?})")));
         }
         self.element_missing_value(item_ty)
