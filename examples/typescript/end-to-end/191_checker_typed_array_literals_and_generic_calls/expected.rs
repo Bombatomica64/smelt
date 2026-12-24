@@ -880,6 +880,10 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 /// Raise an error that is only its class and message.
 fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); ::std::panic::panic_any(error) }
 
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 /// Throw the `TypeError` of a union value held in an arm its target type
 /// excludes.
 #[cold]
@@ -4356,6 +4360,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -5785,14 +5794,14 @@ fn main() {
     let _smelt_tmp_8: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_7, 2.0));
     numbers = _smelt_tmp_8;
     _smelt_tmp_9 = numbers.len() as f64;
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')")));
     _smelt_tmp_11 = _smelt_tmp_10.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
     let _smelt_tmp_14: Vec<SmeltList<JsString>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_13, 2.0));
     words = _smelt_tmp_14;
-    _smelt_tmp_15 = JsString::join(words.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_16 = JsString::join(words.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
+    _smelt_tmp_15 = JsString::join(words.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), &JsString::from("+"));
+    _smelt_tmp_16 = JsString::join(words.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), &JsString::from("+"));
     let _ = { println!("{} {}", _smelt_tmp_15, _smelt_tmp_16); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
     let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);

@@ -1650,6 +1650,10 @@ impl LoweringCtx<'_> {
 
     /// The locals whose presence evaluating `expr_id` has always checked: the `m`
     /// of `m![k]`, where `k` calls nothing that could replace it.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every expression kind not named here checks no local for certain"
+    )]
     fn checks_passed_by(&self, expr_id: ExprId) -> Result<Vec<smelt_hir::LocalId>, LowerError> {
         let mut passed = Vec::new();
         let mut next = Some(expr_id);

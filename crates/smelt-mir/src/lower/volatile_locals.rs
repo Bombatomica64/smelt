@@ -596,12 +596,15 @@ struct Siblings<'a> {
 /// over an object, whose answer is known without it.
 fn discarded_getters<'a>(
     body: &'a Body,
-    types: &'a smelt_hir::TypeInterner,
+    types: &'a TypeInterner,
     getters: &'a GetterReads<'_>,
 ) -> impl Iterator<Item = ExprId> + 'a {
-    let statements = body.stmts.iter().filter_map(|stmt| match stmt {
-        Stmt::Expr(discarded) => Some(*discarded),
-        _ => None,
+    let statements = body.stmts.iter().filter_map(|stmt| {
+        if let Stmt::Expr(discarded) = stmt {
+            Some(*discarded)
+        } else {
+            None
+        }
     });
     let is_object = |value: ExprId| {
         usize::try_from(value.0)
@@ -623,13 +626,18 @@ fn discarded_getters<'a>(
             })
     };
     let tested = body.exprs.iter().flat_map(move |expr| {
-        let operands = match expr.kind {
-            ExprKind::UnaryOp {
-                op: smelt_hir::UnaryOp::Not,
-                operand,
-            } => [Some(operand), None],
-            ExprKind::BinOp { op, lhs, rhs } if op.is_equality() => [Some(lhs), Some(rhs)],
-            _ => [None, None],
+        let operands = if let ExprKind::UnaryOp {
+            op: smelt_hir::UnaryOp::Not,
+            operand,
+        } = expr.kind
+        {
+            [Some(operand), None]
+        } else if let ExprKind::BinOp { op, lhs, rhs } = expr.kind
+            && op.is_equality()
+        {
+            [Some(lhs), Some(rhs)]
+        } else {
+            [None, None]
         };
         operands
             .into_iter()

@@ -877,6 +877,13 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); ::std::panic::panic_any(error) }
+
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 thread_local! {
     static SMELT_VIRTUAL_TIME: ::std::cell::Cell<::std::time::Duration> = const { ::std::cell::Cell::new(::std::time::Duration::ZERO) };
     static SMELT_TIMER_EPOCH: ::std::cell::Cell<Option<::std::time::Instant>> = const { ::std::cell::Cell::new(None) };
@@ -4497,6 +4504,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -5719,7 +5731,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_24: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_23, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
     tallies = _smelt_tmp_24;
     _smelt_tmp_25 = tallies.len() as f64;
-    _smelt_tmp_26 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).get(&JsString::from("a"));
+    _smelt_tmp_26 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'a')")).get(&JsString::from("a"));
     _smelt_tmp_27 = JsString::from(smelt_json_stringify(&tallies.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_25), match &_smelt_tmp_26 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_27); };
     return Ok(());

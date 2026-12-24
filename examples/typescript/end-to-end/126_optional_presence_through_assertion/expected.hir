@@ -159,5 +159,6 @@ interned types
   t15 = HandlerParamsSet
   t16 = Dict<String, String>
   t17 = Bool
-  t18 = Optional<HandlerParamsSet>
-  t19 = Optional<String>
+  t18 = Optional<Dict<String, HandlerSet>>
+  t19 = Optional<HandlerParamsSet>
+  t20 = Optional<String>

@@ -975,8 +975,8 @@ impl ModuleBuilder<'_> {
                 let present = self.static_typeof_match(inner, expected)?;
                 let absent = expected
                     == match absence {
-                        smelt_hir::Absence::Undefined => "undefined",
-                        smelt_hir::Absence::Null => "object",
+                        Absence::Undefined => "undefined",
+                        Absence::Null => "object",
                     };
                 (present == absent).then_some(present)
             }

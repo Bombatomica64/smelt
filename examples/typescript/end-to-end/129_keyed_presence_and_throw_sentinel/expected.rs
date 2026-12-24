@@ -5945,7 +5945,7 @@ impl TrieNode {
     next = Some(_smelt_tmp_23);
     } else {
     }
-    node = next.expect("optional value was absent after narrowing");
+    node = next.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     continue;
     }
