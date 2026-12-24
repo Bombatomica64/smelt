@@ -292,7 +292,7 @@ scripts/check.sh --ts   # TypeScript-only work: skips the Python stack
 ```
 
 Before a commit, run `cargo fmt --all` and `scripts/check.sh --full` (clippy on
-every target, the source rules, `cargo test`). CI's `ci-gates` job
+every target, the source rules, `cargo test --workspace`). CI's `ci-gates` job
 checks formatting with `cargo fmt --all -- --check`, and fails on any rise in the per-crate clippy
 warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
 in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
@@ -370,29 +370,34 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.18% |
-| Lines | 85.83% |
-| Regions | 79.91% |
-| Branches | 75.26% |
+| Functions | 83.26% |
+| Lines | 85.90% |
+| Regions | 80.01% |
+| Branches | 75.38% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 93.17% | 89.06% | 78.49% |
-| `smelt-frontend-py` | 89.79% | 85.03% | 75.04% |
-| `smelt-frontend-ts` | 93.44% | 87.95% | 76.69% |
-| `smelt-hir` | 90.08% | 84.50% | 75.86% |
-| `smelt-mir` | 94.19% | 93.56% | 81.48% |
+| `smelt-codegen-rust` | 93.13% | 89.07% | 78.59% |
+| `smelt-frontend-py` | 89.81% | 85.04% | 75.11% |
+| `smelt-frontend-ts` | 93.50% | 88.01% | 76.83% |
+| `smelt-hir` | 89.77% | 84.42% | 76.15% |
+| `smelt-mir` | 94.26% | 93.62% | 81.34% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 86.49% | 94.62% | 82.26% |
-| `smelt-runtime` | 37.69% | 45.57% | 46.62% |
+| `smelt-runtime` | 37.56% | 45.46% | 46.62% |
 | `smelt-specialize` | 71.88% | 79.64% | 61.77% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
-| `smelt-transpiler` | 83.70% | 81.61% | 71.12% |
+| `smelt-transpiler` | 83.82% | 81.67% | 71.09% |
 | `smelt-ts-model` | 95.45% | 96.34% | 87.50% |
 | `smelt-ts-types` | 89.18% | 93.56% | 89.26% |
 <!-- COVERAGE:END -->
+
+
+
+
+
 
 
 

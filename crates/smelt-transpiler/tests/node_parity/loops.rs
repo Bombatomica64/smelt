@@ -51,3 +51,11 @@ fn integer_counters_past_zero() -> TestResult {
         format!("`n` must be an `i64`:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: comparing a function's `length`, in a condition and
+/// as a loop bound. A function keeps it as an `f64`; taking it for the `usize`
+/// of a list's length gave Rust that does not compile.
+#[test]
+fn function_length_compared() -> TestResult {
+    verified_program("function_length_compared", &[]).map(drop)
+}

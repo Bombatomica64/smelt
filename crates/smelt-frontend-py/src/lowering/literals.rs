@@ -175,7 +175,7 @@ impl ModuleBuilder<'_> {
                 let list = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
                 let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list, item: converted }, ty: none_ty, span });
                 body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body });
+                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
                 let result = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
                 Self::block_result(Some(block), result, body)
             }
@@ -406,20 +406,7 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
-                let receiver_ty = Self::expr_ty(body, receiver);
-                if receiver_ty == self.py_exception_type() {
-                    return self.exception_attribute_expr(receiver, attr, body);
-                }
-                if let Some(read) = self.instance_class_variable_read(attr, receiver_ty, body)? {
-                    return Ok(read);
-                }
-                let field = self.intern_name(attr.attr.as_str());
-                let field_ty = self.field_type(receiver_ty, field)?;
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::Field { receiver, field },
-                    ty: field_ty,
-                    span: self.span(attr.range),
-                }))
+                self.attribute_read(receiver, attr, body)
             }
 
             // --- Subscript: `obj[index]` ---
@@ -1689,6 +1676,33 @@ impl ModuleBuilder<'_> {
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
         local
+    }
+
+    /// Read the attribute `attr` of the evaluated `receiver`. One held in a
+    /// union reads it from the member it is, so a property of one member runs
+    /// where another member stores the attribute.
+    fn attribute_read(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range);
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+            && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
+        {
+            return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_read(member, attr, inner));
+        }
+        if receiver_ty == self.py_exception_type() {
+            return self.exception_attribute_expr(receiver, attr, body);
+        }
+        if let Some(read) = self.instance_class_variable_read(attr, receiver_ty, body)? {
+            return Ok(read);
+        }
+        let field = self.intern_name(attr.attr.as_str());
+        let ty = self.field_type(receiver_ty, field)?;
+        Ok(body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty, span }))
     }
 
     /// An operation on `value`, a concrete union, run on the member it holds:

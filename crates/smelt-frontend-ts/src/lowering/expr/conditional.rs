@@ -124,6 +124,10 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(then_ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         );
+        // `const l: { x: number } = c ? cursor : { x: 1.5 }`: an int32 record
+        // must not type the other arm. The whole is what was asked for, and
+        // both arms are seen as that.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx
             .krate
@@ -133,6 +137,7 @@ impl ModuleBuilder<'_> {
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
+            || number_view.is_some()
         {
             type_hint
         } else if self.match_array_absences(then_ty).is_some() {
@@ -149,14 +154,26 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
-        let ty = self.ternary_branch_type(
-            body,
-            then_expr,
-            else_expr,
-            type_hint,
-            conditional.span.start,
-            conditional.span.end,
-        )?;
+        let else_ty = Self::expr_ty(body, else_expr);
+        // Only where that can hold what the other arm gives. Otherwise the arms
+        // join as any others do, and the int32 record enters as itself.
+        let whole_view = match number_view {
+            Some(view) => self.view_holding(view, else_ty),
+            None => type_hint
+                .filter(|hint| self.int32_narrower_than(else_ty, *hint))
+                .and_then(|view| self.view_holding(view, then_ty)),
+        };
+        let ty = match whole_view {
+            Some(view) => view,
+            None => self.ternary_branch_type(
+                body,
+                then_expr,
+                else_expr,
+                type_hint,
+                conditional.span.start,
+                conditional.span.end,
+            )?,
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,

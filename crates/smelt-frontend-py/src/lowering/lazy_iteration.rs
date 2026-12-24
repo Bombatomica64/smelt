@@ -222,7 +222,7 @@ impl ModuleBuilder<'_> {
                 adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
                 let pat = adapter.push_pattern(HirPattern::Binding(item));
                 let iter = adapter.push_expr(HirExpr { kind: ExprKind::Local(left_param), ty: left_ty, span });
-                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block });
+                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
                 return Ok(self.call_adapter(adapter, params, vec![left, right], result_ty, span, body));
             }
             (true, false) => {
@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
                 adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
                 let pat = adapter.push_pattern(HirPattern::Binding(item));
                 let iter = adapter.push_expr(HirExpr { kind: ExprKind::Local(right_param), ty: right_ty, span });
-                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block });
+                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
                 let root = adapter.root;
                 let _lost = self.pull_generator(left_param, left_ty, HirStmt::Return(None), span, &mut adapter, root)?;
                 return Ok(self.call_adapter(adapter, params, vec![left, right], result_ty, span, body));

@@ -43,9 +43,6 @@ pub struct Config {
     sources: Source,
     /// Output target configuration.
     output: Output,
-    /// Runtime options.
-    #[serde(default)]
-    runtime: Runtime,
     /// Generated-Rust options.
     #[serde(default)]
     rust: Rust,
@@ -133,16 +130,6 @@ impl Config {
         }
         if self.strict.python == Some(false) {
             return Some("strict.python=false is not supported in v1.0".to_owned());
-        }
-        if let Some(strategy) = self
-            .runtime
-            .clone_strategy
-            .as_deref()
-            .filter(|value| *value != "aggressive")
-        {
-            return Some(format!(
-                "runtime.clone-strategy={strategy:?} is not supported in v1.0"
-            ));
         }
         let (source, name) = self
             .output
@@ -282,12 +269,6 @@ impl Config {
     #[must_use]
     pub const fn type_errors(&self) -> TypeErrorPolicy {
         self.build.type_errors
-    }
-
-    /// `[build] certified-bounds`: whether list reads are proven in bounds.
-    #[must_use]
-    pub const fn certified_bounds(&self) -> bool {
-        self.build.certified_bounds
     }
 }
 
@@ -595,13 +576,6 @@ pub struct Build {
     /// anyway. `--allow-type-errors` allows for one run.
     #[serde(default, rename = "type-errors")]
     type_errors: TypeErrorPolicy,
-    /// Prove list element reads in bounds with linear facts whose Farkas
-    /// certificates the compiler re-checks, and index those reads directly
-    /// (`xs[i]` instead of a read that answers `undefined` out of range). Off
-    /// by default; `--certified-bounds` turns it on for one run. The build
-    /// then also writes `smelt-bounds-certificates.json`.
-    #[serde(default, rename = "certified-bounds")]
-    certified_bounds: bool,
 }
 
 /// The `[rust] edition` of the generated crate.
@@ -682,16 +656,6 @@ pub enum Allocator {
     System,
     /// Install `mimalloc`, which suits this workload's small short-lived values.
     Mimalloc,
-}
-
-/// Runtime configuration from the [runtime] section.
-#[derive(Default, Deserialize, Debug, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Runtime {
-    /// Cloning strategy for generated code; v1.0 supports only `"aggressive"`,
-    /// which is also the default.
-    #[serde(rename = "clone-strategy")]
-    clone_strategy: Option<String>,
 }
 
 /// Strict mode configuration from the [strict] section. v1.0 is always strict, so

@@ -4,7 +4,7 @@
 // again. To node it is just `number`; the program prints the same either way.
 import type { int32 } from "bun";
 
-// Bun's own example.
+// The example of Bun's int32 proposal.
 class Cursor {
   line: int32 = 0;
   column: int32 = 0;
@@ -61,5 +61,5 @@ console.log(q.alpha, (q.alpha ?? 0) + 1);
 console.log(mix(65536, 65536), mix(-7, 3));
 console.log(bits(1000), bits(-1), bits(2 ** 40 + 5));
 console.log(count("banana", "a"), count("", "a"));
-// `as int32` is `| 0` under Bun --aot and a no-op in node; they agree on int32 values.
+// `as int32` is `| 0` in Smelt and a no-op in node; they agree on int32 values.
 console.log(wrapAround(7), wrapAround(-2147483648));

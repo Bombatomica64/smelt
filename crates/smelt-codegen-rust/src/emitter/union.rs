@@ -2948,31 +2948,17 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let union_enum_name = union_name(base_ty);
-        let field_name = self.context.names().field_text(self.mir, field);
         let arms = members
             .iter()
             .enumerate()
             .map(|(index, member)| {
-                // A reference class keeps its fields in its shared cell.
-                let read = if self.is_reference_class_type(*member) {
-                    self.reference_field_read_place("smelt_union_arm", *member, field)?
-                } else if crate::presence_storage::is_presence_field_of_type(
-                    self.mir, *member, field,
-                ) {
-                    crate::presence_storage::read_place(&RustExpr::path(format!(
-                        "smelt_union_arm.{field_name}"
-                    )))
-                    .delimited()
-                    .to_owned()
-                } else {
-                    format!("smelt_union_arm.{field_name}")
-                };
+                let read = self.union_arm_stored_read(*member, field)?;
                 Ok(match wrapped.get(index).copied().unwrap_or(ArmReadWrap::Plain) {
                     ArmReadWrap::Plain => {
-                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}.clone()")
+                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}")
                     }
                     ArmReadWrap::Some => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => Some({read}.clone())"
+                        "{union_enum_name}::M{index}(smelt_union_arm) => Some({read})"
                     ),
                     ArmReadWrap::Absent => format!("{union_enum_name}::M{index}(_) => None"),
                     ArmReadWrap::Null => {
@@ -2985,7 +2971,7 @@ impl FunctionEmitter<'_> {
                         "{union_enum_name}::M{index}(smelt_union_arm) => {read}.clone().map(Some)"
                     ),
                     ArmReadWrap::Variant(variant) => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read}.clone())",
+                        "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read})",
                         read_union = union_name(read_ty)
                     ),
                 })
@@ -2996,6 +2982,30 @@ impl FunctionEmitter<'_> {
             "match &{} {{ {arms} }}",
             self.local_value(base)?.tight()
         ))))
+    }
+
+    /// The value of the field `field` that the matched arm `smelt_union_arm`, of
+    /// type `member`, stores.
+    fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+        // A reference class keeps its fields in its shared cell.
+        let place = RustExpr::chain(if self.is_reference_class_type(member) {
+            self.reference_field_read_place("smelt_union_arm", member, field)?
+        } else {
+            let field_name = self.context.names().field_text(self.mir, field);
+            let stored = RustExpr::path(format!("smelt_union_arm.{field_name}"));
+            if crate::presence_storage::is_presence_field_of_type(self.mir, member, field) {
+                crate::presence_storage::read_place(&stored)
+                    .delimited()
+                    .to_owned()
+            } else {
+                stored.into_string()
+            }
+        });
+        // An accessor field runs its getter on every read.
+        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, member, field) {
+            return Ok(crate::accessor_prelude::read_expr(&place).into_string());
+        }
+        Ok(format!("{}.clone()", place.tight()))
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is
@@ -3345,7 +3355,8 @@ impl FunctionEmitter<'_> {
     /// union whose arms do NOT all declare the field at one type (the case
     /// [`Self::concrete_union_field_read_expr`] declines).
     ///
-    /// Each arm answers on its own: a record arm reads its declared field, a
+    /// Each arm answers on its own: a class arm runs its getter, a record arm
+    /// reads its declared field, a
     /// modeled host class arm reads its data property (`Response.status`), and
     /// a `number`/`boolean` arm answers `undefined`, which is what JavaScript
     /// reads for a property neither primitive has (`(5).status`). The read's
@@ -3369,7 +3380,9 @@ impl FunctionEmitter<'_> {
         let mut base: Option<TypeId> = None;
         let mut optional = false;
         for member in members {
-            let read = if let Some(field_ty) = self.class_named_field_ty(*member, field) {
+            let read = if let Some(getter_ty) = self.getter_read_ty(*member, field) {
+                UnionArmRead::Getter(getter_ty)
+            } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
                 UnionArmRead::Field(field_ty)
             } else if let Some(property) = self.host_data_property(*member, field)? {
                 let primitive = match property.ty {
@@ -3387,7 +3400,9 @@ impl FunctionEmitter<'_> {
             } else {
                 return Ok(None);
             };
-            if let UnionArmRead::Field(ty) | UnionArmRead::Host(ty, _) = read {
+            if let UnionArmRead::Field(ty) | UnionArmRead::Getter(ty) | UnionArmRead::Host(ty, _) =
+                read
+            {
                 let arm_base = match self.mir.types.get(ty) {
                     Some(Type::Optional(inner, _)) => {
                         optional = true;
@@ -3430,19 +3445,29 @@ impl FunctionEmitter<'_> {
         let Some((read_ty, reads)) = self.concrete_union_member_reads(union_ty, field)? else {
             return Ok(None);
         };
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
         let read_is_optional = matches!(self.mir.types.get(read_ty), Some(Type::Optional(..)));
         let union_enum_name = union_name(union_ty);
-        let field_name = self.context.names().field_text(self.mir, field);
         let arms = reads
             .iter()
+            .zip(members)
             .enumerate()
-            .map(|(index, read)| {
+            .map(|(index, (read, member))| {
                 let (value, ty) = match read {
                     UnionArmRead::Absent => {
-                        return format!("{union_enum_name}::M{index}(_) => None");
+                        return Ok(format!("{union_enum_name}::M{index}(_) => None"));
                     }
-                    UnionArmRead::Field(ty) => {
-                        (format!("smelt_union_arm.{field_name}.clone()"), *ty)
+                    UnionArmRead::Field(ty) => (self.union_arm_stored_read(*member, field)?, *ty),
+                    UnionArmRead::Getter(ty) => {
+                        // The read can sit in a closure over the present value of
+                        // an optional chain, which returns no `Result`.
+                        let arm = RustExpr::path("smelt_union_arm");
+                        let answer = self
+                            .descriptor_getter_on(&arm, *member, field, false)?
+                            .ok_or_else(|| EmitError::new("a union arm lost its getter"))?;
+                        (answer.into_string(), *ty)
                     }
                     UnionArmRead::Host(ty, property) => (
                         field_access::host_data_property_read(
@@ -3460,9 +3485,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     value
                 };
-                format!("{union_enum_name}::M{index}(smelt_union_arm) => {value}")
+                Ok(format!(
+                    "{union_enum_name}::M{index}(smelt_union_arm) => {value}"
+                ))
             })
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
         Ok(Some(RustExpr::atom(format!(
             "match &{receiver_text} {{ {arms} }}",
@@ -4183,6 +4210,8 @@ pub(super) enum UnionArmIndexRead {
 pub(super) enum UnionArmRead {
     /// A record arm's declared field, of this type.
     Field(TypeId),
+    /// A class arm's getter, answering this type.
+    Getter(TypeId),
     /// A modeled host class's data property: its type and how it is read.
     Host(TypeId, smelt_stdlib::HostDataProperty),
     /// A `number`/`boolean` arm: JavaScript reads `undefined`.
