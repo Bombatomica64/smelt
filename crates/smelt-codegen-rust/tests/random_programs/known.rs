@@ -98,9 +98,10 @@ pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
 /// Passing a closure a field of an object it changes under another name.
 pub(crate) const ARGUMENT_FROM_ALIAS: Fault = Fault {
     what: "a field passed to a closure that writes the object by another name stops with a borrow error",
-    program: "function g(): void {\n\
-              const v: { n: number } = { n: 1 };\n\
-              const w: { n: number } = v;\n\
+    program: "interface One { n: number }\n\
+              function g(): void {\n\
+              const v: One = { n: 1 };\n\
+              const w: One = v;\n\
               const f = (a: number): number => { v.n = 5; return a; };\n\
               console.log(f(w.n));\n\
               }\n\
