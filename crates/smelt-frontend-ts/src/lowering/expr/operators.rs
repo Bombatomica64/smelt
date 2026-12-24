@@ -1275,9 +1275,9 @@ impl ModuleBuilder<'_> {
     /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that
     /// are only objects compare by reference, never field by field, under the
     /// same two operators; and operands
-    /// that can hold different kinds (a union, `unknown`, `bigint` against
-    /// `number`) get [`BinOp::JsLooseEq`], which converts across kinds at run
-    /// time. A generic parameter keeps the typed equality its bounds give.
+    /// that can hold different kinds (a union, `unknown`, a type parameter,
+    /// `bigint` against `number`) get [`BinOp::JsLooseEq`], which converts
+    /// across kinds at run time.
     pub(in crate::lowering) fn loose_equality_op(
         &self,
         op: BinOp,
@@ -1292,12 +1292,6 @@ impl ModuleBuilder<'_> {
         let mut kinds = ValueKinds::default();
         self.collect_value_kinds(lhs, &mut kinds, 0);
         self.collect_value_kinds(rhs, &mut kinds, 0);
-        if kinds.parameter {
-            return same_kind;
-        }
-        if kinds.any || kinds.count() > 1 {
-            return crossing;
-        }
         // `null` and `undefined` are loosely equal, so a test against either one
         // stays the presence test: a strict one tells them apart.
         let against_nullish = [lhs, rhs].iter().any(|ty| {
@@ -1307,8 +1301,11 @@ impl ModuleBuilder<'_> {
                 .get(*ty)
                 .is_some_and(Type::is_bare_absent)
         });
-        if against_nullish {
+        if against_nullish && (kinds.parameter || (!kinds.any && kinds.count() < 2)) {
             return same_kind;
+        }
+        if kinds.any || kinds.parameter || kinds.count() > 1 {
+            return crossing;
         }
         let types = &self.ctx.krate.types;
         let (left, left_undefined, left_null) =
