@@ -174,9 +174,7 @@ impl<'a> Tests<'a> {
             .flat_map(|block| {
                 let yields = block.statements.iter().flat_map(yield_edges);
                 let ends = block.terminator.iter().flat_map(Terminator::edges);
-                yields
-                    .filter_map(|(_, defines)| defines)
-                    .chain(ends.filter_map(|edge| edge.defines))
+                yields.chain(ends).filter_map(|edge| edge.defines)
             })
             .collect();
         let values = body
