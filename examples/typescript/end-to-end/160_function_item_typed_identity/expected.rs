@@ -833,8 +833,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     b.0.borrow_mut().error_handler = _smelt_tmp_11.clone();
     _smelt_tmp_12 = __smelt_fn_typed_5_0();
     _smelt_tmp_13 = (::std::rc::Rc::ptr_eq)(&{ let smelt_lhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = b.0.borrow().error_handler.clone(); smelt_lhs_fn }, &{ let smelt_rhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = _smelt_tmp_12.clone(); smelt_rhs_fn });
-    _smelt_tmp_15 = { let smelt_callable = ::std::clone::Clone::clone(&b.0.borrow().error_handler.clone()); (smelt_callable)(JsString::from("e"), JsString::from("t")) };
-    _smelt_tmp_17 = { let smelt_callable = ::std::clone::Clone::clone(&a.0.borrow().error_handler.clone()); (smelt_callable)(JsString::from("e"), JsString::from("t")) };
+    _smelt_tmp_15 = ({ let smelt_field = b.0.borrow().error_handler.clone(); smelt_field })(JsString::from("e"), JsString::from("t"));
+    _smelt_tmp_17 = ({ let smelt_field = a.0.borrow().error_handler.clone(); smelt_field })(JsString::from("e"), JsString::from("t"));
     let _ = { println!("{} {} {}", _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17); };
     return Ok(());
 }

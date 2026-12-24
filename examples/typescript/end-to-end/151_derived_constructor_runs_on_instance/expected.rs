@@ -1369,23 +1369,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_30: f64;
     let _smelt_tmp_7: SmartGreeter = SmartGreeter::new();
     smart = _smelt_tmp_7;
-    _smelt_tmp_9 = { let smelt_callable = ::std::clone::Clone::clone(&smart.0.borrow().greet.clone()); (smelt_callable)() };
+    _smelt_tmp_9 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { println!("{}", _smelt_tmp_9); };
     smart.0.borrow_mut().name = JsString::from("later");
-    _smelt_tmp_12 = { let smelt_callable = ::std::clone::Clone::clone(&smart.0.borrow().greet.clone()); (smelt_callable)() };
+    _smelt_tmp_12 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { println!("{}", _smelt_tmp_12); };
     let _smelt_tmp_14: App = App::new(JsString::from("/api"));
     app = _smelt_tmp_14;
-    _smelt_tmp_16 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().add.clone()); (smelt_callable)(JsString::from("/users")) };
-    _smelt_tmp_18 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().add.clone()); (smelt_callable)(JsString::from("/posts")) };
+    _smelt_tmp_16 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/users"));
+    _smelt_tmp_18 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/posts"));
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_16), smelt_console_number(_smelt_tmp_18)); };
-    _smelt_tmp_21 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().handle.clone()); (smelt_callable)(JsString::from("/users")) };
-    _smelt_tmp_23 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().handle.clone()); (smelt_callable)(JsString::from("/nope")) };
+    _smelt_tmp_21 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/users"));
+    _smelt_tmp_23 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/nope"));
     let _ = { println!("{} {}", _smelt_tmp_21, _smelt_tmp_23); };
     let _smelt_tmp_25: PlainApp = PlainApp::new();
     plain = _smelt_tmp_25;
-    _smelt_tmp_27 = { let smelt_callable = ::std::clone::Clone::clone(&plain.0.borrow().add.clone()); (smelt_callable)(JsString::from("a")) };
-    _smelt_tmp_29 = { let smelt_callable = ::std::clone::Clone::clone(&plain.0.borrow().handle.clone()); (smelt_callable)(JsString::from("a")) };
+    _smelt_tmp_27 = ({ let smelt_field = plain.0.borrow().add.clone(); smelt_field })(JsString::from("a"));
+    _smelt_tmp_29 = ({ let smelt_field = plain.0.borrow().handle.clone(); smelt_field })(JsString::from("a"));
     _smelt_tmp_30 = plain.0.borrow().routes.clone().len() as f64;
     let _ = { println!("{} {}", _smelt_tmp_29, smelt_console_number(_smelt_tmp_30)); };
     let _smelt_tmp_32: DoubleTally = DoubleTally::new();
@@ -1616,7 +1616,7 @@ impl DoubleTally {
     let _smelt_tmp_1: Self = Self::__smelt_init_Tally(this, 5.0);
     this = _smelt_tmp_1;
     this.0.borrow_mut().doubled = true;
-    let _ = { let smelt_call_arg_0 = this.0.borrow().total.clone(); this.bump(smelt_call_arg_0) };
+    let _ = this.bump({ let smelt_field = this.0.borrow().total.clone(); smelt_field });
     return this;
     }
     fn __smelt_init_Tally(smelt_receiver: Self, seed: f64) -> Self {
