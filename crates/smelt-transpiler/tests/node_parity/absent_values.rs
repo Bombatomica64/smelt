@@ -1,15 +1,7 @@
 //! `null` and `undefined` where a value crosses between types.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
-
-/// The text of the generated function `name`.
-fn generated_fn<'a>(program: &'a str, name: &str) -> &'a str {
-    program
-        .split_once(&format!("fn {name}("))
-        .and_then(|(_, rest)| rest.split_once("\n}\n"))
-        .map_or("", |(body, _)| body)
-}
 
 /// Behaviour, against Node: a `number | null` given to a `T | undefined`, a
 /// `number | undefined` given to a `T | null`, a type with both, and the same
@@ -53,7 +45,7 @@ fn optional_scalar_equality() -> TestResult {
             ]
             .iter()
             .map(|name| generated_fn(&program, name))
-            .all(|body| !body.is_empty() && !body.contains("smelt_js_loose_eq(")),
+            .all(|body| body.is_ok_and(|text| !text.contains("smelt_js_loose_eq("))),
         format!("optional values are not compared as they are:\n{program}"),
     )
 }
@@ -67,7 +59,7 @@ fn optional_scalar_equality() -> TestResult {
 #[test]
 fn optional_reference_equality() -> TestResult {
     let program = verified_program("optional_reference_equality", &[])?;
-    let maps = generated_fn(&program, "maps");
+    let maps = generated_fn(&program, "maps")?;
     ensure(
         maps.contains("smelt_left_value.id == smelt_right_value.id")
             && !maps.contains("into_smelt_unknown"),
@@ -82,7 +74,7 @@ fn optional_reference_equality() -> TestResult {
 #[test]
 fn optional_union_equality() -> TestResult {
     let program = verified_program("optional_union_equality", &[])?;
-    let scalars = generated_fn(&program, "scal");
+    let scalars = generated_fn(&program, "scal")?;
     ensure(
         scalars.contains("::M1(smelt_right_value))) => smelt_left_value == smelt_right_value")
             && !scalars.contains("into_smelt_unknown"),
@@ -98,8 +90,16 @@ fn optional_union_equality() -> TestResult {
 #[test]
 fn optional_erased_equality() -> TestResult {
     let program = verified_program("optional_erased_equality", &[])?;
-    for name in ["one", "other", "two", "nulls", "apart", "maybe", "own"] {
-        let body = generated_fn(&program, name);
+    for name in [
+        "one_same",
+        "other_differs",
+        "two_same",
+        "nulls_same",
+        "apart_same",
+        "maybe_same",
+        "own_same",
+    ] {
+        let body = generated_fn(&program, name)?;
         let comparison = body.lines().find(|line| line.contains(".js_strict_eq("));
         ensure(
             comparison.is_some_and(|line| !line.contains(".clone()") && !line.contains("map_or(")),
