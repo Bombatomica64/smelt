@@ -353,8 +353,12 @@ fn values_under_given_keys() -> TestResult {
 #[test]
 fn list_arms_beside_an_erased_one() -> TestResult {
     let program = verified_program("list_arms_beside_an_erased_one", &[])?;
-    ensure(
-        program.contains(": SmeltList<SmeltRecord<JsString, JsString>> = "),
-        "the literal's own list keeps its type",
+    // One beside an erased arm, one beside an arm without the property.
+    ensure_eq(
+        &program
+            .matches("Vec<SmeltRecord<JsString, JsString>> = vec![")
+            .count(),
+        &2,
+        "the lists that keep their own type",
     )
 }

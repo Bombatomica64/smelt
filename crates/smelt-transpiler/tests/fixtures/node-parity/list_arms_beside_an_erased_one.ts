@@ -13,3 +13,9 @@ console.log(count({ viz: "t", requests: [
 console.log(count({ viz: "c", requests: [{ name: "x" }, { name: "y", hide: true }] }));
 function first(rows: Shared[] | Column[] | unknown[]): number { return rows.length; }
 console.log(first([{ name: "x" }]), first([{ q: "a" }, { q: "b" }]), first([[1], ["a"]]));
+// An arm of the element that lacks the property says nothing of it either.
+interface Plain { name: string; hide?: boolean }
+interface Rows { format: "t"; queries: Query[]; limit: number }
+type Panel = { viz: "a"; requests: Shared[] } | { viz: "b"; requests: Plain[] } | { viz: "c"; requests: Rows[] };
+const panel = (shown: Panel): string => JSON.stringify(shown);
+console.log(panel({ viz: "a", requests: [{ format: "t", queries: [{ source: "m", text: "e" }] }] }));
