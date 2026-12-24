@@ -33,9 +33,11 @@
 //! any receiver when the target is wholly erased). A member read of an erased
 //! value throws when the value is absent, and does so before the sibling runs, so
 //! it is snapshotted whatever its name.
-//! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as running code. It is
-//! snapshotted ahead of a later sibling that is evaluated before the operation:
-//! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote.
+//! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as
+//! running code. It is snapshotted ahead of a later sibling that runs code or reads
+//! state a getter can write, and does so before the operation:
+//! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote. A
+//! constant or `"a" + n` after it is the same whenever it is made.
 //! Two such reads side by side stay in place, where they run in order.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
@@ -334,17 +336,94 @@ fn is_read_in_place(
     volatile: &HashSet<LocalId>,
     held: &HashSet<ExprId>,
 ) -> bool {
-    let is_settled = |operand: ExprId| match expr_kind(body, operand) {
-        Some(ExprKind::Local(local)) => !volatile.contains(local),
-        Some(ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(_)) => true,
-        _ => false,
-    };
-    match expr_kind(body, id) {
-        Some(ExprKind::Field { receiver, .. }) => is_settled(*receiver) && !held.contains(&id),
-        Some(ExprKind::Index { receiver, index }) => {
-            is_settled(*receiver) && is_settled(*index) && !held.contains(&id)
+    let is_settled = |operand: ExprId| {
+        let kind = expr_kind(body, operand);
+        if let Some(ExprKind::Local(local)) = kind {
+            !volatile.contains(local)
+        } else {
+            matches!(
+                kind,
+                Some(ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(_))
+            )
         }
-        _ => is_settled(id),
+    };
+    if let Some(ExprKind::Field { receiver, .. }) = expr_kind(body, id) {
+        is_settled(*receiver) && !held.contains(&id)
+    } else if let Some(ExprKind::Index { receiver, index }) = expr_kind(body, id) {
+        is_settled(*receiver) && is_settled(*index) && !held.contains(&id)
+    } else {
+        is_settled(id)
+    }
+}
+
+/// Whether the value of `id` depends on something a getter can write: a volatile
+/// local, a module global, a field or an element, or what an object holds. A
+/// constant, and an operation on constants and on unshared locals of immutable
+/// types, do not; nor does a cast or a literal that only takes an object's handle.
+fn reads_state(
+    body: &Body,
+    types: &TypeInterner,
+    volatile: &HashSet<LocalId>,
+    id: ExprId,
+    memo: &mut HashMap<ExprId, bool>,
+) -> bool {
+    if let Some(known) = memo.get(&id) {
+        return *known;
+    }
+    let Some(kind) = expr_kind(body, id) else {
+        return false;
+    };
+    let answer = if let ExprKind::Local(local) = kind {
+        volatile.contains(local)
+    } else if matches!(kind, ExprKind::Closure(_)) {
+        false
+    } else if matches!(
+        kind,
+        ExprKind::GlobalGet { .. }
+            | ExprKind::Field { .. }
+            | ExprKind::OptionalField { .. }
+            | ExprKind::Index { .. }
+    ) {
+        true
+    } else {
+        let takes_handle = matches!(
+            kind,
+            ExprKind::ListLit(_)
+                | ExprKind::DictLit(_)
+                | ExprKind::TupleLit(_)
+                | ExprKind::TypeAssert { .. }
+                | ExprKind::UnknownCast { .. }
+                | ExprKind::UnknownIs { .. }
+        );
+        children(kind).into_iter().any(|child| {
+            !takes_handle
+                && matches!(expr_kind(body, child), Some(ExprKind::Local(_)))
+                && expr_type(body, child).is_none_or(|ty| !is_immutable(types, ty))
+                || reads_state(body, types, volatile, child, memo)
+        })
+    };
+    memo.insert(id, answer);
+    answer
+}
+
+/// Whether a value of type `ty` never changes once it is made.
+fn is_immutable(types: &TypeInterner, ty: smelt_hir::TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::Optional(inner, _)) => is_immutable(types, *inner),
+        Some(Type::Union(members)) => members.iter().all(|member| is_immutable(types, *member)),
+        other => matches!(
+            other,
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::BigInt
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_)
+                    | Type::Function(_)
+            )
+        ),
     }
 }
 
@@ -486,12 +565,14 @@ struct GetterReads<'hir> {
 impl GetterReads<'_> {
     /// Whether the expression `kind` of `body` is a read that can run a getter.
     fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
-        let (receiver, member) = match kind {
-            ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
-                (*receiver, Some(*field))
-            }
-            ExprKind::Index { receiver, .. } => (*receiver, None),
-            _ => return false,
+        let (receiver, member) = if let ExprKind::Field { receiver, field }
+        | ExprKind::OptionalField { receiver, field } = kind
+        {
+            (*receiver, Some(*field))
+        } else if let ExprKind::Index { receiver, .. } = kind {
+            (*receiver, None)
+        } else {
+            return false;
         };
         expr_type(body, receiver)
             .is_some_and(|ty| self.getters.read_may_run(self.types, ty, member))
@@ -508,7 +589,7 @@ struct Siblings<'a> {
 }
 
 /// The field and element reads of `body` followed by a sibling that can run code,
-/// and those that run a getter ahead of a sibling with a value of its own.
+/// and those that run a getter ahead of one that runs code or reads state.
 fn early_reads(
     body: &Body,
     siblings: Siblings<'_>,
@@ -518,25 +599,19 @@ fn early_reads(
 ) -> HashSet<ExprId> {
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
-    // holding a property of that expression's subtree alone (it runs code, the
-    // receiver types it updates). None depends on
+    // holding a property of that expression's subtree alone (it runs code, it
+    // reads state, the receiver types it updates). None depends on
     // where the expression sits among its siblings, so an answer is the same
     // whichever sibling asks first; the ordering rules below combine them.
     let mut memo = HashMap::new();
     let mut state_memo = HashMap::new();
+    let mut seen_memo = HashMap::new();
     let mut reads = HashSet::new();
     for operands in siblings.groups {
         let mut later_runs_code = false;
-        let mut later_has_value = false;
+        let mut later_sees_getter = false;
         let mut later_updates_state: HashSet<smelt_hir::TypeId> = HashSet::new();
         for &child in operands.iter().rev() {
-            // A getter runs where it is read: ahead of a later sibling that
-            // has its value before the operation reads this one.
-            if later_has_value
-                && expr_kind(body, child).is_some_and(|kind| getters.may_run(body, kind))
-            {
-                reads.insert(child);
-            }
             let is_lazy_read = match expr_kind(body, child) {
                 Some(ExprKind::Field { receiver, field }) => {
                     let receiver_ty = usize::try_from(receiver.0)
@@ -561,6 +636,14 @@ fn early_reads(
             if later_runs_code && is_lazy_read && !is_callable {
                 reads.insert(child);
             }
+            // A getter runs where it is read, ahead of what a later sibling does
+            // or reads before the operation; so does one that answers a function,
+            // called (`lower_called_value` keeps the receiver) or passed on.
+            if later_sees_getter
+                && expr_kind(body, child).is_some_and(|kind| getters.may_run(body, kind))
+            {
+                reads.insert(child);
+            }
             // A field read of a value whose state a later op changes.
             if let Some(ExprKind::Field { receiver, .. }) = expr_kind(body, child)
                 && let Some(receiver_expr) = usize::try_from(receiver.0)
@@ -570,8 +653,11 @@ fn early_reads(
             {
                 reads.insert(child);
             }
-            later_has_value |= !is_read_in_place(body, child, siblings.volatile, &reads);
-            later_runs_code |= can_run_code(body, getters, child, &mut memo);
+            let runs_code = can_run_code(body, getters, child, &mut memo);
+            later_sees_getter |= !is_read_in_place(body, child, siblings.volatile, &reads)
+                && (runs_code
+                    || reads_state(body, types, siblings.volatile, child, &mut seen_memo));
+            later_runs_code |= runs_code;
             later_updates_state.extend(state_updated_types(body, child, &mut state_memo));
         }
     }

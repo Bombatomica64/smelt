@@ -121,5 +121,10 @@ fn getter_order() -> TestResult {
     ensure(
         area.contains("-> f64") && area.contains("__smelt_get_width() * box_.__smelt_get_height()"),
         format!("two getters side by side are not read in place:\n{area}"),
+    )?;
+    let same_whenever = generated_fn(&program, "same_whenever")?;
+    ensure(
+        !same_whenever.contains("= smelt_record_property(&rec, &key.clone());"),
+        format!("a read is held ahead of a sibling no getter can change:\n{same_whenever}"),
     )
 }

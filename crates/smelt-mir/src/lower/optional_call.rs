@@ -353,9 +353,29 @@ impl LoweringCtx<'_> {
             });
         }
         Ok(CalledValue {
-            callee: self.lower_expr(callee)?,
+            callee: self.lower_member_callee(callee)?,
             args: self.lower_arguments(args)?,
         })
+    }
+
+    /// The function `callee` reads. One held ahead of the arguments, the answer of
+    /// a getter (`router.redirect(path, router.asked)`), is bound to the object it
+    /// was read from, which the call no longer names.
+    fn lower_member_callee(&mut self, callee: ExprId) -> Result<Operand, LowerError> {
+        let read = self.lower_expr(callee)?;
+        let expr = self.hir_expr(callee)?;
+        let (ty, span) = (expr.ty, expr.span);
+        let smelt_hir::ExprKind::Field { receiver, .. } = expr.kind else {
+            return Ok(read);
+        };
+        if !self.volatile_locals.is_early_read(self.body.id, callee) {
+            return Ok(read);
+        }
+        let bound = Rvalue::BindThis {
+            callee: read,
+            receiver: self.lower_expr(receiver)?,
+        };
+        self.assign_temp(ty, span, bound)
     }
 
     /// The values of `args`, evaluated in order.

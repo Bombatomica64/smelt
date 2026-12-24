@@ -118,3 +118,50 @@ class Box {
 }
 function area(box: Box): number { return box.width * box.height; }
 console.log(area(new Box(3)));
+
+// A sibling that is the same whenever it is made needs nothing held; one that
+// reads what the getter writes does.
+const other = { field: 1 };
+const table: Record<string, unknown> = { get g(): string { other.field += 1; return "g"; } };
+function shown(value: unknown, text: string | number): string { return `${String(value)}:${text}`; }
+function sameWhenever(rec: Record<string, unknown>, key: string, n: number): string { return shown(rec[key], "a" + n); }
+function readsWritten(rec: Record<string, unknown>): string { return shown(rec["g"], other.field + 1); }
+console.log(sameWhenever(table, "g", 4), other.field, readsWritten(table), other.field);
+
+// A getter that answers a function: the call keeps its receiver.
+class Router {
+  base = "/r";
+  asked = 0;
+  get redirect(): (path: string, status: number) => string {
+    this.asked += 1;
+    return (path, status) => `${this.base}${path} ${status}`;
+  }
+}
+function redirected(router: Router): string { return router.redirect("/a", router.asked + 300); }
+console.log(redirected(new Router()));
+
+// A getter a subclass supplies for an abstract property of its base.
+abstract class Source { abstract readonly next: number; taken = 0; }
+class Counter extends Source { get next(): number { this.taken += 1; return this.taken; } }
+function viaBase(source: Source): string { return three(source.taken, source.next, source.taken); }
+console.log(viaBase(new Counter()));
+
+// A getter that answers a function, passed on or called: it runs at its own place.
+function called(cb: () => number, k: number): string { return `${cb()} ${k}`; }
+class Handlers {
+  hits = 0;
+  get handler(): () => number { this.hits += 1; return () => 7; }
+  get adder(): (k: number) => number { this.hits += 1; return (k) => k + 100; }
+  get own(): (k: number) => string { return function (this: Handlers, k: number) { return `${this.hits}/${k}`; }; }
+}
+function handlers(h: Handlers): string {
+  const passed = called(h.handler, h.hits);
+  const listed = [h.handler, h.hits].length;
+  return `${passed} ${listed} ${h.hits} ${h.handler() + h.hits} ${h.adder(h.hits)} ${h.adder(h.hits + 1)} ${h.own(h.hits + 1)}`;
+}
+function handlerOfLiteral(): string {
+  let n = 0;
+  const o = { get handler(): () => number { n += 1; return () => 7; } };
+  return called(o.handler, n);
+}
+console.log(handlers(new Handlers()), handlerOfLiteral());

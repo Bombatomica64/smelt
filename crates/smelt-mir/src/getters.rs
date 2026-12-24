@@ -25,10 +25,11 @@ use crate::{Body, Mir, Operand, Place};
 /// The getters of one program.
 #[derive(Debug, Default)]
 pub(crate) struct Getters {
-    /// The classes of the program.
-    classes: HashSet<Symbol>,
-    /// Each class with the name of a getter its instances have, and each
-    /// interface with the name of a property an object literal computes.
+    /// The interfaces and object shapes of the program.
+    interfaces: HashSet<Symbol>,
+    /// Each class with the name of a getter an instance of it or of a subclass
+    /// has, and each interface with the name of a property an object literal
+    /// computes. A host class is here only when a class of the program extends it.
     members: HashSet<(Symbol, Symbol)>,
     /// The name of every class getter. An interface property of that name can be
     /// answered by one.
@@ -52,7 +53,18 @@ impl Getters {
                 .map(|member| member.name);
             Some((class.name, class.program_bases(), getters.collect()))
         });
-        Self::of(classes.collect(), &krate.accessor_fields)
+        let interfaces = krate.items.iter().filter_map(|item| {
+            if let smelt_hir::Item::Interface(interface) = item {
+                Some(interface.name)
+            } else {
+                None
+            }
+        });
+        Self::of(
+            &classes.collect::<Vec<_>>(),
+            interfaces.collect(),
+            &krate.accessor_fields,
+        )
     }
 
     /// Those of `mir`.
@@ -66,38 +78,45 @@ impl Getters {
             let bases = class.base.iter().chain(&class.extra_bases).copied();
             (class.name, bases.collect(), getters.collect())
         });
-        Self::of(classes.collect(), &mir.accessor_fields)
+        Self::of(
+            &classes.collect::<Vec<_>>(),
+            mir.interfaces.iter().map(|shape| shape.name).collect(),
+            &mir.accessor_fields,
+        )
     }
 
-    /// Those `classes` declare or inherit, and the `computed` interface properties.
-    fn of(classes: Vec<DeclaredGetters>, computed: &[(Symbol, Symbol)]) -> Self {
-        let mut members: HashSet<(Symbol, Symbol)> = classes
+    /// Those `classes` declare or inherit, and the `computed` properties of the
+    /// `interfaces`.
+    fn of(
+        classes: &[DeclaredGetters],
+        interfaces: HashSet<Symbol>,
+        computed: &[(Symbol, Symbol)],
+    ) -> Self {
+        let declared: HashSet<(Symbol, Symbol)> = classes
             .iter()
             .flat_map(|(class, _, getters)| getters.iter().map(|name| (*class, *name)))
             .collect();
-        let names = members.iter().map(|(_, name)| *name).collect();
-        // Each round hands the getters one class further down.
-        loop {
-            let inherited = classes
+        let names = declared.iter().map(|(_, name)| *name).collect();
+        let edges = || {
+            classes
                 .iter()
-                .flat_map(|(class, bases, _)| {
-                    members
-                        .iter()
-                        .filter(|(owner, _)| bases.contains(owner))
-                        .map(|(_, name)| (*class, *name))
-                        .collect::<Vec<_>>()
-                })
-                .filter(|getter| !members.contains(getter))
-                .collect::<Vec<_>>();
-            if inherited.is_empty() {
-                break;
-            }
-            members.extend(inherited);
-        }
-        members.extend(computed);
+                .flat_map(|(class, bases, _)| bases.iter().map(|base| (*class, *base)))
+        };
+        let inherited = along(
+            declared.clone(),
+            &edges()
+                .map(|(class, base)| (base, class))
+                .collect::<Vec<_>>(),
+        );
+        // A value of a class can be an instance of a subclass that has the getter.
+        let overriding = along(declared, &edges().collect::<Vec<_>>());
         Self {
-            classes: classes.into_iter().map(|(class, ..)| class).collect(),
-            members,
+            interfaces,
+            members: inherited
+                .into_iter()
+                .chain(overriding)
+                .chain(computed.iter().copied())
+                .collect(),
             names,
         }
     }
@@ -111,17 +130,17 @@ impl Getters {
         member: Option<Symbol>,
     ) -> bool {
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
-        match types.get(present) {
-            Some(Type::Class { name: owner, .. }) => member.is_some_and(|name| {
+        if let Some(Type::Class { name: owner, .. }) = types.get(present) {
+            return member.is_some_and(|name| {
                 self.members.contains(&(*owner, name))
-                    || !self.classes.contains(owner) && self.names.contains(&name)
-            }),
-            Some(Type::Dict(key, value)) => {
-                matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                    && matches!(types.get(*value), Some(Type::Unknown))
-            }
-            _ => false,
+                    || self.interfaces.contains(owner) && self.names.contains(&name)
+            });
         }
+        if let Some(Type::Dict(key, value)) = types.get(present) {
+            return matches!(types.get(*key), Some(Type::String | Type::PyStr))
+                && matches!(types.get(*value), Some(Type::Unknown));
+        }
+        false
     }
 
     /// Whether reading `operand` in `body` can run a getter.
@@ -142,4 +161,21 @@ impl Getters {
         body.local_decl(base)
             .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
     }
+}
+
+/// `getters`, and each handed on from the first class of an edge to the second,
+/// as far as the edges lead.
+fn along(
+    mut getters: HashSet<(Symbol, Symbol)>,
+    edges: &[(Symbol, Symbol)],
+) -> HashSet<(Symbol, Symbol)> {
+    let mut fresh: Vec<_> = getters.iter().copied().collect();
+    while let Some((owner, name)) = fresh.pop() {
+        for (_, next) in edges.iter().filter(|(from, _)| *from == owner) {
+            if getters.insert((*next, name)) {
+                fresh.push((*next, name));
+            }
+        }
+    }
+    getters
 }
