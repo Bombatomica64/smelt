@@ -28,6 +28,9 @@ function build(k: number) {
 console.log(build(3));
 const { x: taken, ...rest } = base;
 console.log(taken, JSON.stringify(rest));
+const { n: kept, ...others } = base;
+base.n = 8;
+console.log(kept, others.x, base.x);
 class A { v = 1; get x(): number { return this.v; } set x(n: number) { this.v = n * 2; } }
 const a = new A();
 const putA = (n: number): void => { a.x = n; };
