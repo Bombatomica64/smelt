@@ -708,7 +708,11 @@ fn only_use_is_field_store(
                 uses = uses.saturating_add(1);
                 if let Statement::AssignPlace {
                     place: Place::Field { base, field },
-                    value: Rvalue::Use(operand),
+                    value:
+                        Rvalue::Use(operand)
+                        | Rvalue::AccessorFunction {
+                            function: operand, ..
+                        },
                 } = statement
                     && *base == instance
                     && operand_is_local(operand, holder)
@@ -871,7 +875,7 @@ impl ShareCheck {
                 "impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }"
             }
             Self::Accessor => {
-                "impl<T> SmeltClosureShare for SmeltAccessor<T> { fn smelt_closure_shared(&self) -> bool { match self { Self::Value(_) | Self::Absent(_) => false, Self::Getter(getter) => getter.smelt_closure_shared(), Self::Property(getter, setter) => getter.smelt_closure_shared() || setter.smelt_closure_shared() } } }"
+                "impl<T> SmeltClosureShare for SmeltAccessor<T> { fn smelt_closure_shared(&self) -> bool { match self { Self::Value(_) | Self::Absent(_) => false, Self::Getter(getter, _) => getter.smelt_closure_shared(), Self::Property(getter, setter) => getter.smelt_closure_shared() || setter.smelt_closure_shared() } } }"
             }
             Self::Presence => {
                 "impl<T: SmeltClosureShare> SmeltClosureShare for SmeltPresence<T> { fn smelt_closure_shared(&self) -> bool { matches!(self, Self::Present(Some(closure)) if closure.smelt_closure_shared()) } }"

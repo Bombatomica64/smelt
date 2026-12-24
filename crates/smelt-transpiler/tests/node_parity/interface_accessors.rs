@@ -71,3 +71,45 @@ fn a_subclass_answers_abstract_accessors() -> TestResult {
     verified_program("narrower_accessors", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a function assigned to a property, or given in a
+/// literal, is a value of the property, also beside a getter of the same
+/// signature.
+///
+/// Type preservation: a getter is stored as one, a function value as a value.
+#[test]
+fn a_function_value_is_no_getter() -> TestResult {
+    let program = verified_program("function_values_beside_getters", &[])?;
+    ensure(
+        program.contains("SmeltAccessor::new(") && program.contains("SmeltAccessor::constant("),
+        format!("a getter and a function value are stored alike:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: writing a property with only a getter throws a
+/// catchable `TypeError` whatever the property's type, and leaves the object as
+/// it was. A value changed in place is no such write: no setter runs, and what
+/// the getter answers keeps the change only if it is the same object.
+#[test]
+fn a_getter_refuses_a_write_and_not_a_change() -> TestResult {
+    verified_program("refused_accessor_writes", &[])?;
+    verified_program("values_changed_behind_getters", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: accessors that throw are caught by the `try` around
+/// the read or the write, or around the call that makes it; the error of a
+/// refused write names the object's class.
+#[test]
+fn a_try_catches_what_an_accessor_throws() -> TestResult {
+    verified_program("accessors_in_a_try", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: the object, the value and the setter run in order,
+/// also in `+=`, `++`, `||=` and `&&=`; a setter's error reaches the caller.
+#[test]
+fn a_setter_runs_after_its_value() -> TestResult {
+    verified_program("accessor_write_order", &[])?;
+    Ok(())
+}

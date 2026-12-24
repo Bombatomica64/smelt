@@ -321,6 +321,18 @@ impl Getters {
         false
     }
 
+    /// Whether `member` of a class instance or a record of type `receiver` can be
+    /// an accessor property.
+    pub(crate) fn member_may_be_accessor(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        member: Symbol,
+    ) -> bool {
+        let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
+        matches!(types.get(present), Some(Type::Class { name, .. }) if self.members.contains(&(*name, member)))
+    }
+
     /// Whether reading `operand` in `body` can run a getter.
     pub(crate) fn operand_may_run(
         &self,

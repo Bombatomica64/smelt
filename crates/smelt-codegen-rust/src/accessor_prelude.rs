@@ -24,8 +24,14 @@
 //!   a direct read, a destructuring, a spread (which copies the current value,
 //!   as JavaScript's spread does) and the erasure into `SmeltUnknown` (the
 //!   getter is evaluated at erase time);
-//! * a write of the field runs the setter of a class instance that has one
-//!   ([`write_statement`]).
+//! * a write of the field runs the setter, or throws a `TypeError` when the
+//!   property has only a getter ([`write_statement`]);
+//! * a value the program changed through a copy goes back without a write
+//!   ([`store_back_statement`]).
+//!
+//! Which functions are getters and setters is stated by the program
+//! (`Rvalue::AccessorFunction`): a field can hold a function value of the same
+//! signature.
 //!
 //! Records no literal supplies through a getter keep plain fields.
 
@@ -76,6 +82,16 @@ pub(crate) fn getter_expr(getter_expr: &RustExpr) -> RustExpr {
     ))
 }
 
+/// Wraps the getter of a class instance whose class is named by `class` (a
+/// `&'static str` expression) as an accessor.
+pub(crate) fn class_getter_expr(getter: &RustExpr, class: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "{ACCESSOR_TYPE}::of_class({getter}, {class})",
+        getter = getter.delimited(),
+        class = class.delimited()
+    ))
+}
+
 /// Wraps a getter and a setter closure (`Rc<dyn Fn(T)>`) as an accessor.
 pub(crate) fn property_expr(getter: &RustExpr, setter: &RustExpr) -> RustExpr {
     RustExpr::atom(format!(
@@ -85,12 +101,30 @@ pub(crate) fn property_expr(getter: &RustExpr, setter: &RustExpr) -> RustExpr {
     ))
 }
 
-/// The statement storing `value` into the accessor field at `place`. A setter
-/// runs once the borrow `place` takes has ended, so it may use the record;
-/// `refused` is what a write of a getter without a setter does.
-pub(crate) fn write_statement(place: &str, value: &RustExpr, refused: &str) -> String {
+/// The statement writing `value` to the accessor field `property` at `place`. A
+/// setter runs once the borrow `place` takes has ended, so it may use the record.
+pub(crate) fn write_statement(place: &str, property: &str, value: &RustExpr) -> String {
     format!(
-        "{{ let smelt_next_value = {value}; let smelt_put = {place}.put(smelt_next_value); if let Some((smelt_setter, smelt_next_value)) = smelt_put {{ match smelt_setter {{ Some(smelt_set) => smelt_set(smelt_next_value), None => {refused} }} }} }}",
+        "{{ let smelt_next_value = {value}; let smelt_put = {place}.put(smelt_next_value); smelt_put.finish({property:?}); }}",
+        value = value.delimited()
+    )
+}
+
+/// Runs the setter of the accessor field `property` at `slot` with `value`, or
+/// throws when it has only a getter; `true` when the field holds a value instead.
+pub(crate) fn set_expr(slot: &RustExpr, property: &str, value: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "{{ let smelt_next_value = {value}; let smelt_accessor = {slot}; smelt_accessor.set({property:?}, smelt_next_value) }}",
+        slot = slot.cloned_value().delimited(),
+        value = value.delimited()
+    ))
+}
+
+/// The statement storing `value`, a copy of what the accessor field at `place`
+/// answered that the program changed since, back into it.
+pub(crate) fn store_back_statement(place: &str, value: &RustExpr) -> String {
+    format!(
+        "{{ let smelt_next_value = {value}; {place}.store_back(smelt_next_value); }}",
         value = value.delimited()
     )
 }
@@ -128,7 +162,7 @@ pub(crate) fn read_expr(field_text: &RustExpr) -> RustExpr {
 /// getter runs, which may write the record.
 pub(crate) fn read_shared_expr(slot: &RustExpr) -> RustExpr {
     RustExpr::atom(format!(
-        "{{ let smelt_accessor = {slot}; smelt_accessor.get() }}",
+        "{{ let smelt_accessor = {slot}; smelt_accessor.into_read() }}",
         slot = slot.cloned_value().delimited()
     ))
 }

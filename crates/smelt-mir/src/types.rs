@@ -1045,6 +1045,12 @@ macro_rules! define_rvalue {
             /// Only the backend knows: a class instance seen at wider type
             /// arguments (`Parser<unknown>` over a `Parser<number>`) converts
             /// its fields on read, one built at them does not.
+            ///
+            /// A plain value read from a property that may be an accessor is
+            /// stored back this way too. The program changed the value, it did
+            /// not write the property: no setter runs, and a getter keeps
+            /// answering its own. The property takes the value only when it holds
+            /// one.
             StoreBack(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///

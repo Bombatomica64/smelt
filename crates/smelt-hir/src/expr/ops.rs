@@ -1710,6 +1710,24 @@ impl DateZone {
     }
 }
 
+/// The half of an accessor property a function is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccessorHalf {
+    /// `get x() {..}`.
+    Get,
+    /// `set x(value) {..}`.
+    Set,
+}
+
+impl std::fmt::Display for AccessorHalf {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Get => "get",
+            Self::Set => "set",
+        })
+    }
+}
+
 /// An object integrity operation (ECMA-262 `SetIntegrityLevel`,
 /// `TestIntegrityLevel`, and the strict-mode property changes they refuse).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

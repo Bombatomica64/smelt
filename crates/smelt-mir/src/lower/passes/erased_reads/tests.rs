@@ -185,3 +185,31 @@ fn a_typed_read_that_can_throw_is_guarded() {
     assert_eq!(erased_temps(&checked), 0);
     assert_eq!(guarded(&source("return o.v;")).len(), 0);
 }
+
+/// A property a class answers with a getter is guarded through an interface: a
+/// read is one, and a write runs the accessor first and then stores the value only
+/// where the property holds one. A property no getter answers is left alone.
+#[test]
+fn an_accessor_behind_an_interface_is_guarded() {
+    let types = "interface Has { n: number }\ninterface Plain { m: number }\n\
+        class G { get n(): number { return 1; } }\n";
+    let source = |param: &str, body: &str| {
+        lower_source(&format!(
+            "{types}function f(h: {param}): number {{\n{body}\n}}\n"
+        ))
+    };
+    let read = source("Has", "try { return h.n; } catch { return 0; }");
+    assert!(matches!(guarded(&read)[..], [read] if is_read(read)));
+    let written = source("Has", "try { h.n = 2; } catch { return 0; } return 1;");
+    assert!(matches!(
+        guarded(&written)[..],
+        [Rvalue::AccessorSet { .. }]
+    ));
+    let stores = function(&written)
+        .blocks
+        .iter()
+        .filter(|block| matches!(block.statements[..], [Statement::AssignPlace { .. }]));
+    assert_eq!(stores.count(), 1);
+    let plain = source("Plain", "try { h.m = 2; return h.m; } catch { return 0; }");
+    assert_eq!(guarded(&plain).len(), 0);
+}

@@ -44,9 +44,10 @@
 //! - Property values are evaluated in source order, as before: only methods
 //!   are deferred, and creating a function runs no source code.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::{Body, Expr, ExprKind, ModuleBuilder, SmeltError, Stmt, Type};
 use oxc::ast::ast::{Function, ObjectProperty, PropertyKey, PropertyKind};
-use smelt_hir::{ExprId, FunctionType, LocalDecl, Pattern, TypeId};
+use smelt_hir::{AccessorHalf, ExprId, FunctionType, LocalDecl, Pattern, TypeId};
 
 /// A method of a literal under construction whose body reads its own `this`,
 /// lowered once the record it binds to exists.
@@ -61,6 +62,8 @@ pub(in crate::lowering) struct DeferredMethod<'r, 'a> {
     pub(in crate::lowering) field: String,
     /// The field's function type, the method's contextual type.
     pub(in crate::lowering) field_ty: TypeId,
+    /// The half of an accessor property the function is; `None` for a method.
+    pub(in crate::lowering) half: Option<AccessorHalf>,
     /// The contextual type of the method when the literal is built as
     /// something other than the record.
     pub(in crate::lowering) unbound_ty: Option<TypeId>,
@@ -179,6 +182,29 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// `function` as the `half` of an accessor property whose type for it is
+    /// `slot` (`ExprKind::AccessorFunction`).
+    pub(in crate::lowering) fn accessor_function(
+        &self,
+        half: AccessorHalf,
+        function: ExprId,
+        slot: TypeId,
+        body: &mut Body,
+    ) -> ExprId {
+        let span = body
+            .expr_at(function)
+            .map_or_else(|| self.span(0, 0), |expr| expr.span);
+        body.push_expr(Expr {
+            kind: ExprKind::AccessorFunction {
+                half,
+                slot,
+                function,
+            },
+            ty: slot,
+            span,
+        })
+    }
+
     /// Bind each of `methods` to the record `record` builds (of type
     /// `record_ty`): the record goes into a local, each method is lowered with
     /// `this` bound to that local and stored into its field, and the block
@@ -228,7 +254,10 @@ impl ModuleBuilder<'_> {
                 }
                 None => self.scope.unbind("this"),
             }
-            let value = value?;
+            let mut value = value?;
+            if let Some(half) = method.half {
+                value = self.accessor_function(half, value, method.field_ty, body);
+            }
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(local),
                 ty: record_ty,

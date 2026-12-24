@@ -579,6 +579,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::UnionArmCopied, &[Need::PanicRaise]),

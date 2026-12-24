@@ -88,7 +88,11 @@ impl FunctionEmitter<'_> {
             value = value.delimited()
         ));
         let Some(write_ty) = descriptor.setter.and(descriptor.write_ty) else {
-            return Ok(Some(crate::accessor_prelude::getter_expr(&getter_closure)));
+            let class_name = self.getter_owner_expr(*class, target_field.name)?;
+            return Ok(Some(crate::accessor_prelude::class_getter_expr(
+                &getter_closure,
+                &class_name,
+            )));
         };
         let owner = self
             .descriptor_for_field(source, target_field.name)
@@ -111,6 +115,34 @@ impl FunctionEmitter<'_> {
         Ok(Some(crate::accessor_prelude::property_expr(
             &getter_closure,
             &setter_closure,
+        )))
+    }
+    /// The name of the class whose getter of `property` answers for
+    /// `smelt_struct_value`, an instance of `class`, as the error of a refused
+    /// write says it. A subclass may override the getter: which one the instance
+    /// has is then known only at run time.
+    fn getter_owner_expr(
+        &self,
+        class: smelt_hir::Symbol,
+        property: smelt_hir::Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let (owner, others) =
+            crate::class_getter_slots::getter_owners(self.mir, class, property)
+                .ok_or_else(|| EmitError::new("a getter slot names no getter of its class"))?;
+        let owner = self.symbol_source_name(owner)?;
+        if others.is_empty() || !self.context.is_polymorphic_class(class) {
+            return Ok(RustExpr::atom(format!("{owner:?}")));
+        }
+        let mut arms = String::new();
+        for (subclass, declaring) in others {
+            arms.push_str(&format!(
+                "{:?} => {:?}, ",
+                self.symbol_source_name(subclass)?,
+                self.symbol_source_name(declaring)?
+            ));
+        }
+        Ok(RustExpr::atom(format!(
+            "match smelt_struct_value.smelt_class_name() {{ {arms}_ => {owner:?} }}"
         )))
     }
 }

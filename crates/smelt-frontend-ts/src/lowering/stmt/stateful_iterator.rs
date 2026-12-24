@@ -118,6 +118,7 @@ impl ModuleBuilder<'_> {
                             span: property.span,
                             field: name.to_owned(),
                             field_ty: step_fn,
+                            half: None,
                             unbound_ty: Some(step_fn),
                         });
                         entries.push((key, placeholder));

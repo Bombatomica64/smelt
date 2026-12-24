@@ -10,7 +10,7 @@ use crate::lowering::{
     ModuleBuilder, ObjectPropertyKind, PropertyKey, PropertyKind, SmeltError, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::ErasureReason;
+use smelt_hir::{AccessorHalf, ErasureReason};
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
@@ -121,6 +121,7 @@ impl ModuleBuilder<'_> {
                     span: object_property.span,
                     field,
                     field_ty,
+                    half: None,
                     unbound_ty: Some(field_ty),
                 });
                 entries.push((key, placeholder));
@@ -142,6 +143,11 @@ impl ModuleBuilder<'_> {
                     span: object_property.span,
                     field,
                     field_ty,
+                    half: Some(if is_getter {
+                        AccessorHalf::Get
+                    } else {
+                        AccessorHalf::Set
+                    }),
                     unbound_ty: is_getter.then_some(field_ty),
                 });
                 let kind = if is_getter {
@@ -309,6 +315,12 @@ impl ModuleBuilder<'_> {
                 for entry in &mut entries {
                     if entry.1 == method.placeholder {
                         entry.1 = value;
+                    } else if let Some(ExprKind::AccessorFunction { function, .. }) =
+                        body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
+                    {
+                        if *function == method.placeholder {
+                            *function = value;
+                        }
                     } else if Self::is_accessor_marker(body, entry.1)
                         && let Some(ExprKind::DictLit(pairs)) =
                             body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
@@ -347,7 +359,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         ty: smelt_hir::TypeId,
         entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>,
-        body: &Body,
+        body: &mut Body,
     ) -> Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> {
         let Some(Type::Class { name: owner, .. }) = self.ctx.krate.types.get(ty).cloned() else {
             return entries;
@@ -366,7 +378,11 @@ impl ModuleBuilder<'_> {
                         self.ctx.krate.accessor_fields.push((owner, field));
                     }
                 }
-                (key, getter)
+                let slot = Self::expr_ty(body, getter);
+                (
+                    key,
+                    self.accessor_function(AccessorHalf::Get, getter, slot, body),
+                )
             })
             .collect()
     }

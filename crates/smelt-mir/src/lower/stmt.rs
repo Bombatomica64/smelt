@@ -470,13 +470,28 @@ impl LoweringCtx<'_> {
             return Ok(());
         }
         let (place, writebacks) = self.lower_place(target)?;
-        let lowered_value = match early_value {
-            Some(lowered) => lowered,
-            None => self.lower_assigned_value(target, value)?,
+        // The store itself says that the function is the property's getter or
+        // setter, not a value written to it.
+        let stored = if let ExprKind::AccessorFunction {
+            half,
+            slot,
+            function,
+        } = self.hir_expr(value)?.kind
+        {
+            Rvalue::AccessorFunction {
+                half,
+                slot,
+                function: self.lower_expr(function)?,
+            }
+        } else {
+            Rvalue::Use(match early_value {
+                Some(lowered) => lowered,
+                None => self.lower_assigned_value(target, value)?,
+            })
         };
         self.block_mut()?.statements.push(Statement::AssignPlace {
             place: place.clone(),
-            value: Rvalue::Use(lowered_value),
+            value: stored,
         });
         // A projected receiver (`a.b[i] = v`) was copied into a
         // temporary to root the place; commit it back or the write is

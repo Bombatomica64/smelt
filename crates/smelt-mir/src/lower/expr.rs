@@ -1927,6 +1927,13 @@ impl LoweringCtx<'_> {
             let value = match conversion {
                 ReadConversion::Never if is_shared => break,
                 ReadConversion::ThroughView if is_shared => Rvalue::StoreBack(copy),
+                // The program did not write the property: a setter does not
+                // run, and a getter answered a value of its own.
+                ReadConversion::Never | ReadConversion::ThroughView | ReadConversion::Always
+                    if self.target_may_have_accessor(&target) =>
+                {
+                    Rvalue::StoreBack(copy)
+                }
                 ReadConversion::Never | ReadConversion::ThroughView | ReadConversion::Always => {
                     Rvalue::Use(copy)
                 }
@@ -1952,6 +1959,20 @@ impl LoweringCtx<'_> {
             self.commit_copy(target, copy, Rvalue::Use(Operand::Copy(Place::Local(copy))))?;
         }
         self.write_back_place_receivers(writebacks)
+    }
+
+    /// Whether `target` is a property an accessor may answer.
+    fn target_may_have_accessor(&self, target: &super::WritebackTarget) -> bool {
+        let super::WritebackTarget::Place(Place::Field { base, field }) = target else {
+            return false;
+        };
+        self.function.locals.get(base.index()).is_some_and(|decl| {
+            self.volatile_locals.getters().member_may_be_accessor(
+                &self.krate.types,
+                decl.ty,
+                *field,
+            )
+        })
     }
 
     /// How reading `target` handed out the copy that commits to it.
@@ -2103,9 +2124,16 @@ impl LoweringCtx<'_> {
                 .is_none_or(|decl| decl.ty != present)
         });
         if is_converted {
+            let copy = Operand::Copy(Place::Local(local));
+            let target = super::WritebackTarget::Place(place.clone());
+            let value = if self.target_may_have_accessor(&target) {
+                Rvalue::StoreBack(copy)
+            } else {
+                Rvalue::Use(copy)
+            };
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
-                value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+                value,
             });
             return self.commit_assignment(&place, outer);
         }

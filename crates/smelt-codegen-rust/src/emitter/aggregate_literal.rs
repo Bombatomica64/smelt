@@ -774,13 +774,9 @@ impl FunctionEmitter<'_> {
             }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
                 // The literal's getter becomes the field's accessor; a plain
-                // value at an accessor field, also a function of the field's
-                // own type, answers itself on every read.
-                let entry_ty = self.operand_ty(entry_value)?;
-                if accessor
-                    && entry_ty != field.ty
-                    && matches!(self.mir.types.get(entry_ty), Some(Type::Function(getter)) if getter.params.is_empty())
-                {
+                // value at an accessor field, also a function value, answers
+                // itself on every read.
+                if accessor && self.is_literal_getter(entry_value) {
                     crate::accessor_prelude::getter_expr(&self.operand_expr(entry_value)?)
                 } else if accessor {
                     crate::accessor_prelude::constant_expr(
