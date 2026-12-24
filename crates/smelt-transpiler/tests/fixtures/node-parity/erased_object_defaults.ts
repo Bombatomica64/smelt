@@ -1,6 +1,6 @@
-// Defaults and reads of an object type that is held erased: an intersection with a union.
+// Defaults and reads of an object type that is held erased: an intersection with a dictionary.
 type Part = { partitioned: true; secure: true } | { partitioned?: boolean; secure?: boolean };
-type Opts = { domain?: string; path?: string } & Part;
+type Opts = { domain?: string; path?: string } & Part & Record<string, unknown>;
 let made = 0;
 function fresh(): Opts { made += 1; return { domain: "made" + made }; }
 function decl(n: string, o: Opts = {}, tail = o.domain): string { return n + String(o.domain) + String(tail); }

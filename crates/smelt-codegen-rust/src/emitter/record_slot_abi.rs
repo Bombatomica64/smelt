@@ -148,9 +148,7 @@ impl FunctionEmitter<'_> {
                     .interfaces
                     .iter()
                     .find(|interface| interface.name == *name)?;
-                let declared = crate::classes::effective_interface_fields(self.mir, interface)
-                    .into_iter()
-                    .find(|candidate| candidate.name == field)?;
+                let declared = crate::classes::interface_field(interface, field)?;
                 Some((declared.ty, interface.type_params.clone()))
             })?;
         let names = type_params

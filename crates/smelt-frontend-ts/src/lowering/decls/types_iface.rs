@@ -1,6 +1,8 @@
 //! Type-level declarations: type aliases, interfaces, type namespaces and the
 //! structural members they share.
 
+use std::collections::HashMap;
+
 use crate::SmeltError;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::state::interface_registry::LoweredInterface;
@@ -161,6 +163,14 @@ impl ModuleBuilder<'_> {
             self.types.mark_callable_object_alias(name);
             self.ctx.callable_object_aliases.write().insert(name);
         }
+        // An alias of an intersection of records names what that is: a struct,
+        // a union of structs, or `never`.
+        let names_record_intersection =
+            matches!(
+                alias.type_annotation.without_parenthesized(),
+                oxc::ast::ast::TSType::TSIntersectionType(_)
+            ) && (matches!(self.ctx.krate.types.get(ty), Some(Type::Never))
+                || self.is_record_or_union(ty));
         // An alias that NAMES a nominal type (`type IdContext = Context<Env,
         // '/:id'>`, `type A = SomeInterface`) is that type: a reference to the
         // alias must lower to the class or interface it names. Recording the
@@ -201,6 +211,7 @@ impl ModuleBuilder<'_> {
         if let Some(fields) = fields
             && !fields.is_empty()
             && !names_nominal_type
+            && !names_record_intersection
             && !names_brand_class
         {
             self.types.set_alias_fields(name, fields.clone());
@@ -254,17 +265,15 @@ impl ModuleBuilder<'_> {
             self.classes.mark_array_like(name);
         }
         let type_params = self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
-        let mut fields = Vec::new();
-        let mut methods = Vec::new();
-        let mut call_signatures = Vec::new();
-        let mut construct_signatures = Vec::new();
-        let mut index_value_ty = None;
-        let mut decode_facts = Vec::new();
+        let mut declared = StructuralMembers::default();
 
         let mut heritage_refs = Vec::new();
+        let mut slots = HashMap::new();
         let result = (|| {
             for heritage in &interface.extends {
                 let (parent_name, parent_args) = self.interface_heritage(heritage)?;
+                let (parent_name, parent_args) =
+                    self.record_named_by_alias(parent_name, parent_args, heritage.span)?;
                 if self.ctx.krate.symbols.get(parent_name) == Some("Date") {
                     continue;
                 }
@@ -272,7 +281,7 @@ impl ModuleBuilder<'_> {
                     parent: parent_name,
                     args: parent_args.clone(),
                 });
-                let Some(parent) = self.find_interface(parent_name).cloned() else {
+                if self.find_interface(parent_name).is_none() {
                     // An extended name that is not a lowerable user interface
                     // resolves instead to a type alias, a `typeof`/namespace or
                     // value import, a dotted/qualified library type, or a global
@@ -282,29 +291,14 @@ impl ModuleBuilder<'_> {
                     // keeps its own members and the parent is treated as an
                     // opaque base rather than blocking the whole file.
                     continue;
-                };
-                let substitutions = self.type_argument_substitution(
-                    &parent.type_params,
-                    &parent_args,
-                    self.span(heritage.span.start, heritage.span.end),
-                )?;
-                fields.extend(self.substituted_fields(&parent.fields, &substitutions));
-                methods.extend(self.substituted_methods(&parent.methods, &substitutions));
+                }
+                // Parents whose members contradict each other are an interface
+                // still: its own declarations settle them.
+                let span = self.span(heritage.span.start, heritage.span.end);
+                self.inherit_members((&mut declared, &mut slots), parent_name, &parent_args, span)?;
             }
 
-            let mut declared = StructuralMembers {
-                fields: std::mem::take(&mut fields),
-                methods: std::mem::take(&mut methods),
-                ..StructuralMembers::default()
-            };
-            self.lower_structural_members(&interface.body.body, &mut declared)?;
-            fields = declared.fields;
-            methods = declared.methods;
-            call_signatures = declared.call_signatures;
-            construct_signatures = declared.construct_signatures;
-            index_value_ty = declared.index_value_ty;
-            decode_facts = declared.decode_facts;
-            Ok(())
+            self.lower_structural_members(&interface.body.body, &mut declared)
         })();
         self.pop_type_parameter_scope();
         result?;
@@ -313,14 +307,7 @@ impl ModuleBuilder<'_> {
             name_text,
             type_params,
             heritage_refs,
-            StructuralMembers {
-                fields,
-                methods,
-                call_signatures,
-                construct_signatures,
-                index_value_ty,
-                decode_facts,
-            },
+            declared,
             self.span(interface.span.start, interface.span.end),
         ))
     }
@@ -352,6 +339,7 @@ impl ModuleBuilder<'_> {
         item
     }
 
+    /// Adds the interface `name`, or completes it when it was predeclared.
     fn push_lowered_interface(
         &mut self,
         name: smelt_hir::Symbol,
@@ -599,7 +587,7 @@ impl ModuleBuilder<'_> {
     /// it answers the merged concrete signature from
     /// `merged_overload_call_signature`, and only a set whose result differs
     /// per overload takes the erased variadic slot.
-    fn overloaded_call_signature_slot_type(
+    pub(in crate::lowering) fn overloaded_call_signature_slot_type(
         &mut self,
         call_signatures: &[FunctionType],
     ) -> Option<smelt_hir::TypeId> {
