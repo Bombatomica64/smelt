@@ -334,38 +334,6 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// `lhs == rhs`, or its negation, over two objects that may be absent and
-    /// have no one typed test: they are both absent, or `===` holds.
-    fn loose_object_equality(
-        &self,
-        lhs: &Operand,
-        rhs: &Operand,
-        negated: bool,
-        dest_ty: TypeId,
-    ) -> Result<RustExpr, EmitError> {
-        let absent = |operand: &Operand| -> Result<String, EmitError> {
-            let (_, held) = self.peel_absences(self.operand_ty(operand)?);
-            let value = self.operand_value_place_expr(operand)?;
-            Ok(if held == BOTH {
-                format!(
-                    "!matches!({value}, Some(Some(_)))",
-                    value = value.delimited()
-                )
-            } else {
-                format!("{value}.is_none()", value = value.tight())
-            })
-        };
-        let (left, right) = (absent(lhs)?, absent(rhs)?);
-        let same = self.binary_expr(smelt_hir::BinOp::JsStrictEq, lhs, rhs, dest_ty)?;
-        Ok(Self::negated_if(
-            negated,
-            RustExpr::loose(format!(
-                "({left} && {right}) || {same}",
-                same = same.as_binary_operand()
-            )),
-        ))
-    }
-
     /// `lhs === rhs`, or its negation, over two values whose present form is the
     /// carrier, at least one of which may be absent: two present values compare
     /// by reference, and an absent one equals a present one that holds the same
