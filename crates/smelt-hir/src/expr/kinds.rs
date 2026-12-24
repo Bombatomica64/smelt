@@ -34,6 +34,9 @@ pub enum StaticMember {
     Construct,
     /// `this.method(..)` or `Class.method(..)`: the receiver's static method.
     Call(Symbol),
+    /// `super.method(..)`: the static method the class's base has, run with the
+    /// receiver as its `this`.
+    Super(Symbol),
     /// `this` as a value: the receiver's class value.
     ClassValue,
 }

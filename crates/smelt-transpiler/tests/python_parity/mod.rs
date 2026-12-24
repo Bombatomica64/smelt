@@ -6,6 +6,7 @@
 
 mod bool_in_an_int;
 mod changed_lists;
+mod class_attribute_defaults;
 mod container_text;
 mod control_flow;
 mod dynamic_values;
@@ -13,6 +14,7 @@ mod float_text;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
+mod init_on_the_instance;
 mod instance_tests;
 mod int_in_a_float;
 mod literal_types;
@@ -20,8 +22,11 @@ mod loops;
 mod method_arguments;
 mod operand_order;
 mod subclass_slots;
+mod super_members;
 mod text_appends;
 mod tuple_keys;
+mod tuple_loops;
 mod type_parameter_text;
 mod union_type_arguments;
+mod unset_attributes;
 mod value_positions;

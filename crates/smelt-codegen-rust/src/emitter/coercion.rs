@@ -130,6 +130,14 @@ impl FunctionEmitter<'_> {
             return Ok(record);
         }
         let operand_expr = self.operand_expr(operand)?;
+        if let Some(wrapped) = self.callable_interface_from_function_expr(
+            Some(operand),
+            &operand_expr,
+            (source_ty, target),
+            scope,
+        )? {
+            return Ok(wrapped);
+        }
         if let Some(key) = self.prop_key_conversion(&operand_expr, source_ty, target)? {
             return Ok(key);
         }
@@ -514,7 +522,7 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         if let Some(wrapped) =
-            self.callable_interface_from_function_expr(value_text, source, target, scope)?
+            self.callable_interface_from_function_expr(None, value_text, (source, target), scope)?
         {
             return Ok(wrapped);
         }
@@ -1169,8 +1177,9 @@ impl FunctionEmitter<'_> {
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
                     let typed_view = format!(
-                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {copied} }}",
-                        erased_item = erased_item.delimited()
+                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
+                        erased_item = erased_item.delimited(),
+                        admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
                     );
                     if self.context.demand().has(Need::ClassValue) {
                         format!(

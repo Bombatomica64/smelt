@@ -553,6 +553,49 @@ pub(crate) fn seen_text(
     }
 }
 
+/// `smelt_stray`, what an object keeps for its property `smelt_key`, at the type
+/// `wanted` a copy of the object holds its values at. `take` makes a `wanted` of
+/// the erased `smelt_present`; a value `wanted` does not have throws.
+pub(crate) fn carried_text(mir: &Mir, wanted: TypeId, take: &str) -> String {
+    format!(
+        "smelt_stray_seen(&smelt_key.to_string_lossy(), smelt_stray, {}, {}, |smelt_present| {take})",
+        admits(mir, wanted, Absence::Null),
+        admits(mir, wanted, Absence::Undefined)
+    )
+}
+
+/// `.smelt_admitting(...)`, which tells a dictionary view of value type `item`
+/// which of the values its object keeps are `item`'s. Empty when no property of
+/// the program can hold another type's value, and for a type whose values only
+/// its conversion can tell (an erased or generic one).
+pub(crate) fn admitting_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    item: TypeId,
+) -> String {
+    if !context.demand().has(crate::runtime_demand::Need::Strays) {
+        return String::new();
+    }
+    admitted_text(mir, "*smelt_value", item).map_or_else(String::new, |test| {
+        format!(".smelt_admitting(|smelt_value: &SmeltUnknown| {test})")
+    })
+}
+
+/// A test that the erased `value` is one of the type `ty`: for a union, one of
+/// an arm's.
+fn admitted_text(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    match mir.types.get(ty) {
+        Some(Type::Union(arms)) => arms
+            .iter()
+            .map(|arm| admitted_text(mir, value, *arm))
+            .collect::<Option<Vec<_>>>()
+            .map(|tests| tests.join(" || ")),
+        Some(Type::Optional(inner, absence)) => admitted_text(mir, value, *inner)
+            .map(|test| format!("matches!({value}, {}) || {test}", absent_text(*absence))),
+        _ => crate::emitter::live_view::erased_value_is(mir, value, ty),
+    }
+}
+
 /// Whether `absence` may be a value of type `ty`. Only an optional says no: the
 /// Rust `None` of `T | undefined` would take a `null` for `undefined`.
 fn admits(mir: &Mir, ty: TypeId, absence: Absence) -> bool {

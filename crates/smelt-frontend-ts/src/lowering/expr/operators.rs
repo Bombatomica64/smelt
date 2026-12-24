@@ -445,6 +445,36 @@ impl ModuleBuilder<'_> {
         self.key_in_expression(&binary.left, &binary.right, span, body)
     }
 
+    /// The right operand of `in`, read as present when its type is an
+    /// optional class, union or record.
+    ///
+    /// The checker accepts `in` only on an operand it narrowed to an object
+    /// (`this.#ctx && "respondWith" in this.#ctx`), and JavaScript throws a
+    /// `TypeError` on an absent one. Reading the value itself keeps the test
+    /// on its declared shape, where the optional would erase it.
+    fn present_in_receiver(
+        &self,
+        receiver: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let Some(&Type::Optional(inner, _)) = types.get(Self::expr_ty(body, receiver)) else {
+            return receiver;
+        };
+        if !matches!(
+            types.get(inner),
+            Some(Type::Class { .. } | Type::Union(_) | Type::Dict(..))
+        ) {
+            return receiver;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: receiver },
+            ty: inner,
+            span,
+        })
+    }
+
     /// Lower `key in receiver`: whether `receiver` (or its prototype chain) has
     /// the property `key`. Shared by the `in` operator and `Reflect.has`.
     pub(in crate::lowering) fn key_in_expression(
@@ -533,8 +563,9 @@ impl ModuleBuilder<'_> {
         }
 
         let receiver = self.expression(receiver_expr, body)?;
-        let receiver_ty = Self::expr_ty(body, receiver);
         let mut key = self.expression(key_expr, body)?;
+        let receiver = self.present_in_receiver(receiver, span, body);
+        let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
         if matches!(

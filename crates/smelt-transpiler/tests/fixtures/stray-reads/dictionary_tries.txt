@@ -1,0 +1,28 @@
+2
+2
+4
+3
+3
+3
+1
+1
+1
+2,4
+1 done
+{"a":1,"b":2}
+2
+{"a":2,"b":2}
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+4
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+TypeError: property 'a' holds a string, which its declared type does not allow
+caught done
+{"a":"s","b":2}
+TypeError: property 'a' holds a string, which its declared type does not allow
+{"a":"s","b":2}

@@ -866,7 +866,7 @@ export function run(options?: Options): void {
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
 let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
-let _ = consume(_smelt_tmp_1.map(|smelt_value| { let smelt_callback = smelt_value.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (smelt_callback)(&(smelt_arg0.clone().into_smelt_unknown()))); smelt_adapted }));
+let _ = consume(_smelt_tmp_1.map(|smelt_value| { let smelt_callback = smelt_value.clone(); let smelt_source_callback = smelt_callback.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (smelt_callback)(&(smelt_arg0.clone().into_smelt_unknown()))); smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_adapted }));
 return;
 }"
     );
@@ -965,6 +965,7 @@ class Model:
 
     def __init__(self, value: int) -> None:
         self._value = value
+        self.value = value
 
     def __smelt_get_value(self) -> int:
         return self._value

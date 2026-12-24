@@ -120,6 +120,7 @@ holds_no_types!(
     crate::NumericFormatMethod,
     crate::RegexMatchOp,
     crate::ErasedPatternMethod,
+    crate::GlobalPatternMethod,
     crate::RegexReplaceArg,
     crate::RequestOp,
     crate::ResponseOp,

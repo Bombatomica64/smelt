@@ -563,12 +563,21 @@ impl FunctionEmitter<'_> {
                 self.demoting_erased_argument_expr(place, *source_ty)?
             }
             // A record target the function's own `name`/`length` can fill is
-            // built from them; any other target keeps its default.
+            // built from them, and a callable interface holds the function in
+            // its slot; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                match self.function_record_expr(Some(arg), source_ty, *target_ty)? {
-                    Some(record) => record,
-                    None => self.default_value(*target_ty)?,
+                if let Some(record) = self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                    record
+                } else if let Some(wrapped) = self.callable_interface_from_function_expr(
+                    Some(arg),
+                    &self.operand_expr(arg)?,
+                    (source_ty, *target_ty),
+                    &self.callee_parameter_render_scope(function),
+                )? {
+                    wrapped
+                } else {
+                    self.default_value(*target_ty)?
                 }
             }
             // The target is the CALLEE's declared parameter type, so the

@@ -23,10 +23,9 @@ impl FunctionEmitter<'_> {
     ///
     /// Only an owned handle (a non-parameter place: a borrowed `&dyn Fn`
     /// parameter has no `Rc` to key the registry) that is not a closure this
-    /// function defines (whose arity IS its declaration's), and only when the
-    /// crate carries the erased runtime that records arities at all.
+    /// function defines (whose arity IS its declaration's).
     fn reads_recorded_function_length(&self, operand: &Operand) -> Result<bool, EmitError> {
-        if !self.context.demand().has(Need::Unknown) {
+        if !self.context.demand().has(Need::FunctionLengths) {
             return Ok(false);
         }
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
