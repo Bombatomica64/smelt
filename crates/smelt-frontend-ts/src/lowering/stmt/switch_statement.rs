@@ -116,10 +116,11 @@ impl ModuleBuilder<'_> {
             };
             let case_block = body.push_block(self.span(case.span.start, case.span.end));
             // A case body ends at the first statement that leaves it.
-            // The two ways differ in what they LOWER: a JS `break`
+            // The two ways differ in what they LOWER: a plain `break`
             // exits the switch, which the match arm does by simply
-            // ending, so it emits nothing; a `continue` targets the
-            // ENCLOSING LOOP and has to be emitted, exactly as Rust
+            // ending, so it emits nothing; a `continue` or a labelled
+            // `break` leaves the switch for an ENCLOSING statement and
+            // has to be emitted, exactly as Rust
             // spells `continue` inside a `match` arm inside a loop.
             // Rejecting the second was the only reason Hono's HTML
             // escaper (`utils/html.ts`, `default: continue` inside the
@@ -128,30 +129,21 @@ impl ModuleBuilder<'_> {
             let case_ends =
                 self.with_narrowing(case_narrowing, |this| -> Result<bool, SmeltError> {
                     let mut case_ends = false;
-                    for case_statement in &case.consequent {
-                        if let Statement::BlockStatement(block_stmt) = case_statement {
-                            for nested_statement in &block_stmt.body {
-                                if matches!(nested_statement, Statement::BreakStatement(_)) {
-                                    case_ends = true;
-                                    break;
-                                }
-                                this.statement_in_block(nested_statement, body, case_block)?;
-                                if matches!(nested_statement, Statement::ContinueStatement(_)) {
-                                    case_ends = true;
-                                    break;
-                                }
-                            }
-                            if case_ends {
-                                break;
-                            }
-                            continue;
-                        }
-                        if matches!(case_statement, Statement::BreakStatement(_)) {
+                    let statements = case.consequent.iter().flat_map(|statement| match statement {
+                        Statement::BlockStatement(block_stmt) => block_stmt.body.as_slice(),
+                        other => std::slice::from_ref(other),
+                    });
+                    for case_statement in statements {
+                        if matches!(case_statement, Statement::BreakStatement(exit) if exit.label.is_none())
+                        {
                             case_ends = true;
                             break;
                         }
                         this.statement_in_block(case_statement, body, case_block)?;
-                        if matches!(case_statement, Statement::ContinueStatement(_)) {
+                        if matches!(
+                            case_statement,
+                            Statement::BreakStatement(_) | Statement::ContinueStatement(_)
+                        ) {
                             case_ends = true;
                             break;
                         }

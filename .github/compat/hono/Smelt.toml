@@ -205,6 +205,3 @@ edition = "2024"
 [strict]
 typescript = true
 python = true
-
-[runtime]
-clone-strategy = "aggressive"

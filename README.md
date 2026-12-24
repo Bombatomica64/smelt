@@ -292,7 +292,7 @@ scripts/check.sh --ts   # TypeScript-only work: skips the Python stack
 ```
 
 Before a commit, run `cargo fmt --all` and `scripts/check.sh --full` (clippy on
-every target, the source rules, `cargo test`). CI's `ci-gates` job
+every target, the source rules, `cargo test --workspace`). CI's `ci-gates` job
 checks formatting with `cargo fmt --all -- --check`, and fails on any rise in the per-crate clippy
 warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
 in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test

@@ -45,10 +45,7 @@ test-prefix = ["**/*.test.ts"]
 exclude = ["packages/hono/src/client/**", "packages/hono/src/helper/testing/**"]
 [output]
 target = "./dist-smelt"
-crate-name = "hono_crud_staging"
-[runtime]
-clone-strategy = "aggressive"
-TOML
+crate-name = "hono_crud_staging"TOML
 cat > "$app/tsconfig.build.json" <<'JSON'
 { "extends": "./tsconfig.json", "compilerOptions": { "rootDir": "src", "outDir": "dist" }, "include": ["src"] }
 JSON
