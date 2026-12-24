@@ -68,3 +68,22 @@ test("F_lists_of_two_record_types_holding_functions", () => {
   const plain = [{ run: (): number => 2 }];
   expect(jobs).toEqual(plain);
 });
+
+type Found<A> = { kind: "some"; value: A } | { kind: "none" };
+const label = <A>(found: Found<A>, text: (value: A) => string): Found<string> =>
+  found.kind === "some" ? { kind: "some", value: text(found.value) } : found;
+test("T_record_beside_a_union_of_records", () => {
+  const input = { kind: "some" as const, value: 20 };
+  const expected = { kind: "some" as const, value: "n20" };
+  expect(label(input, (value) => `n${value}`)).toEqual(expected);
+  expect(expected).toEqual(label(input, (value) => `n${value}`));
+});
+test("F_record_beside_a_union_of_records", () => {
+  const input = { kind: "some" as const, value: 20 };
+  const expected = { kind: "some" as const, value: "n21" };
+  expect(label(input, (value) => `n${value}`)).toEqual(expected);
+});
+test("F_record_beside_the_other_arm", () => {
+  const expected = { kind: "some" as const, value: "n20" };
+  expect(label({ kind: "none" } as Found<number>, (value) => `n${value}`)).toEqual(expected);
+});

@@ -792,6 +792,15 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let field_ty = field_ty.ok()?;
+        // An erased arm of a union says nothing of the property, which then
+        // has its own type.
+        if self.ctx.krate.types.get(field_ty) == Some(&Type::Unknown)
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms))
+                if arms.iter().any(|arm| self.ctx.krate.types.get(*arm) == Some(&Type::Unknown)))
+        {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly

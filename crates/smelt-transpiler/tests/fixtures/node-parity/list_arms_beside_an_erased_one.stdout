@@ -1,0 +1,3 @@
+t 2 [{"format":"t","queries":[{"source":"m","text":"a"},{"source":"l","compute":{"by":"avg"}}]},{"format":"t","queries":[{"source":"m","text":"d"}]}]
+c 2 [{"name":"x"},{"name":"y","hide":true}]
+1 2 2

@@ -343,3 +343,18 @@ fn values_under_given_keys() -> TestResult {
         "a result of new values is a dictionary of them",
     )
 }
+
+/// Rule: where a slot takes several kinds of list and one of them holds
+/// anything, that one says nothing of a property of a literal in the list: the
+/// property has its own type.
+///
+/// Behaviour, against Node: the lists hold the literals as they are spelled.
+/// Type preservation: a list of records of strings stays one.
+#[test]
+fn list_arms_beside_an_erased_one() -> TestResult {
+    let program = verified_program("list_arms_beside_an_erased_one", &[])?;
+    ensure(
+        program.contains(": SmeltList<SmeltRecord<JsString, JsString>> = "),
+        "the literal's own list keeps its type",
+    )
+}
