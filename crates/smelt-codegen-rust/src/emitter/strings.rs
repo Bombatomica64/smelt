@@ -1319,6 +1319,14 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
         let text = match self.mir.types.get(ty) {
+            // A type the crate holds as the erased carrier (`string & { tag }`)
+            // stringifies as the value it holds: a `String` object is its text.
+            Some(Type::Class { .. }) if self.renders_erased(ty)? => self
+                .js_string_coercion_match_expr(
+                    &value.cloned_value(),
+                    self.absent_spelling(),
+                    false,
+                )?,
             Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => {
                 Self::regexp_literal_expr(value)
             }
@@ -2133,7 +2141,7 @@ impl FunctionEmitter<'_> {
         Ok(self.carrier_format(self.carrier()?, format_args!(
             "match {item} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values.clone())).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}",
             smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text),
-            item = if matches!(self.mir.types.get(item_ty), Some(Type::Union(_) | Type::TypeParam { .. })) {
+            item = if matches!(self.mir.types.get(item_ty), Some(Type::Union(_) | Type::TypeParam { .. } | Type::Class { .. })) {
                 format!("({})", self.erase_rendered(&RustExpr::path("smelt_item").cloned_value(), item_ty)?.delimited())
             } else {
                 "smelt_item".to_owned()
@@ -2183,6 +2191,9 @@ impl FunctionEmitter<'_> {
             // its runtime arm: erase it to the tagged value and take the same
             // `String(item)` arms an `unknown` element does.
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
+                self.join_erased_item_text(item_ty)?
+            }
+            Some(Type::Class { .. }) if self.renders_erased(item_ty)? => {
                 self.join_erased_item_text(item_ty)?
             }
             // The closure parameter rebinds `smelt_item` to the present value.
