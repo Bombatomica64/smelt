@@ -597,7 +597,7 @@ function wrap<T>(
     );
     assert!(
         source.contains(
-            "__smelt_spread.borrow().get({ let smelt_normalized = 2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) })"
+            "__smelt_spread.borrow().get(2)"
         ),
         "fixed callback spread calls should read the trailing parameter from the spread vector: {source}"
     );

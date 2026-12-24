@@ -35,9 +35,9 @@
 //!
 //! # What is not handled (left `Total`)
 //!
-//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with a
-//! `number` (unproven) or constant index, `Math.floor` midpoints and
-//! multiplications (not integer forms `IntegerRange` proves), and any read
+//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with an
+//! unproven `number`, `Math.floor` midpoints and multiplications (not integer
+//! forms `IntegerRange` proves), lists reached through a field, and any read
 //! inside a fused dictionary update.
 
 mod flow;
