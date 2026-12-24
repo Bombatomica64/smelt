@@ -22,7 +22,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::peel::{Wrappers, peel};
-use oxc::ast::ast::{ChainElement, Expression};
+use oxc::ast::ast::{ChainElement, Expression, ObjectPropertyKind};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, Type};
 use std::collections::HashMap;
@@ -793,17 +793,35 @@ impl ModuleBuilder<'_> {
         false
     }
 
-    /// Whether evaluating an argument of `call` runs source code. A function is
-    /// a value: its body runs only if the callee calls it.
+    /// Whether evaluating an argument of `call` runs source code.
     fn arguments_run_code(call: &oxc::ast::ast::CallExpression<'_>) -> bool {
-        call.arguments.iter().any(|argument| {
-            argument.as_expression().is_none_or(|value| {
-                !matches!(
-                    value,
-                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
-                ) && !Self::is_effect_free_operand(value)
-            })
-        })
+        call.arguments
+            .iter()
+            .any(|argument| argument.as_expression().is_none_or(Self::value_runs_code))
+    }
+
+    /// Whether evaluating `value` runs source code.
+    ///
+    /// A function is a value: its body runs only when something calls it. An
+    /// object or list literal is one too, and runs what its parts run. A spread
+    /// part iterates or reads getters, and a computed key may be converted to a
+    /// string, so either counts as code.
+    fn value_runs_code(value: &Expression<'_>) -> bool {
+        match value {
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => false,
+            Expression::ObjectExpression(object) => {
+                object.properties.iter().any(|property| match property {
+                    ObjectPropertyKind::ObjectProperty(field) => {
+                        field.computed || Self::value_runs_code(&field.value)
+                    }
+                    ObjectPropertyKind::SpreadProperty(_) => true,
+                })
+            }
+            Expression::ArrayExpression(list) => list.elements.iter().any(|element| {
+                !element.is_elision() && element.as_expression().is_none_or(Self::value_runs_code)
+            }),
+            other => !Self::is_effect_free_operand(other),
+        }
     }
 
     /// The value of `link`, which an earlier optional call of its chain ends too.

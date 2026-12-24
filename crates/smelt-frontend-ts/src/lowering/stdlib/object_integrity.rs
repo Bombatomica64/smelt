@@ -249,6 +249,8 @@ impl ModuleBuilder<'_> {
             Expression::Identifier(_)
             | Expression::ThisExpression(_)
             | Expression::NumericLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
             | Expression::StringLiteral(_) => true,
             Expression::StaticMemberExpression(member) => {
                 !member.optional && Self::is_effect_free_read(&member.object)
