@@ -132,7 +132,7 @@ fn smelt_flush_waiting_prints() {
 fn smelt_flush_print() { smelt_print_buffer().write(); }
 
 /// Raises the `OSError` of a failed write. Uncaught, it ends the program with
-/// CPython's exit code for output that could not be written.
+/// `CPython`'s exit code for output that could not be written.
 fn smelt_print_failed(error: &::std::io::Error) -> ! {
     let text = error.to_string();
     let reason = text.split(" (os error").next().unwrap_or_default();
