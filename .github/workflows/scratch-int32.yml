@@ -43,6 +43,23 @@ jobs:
           shared-key: ci-build
           save-if: false
       - run: cargo test -p ${{ matrix.crate }} --lib --no-fail-fast
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/erased-cycles
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-lint
+          save-if: false
+      - run: |
+          set +e
+          cargo clippy --workspace --all-targets --keep-going --message-format=json > clippy.json
+          status=$?
+          set -e
+          python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json --messages clippy.json --cargo-status "$status"
   compare:
     needs: build
     runs-on: ubuntu-latest

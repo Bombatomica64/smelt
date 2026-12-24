@@ -25,7 +25,7 @@ const counts = new Map<int32, int32>([[1, 2]]);
 counts.set(r.row, r.row);
 counts.set(7, 8);
 let total = 0;
-for (const [key, value] of counts) total += key * value;
+for (const key of [1, 5, 7]) total += key * counts.get(key)!;
 console.log(counts, counts.get(r.row), total);
 const wide = new Map<number, string>([[r.row, "w"]]);
 console.log(wide.get(r.row), wide.has(r.row), wide.get(5), wide.delete(r.row), wide.size);
