@@ -530,14 +530,33 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
         let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        if let Some(value) = self.augmented_value(current, aug, what, body, block)? {
+            let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
+            body.push_stmt_to_block(block, HirStmt::Expr(set));
+        }
+        Ok(())
+    }
+
+    /// The value `aug` gives a module global or a class variable (`what`) that
+    /// holds `current`, or `None` when it updates that in place, in `block`.
+    fn augmented_value(
+        &mut self,
+        current: smelt_hir::ExprId,
+        aug: &StmtAugAssign,
+        what: &str,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(aug.range);
+        let ty = Self::expr_ty(body, current);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(());
+            return Ok(None);
         }
         if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
-            return Ok(());
+            return Ok(None);
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
@@ -552,9 +571,7 @@ impl ModuleBuilder<'_> {
                 format!("this augmented assignment changes the type of a {what}; declare its wider type"),
             ));
         }
-        let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value: compound }, ty, span });
-        body.push_stmt_to_block(block, HirStmt::Expr(set));
-        Ok(())
+        Ok(Some(compound))
     }
 
     /// `global NAME, …` in a function: later writes of those names store the

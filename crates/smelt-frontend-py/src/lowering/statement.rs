@@ -124,6 +124,9 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
+                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                    return result;
+                }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
                     return Ok(());
                 }
@@ -142,6 +145,7 @@ impl ModuleBuilder<'_> {
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
+                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),

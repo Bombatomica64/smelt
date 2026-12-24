@@ -21,8 +21,8 @@
 //   subclass's value, which it takes as one more parameter
 //   (`__smelt$class$<name>`), left out by every other caller.
 //
-// An attribute the program stores through its class (`Square.side = 8.0`) is
-// one live value instead (`class_variables.rs`), and has no instance field.
+// An attribute the program stores through a class (`Square.side = 8.0`) is
+// looked up when it is read instead (`live_class_attributes.rs`).
 
 /// What the source says of one class, read before any is lowered.
 #[derive(Debug, Default)]
@@ -35,9 +35,9 @@ struct ClassSketch {
     declared: HashSet<String>,
     /// Those its `__init__` stores somewhere.
     initialized: HashSet<String>,
-    /// The attributes a dataclass declares that its constructor leaves out:
-    /// `area: int = field(init=False)`.
-    left_out: HashSet<String>,
+    /// The attributes a dataclass annotates, and whether its constructor stores
+    /// them: not a `ClassVar[T]`, nor `area: int = field(init=False)`.
+    fields: HashMap<String, bool>,
     /// Its functions, a property's among them.
     functions: Vec<StmtFunctionDef>,
     /// Whether `@dataclass` writes its constructor.
@@ -57,14 +57,18 @@ impl ClassSketch {
             ..Self::default()
         };
         for stmt in &class.body {
+            if let Stmt::AnnAssign(StmtAnnAssign { target, annotation, value, .. }) = stmt
+                && sketch.is_dataclass
+                && let Some(name) = expr_simple_name(target)
+            {
+                let is_left_out = value.as_deref().and_then(field_call_without_value).is_some_and(|call| is_keyword_false(call, "init"));
+                sketch.fields.insert(name.to_owned(), !is_left_out && !is_class_only(annotation));
+            }
             match stmt {
                 // A value for the constructor alone is no attribute.
                 Stmt::AnnAssign(StmtAnnAssign { annotation, .. }) if sketch.is_dataclass && is_init_only(annotation) => {}
                 Stmt::AnnAssign(StmtAnnAssign { target, value: Some(value), .. }) if sketch.is_dataclass && field_call_without_value(value).is_some() => {
                     let name = expr_simple_name(target).map(ToOwned::to_owned);
-                    if field_call_without_value(value).is_some_and(|call| is_keyword_false(call, "init")) {
-                        sketch.left_out.extend(name.clone());
-                    }
                     sketch.declared.extend(name);
                 }
                 Stmt::AnnAssign(StmtAnnAssign { target, value, .. }) => {
@@ -253,7 +257,7 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        found.retain(|default| !default.value.mutable && mro.iter().any(|owner| self.declares_instance_field(*owner, default.value.name)));
+        found.retain(|default| !self.is_live_attribute(class, default.value.name) && mro.iter().any(|owner| self.declares_instance_field(*owner, default.value.name)));
         found
     }
 
@@ -281,12 +285,6 @@ impl ModuleBuilder<'_> {
             }
         }
         false
-    }
-
-    /// Whether the program stores `name` through something that is not one of
-    /// its classes, which may be an instance.
-    fn is_stored_on_an_instance(&self, name: &str) -> bool {
-        self.program_classes.stores.iter().any(|(receiver, attribute)| attribute == name && !self.program_classes.sketches.keys().any(|class| bare_class_name(class) == receiver))
     }
 
     /// What building an instance of `class` does with attribute `name`.

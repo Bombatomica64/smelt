@@ -150,6 +150,11 @@ impl ProgramClasses {
     /// attribute `name`, or look for it too early.
     fn leaves_unset(&self, class: &str, name: &str) -> bool {
         let is_complete = self.hierarchy().relatives.get(class).is_some_and(|relatives| relatives.is_complete);
+        // What an instance has of an attribute its class answers for is only
+        // what is stored on it.
+        if self.is_live(class, name) {
+            return !is_complete || self.sketches.get(class).is_some_and(|sketch| sketch.is_rebuilt) || self.construction_use(class, name) != AttributeUse::Stored;
+        }
         let sketches = self.sketches_above(class).collect::<Vec<_>>();
         if !is_complete
             || sketches.iter().any(|sketch| sketch.valued.contains(name))
@@ -196,7 +201,7 @@ impl ProgramClasses {
         }
         let sharing = self.sharing_attribute(class, name);
         let is_rebuilt = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_rebuilt);
-        let answer = !self.has_function(class, name) && !is_rebuilt && sharing.iter().any(|owner| self.leaves_unset(owner, name));
+        let answer = !self.has_function(class, name) && (!is_rebuilt || self.is_live(class, name)) && sharing.iter().any(|owner| self.leaves_unset(owner, name));
         self.unset.borrow_mut().insert(asked, answer);
         answer
     }
@@ -289,6 +294,17 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let tested = body.push_expr(HirExpr { kind: ExprKind::Local(given), ty: storage, span });
+        // While the instance has none, its class may answer.
+        let owner_name = match self.ctx.krate.types.get(class_ty) {
+            Some(&Type::Class { name, .. }) => Some(name),
+            _ => None,
+        };
+        if owner_name.is_some_and(|class| self.is_live_attribute(class, field))
+            && let Some(of_class) = self.looked_up_in_class(owner_read, field, span, body)
+        {
+            let value = self.present_or(tested, of_class, body);
+            return Self::block_result(Some(block), value, body);
+        }
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let is_absent = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: tested, rhs: none }, ty: bool_ty, span });
         let raise = body.push_block(span);

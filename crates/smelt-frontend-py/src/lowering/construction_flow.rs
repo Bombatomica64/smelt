@@ -163,7 +163,6 @@ impl<'a> Construction<'a> {
     /// Run the constructor the class at `first` of the MRO has, on an instance
     /// that holds `now`.
     fn initialize(&mut self, first: usize, now: Presence) -> Option<Presence> {
-        let declared = |sketch: &ClassSketch| sketch.declared.contains(self.name) || sketch.valued.contains(self.name);
         for (owner, class) in self.mro.iter().enumerate().skip(first) {
             let Some(sketch) = self.program.sketches.get(*class) else {
                 continue;
@@ -176,7 +175,7 @@ impl<'a> Construction<'a> {
             }
             // A dataclass's own stores every field.
             if sketch.is_dataclass {
-                let is_field = self.mro.iter().skip(owner).filter_map(|above| self.program.sketches.get(*above)).find(|above| above.is_dataclass && declared(above)).is_some_and(|above| !above.left_out.contains(self.name));
+                let is_field = self.mro.iter().skip(owner).filter_map(|above| self.program.sketches.get(*above)?.fields.get(self.name)).next() == Some(&true);
                 let built = if is_field { Presence::Set } else { now };
                 let Some((definer, finish)) = self.function(0, |function| function.name.as_str() == "__post_init__") else {
                     return Some(built);
@@ -299,10 +298,23 @@ impl<'a> FunctionFlow<'a, '_> {
         }
     }
 
+    /// Read the attribute `member` of the instance, which its class may answer
+    /// for with a value the class of the constructor does not have.
+    fn look_up(&mut self, member: &str) {
+        let program = self.construction.program;
+        let giver = |position: usize| self.construction.mro.get(position).and_then(|class| program.value_giver(class, member));
+        if self.construction.mro.first().is_some_and(|class| program.is_live(class, member)) && giver(0) != giver(self.construction.initializing) {
+            self.ask_instance();
+        }
+    }
+
     /// Read, store or delete the attribute `attribute` of the instance.
     fn use_attribute(&mut self, attribute: &ruff_python_ast::ExprAttribute) {
         let member = attribute.attr.as_str();
         let is_store = matches!(attribute.ctx, ruff_python_ast::ExprContext::Store);
+        if !is_store {
+            self.look_up(member);
+        }
         if member == self.construction.name {
             match attribute.ctx {
                 ruff_python_ast::ExprContext::Store => self.arrive(Some(Presence::Set)),
@@ -589,9 +601,11 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for FunctionFlow<'a, '_> {
             Stmt::AugAssign(update) => {
                 if let Expr::Attribute(attribute) = update.target.as_ref()
                     && self.is_receiver(&attribute.value)
-                    && attribute.attr.as_str() == self.construction.name
                 {
-                    self.observe();
+                    self.look_up(attribute.attr.as_str());
+                    if attribute.attr.as_str() == self.construction.name {
+                        self.observe();
+                    }
                 }
                 self.visit_expr(&update.value);
                 self.visit_expr(&update.target);

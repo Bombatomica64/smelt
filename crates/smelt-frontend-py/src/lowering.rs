@@ -798,6 +798,10 @@ include!("lowering/dataclasses.rs");
 include!("lowering/construction_flow.rs");
 // Attributes an instance may be left without.
 include!("lowering/unset_attributes.rs");
+// Class attributes the program stores: `Square.side = 8.0`.
+include!("lowering/live_class_attributes.rs");
+// Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
+include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
 // Class initializer synthesis helpers.

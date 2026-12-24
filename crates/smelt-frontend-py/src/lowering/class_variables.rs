@@ -39,6 +39,9 @@ pub struct ProgramClasses {
     /// `(receiver, attribute)` for every attribute store whose receiver is a
     /// name; one through `cls` is under the enclosing class's name.
     stores: HashSet<(String, String)>,
+    /// `(class, attribute)` for every attribute store through the `self` of a
+    /// method of `class`, a qualified name.
+    own_stores: HashSet<(String, String)>,
     /// Each class, by qualified name (`Outer.Inner`), with what its source says.
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of the program's `@contextmanager` functions.
@@ -70,6 +73,7 @@ impl ProgramClasses {
     /// Add what one module says.
     fn add(&mut self, module: ClassAttributeStores) {
         self.stores.extend(module.stores);
+        self.own_stores.extend(module.own_stores);
         self.sketches.extend(module.sketches);
         self.context_managers.extend(module.context_managers);
     }
@@ -84,6 +88,9 @@ struct ClassAttributeStores {
     /// receiver is a bare name; a store through `cls` is recorded under the
     /// enclosing class's name.
     stores: HashSet<(String, String)>,
+    /// `(class, attribute)` for every store through a method's `self`, the
+    /// class by its qualified name.
+    own_stores: HashSet<(String, String)>,
     /// Every name some class of the module lists as a base.
     bases: HashSet<String>,
     /// Each class of the module, by name, with the names of its bases, in
@@ -127,6 +134,10 @@ impl ClassAttributeStores {
         match target {
             Expr::Attribute(attribute) => {
                 if let Expr::Name(receiver_name) = attribute.value.as_ref() {
+                    if receiver_name.id.as_str() == "self" && !self.classes.is_empty() {
+                        self.own_stores.insert((self.classes.join("."), attribute.attr.to_string()));
+                        return;
+                    }
                     let owner = match receiver_name.id.as_str() {
                         "cls" => self.classes.last().cloned(),
                         name => Some(self.original_name(name)),
@@ -137,6 +148,9 @@ impl ClassAttributeStores {
                 } else if let Expr::Attribute(member) = attribute.value.as_ref() {
                     // `settings.Config.debug = True`, or `self.a.b = 1`.
                     self.stores.insert((member.attr.as_str().to_owned(), attribute.attr.as_str().to_owned()));
+                } else {
+                    // `shapes[0].side = 1.0`: whatever it is, not a class.
+                    self.stores.insert((String::new(), attribute.attr.to_string()));
                 }
             }
             Expr::Tuple(tuple) => tuple.elts.iter().for_each(|elt| self.record_target(elt)),
@@ -195,10 +209,16 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
 /// Where a store to a class variable lands.
 #[derive(Debug, Clone, Copy)]
 struct ClassVariableStore {
+    /// The class that has it.
+    class: Symbol,
+    /// Its name.
+    name: Symbol,
     /// The variable's live storage.
     item: ItemId,
-    /// Its type.
+    /// The variable's type.
     ty: TypeId,
+    /// The type the storage keeps a value as, when the class may have none yet.
+    present: Option<TypeId>,
 }
 
 impl ModuleBuilder<'_> {
@@ -267,18 +287,19 @@ impl ModuleBuilder<'_> {
             let inherited = self.class_symbol(slot).and_then(|class_sym| self.field_type_in_bases(class_sym, name_sym));
             let declared = match annotation.and_then(class_attribute_type) {
                 Some(written) => Some(self.annotation_to_hir(written)?),
-                None => inherited,
+                None => inherited.or_else(|| self.class_variable(self.class_symbol(slot)?, name).map(|(above, _)| above.ty)),
             };
             let mut field = self.class_value(&class_name, name, declared, value, &statics, span)?;
-            let is_live = self.program_classes.stores.contains(&(source_name.to_owned(), name.to_owned()));
-            let varies = self.is_given_below(source_name, name) || self.is_stored_on_an_instance(name);
-            if is_live {
-                if annotation.is_some() && varies {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        format!("`{class_name}.{name}` is stored through the class, and a subclass or an instance has its own value of it; that is not supported"),
-                    ));
-                }
+            // One the program stores through a class is looked up when read, so
+            // an instance holds only what is stored on it.
+            let is_live = self.program_classes.is_live(&class_name, name);
+            let is_stored_on_instances = self.program_classes.is_stored_on_an_instance(&class_name, name);
+            let has_field = if is_live {
+                is_stored_on_instances
+            } else {
+                annotation.is_some() || self.is_given_below(source_name, name) || is_stored_on_instances
+            };
+            if self.program_classes.is_stored_through(&class_name, name) {
                 let storage = match (field.storage, field.value.clone()) {
                     (Some(storage), _) => storage,
                     (None, literal) => {
@@ -296,7 +317,8 @@ impl ModuleBuilder<'_> {
                 };
                 field.mutable = true;
                 field.storage = Some(storage);
-            } else if annotation.is_some() || (inherited.is_none() && varies && !self.declares_field_of(&class_name, name_sym)) {
+            }
+            if has_field && (annotation.is_some() || (inherited.is_none() && !self.declares_field_of(&class_name, name_sym))) {
                 // Known before any method is lowered: a constructor above the
                 // attribute stores it too.
                 let declared_field = Field {
@@ -315,6 +337,8 @@ impl ModuleBuilder<'_> {
             statics.push(field);
             self.set_class_static_fields(slot, statics.clone());
         }
+        statics.extend(self.stored_class_variables(&class_name, slot, self.span(class.range), hir_module));
+        self.set_class_static_fields(slot, statics);
         Ok(instance_fields)
     }
 
@@ -358,27 +382,17 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class variable `member` of class `class_sym` or of the nearest
-    /// base declaring it, and whether `class_sym` itself declares it.
+    /// class of its MRO declaring it, and whether `class_sym` itself declares it.
     ///
     /// An instance field or descriptor of that name declared on the way up
     /// does not stop the walk: callers that read through an instance check
     /// the instance attributes first.
     fn class_variable(&self, class_sym: Symbol, member: &str) -> Option<(smelt_hir::StaticField, bool)> {
-        let mut current = Some(class_sym);
-        let mut own = true;
-        for _ in 0..64_u32 {
-            let class = self.class_item_by_symbol(current?)?;
-            if let Some(field) = class
-                .static_fields
-                .iter()
-                .find(|field| self.ctx.krate.symbols.get(field.name) == Some(member))
-            {
-                return Some((field.clone(), own));
-            }
-            current = class.base;
-            own = false;
-        }
-        None
+        self.class_mro(class_sym).into_iter().find_map(|owner| {
+            let class = self.class_item_named(owner)?;
+            let field = class.static_fields.iter().find(|field| self.ctx.krate.symbols.get(field.name) == Some(member))?;
+            Some((field.clone(), owner == class_sym))
+        })
     }
 
     /// The class item named by `class_sym`, through this module's items.
@@ -428,17 +442,15 @@ impl ModuleBuilder<'_> {
     /// Lower `Class.NAME` / `cls.NAME` when it names a class variable of the
     /// class or one of its bases, or `None` so the caller falls through.
     fn class_static_member_expression(
-        &self,
+        &mut self,
         attr: &ruff_python_ast::ExprAttribute,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Some((class_sym, _)) = self.class_object_receiver(attr, body) else {
             return Ok(None);
         };
-        let Some((field, _)) = self.class_variable(class_sym, attr.attr.as_str()) else {
-            return Ok(None);
-        };
-        Ok(Self::class_variable_read(&field, self.span(attr.range), body))
+        let name = self.intern_name(attr.attr.as_str());
+        Ok(self.class_attribute_read(class_sym, name, self.span(attr.range), body))
     }
 
     /// Lower `obj.NAME` read through an instance of a class with no instance
@@ -459,17 +471,17 @@ impl ModuleBuilder<'_> {
         if self.field_type_on_class(class_sym, member_sym).is_some() {
             return Ok(None);
         }
-        let Some((field, _)) = self.class_variable(class_sym, member) else {
+        if self.class_variable(class_sym, member).is_none() {
             return Ok(None);
-        };
+        }
         let span = self.span(attr.range);
-        if matches!(attr.value.as_ref(), Expr::Name(_)) {
-            return Ok(Self::class_variable_read(&field, span, body));
+        if matches!(attr.value.as_ref(), Expr::Name(_)) || self.is_asked_of_instance(class_sym, member_sym) {
+            return Ok(self.looked_up_in_class(receiver, member_sym, span, body));
         }
         // The receiver runs for its effects, then the class answers.
         let block = body.push_block(span);
         body.push_stmt_to_block(block, HirStmt::Expr(receiver));
-        let Some(read) = Self::class_variable_read(&field, span, body) else {
+        let Some(read) = self.looked_up_in_class(receiver, member_sym, span, body) else {
             return Ok(None);
         };
         Ok(Some(Self::block_result(Some(block), read, body)?))
@@ -520,7 +532,11 @@ impl ModuleBuilder<'_> {
                 format!("class variable `{class_name}.{member}` has no storage for this store"),
             ));
         };
-        Ok(Some(ClassVariableStore { item, ty: field.ty }))
+        let present = self.absent_storage(&field).and_then(|storage| match self.ctx.krate.types.get(storage) {
+            Some(&Type::Optional(kept, _)) => Some(kept),
+            _ => None,
+        });
+        Ok(Some(ClassVariableStore { class: class_sym, name: field.name, item, ty: field.ty, present }))
     }
 
     /// Refuse a store through an instance to a class variable the instance
@@ -572,19 +588,17 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(attr.range);
         let result = (|| {
-            let stored = self.expression_with_hint(value, body, Some(store.ty))?;
-            if Self::expr_ty(body, stored) != store.ty {
+            let written = self.expression_with_hint(value, body, Some(store.ty))?;
+            let stored = self.at_dynamic_slot(written, store.ty, body)?;
+            let stored_ty = Self::expr_ty(body, stored);
+            let is_absent = matches!(self.ctx.krate.types.get(stored_ty), Some(Type::None(_))) && self.admits_none_member(store.ty);
+            if !is_absent && !self.type_assignable_to(stored_ty, store.ty) {
                 return Err(SmeltError::unsupported(
                     span,
                     format!("this assignment changes the type of class variable `{}`", attr.attr),
                 ));
             }
-            let set = body.push_expr(HirExpr {
-                kind: ExprKind::GlobalSet { item: store.item, value: stored },
-                ty: store.ty,
-                span,
-            });
-            body.push_stmt_to_block(block, HirStmt::Expr(set));
+            self.store_class_variable(store, stored, span, body, block);
             Ok(())
         })();
         Some(result)
@@ -604,7 +618,30 @@ impl ModuleBuilder<'_> {
             Ok(store) => store?,
             Err(error) => return Some(Err(error)),
         };
-        Some(self.global_aug_assign(store.item, store.ty, aug, "class variable", body, block))
+        let span = self.span(aug.range);
+        let result = (|| {
+            let Some(current) = self.class_attribute_read(store.class, store.name, span, body) else {
+                return Ok(());
+            };
+            // A value updated in place is still stored: from now on the class
+            // has its own.
+            let updated = match self.augmented_value(current, aug, "class variable", body, block)? {
+                None if store.present.is_none() => return Ok(()),
+                None => current,
+                Some(value) => value,
+            };
+            self.store_class_variable(store, updated, span, body, block);
+            Ok(())
+        })();
+        Some(result)
+    }
+
+    /// Store `value` where `store` says.
+    fn store_class_variable(&self, store: ClassVariableStore, value: smelt_hir::ExprId, span: Span, body: &mut Body, block: smelt_hir::BlockId) {
+        let kept = store.present.map_or(value, |present| self.beside_absence_value(value, present, body));
+        let ty = store.present.unwrap_or(store.ty);
+        let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: store.item, value: kept }, ty, span });
+        body.push_stmt_to_block(block, HirStmt::Expr(set));
     }
 }
 

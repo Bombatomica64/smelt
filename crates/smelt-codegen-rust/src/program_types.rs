@@ -653,7 +653,7 @@ fn emit_class_type(
                     let field_ty = FunctionEmitter::type_text_for_with_scoped_type_params(
                         mir,
                         context,
-                        field.ty,
+                        classes::static_accessor_ty(mir, field),
                         &TypeSubstitution::lexical(&scoped_type_params),
                     )
                     .unwrap_or_else(|_| "SmeltUnknown".to_owned());

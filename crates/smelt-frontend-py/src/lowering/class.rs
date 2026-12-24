@@ -620,6 +620,9 @@ impl ModuleBuilder<'_> {
             let descriptors = materialized.map_or_default(|definition| definition.descriptors.iter().map(|descriptor| descriptor.name.clone()).collect::<HashSet<_>>());
             fields.extend(self.class_variables(class, class_item_id, &descriptors, hir_module)?);
         }
+        let lookups = self.class_lookup_methods(class, (class_sym, class_ty), class_item_id, span)?;
+        hir_module.items.extend(lookups.iter().copied());
+        method_ids.extend(lookups);
         let mut static_fields_out = match self.item_ref(class_item_id) {
             Item::Class(item) => item.static_fields.clone(),
             _ => Vec::new(),
@@ -655,8 +658,11 @@ impl ModuleBuilder<'_> {
                     let field_name_str = target_name.id.as_str();
                     let field_sym = self.intern_name(field_name_str);
                     let class_variable = static_fields_out.iter().find(|variable| variable.name == field_sym);
-                    // One the program stores through the class is no field.
-                    if class_variable.is_some_and(|variable| variable.mutable) {
+                    // One the program stores through a class alone is no field.
+                    if class_variable.is_some()
+                        && self.program_classes.is_live(class_name_str, field_name_str)
+                        && !self.program_classes.is_stored_on_an_instance(class_name_str, field_name_str)
+                    {
                         continue;
                     }
                     let field_ty = match class_variable {
@@ -2092,7 +2098,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic

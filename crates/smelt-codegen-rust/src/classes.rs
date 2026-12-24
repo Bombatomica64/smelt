@@ -1212,6 +1212,20 @@ pub(crate) fn inherited_static_slots(mir: &Mir, class: &MirClass) -> Vec<Inherit
         .collect()
 }
 
+/// The type the accessor of the static `field` returns: what its storage holds,
+/// which for a Python class attribute given by a store alone is an optional,
+/// absent until then.
+pub(crate) fn static_accessor_ty(
+    mir: &Mir,
+    field: &smelt_mir::MirStaticField,
+) -> smelt_hir::TypeId {
+    field
+        .global
+        .filter(|_| field.inherited.is_none())
+        .and_then(|index| mir.globals.get(usize::try_from(index).ok()?))
+        .map_or(field.ty, |global| global.ty)
+}
+
 /// The read of an inherited static `field` of a class, from inside or outside
 /// the class's `impl`: a call of its getter (`Class::__smelt_get_x()`), which
 /// answers the class's own value once written and the base class's before

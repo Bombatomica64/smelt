@@ -24,6 +24,7 @@ mod literal_types;
 mod loops;
 mod method_arguments;
 mod operand_order;
+mod stored_class_attributes;
 mod subclass_slots;
 mod super_members;
 mod text_appends;
