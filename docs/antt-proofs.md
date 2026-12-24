@@ -173,3 +173,4 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+| `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
