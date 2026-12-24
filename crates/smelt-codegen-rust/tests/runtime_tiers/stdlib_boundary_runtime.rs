@@ -427,6 +427,18 @@ function failure(text: string): string {
   }
 }
 
+function width(point: Point): number {
+  return point.x;
+}
+
+function passed(text: string): string {
+  try {
+    return "passed " + width(JSON.parse(text) as Point);
+  } catch (error) {
+    return (error as Error).name + ": " + (error as Error).message;
+  }
+}
+
 const VALID = '{"id":7,"discount":null,"mode":"fast","shapes":[{"kind":"square","side":3},{"kind":"circle","r":1.5}],"totals":{"a":1,"b":2},"range":[1,9],"tree":{"value":1,"children":[{"value":2,"children":[]}]},"meta":{"any":[1,"x"]},"extra":true}';
 
 function withField(field: string): string {
@@ -509,6 +521,10 @@ test("JSON not matching a declared type throws a catchable TypeError", () => {{
   expect(failure(VALID.replace('"value":2', '"value":null'))).toBe("TypeError: expected number, got null at .tree.children[0].value");
   expect(failure("[1]")).toBe("TypeError: expected Order, got array");
   expect(failure("{{nope")).toBe("other: SyntaxError");
+  // Into a parameter that has room for an unchecked `null`: the type is still
+  // named as the source writes it.
+  expect(passed('{{"x":1,"y":"2"}}')).toBe('TypeError: expected number, got string "2" at .y');
+  expect(passed("5")).toBe("TypeError: expected Point, got number 5");
 }});
 "#
     );

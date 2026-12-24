@@ -271,6 +271,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let item = self.argument(argument, body)?;
+        let item = self.present_at_slot(item, Some(element_ty), body);
         let types = &self.ctx.krate.types;
         if types.get(element_ty) != Some(&Type::Float)
             || types.get(Self::expr_ty(body, item)) != Some(&Type::Int)
@@ -507,7 +508,8 @@ impl ModuleBuilder<'_> {
                         "Map.set requires key and value arguments",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let key = self.argument(key_argument, body)?;
+                let mut key = self.present_at_slot(key, Some(key_ty), body);
                 // Contextually type a fresh record at its Map value slot, just
                 // as a typed local would. Without this hint a mixed-field
                 // literal is first built as a dynamic dictionary and then
@@ -519,6 +521,7 @@ impl ModuleBuilder<'_> {
                 } else {
                     self.argument(value_argument, body)?
                 };
+                value = self.present_at_slot(value, Some(value_ty), body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },
@@ -554,7 +557,8 @@ impl ModuleBuilder<'_> {
                         "Map.delete requires exactly one key argument",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let key = self.argument(key_argument, body)?;
+                let mut key = self.present_at_slot(key, Some(key_ty), body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },
@@ -1141,6 +1145,14 @@ impl ModuleBuilder<'_> {
                     let item_ty = self.erase_with(ErasureReason::MissingAnnotation, "new Set([])");
                     self.ctx.krate.types.intern(Type::Set(item_ty))
                 };
+                let item_ty = match self.ctx.krate.types.get(ty) {
+                    Some(Type::Set(item)) => Some(*item),
+                    _ => None,
+                };
+                let items = items
+                    .into_iter()
+                    .map(|item| self.present_at_slot(item, item_ty, body))
+                    .collect();
                 (items, ty)
             }
             [argument] => {
@@ -1342,7 +1354,7 @@ impl ModuleBuilder<'_> {
                 (Vec::new(), ty)
             }
             [Argument::ArrayExpression(array)] => {
-                let entries = self.map_constructor_entries(array, body)?;
+                let mut entries = self.map_constructor_entries(array, body)?;
                 // Explicit `new Map<K, V>([..])` type arguments state the entry
                 // types the way an annotation does; inference from the entries
                 // is only the fallback.
@@ -1395,7 +1407,9 @@ impl ModuleBuilder<'_> {
                     // to the declared type (erasing to the union ABI) when the
                     // dict literal is emitted.
                     let (key_ty, value_ty) = (*key_ty, *value_ty);
-                    for (key, value) in &entries {
+                    for (key, value) in &mut entries {
+                        *key = self.present_at_slot(*key, Some(key_ty), body);
+                        *value = self.present_at_slot(*value, Some(value_ty), body);
                         let entry_key_ty = Self::expr_ty(body, *key);
                         let entry_value_ty = Self::expr_ty(body, *value);
                         if !self.type_assignable_to(entry_key_ty, key_ty)
