@@ -46,3 +46,6 @@ forEach rest 1222
 forEach arr 32,0
 forEach arr once list,1012,2112,
 forEach arr nested 10022,20122,
+getter behind an interface 4,4,,:1,2
+getter of a subclass 4,4,,:1,2
+getter of a literal 4,4,,:1,2

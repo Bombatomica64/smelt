@@ -95,6 +95,7 @@ pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use smelt_hir::{Symbol, Type, TypeId};
 
+use crate::getters::Getters;
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
@@ -746,6 +747,8 @@ struct Analysis<'mir> {
     dynamic_entry: HashSet<usize>,
     /// `(class, field)` pairs read through a getter ([`accessors`]).
     accessors: Accessors,
+    /// Every member read that can run a getter.
+    getters: Getters,
     /// The declared type of every `(class or interface, field)`. A field a
     /// class inherits has no entry.
     field_types: HashMap<Member, TypeId>,
@@ -843,6 +846,7 @@ impl<'mir> Analysis<'mir> {
             unresolvable,
             dynamic_entry,
             accessors: accessors(mir),
+            getters: Getters::of_mir(mir),
             field_types: field_types(mir),
             converting_classes: converting_classes(mir),
             read_only: ReadOnlyArguments::compute(mir),
@@ -1289,15 +1293,27 @@ impl<'mir> Analysis<'mir> {
         }
     }
 
-    /// The accessor `place` names; `None` for a place that is only read.
+    /// The accessor `place` names; `None` for a place that is only read. The
+    /// getter behind an interface, or behind a class that has subclasses, is one
+    /// ([`Getters`]) that is not known.
     fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Accessor> {
-        let Place::Field { base, field } = place else {
-            return None;
+        let (base, member) = match place {
+            Place::Field { base, field } => (*base, Some(*field)),
+            Place::Index { base, .. } => (*base, None),
+            Place::Local(_) | Place::Global { .. } => return None,
         };
-        match body.local_ty(*base).and_then(|ty| self.mir.types.get(ty)) {
-            Some(Type::Class { name, .. }) => self.accessors.get(&(*name, *field)).copied(),
+        let ty = body.local_ty(base)?;
+        let declared = match (self.mir.types.get(ty), member) {
+            (Some(Type::Class { name, .. }), Some(field)) => {
+                self.accessors.get(&(*name, field)).copied()
+            }
             _ => None,
-        }
+        };
+        declared.or_else(|| {
+            self.getters
+                .read_may_run(&self.mir.types, ty, member)
+                .then_some(Accessor::Unknown)
+        })
     }
 
     /// The write a projected assignment makes.

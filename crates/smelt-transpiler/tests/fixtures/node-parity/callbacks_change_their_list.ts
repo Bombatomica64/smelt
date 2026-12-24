@@ -430,3 +430,38 @@ run("forEach arr nested", () => {
   });
   return o;
 });
+interface Shorter {
+  readonly less: number;
+}
+class Holder {
+  items: number[] = [1, 2, 3, 4];
+  get less(): number {
+    return this.items.length;
+  }
+}
+class Popping extends Holder {
+  get less(): number {
+    this.items.pop();
+    return this.items.length;
+  }
+}
+const lessBy = (xs: number[], from: Shorter): string => xs.map((x) => x + from.less).join();
+const lessByBase = (xs: number[], from: Holder): string => xs.map((x) => x + from.less).join();
+run("getter behind an interface", () => {
+  const h = new Popping();
+  return lessBy(h.items, h) + ":" + h.items.join();
+});
+run("getter of a subclass", () => {
+  const h = new Popping();
+  return lessByBase(h.items, h) + ":" + h.items.join();
+});
+run("getter of a literal", () => {
+  const xs = [1, 2, 3, 4];
+  const o = {
+    get less(): number {
+      xs.pop();
+      return xs.length;
+    },
+  };
+  return xs.map((x) => x + o.less).join() + ":" + xs.join();
+});
