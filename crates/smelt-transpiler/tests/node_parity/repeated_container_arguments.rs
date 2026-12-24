@@ -19,3 +19,10 @@ fn one_container_reaches_every_writing_parameter() -> TestResult {
         "a repeated list is borrowed twice",
     )
 }
+
+/// `a = [9]; a.push(1)` on a parameter passed as `&mut` did not compile (E0308):
+/// a parameter assigned as a whole holds a handle of its own.
+#[test]
+fn a_reassigned_container_parameter_leaves_the_callers_container() -> TestResult {
+    verify_node_parity("reassigned_container_parameters")
+}
