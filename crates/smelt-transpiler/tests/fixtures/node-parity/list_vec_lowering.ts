@@ -50,7 +50,7 @@ function sumSquares(n: number): number {
 // A second live name: a push through either is seen through the other.
 function twoNames(): number {
   const a: number[] = [1];
-  const b = a;
+  const b = a.length > 0 ? a : [];
   b.push(2);
   a.push(3);
   return a.length * 10 + b.length;

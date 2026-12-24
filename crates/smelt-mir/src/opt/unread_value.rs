@@ -356,7 +356,8 @@ impl Effects<'_> {
                     (Some(Type::List(from)), Some(Type::Set(to))) if from == to
                 )
             }
-            Rvalue::SymbolUnique { base } => self.is_js_scalar(base),
+            Rvalue::SymbolUnique { .. } => true,
+            Rvalue::SymbolDescribed { description, .. } => self.is_js_scalar(description),
             Rvalue::DateFromValue { value: time } => self.is_js_scalar(time),
             Rvalue::Unary { operand, .. } if self.is_js_scalar(operand) => true,
             Rvalue::Binary { lhs, rhs, .. } if self.is_js_scalar(lhs) && self.is_js_scalar(rhs) => {
