@@ -5420,11 +5420,9 @@ pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
     let _smelt_tmp_2: bool;
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_2 = false;
-    'smelt_branch_3_4_5_150: {
     if fail {
-    break 'smelt_branch_3_4_5_150;
-    }
-    return JsString::from("from try");
-    };
     return JsString::from("outer catch");
+    } else {
+    return JsString::from("from try");
+    }
 }

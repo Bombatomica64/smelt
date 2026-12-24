@@ -117,7 +117,7 @@ pub(crate) struct EvaluationStatics {
     /// declaration of the class's constructor type (`typeof Box`).
     pub(in crate::lowering) declared_at: (u32, u32),
     /// The path of the module the class is declared in.
-    pub(in crate::lowering) declared_in: String,
+    pub(in crate::lowering) declared_in: crate::context::ModuleKey,
     /// The bindings of the enclosing body the class's members read or write,
     /// each kept in a frame field (see "Captures" below).
     pub(in crate::lowering) captures: Vec<CapturedBinding>,
@@ -287,7 +287,7 @@ impl ModuleBuilder<'_> {
             depth,
             inherited: Vec::new(),
             declared_at: (class.span.start, class.span.end),
-            declared_in: self.path.clone(),
+            declared_in: self.module_key.clone(),
             captures,
         };
         self.ctx
