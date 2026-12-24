@@ -185,8 +185,7 @@ fn union_methods<'mir>(
 }
 
 /// The type of the value `operand` reads in `body`.
-#[must_use]
-pub fn operand_ty(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
+fn operand_ty(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
     match operand {
         Operand::Const(Constant::Bool(_)) => mir.types.lookup(&Type::Bool),
         Operand::Const(_) => None,
