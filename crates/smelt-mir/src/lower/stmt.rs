@@ -1379,13 +1379,21 @@ impl LoweringCtx<'_> {
         let dict = if erased || object.views.is_empty() {
             held
         } else {
-            // Convert the object again, as it is now.
+            // Convert the object again, as it is now; as far as an erased
+            // value, which answers for its own keys without listing them.
+            let mut viewed = object.dict;
+            for view in &object.views {
+                if self.krate.types.get(self.hir_expr(*view)?.ty) == Some(&smelt_hir::Type::Unknown)
+                {
+                    viewed = *view;
+                }
+            }
             let saved = self.exprs.clone();
             for view in &object.views {
                 self.exprs.remove(view);
             }
             self.exprs.insert(object.object, held);
-            let view = self.lower_expr(object.dict);
+            let view = self.lower_expr(viewed);
             self.exprs = saved;
             view?
         };

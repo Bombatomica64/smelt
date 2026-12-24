@@ -70,9 +70,21 @@ fn function_length_compared() -> TestResult {
 fn for_in_skips_deleted_keys() -> TestResult {
     let program = verified_program("for_in_skips_deleted_keys", &[])?;
     let deletes = generated_fn(&program, "other")?;
-    let plain = generated_fn(&program, "plain")?;
     ensure(
-        deletes.contains("contains_key(") && !plain.contains("contains_key("),
-        format!("only the loop that deletes may ask for the key:\n{deletes}\n{plain}"),
-    )
+        deletes.contains("contains_key("),
+        format!("the loop that deletes must ask for the key:\n{deletes}"),
+    )?;
+    for (name, asks) in [
+        ("plain", "contains_key("),
+        ("indexes", "smelt_has_own_property("),
+        ("names", "contains_key("),
+    ] {
+        let kept = generated_fn(&program, name)?;
+        let (_, body) = kept.split_once("loop {").unwrap_or_default();
+        ensure(
+            !body.contains(asks) && !body.contains("into_smelt_unknown()"),
+            format!("a loop that keeps every key must not look at its object:\n{kept}"),
+        )?;
+    }
+    Ok(())
 }

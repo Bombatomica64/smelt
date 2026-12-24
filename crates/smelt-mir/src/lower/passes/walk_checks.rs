@@ -71,7 +71,7 @@ pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
 /// Drops the test of whether a key is still there from every `for...in` whose
 /// loop cannot delete a property of the object (see the module docs).
 pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
-    let tests: Vec<(CollectionStep, usize)> = mir
+    let tests: Vec<(CollectionStep, usize, KeyTest)> = mir
         .bodies()
         .flat_map(|body| {
             let key = body_key(body.owner);
@@ -79,22 +79,22 @@ pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
                 .iter()
                 .enumerate()
                 .filter_map(move |(at, block)| {
-                    let object = block.statements.iter().find_map(enumerated_object)?;
+                    let test = key_test(block)?;
                     let around = CollectionStep {
                         body: key,
-                        collection: object,
+                        collection: test.object,
                         blocks: loop_around(body.blocks, at)?,
                     };
-                    Some((around, at))
+                    Some((around, at, test))
                 })
         })
         .collect();
     if tests.is_empty() {
         return;
     }
-    let loops: Vec<&CollectionStep> = tests.iter().map(|(around, _)| around).collect();
+    let loops: Vec<&CollectionStep> = tests.iter().map(|(around, ..)| around).collect();
     let deletes = enumerations_that_delete(mir, &loops);
-    for ((around, at), deleted) in tests.iter().zip(deletes) {
+    for ((around, at, test), deleted) in tests.iter().zip(deletes) {
         if deleted {
             continue;
         }
@@ -102,15 +102,46 @@ pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
         if let Some(block) = block
             && let Some(Terminator::Switch { then_block, .. }) = block.terminator
         {
-            block
-                .statements
-                .retain(|statement| enumerated_object(statement).is_none());
+            block.statements.retain(|statement| {
+                let view = statement.defs().is_some_and(|def| test.views.contains(&def));
+                !view && enumerated_object(statement).is_none()
+            });
             block.terminator = Some(Terminator::Goto(then_block));
         }
     }
 }
 
-/// The object whose keys `statement` tests, if it is a `for...in`'s test.
+/// The test of whether a `for...in`'s key is still there.
+struct KeyTest {
+    /// The object the loop lists the keys of.
+    object: LocalId,
+    /// The conversions of the object, made for the test alone.
+    views: Vec<LocalId>,
+}
+
+/// The key test `block` makes, if it makes one of an object that conversions
+/// lead back to.
+fn key_test(block: &BasicBlock) -> Option<KeyTest> {
+    let mut object = block.statements.iter().find_map(enumerated_object)?;
+    let mut views = Vec::new();
+    while let Some(made) = block
+        .statements
+        .iter()
+        .find(|statement| statement.defs() == Some(object))
+    {
+        let mut read = Vec::new();
+        made.value()?
+            .reads(|operand| read.push(operand.local()));
+        let &[Some(source)] = read.as_slice() else {
+            return None;
+        };
+        views.push(object);
+        object = source;
+    }
+    Some(KeyTest { object, views })
+}
+
+/// What `statement` looks a key up in, if it is a `for...in`'s test.
 fn enumerated_object(statement: &Statement) -> Option<LocalId> {
     let Rvalue::DictContainsKey {
         dict,

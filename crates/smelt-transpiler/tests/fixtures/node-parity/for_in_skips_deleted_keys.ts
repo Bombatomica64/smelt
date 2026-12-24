@@ -96,3 +96,55 @@ console.log(plain({ a: 1, b: 2 }));
 const byNumber: Record<number, string> = { 1: "a", 7: "g" };
 const seven = 7;
 console.log(7 in byNumber, delete byNumber[seven], seven in byNumber, 1 in byNumber);
+
+// Only the loop that deletes converts what it walks again: these do not.
+function indexes(xs: number[]): string {
+  let s = "";
+  for (const i in xs) s += `${i}${xs[i]} `;
+  return s;
+}
+function names(o: Opt): string {
+  let s = "";
+  for (const k in o) s += `${k} `;
+  return s;
+}
+console.log(indexes([5, 6]), names({ a: 1, c: 2 }));
+
+// The object is deleted from under another name, found in another object, or by a method.
+const named: Opt = { a: 1, b: 2, c: 3 };
+const other2 = named;
+let seen = "";
+for (const k in named) {
+  seen += k;
+  delete other2.b;
+}
+const shelf: { held: Opt } = { held: { a: 1, b: 2, c: 3 } };
+function shelved(o: Opt): string {
+  let s = "";
+  for (const k in o) {
+    s += k;
+    delete shelf.held.c;
+  }
+  return s;
+}
+class Box {
+  item: Opt = { a: 1, b: 2, c: 3 };
+  drop(): void {
+    delete this.item.b;
+  }
+  walk(): string {
+    let s = "";
+    for (const k in this.item) {
+      s += k;
+      this.drop();
+    }
+    return s;
+  }
+}
+const list = [1, 2, 3, 4];
+const same = list;
+for (const i in list) {
+  seen += i;
+  same.pop();
+}
+console.log(seen, shelved(shelf.held), new Box().walk());
