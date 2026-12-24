@@ -469,6 +469,7 @@ impl ModuleBuilder<'_> {
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
             self.keyed_read_as_lookup(value, body);
+            self.unset_read_as_optional(value, body);
             let value = self.inspected_value(body, value);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
@@ -555,6 +556,7 @@ impl ModuleBuilder<'_> {
         };
         let value = self.expression(&unary.argument, body)?;
         self.keyed_read_as_lookup(value, body);
+        self.unset_read_as_optional(value, body);
         let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);

@@ -452,6 +452,7 @@ impl ModuleBuilder<'_> {
         }
         let optional = self.expression(&logical.left, body)?;
         let optional = self.asserted_read_or_absent(optional, body);
+        self.unset_read_as_optional(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         if self.ctx.krate.types.get(optional_ty) == Some(&Type::Unknown)
             || self.type_contains_unknown(optional_ty)

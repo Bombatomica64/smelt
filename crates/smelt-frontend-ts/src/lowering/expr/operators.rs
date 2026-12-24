@@ -1109,7 +1109,7 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::String);
         // A keyed record read is retyped to the lookup it is
         // (`Self::keyed_read_as_lookup`), and `typeof` is taken of that value.
-        if self.keyed_read_as_lookup(operand, body) {
+        if self.keyed_read_as_lookup(operand, body) || self.unset_read_as_optional(operand, body) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::TypeofValue { value: operand },
                 ty,
