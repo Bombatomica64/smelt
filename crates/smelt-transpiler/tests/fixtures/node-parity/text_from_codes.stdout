@@ -1,0 +1,26 @@
+|0 41|1 41 42 43|3
+65601 41|1
+131071 ffff|1
+-1 ffff|1
+-65535 1|1
+65.9 41|1
+-0.5 0|1
+-1.5 ffff|1
+NaN 0|1
+Infinity 0|1
+-Infinity 0|1
+1099511627783 7|1
+1e+300 0|1
+65536 0|1
+1 41 ffff|3
+d83d|1 de00|1 d83d de00|2 true
+d83d|1 d83d de00|2 😀
+d83d de00 de00 d83d|4 false 4
+d83d de00 41 f600|4
+Hi true
+!Hi? HiHi A
+OK d83d de00|2
+😀A A😁B true
+ABC 1,2,3,
+B
+61 62 ffff 0|4 de00 63 62 ddff|4 210AaBbCc

@@ -2039,6 +2039,23 @@ mod tests {
         assert!(!output.contains("primitive_cast_float copy %2"), "{output}");
     }
 
+    /// A `forEach` whose callback may add to its list stops at the starting
+    /// length as well ([`crate::opt::method_walk_bound`]); its counter and both
+    /// lengths stay integers.
+    #[test]
+    fn counter_of_a_for_each_that_adds_to_its_list_is_usize() {
+        let output = optimized(
+            "function grow(xs: number[]): void {\n  xs.forEach((x) => {\n    xs.push(x);\n  });\n}\nconsole.log(grow([1, 2]));\n",
+        );
+        let body = output
+            .split("\n\n")
+            .find(|chunk| chunk.trim_start().starts_with("fn grow "))
+            .unwrap_or_default();
+        assert_eq!(body.matches(": usize").count(), 3, "{body}");
+        assert_eq!(body.matches(" < ").count(), 2, "{body}");
+        assert!(!body.contains("primitive_cast_float"), "{body}");
+    }
+
     /// A `catch` that rejoins the loop keeps the counter's bounds: a throw
     /// carries the values of the block it leaves, not arbitrary ones.
     #[test]

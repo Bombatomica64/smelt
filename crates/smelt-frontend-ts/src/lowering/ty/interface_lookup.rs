@@ -514,20 +514,21 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the type named by `name` is a class or interface the program
-    /// declares, in whichever module: one already lowered, or one this module
-    /// declares further down.
+    /// declares, in whichever module: one already lowered, one being lowered (a
+    /// body reads its own class), or one this module declares further down.
     pub(in crate::lowering) fn names_source_class_or_interface(
         &self,
         name: smelt_hir::Symbol,
     ) -> bool {
         self.find_class(name).is_some()
             || self.find_interface(name).is_some()
-            || self
-                .ctx
-                .krate
-                .symbols
-                .get(name)
-                .is_some_and(|text| self.classes.contains(text) || self.interfaces.contains(text))
+            || self.ctx.krate.symbols.get(name).is_some_and(|text| {
+                self.classes.contains(text)
+                    || self.classes.declared_in_module(text)
+                    || self.current_class.as_deref() == Some(text)
+                    || self.interfaces.contains(text)
+                    || self.interfaces.resolves_locally(text, name)
+            })
     }
 
     /// Whether `ty` names a non-generic record this crate declares: an

@@ -20,49 +20,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -1120,22 +1082,18 @@ fn main() {
     let mut escape_re: SmeltRegExp;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: SmeltList<f64>;
-    let mut _smelt_tmp_8: JsString;
-    let mut _smelt_tmp_12: f64;
-    let mut _smelt_tmp_13: SmeltList<f64>;
+    let mut _smelt_tmp_7: [u16; 1];
+    let mut _smelt_tmp_11: f64;
+    let mut _smelt_tmp_12: JsString;
     let mut _smelt_tmp_14: JsString;
-    let mut _smelt_tmp_16: SmeltList<f64>;
-    let mut _smelt_tmp_17: JsString;
-    let mut _smelt_tmp_19: SmeltList<f64>;
-    let mut _smelt_tmp_20: JsString;
+    let mut _smelt_tmp_16: JsString;
+    let mut _smelt_tmp_17: f64;
+    let mut _smelt_tmp_20: f64;
     let mut _smelt_tmp_21: f64;
-    let mut _smelt_tmp_24: f64;
+    let mut _smelt_tmp_22: SmeltRegExp;
+    let mut _smelt_tmp_23: f64;
+    let mut _smelt_tmp_24: SmeltRegExp;
     let mut _smelt_tmp_25: f64;
-    let mut _smelt_tmp_26: SmeltRegExp;
-    let mut _smelt_tmp_27: f64;
-    let mut _smelt_tmp_28: SmeltRegExp;
-    let mut _smelt_tmp_29: f64;
     let codes: Vec<f64> = vec![72.0, 101.0, 108.0, 108.0, 111.0];
     let mut text: JsString = JsString::new();
     let mut i: usize = 0;
@@ -1143,30 +1101,26 @@ fn main() {
     _smelt_tmp_5 = codes.len();
     _smelt_tmp_6 = i < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![codes[i]]; smelt_list_items }));
-    _smelt_tmp_8 = { let smelt_units: Vec<u16> = _smelt_tmp_7.borrow().iter().map(|smelt_code| { let smelt_code = *smelt_code; if smelt_code.is_finite() { smelt_code.trunc().rem_euclid(65536.0) as u16 } else { 0 } }).collect(); JsString::from(smelt_units) };
-    text = text + &_smelt_tmp_8;
+    _smelt_tmp_7 = [(codes.get(i).cloned().unwrap_or_else(|| smelt_number_hole()) % 65536.0) as i64 as u16];
+    text = text + JsStr::from_units(&_smelt_tmp_7);
     i = i + 1;
     }
     let _ = { println!("{}", text); };
-    _smelt_tmp_12 = 65536.0 + 65.0;
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![19990.0, 30028.0, _smelt_tmp_12]; smelt_list_items }));
-    _smelt_tmp_14 = { let smelt_units: Vec<u16> = _smelt_tmp_13.borrow().iter().map(|smelt_code| { let smelt_code = *smelt_code; if smelt_code.is_finite() { smelt_code.trunc().rem_euclid(65536.0) as u16 } else { 0 } }).collect(); JsString::from(smelt_units) };
+    _smelt_tmp_11 = 65536.0 + 65.0;
+    _smelt_tmp_12 = JsString::from_units(&[19990, 30028, (_smelt_tmp_11 % 65536.0) as i64 as u16]);
+    let _ = { println!("{}", _smelt_tmp_12); };
+    _smelt_tmp_14 = JsString::from([128293.0, 65.0].into_iter().map(|smelt_code: f64| if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) { char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) } else { char::REPLACEMENT_CHARACTER }).collect::<String>());
     let _ = { println!("{}", _smelt_tmp_14); };
-    _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![128293.0, 65.0]; smelt_list_items }));
-    _smelt_tmp_17 = JsString::from(_smelt_tmp_16.borrow().iter().map(|smelt_code| { let smelt_code = *smelt_code; if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) { char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) } else { char::REPLACEMENT_CHARACTER } }).collect::<String>());
-    let _ = { println!("{}", _smelt_tmp_17); };
-    _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    _smelt_tmp_20 = { let smelt_units: Vec<u16> = _smelt_tmp_19.borrow().iter().map(|smelt_code| { let smelt_code = *smelt_code; if smelt_code.is_finite() { smelt_code.trunc().rem_euclid(65536.0) as u16 } else { 0 } }).collect(); JsString::from(smelt_units) };
-    _smelt_tmp_21 = _smelt_tmp_20.len() as f64;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_21)); };
+    _smelt_tmp_16 = JsString::new();
+    _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
+    let _ = { println!("{}", smelt_console_number(_smelt_tmp_17)); };
     escape_re = SmeltRegExp::new(JsString::from("[&<>'\"]"), JsString::new());
-    _smelt_tmp_24 = { let smelt_haystack = JsString::from("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_25 = { let smelt_haystack = JsString::from("ab"); let smelt_regex = SmeltRegExp::new(JsString::from("b"), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_26 = SmeltRegExp::new(JsString::from("<"), JsString::new());
-    _smelt_tmp_27 = { let smelt_haystack = JsString::from("héllo<"); let smelt_regex = _smelt_tmp_26; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_28 = SmeltRegExp::new(JsString::from("y"), JsString::new());
-    _smelt_tmp_29 = { let smelt_haystack = JsString::from("x"); let smelt_regex = _smelt_tmp_28; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_24), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_27), smelt_console_number(_smelt_tmp_29)); };
+    _smelt_tmp_20 = { let smelt_haystack = JsString::from("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_21 = { let smelt_haystack = JsString::from("ab"); let smelt_regex = SmeltRegExp::new(JsString::from("b"), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_22 = SmeltRegExp::new(JsString::from("<"), JsString::new());
+    _smelt_tmp_23 = { let smelt_haystack = JsString::from("héllo<"); let smelt_regex = _smelt_tmp_22; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_24 = SmeltRegExp::new(JsString::from("y"), JsString::new());
+    _smelt_tmp_25 = { let smelt_haystack = JsString::from("x"); let smelt_regex = _smelt_tmp_24; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    let _ = { println!("{} {} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25)); };
     return;
 }

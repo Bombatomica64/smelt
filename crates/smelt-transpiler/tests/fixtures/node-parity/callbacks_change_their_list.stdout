@@ -1,0 +1,52 @@
+map pop 4:1,2,3 | 1@0,2@1,3@2,
+map push 2,4:1,2,9,9 | 1@0,2@1,
+map store 2,4,14 | 1@0,2@1,7@2,
+map shift 1,3 | 1@0,3@1,
+map arr 1,2,81,2,8 | 1@0,2@1,8@2,
+filter pop 1,2 | 1@0,2@1,
+filter push 1,2 | 1@0,2@1,
+filter store own 2,3
+some false | 1@0,2@1,
+every true | 1@0,2@1,
+every push true | 1@0,2@1,
+reduce 6 | 1@0,2@1,3@2,
+reduce first 6 | 2@1,3@2,
+reduceRight 7 | 4@3,2@1,1@0,
+reduceRight first 109 | 3@2,2@1,100@0,
+find 7 | 1@0,2@1,3@2,7@3,
+findIndex -1 | 1@0,2@1,3@2,4@3,
+findLast 9 | 4@3,3@2,2@1,9@0,
+findLastIndex 0 | 4@3,3@2,2@1,9@0,
+flatMap 1,1,2,2 | 1@0,2@1,
+forEach pop  | 1@0,2@1,
+forEach push 1,2,5,5 | 1@0,2@1,
+forEach named 1,2 | 1@0,2@1,
+sort 1,2,3
+sort push 1,3,7
+toSorted 1,2,3:
+from mapper 1,2,3,10,20,30 | 1@0,2@1,3@2,10@3,20@4,30@5,
+from pop 1,2 | 1@0,2@1,
+for of push 126711
+for of shift 13
+entries 01122838
+field map 312
+field filter 212
+module filter 1,2:1,2
+param 2
+nested 12
+records 2,31
+captured 1,2,39
+join last 1,2,3
+find gone undefined1021undefined2
+findIndex gone 21021undefined2
+findLast gone undefined32undefined1undefined0
+keys 0123
+values 12
+forEach rest 1222
+forEach arr 32,0
+forEach arr once list,1012,2112,
+forEach arr nested 10022,20122,
+getter behind an interface 4,4,,:1,2
+getter of a subclass 4,4,,:1,2
+getter of a literal 4,4,,:1,2
+getter of an erased record 1,2,,:1,2

@@ -305,7 +305,7 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(deciding_block, smelt_hir::Stmt::Assign { target, value: answer });
         body.push_stmt_to_block(deciding_block, smelt_hir::Stmt::Break);
         body.push_stmt_to_block(current, smelt_hir::Stmt::If { cond: decides, then_block: deciding_block, else_block: None });
-        body.push_stmt_to_block(outer, smelt_hir::Stmt::For { pat, iter, body: loop_block });
+        body.push_stmt_to_block(outer, smelt_hir::Stmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: bool_ty, span });
         let outer_index = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_index].tail = Some(tail);
@@ -650,7 +650,7 @@ impl ModuleBuilder<'_> {
         let acc = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list: acc, item: tuple }, ty: none_ty, span });
         body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-        body.push_stmt_to_block(outer, HirStmt::For { pat: pattern, iter: zipped, body: loop_body });
+        body.push_stmt_to_block(outer, HirStmt::For { pat: pattern, iter: zipped, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let outer_idx = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_idx].tail = Some(tail);

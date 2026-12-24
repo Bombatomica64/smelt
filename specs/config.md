@@ -47,10 +47,6 @@ serde_json = "1"
 # v1.0: both flags must be true. Non-strict mode is not supported.
 typescript = true
 python = true
-
-[runtime]
-# v1.0 only supports "aggressive". Reserved for v2.0.
-clone-strategy = "aggressive"
 ```
 
 ## Section Reference
@@ -102,12 +98,6 @@ Same syntax as a Cargo `[dependencies]` table. These get copied into the generat
 | ------------ | ---- | ------- | ------------------------------------------------------ |
 | `typescript` | bool | `true`  | v1.0: must be `true`. Reserved for relaxation in v2+   |
 | `python`     | bool | `true`  | v1.0: must be `true`. Reserved for relaxation in v2+   |
-
-### `[runtime]`
-
-| Key              | Type   | Default        | Description                                         |
-| ---------------- | ------ | -------------- | --------------------------------------------------- |
-| `clone-strategy` | string | `"aggressive"` | v1.0 only supports `"aggressive"`. Reserved field   |
 
 ## Output Layout
 
