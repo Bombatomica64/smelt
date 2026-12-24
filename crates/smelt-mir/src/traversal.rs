@@ -470,13 +470,13 @@ impl Read<'_> {
     }
 }
 
-impl crate::BasicBlock {
+impl BasicBlock {
     /// Every rvalue the block evaluates: its statements', then the operation a
     /// call terminator runs, which is where one that can throw stands.
     pub fn values(&self) -> impl Iterator<Item = &Rvalue> {
         let ending = match &self.terminator {
             Some(Terminator::Call {
-                callee: crate::Callee::Op(value, _),
+                callee: Callee::Op(value, _),
                 ..
             }) => Some(value.as_ref()),
             _ => None,

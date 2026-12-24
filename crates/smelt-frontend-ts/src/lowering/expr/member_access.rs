@@ -142,6 +142,7 @@ impl ModuleBuilder<'_> {
                 self.argument_with_hint(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let call_span = self.span(call.span.start, call.span.end);
         // A rest-parameter callee receives its trailing arguments as ONE list,
         // exactly as a direct identifier call packs them (`_.compose(f, g)` is
         // `compose(f, g)` through a namespace). Without the pack the emitter saw
@@ -157,11 +158,9 @@ impl ModuleBuilder<'_> {
             && args.len() >= rest_index
         {
             let rest_items = args.split_off(rest_index);
-            let span = self.span(call.span.start, call.span.end);
-            args.push(self.rest_argument_list(rest_items, rest_ty, span, body));
+            args.push(self.rest_argument_list(rest_items, rest_ty, call_span, body));
         }
-        let span = self.span(call.span.start, call.span.end);
-        self.settle_list_arguments(&params, &args, span, body);
+        self.settle_list_arguments(&params, &args, call_span, body);
         // `_.iterate(..)` is `iterate(..)`: the same rule instantiates its generics.
         let type_params = match self.item_ref(item) {
             Item::Function(function) => function.type_params.clone(),

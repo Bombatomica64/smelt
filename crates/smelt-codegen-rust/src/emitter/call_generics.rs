@@ -1158,7 +1158,7 @@ impl FunctionEmitter<'_> {
                     None => Ok(own),
                 };
             }
-            _ => return Ok(own),
+            HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => return Ok(own),
         };
         Ok(
             crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)

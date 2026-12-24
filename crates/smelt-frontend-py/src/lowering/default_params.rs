@@ -219,7 +219,7 @@ impl ModuleBuilder<'_> {
     /// The argument `optional`, or `fallback` when the caller left it out, at the
     /// declared type `ty`. A type parameter's argument may be `None` itself, which
     /// is not one left out.
-    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: smelt_hir::TypeId) -> ExprKind {
+    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
         let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
         if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
             ExprKind::OptionalDefault { optional, fallback }

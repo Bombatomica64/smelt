@@ -825,11 +825,11 @@ impl FunctionEmitter<'_> {
                 Ok(RustType::raw(type_name))
             } else {
                 let policies = self.context.absences.carried_by_record(name).len();
-                let declared_params = declared_params.saturating_add(policies);
+                let listed = declared_params.saturating_add(policies);
                 let placeholder = RustType::raw("_");
                 Ok(RustType::generic_class(
                     type_name,
-                    std::iter::repeat_n(&placeholder, declared_params),
+                    std::iter::repeat_n(&placeholder, listed),
                 ))
             }
         } else {

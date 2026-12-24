@@ -14,7 +14,7 @@ pub trait SmeltAbsence<T>: Clone + ::std::fmt::Debug + Default + PartialEq + 'st
 }
 
 //~ The Rust type's own reading: a `None` in it is `undefined`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmeltOwnAbsence;
 
 impl<T: IntoSmeltUnknown + SmeltFromUnknown> SmeltAbsence<T> for SmeltOwnAbsence {
@@ -22,7 +22,7 @@ impl<T: IntoSmeltUnknown + SmeltFromUnknown> SmeltAbsence<T> for SmeltOwnAbsence
 }
 
 //~ `None` is `null`; `A` reads what is there.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmeltNullAbsence<A>(::std::marker::PhantomData<A>);
 
 impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltNullAbsence<A> {
@@ -31,7 +31,7 @@ impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltNullAbsence<A> {
 
 //~ `None` is `undefined`; `A` reads what is there (the `null` of a
 //~ `T | null | undefined`).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmeltUndefinedAbsence<A>(::std::marker::PhantomData<A>);
 
 impl<T, A: SmeltAbsence<T>> SmeltAbsence<Option<T>> for SmeltUndefinedAbsence<A> {

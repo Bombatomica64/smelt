@@ -56,9 +56,11 @@ fn record_params(mir: &Mir, record: Symbol) -> &[TypeParamDef] {
 /// Every record type the program names, with its type arguments: those of its
 /// types, and those a declaration gives the ones it extends.
 fn record_instances(mir: &Mir) -> impl Iterator<Item = (Symbol, &[TypeId])> {
-    let named = mir.types.all().iter().filter_map(|ty| match ty {
-        Type::Class { name, args } => Some((*name, args.as_slice())),
-        _ => None,
+    let named = mir.types.all().iter().filter_map(|ty| {
+        let Type::Class { name, args } = ty else {
+            return None;
+        };
+        Some((*name, args.as_slice()))
     });
     let bases = mir
         .classes
