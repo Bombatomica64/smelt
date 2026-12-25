@@ -17,9 +17,11 @@ const entries = value as Entry<string>[];
 
     assert!(
         source.contains(
-            "smelt_values.into_iter().map(|smelt_value| smelt_value).collect::<Vec<_>>()"
+            "let entries: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = "
+        ) && source.contains(
+            "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage())"
         ),
-        "erased helper items should preserve unknown values instead of defaulting: {source}"
+        "a list of erased helper items is the erased array itself: {source}"
     );
     assert!(
         !source.contains("values.into_iter().map(|value| Default::default()).collect::<Vec<_>>()"),

@@ -200,7 +200,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match value {
-            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => self.use_expr(operand, dest_ty),
+            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => {
+                let _elements = self.converts_for(dest_ty);
+                self.use_expr(operand, dest_ty)
+            }
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
@@ -615,7 +618,10 @@ impl FunctionEmitter<'_> {
             Rvalue::UnknownCast {
                 value: unknown_value,
                 target,
-            } => self.unknown_cast_expr(unknown_value, *target, dest_ty),
+            } => {
+                let _elements = self.converts_for(dest_ty);
+                self.unknown_cast_expr(unknown_value, *target, dest_ty)
+            }
             Rvalue::Struct { class, fields } => self.struct_literal_expr(*class, fields, dest_ty),
             Rvalue::ExternalClassInstance { class, args } => {
                 self.external_class_instance_at_dest_expr(*class, args, dest_ty)
@@ -963,6 +969,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),
                     ),
                     *count,
+                    None,
                     (coercion::ContainerAdoption::None, None),
                 );
                 // Taken in place into an erased local, the items are an erased

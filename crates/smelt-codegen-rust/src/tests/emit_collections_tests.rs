@@ -378,7 +378,7 @@ return { let smelt_l: SmeltList<_> = values.into(); smelt_l.into_linked_unknown_
 /// A typed list passed to a generic that keeps `T` erased is linked, not
 /// copied: by value (the callee keeps it), through the `&mut` adapter (no
 /// write-back, the callee writes the caller's array), and handed back typed
-/// through the link (`smelt_narrow_linked_list`). Requirement
+/// through the link (`smelt_typed_array_list`). Requirement
 /// (`crate::list_links`, "Erased generics"): the caller's list keeps its
 /// element type, and the callee its erased `T[]`.
 #[test]
@@ -405,7 +405,7 @@ export function main(): number {
         "fn keep(items: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>",
         "fn grow(mut items: &mut SmeltList<SmeltUnknown>, extra: SmeltUnknown)",
         "smelt_l.into_linked_unknown_list(\"number\", |smelt_value| SmeltUnknown::Number(smelt_value as f64))",
-        "smelt_narrow_linked_list(",
+        "smelt_typed_array_list(",
         "fn smelt_list_sync<T>",
     ] {
         assert!(
@@ -440,7 +440,7 @@ export function main(): number {
         "smelt_list_sync",
         ".push_item(",
         "into_linked_",
-        "smelt_narrow_linked_list",
+        "smelt_typed_array_list",
         "SmeltListLinkEnd",
     ] {
         assert!(
@@ -1029,8 +1029,8 @@ export function run(inputs: number[][]): unknown {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(inputs: SmeltList<SmeltList<f64>>) -> SmeltUnknown {
-let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnknown::Number(smelt_value as f64)).collect::<Vec<_>>()) }).collect::<Vec<_>>()) });
-let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }).collect::<Vec<_>>()) }).collect::<Vec<_>>()) };
+let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); smelt_l.into_linked_unknown_list("number", |smelt_value| SmeltUnknown::Number(smelt_value as f64)) }).collect::<Vec<_>>()) });
+let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(smelt_value.clone(), move |_, smelt_value| { match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
 return SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown();
 }"#
     );
@@ -1230,12 +1230,11 @@ store.header('y', 'z', true);
 }
 
 #[test]
-fn erased_object_field_list_alias_push_still_converts_concrete_elements() {
+fn a_typed_list_read_from_an_erased_field_is_linked_to_it() {
     // The other half of the same general rule: a `string[]` field extracts into
-    // `SmeltList<String>`, which shares no representation with `SmeltArray`, so
-    // there is nothing to alias and the elements genuinely have to be converted.
-    // The aliasing re-wrap is keyed on the element type rendering as
-    // `SmeltUnknown`, never on a library or a spelling.
+    // `SmeltList<JsString>`, which shares no representation with `SmeltArray`.
+    // The two buffers are linked, so the push writes the list alone and the
+    // field is never rebuilt from it.
     let source = source_for(
         r"
 type Holder = { items: string[] } & Record<string, unknown>;
@@ -1246,11 +1245,11 @@ function record(holder: Holder, value: string): void {
 ",
     );
 
+    let record = emitted_function_body(&source, "fn record(");
+    assert!(record.contains("smelt_typed_array_list("), "{record}");
     assert!(
-        source.contains(
-            "let smelt_value = SmeltUnknown::Array(items.clone().into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect());"
-        ),
-        "{source}"
+        !record.contains("SmeltUnknown::Array(items"),
+        "the push rebuilds the field: {record}"
     );
 }
 

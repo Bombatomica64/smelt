@@ -2795,7 +2795,7 @@ mod list_link_family {
         let (typed, erased) = linked(vec![1.0]);
         let again = typed.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
         assert!(::std::rc::Rc::ptr_eq(&erased.values, &again.values), "one array has one erased view");
-        let back = smelt_narrow_linked_list(erased, |_| f64::NAN);
+        let back = smelt_typed_array_list(erased, |_, _| f64::NAN, SmeltUnknown::Number);
         assert!(::std::rc::Rc::ptr_eq(&back.values, &typed.values), "narrowing back is the typed list");
         back.push_item(2.0);
         assert_eq!(numbers(&again), vec![1.0, 2.0]);

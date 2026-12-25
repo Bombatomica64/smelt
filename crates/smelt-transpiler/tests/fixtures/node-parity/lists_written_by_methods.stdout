@@ -19,3 +19,4 @@ true [
 ]
 true 14 true
 [ 'u', 'k', 'b' ] [ null, 5 ]
+true [ null, 8 ] true [ 'y', 'last' ]

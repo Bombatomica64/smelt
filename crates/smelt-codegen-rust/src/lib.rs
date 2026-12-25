@@ -123,6 +123,7 @@ pub(crate) mod record_identity;
 pub(crate) mod reference_origin;
 mod reference_storage;
 mod reflection_prelude;
+pub(crate) mod rewritten_elements;
 pub(crate) mod runtime_demand;
 pub(crate) mod runtime_prelude;
 mod runtime_symbols_check;

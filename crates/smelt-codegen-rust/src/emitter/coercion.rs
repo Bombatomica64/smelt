@@ -29,8 +29,11 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
-pub(in crate::emitter) use extract::{ContainerAdoption, erased_to_bounded_list_expr};
+pub(in crate::emitter) use extract::{
+    ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
+};
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
+pub(in crate::emitter) use function_adapter::AdapterBody;
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
@@ -1114,14 +1117,18 @@ impl FunctionEmitter<'_> {
             // value. The adapter is identity on an existing `SmeltUnknown` and
             // preserves the backing array id, so already-erased callers are
             // unaffected.
-            Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None))
+            Some(Type::List(item))
+                if self.list_items_render_as_unknown(target, scope)
+                    || self.stores_erased_without_a_scope(*item) =>
+            {
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), None, ContainerAdoption::None, None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
                     &RustExpr::path("smelt_ch"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                     self.container_adoption(*item),
                     None,
                 ))
@@ -1133,6 +1140,7 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
                     &RustExpr::chain("smelt_ch.to_string()"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                     self.container_adoption(*item),
                     None,
                 ))
@@ -1157,7 +1165,7 @@ impl FunctionEmitter<'_> {
                     )?,
                 };
                 let placed = self.placed_items(target, *item, shared.use_text(), scope)?;
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref()));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.erased_array_link(*item, scope)?.as_ref(), self.container_adoption(*item), placed.as_deref()));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {

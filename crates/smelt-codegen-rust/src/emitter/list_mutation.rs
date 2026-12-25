@@ -6,15 +6,6 @@ use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
-/// The field of an erased object a list local was read from.
-#[derive(Clone)]
-struct ErasedFieldOrigin {
-    /// Object local that owns the field.
-    base: LocalId,
-    /// Name of the field read.
-    field: Symbol,
-}
-
 impl FunctionEmitter<'_> {
     /// Converts `dict[key].push(item)` through the entry to Rust text: the stored
     /// list is mutated through the container's entry accessor, which is what a
@@ -185,34 +176,6 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_array = match {base_text_owned} {{ SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"{field_name}\") {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}, _ => SmeltArray::new(Vec::new()) }}; let smelt_push_item = ({item_text}).into_smelt_unknown(); smelt_array.push(smelt_push_item); let smelt_result = {result}; let smelt_value = SmeltUnknown::Array(smelt_array); match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", base_text_owned = base_text.cloned_value().tight(), base_text = base_text.tight(), item_text = item_text.delimited()
             ))));
         }
-        if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list
-            && let Some(ErasedFieldOrigin { base, field }) = self.erased_field_origin(*local)
-            && self.list_alias_base_is_erased_object(base)?
-        {
-            let list_text = self.local_value(*local)?;
-            let base_text = self.local_mut_value(base)?;
-            let field_name = self.symbol_name(field)?;
-            let item_text = self.value_at_type(item, *item_ty)?;
-            let result = if returns_length {
-                format!("{list_text}.len() as f64", list_text = list_text.tight())
-            } else {
-                "()".to_owned()
-            };
-            let list_mut = list_write_expr(&list_text);
-            // Materialize the pushed item into a temp before the push, ALWAYS.
-            // The receiver's `borrow_mut()` guard must never coexist with a read
-            // borrow of the same shared buffer ("already borrowed"), and since a
-            // `SmeltList` clone shares its buffer, two DIFFERENT locals can name
-            // one cell — `groups[k].push(groups[k][0])` reads through a second
-            // handle. A syntactic "does the item mention this local" test cannot
-            // see that, so there is no cheap condition to gate this on: aliasing
-            // is a runtime property. One `let` removes the whole class.
-            let push_expr = self.push_statement(&list_text, &list_mut, &item_text);
-            let smelt_value_text = self.erased_array_writeback_value(&list_text, list_ty)?;
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ {push_expr} let smelt_result = {result}; let smelt_value = {smelt_value_text}; let mut smelt_base = {base_text}; match &mut smelt_base {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", smelt_value_text = smelt_value_text.delimited(), base_text = base_text.cloned_value().tight()
-            ))));
-        }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
                 "list push receiver must be a mutable local for now",
@@ -242,122 +205,6 @@ impl FunctionEmitter<'_> {
         } else {
             Ok(RustExpr::atom(format!("{{ {push_expr} () }}")))
         }
-    }
-
-    /// Renders the `SmeltUnknown::Array(..)` value stored back into an erased
-    /// object's field after a typed `SmeltList` alias of that field was mutated.
-    ///
-    /// # Why the aliasing re-wrap is the correct value, not merely the fast one
-    ///
-    /// A JavaScript array is a reference value, and `SmeltList<SmeltUnknown>`
-    /// and `SmeltArray` model that with the identical representation: an `id`
-    /// plus a shared `Rc<RefCell<Vec<SmeltUnknown>>>`. When the list's elements
-    /// already render as `SmeltUnknown`, extracting the field into the typed
-    /// local was a re-wrap of the SAME array (`erased_to_list_expr`'s array arm
-    /// calls `SmeltList::with_storage(values.id(), values.storage())`), so the
-    /// push has ALREADY landed in the buffer the object's field points at. The
-    /// value written back must therefore be another handle on that one array —
-    /// `From<SmeltList<SmeltUnknown>> for SmeltArray`, an `Rc` refcount bump
-    /// that carries both halves of the array's reference semantics, the stable
-    /// `id` and the shared buffer.
-    ///
-    /// Rebuilding the element vector instead
-    /// (`list.clone().into_iter().map(into_smelt_unknown).collect()`) DETACHED
-    /// the field from the buffer the local still holds: the object got a fresh
-    /// snapshot under a fresh identity, so every later write through the typed
-    /// handle was invisible through the object, and the two names for one
-    /// JavaScript array stopped being one array. It re-broke, once per push, the
-    /// exact invariant the aliasing extraction established.
-    ///
-    /// It is also where the time went. The rebuild is an O(n) memcpy plus n
-    /// `SmeltUnknown` clones and n drops on EVERY push, so appending n items to
-    /// one field costs O(n^2); callgrind on remeda's `uniqueBy` benchmark
-    /// attributed ~44% of all instructions to the `SmeltUnknown` clone and drop
-    /// pairs this loop generated.
-    ///
-    /// When the elements genuinely need converting — a list of concrete `T` that
-    /// is not `SmeltUnknown` — there is no shared representation to alias and the
-    /// per-element conversion is unavoidable, so that case still rebuilds. The
-    /// question of which case applies is asked with the same scope-aware
-    /// predicate the type renderer answers it with,
-    /// [`Self::list_items_render_as_unknown`]: an in-scope type parameter is a
-    /// real Rust generic whose elements must be converted, while an out-of-scope
-    /// one is erased to `SmeltUnknown` and aliases.
-    fn erased_array_writeback_value(
-        &self,
-        list_text: &RustExpr,
-        list_ty: TypeId,
-    ) -> Result<RustExpr, EmitError> {
-        Ok(
-            if self.list_items_render_as_unknown(list_ty, &self.render_scope()) {
-                RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "SmeltUnknown::Array({list_text}.into())",
-                        list_text = list_text.cloned_value().tight()
-                    ),
-                ))
-            } else {
-                RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "SmeltUnknown::Array({list_text}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect())", list_text = list_text.cloned_value().tight()
-            )))
-            },
-        )
-    }
-
-    /// The field whose array initialized `local`. A push through the name writes
-    /// the array back there, because an erased array read at an element type of
-    /// its own can be a copy. A list read from a typed place is the list that is
-    /// stored there, so it needs none.
-    fn erased_field_origin(&self, local: LocalId) -> Option<ErasedFieldOrigin> {
-        self.erased_field_origin_inner(local, &mut HashSet::new())
-    }
-
-    /// Follow simple local copies until reaching the property read.
-    fn erased_field_origin_inner(
-        &self,
-        local: LocalId,
-        seen: &mut HashSet<LocalId>,
-    ) -> Option<ErasedFieldOrigin> {
-        if !seen.insert(local) {
-            return None;
-        }
-        let mut origin = None;
-        for source in self
-            .local_write_index()
-            .use_sources
-            .get(&local)
-            .into_iter()
-            .flatten()
-        {
-            if origin.is_some() {
-                return None;
-            }
-            origin = match source.place() {
-                Some(Place::Field { base, field }) => Some(ErasedFieldOrigin {
-                    base: *base,
-                    field: *field,
-                }),
-                Some(Place::Local(source_local)) => {
-                    self.erased_field_origin_inner(*source_local, seen)
-                }
-                Some(Place::Index { .. }) => return None,
-                // A global-rooted place is an assignment target, never
-                // a source operand.
-                Some(Place::Global { .. }) | None => None,
-            };
-        }
-        origin
-    }
-
-    /// Return whether a local stores an erased object whose fields need writeback.
-    fn list_alias_base_is_erased_object(&self, base: LocalId) -> Result<bool, EmitError> {
-        let base_ty = self.local_decl(base)?.ty;
-        Ok((matches!(
-            self.mir.types.get(base_ty),
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-        ) && self.concrete_union_members(base_ty).is_none())
-            || self.is_erased_class_type(base_ty))
     }
 
     /// Converts a list extend operation to Rust text.

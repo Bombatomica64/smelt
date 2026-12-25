@@ -224,6 +224,8 @@ trait SmeltLiveList {
     //~ narrowing the view to an erased-element list. Linking asks nothing of
     //~ the elements, and builds none: a record type has no empty value.
     fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>;
+    //~ The erased list linked to the typed one, which may hold values the typed element cannot.
+    fn widened(&self) -> SmeltList<SmeltUnknown>;
     // @smelt:end
 }
 
@@ -254,7 +256,8 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_
     fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
     // @smelt:if list_links
-    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { if let Ok(erased) = (self.list.storage() as ::std::rc::Rc<dyn ::std::any::Any>).downcast() { return erased; } self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
+    fn widened(&self) -> SmeltList<SmeltUnknown> { let (typed, erased) = smelt_erased_link(|_, value| T::smelt_from_unknown(value), self.erase.clone()); match self.list.clone().try_linked_view(erased, typed) { Ok(list) => list, Err(error) => smelt_list_throw(error) } }
     // @smelt:end
 }
 
@@ -302,6 +305,24 @@ fn smelt_live_same_content(left: &SmeltUnknown, right: &SmeltUnknown, depth: usi
     }
 }
 
+// @smelt:if list_links
+/// A hash two values of the same content share (`smelt_live_same_content`).
+fn smelt_live_content_hash(value: &SmeltUnknown, depth: usize) -> u64 {
+    use ::std::hash::{Hash, Hasher};
+    let mut hasher = ::std::collections::hash_map::DefaultHasher::new();
+    match value {
+        SmeltUnknown::Number(number) => if number.is_nan() { 0_u8.hash(&mut hasher) } else { number.to_bits().hash(&mut hasher) },
+        SmeltUnknown::Bool(value) => value.hash(&mut hasher),
+        SmeltUnknown::String(text) => text.hash(&mut hasher),
+        SmeltUnknown::Array(array) => array.len().hash(&mut hasher),
+        //~ Own keys have no order there, so their hashes are summed. Two levels tell rows apart.
+        SmeltUnknown::Object(object) if depth < 2 => object.iter().filter(|(key, _)| !smelt_live_member_key(key)).map(|(key, value)| { let mut entry = ::std::collections::hash_map::DefaultHasher::new(); key.to_string_lossy().hash(&mut entry); smelt_live_content_hash(&value, depth + 1).hash(&mut entry); entry.finish() }).fold(0_u64, u64::wrapping_add).hash(&mut hasher),
+        _ => {}
+    }
+    hasher.finish()
+}
+
+// @smelt:end
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ Erase this list to a LIVE view: the erased array whose elements are this list's.
     //~ A container among them is shown as a live view of itself in the same way.
@@ -311,13 +332,23 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
 //=     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }
     // @smelt:end
     //~ The live view, its elements erased by `erase` (see `SmeltLiveListWith`).
-    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown /*@if list_links*/+ Clone /*@end*/+ 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
+    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown /*@if list_links*/+ Clone /*@end*/+ 'static) -> SmeltUnknown { /*@if list_links*/if let Some(erased) = self.erased_view() { return SmeltUnknown::Array(erased.into()); } /*@end*/SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
 }
 
 
 impl SmeltArray {
     //~ The typed list this array is a live view of, when it is a `SmeltList<T>`: the same handle, not a copy.
     fn live_typed<T: 'static>(&self) -> Option<SmeltList<T>> { self.live_view()?.typed_list().downcast_ref::<SmeltList<T>>().cloned() }
+    // @smelt:if list_links
+    //~ Let this array hold what the element type of the list it views does not
+    //~ (`const o: any = { xs: [1] }` read as a `(number | null)[]`): every
+    //~ handle on it moves to the erased list linked to that typed list.
+    fn widen_view(&self) {
+        let (Some(live), Some(cell)) = (self.live_view(), &self.live) else { return };
+        if live.typed_list().is::<SmeltList<SmeltUnknown>>() { return; }
+        *cell.borrow_mut() = Some(::std::rc::Rc::new(SmeltLiveListWith { list: live.widened(), erase: |value: SmeltUnknown| value }));
+    }
+    // @smelt:end
     //~ The typed list this array is still a live view of.
     fn live_view(&self) -> Option<::std::rc::Rc<dyn SmeltLiveList>> { self.live.as_ref()?.borrow().clone() }
     //~ The live view, for a write of `values`. A value the typed list cannot

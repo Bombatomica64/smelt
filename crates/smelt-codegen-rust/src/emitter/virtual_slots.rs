@@ -619,7 +619,7 @@ impl FunctionEmitter<'_> {
                         *param,
                         None,
                         &field_substitution,
-                        false,
+                        &coercion::AdapterBody::stored(),
                     )?;
                     return Ok(RustExpr::opaque(argument));
                 }
