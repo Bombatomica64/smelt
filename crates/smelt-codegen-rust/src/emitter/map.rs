@@ -1687,7 +1687,8 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(self.operand_ty(dict)?)
             && self.mir.types.get(*key_ty) == Some(&Type::PropKey)
         {
-            return self.prop_key_projection_expr(op, &self.operand_borrow_expr(dict)?);
+            let projected = self.prop_key_projection_expr(op, &self.operand_borrow_expr(dict)?)?;
+            return self.stored_getters_run(op, projected, dict);
         }
         // A record that holds no `__smelt` markers projects its own entries,
         // whatever its key type.
@@ -2121,6 +2122,17 @@ impl FunctionEmitter<'_> {
             smelt_hir::DictProjectionOp::FromEntries => {
                 return Err(EmitError::new("fromEntries receiver must be erased"));
             }
+            // The keys of a view of an object with getters run none of them.
+            smelt_hir::DictProjectionOp::Keys
+                if self
+                    .context
+                    .demand()
+                    .has(crate::runtime_demand::Need::AccessorDicts) =>
+            {
+                format!(
+                    "{receiver}.keys().filter_map(|key| key.as_string().cloned()).collect::<Vec<_>>()"
+                )
+            }
             smelt_hir::DictProjectionOp::Keys => {
                 format!(
                     "{receiver}.string_entries().into_iter().map(|(key, _)| key).collect::<Vec<_>>()"
@@ -2140,6 +2152,49 @@ impl FunctionEmitter<'_> {
             }
         };
         Ok(RustExpr::chain(text))
+    }
+
+    /// `projected`, the values or entries of the property-key record `record`,
+    /// as property reads answer them: a getter stored in a record of erased
+    /// values is called, with the record as its `this`.
+    fn stored_getters_run(
+        &self,
+        op: smelt_hir::DictProjectionOp,
+        projected: RustExpr,
+        record: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let holds_erased = matches!(
+            self.mir.types.get(self.operand_ty(record)?),
+            Some(Type::Dict(_, value)) if self.mir.types.get(*value) == Some(&Type::Unknown)
+        );
+        if !holds_erased
+            || !self
+                .context
+                .demand()
+                .has(crate::runtime_demand::Need::StoredGetters)
+        {
+            return Ok(projected);
+        }
+        let receiver = self.operand_borrow_expr(record)?;
+        let read = format!(
+            "smelt_resolve_accessor(smelt_value, || {}.share_unknown())",
+            receiver.parenthesized_if_needed()
+        );
+        let run = match op {
+            smelt_hir::DictProjectionOp::Values => format!("|smelt_value| {read}"),
+            smelt_hir::DictProjectionOp::Entries => {
+                format!("|(smelt_key, smelt_value)| (smelt_key, {read})")
+            }
+            smelt_hir::DictProjectionOp::Keys
+            | smelt_hir::DictProjectionOp::ForInKeys
+            | smelt_hir::DictProjectionOp::Symbols
+            | smelt_hir::DictProjectionOp::OwnKeys
+            | smelt_hir::DictProjectionOp::FromEntries => return Ok(projected),
+        };
+        Ok(projected.postfix(self.carrier_format(
+            self.carrier()?,
+            format_args!(".into_iter().map({run}).collect::<Vec<_>>()"),
+        )))
     }
 
     /// Converts a JSON serialization operation to Rust text.

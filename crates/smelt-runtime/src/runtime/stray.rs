@@ -259,6 +259,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Throw when a view's object keeps a value `V` does not have for `key`,
     //~ which is about to be read.
     fn check_kept_key(&self, key: &K) {
+// @smelt:if accessor_dicts
+        if self.runs_getters() { return; }
+// @smelt:end
         if let Some((object, name)) = self.live_target(key) && let Some(value) = smelt_live_get(&object, name) { self.check_kept_at(name, &value); }
     }
 }

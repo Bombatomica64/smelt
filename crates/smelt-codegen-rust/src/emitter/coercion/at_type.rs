@@ -931,6 +931,123 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The dictionary `target` holding the entries of the dictionary `source`,
+    /// each key and value converted; `None` when the two are stored alike.
+    fn dict_entries_rebuilt(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if let (
+            Some(
+                source_ty @ (Type::Dict(source_key, source_value)
+                | Type::JsMap(source_key, source_value)),
+            ),
+            Some(
+                target_ty @ (Type::Dict(target_key, target_value)
+                | Type::JsMap(target_key, target_value)),
+            ),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+            && (source_key != target_key
+                || source_value != target_value
+                || self.call_rebinds(source)
+                || self.map_backing_differs(source_ty, target_ty))
+        {
+            let key_text = if self.mir.types.get(*target_key).is_some_and(Type::is_text) {
+                self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *source_key)?
+            } else {
+                self.at_call_part(source, 0, || {
+                    self.rendered_at_type(
+                        &RustExpr::path("smelt_key"),
+                        *source_key,
+                        *target_key,
+                        scope,
+                    )
+                })?
+            };
+            let mapped_value_text = self.at_call_part(source, 1, || {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    *source_value,
+                    *target_value,
+                    scope,
+                )
+            })?;
+            let target_text = self.collected_container_type(target, scope)?;
+            if matches!(source_ty, Type::Dict(..))
+                && let Some(kept) =
+                    self.kept_entry_at(*source_key, *source_value, *target_value, scope)?
+            {
+                return Ok(Some(RustExpr::opaque(format!(
+                    "{value_text}.smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {mapped_value_text}, Err(smelt_stray) => {kept} }})).collect::<{target_text}>()",
+                    value_text = value_text.tight(),
+                    key_text = key_text.delimited(),
+                    mapped_value_text = mapped_value_text.delimited(),
+                    kept = kept.delimited()
+                ))));
+            }
+            return Ok(Some(RustExpr::opaque(format!(
+                "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
+                value_text = value_text.tight(),
+                key_text = key_text.delimited(),
+                mapped_value_text = mapped_value_text.delimited()
+            ))));
+        }
+        Ok(None)
+    }
+
+    /// A record of erased values read as a typed dictionary, in a program where
+    /// such a record can store a getter: one that does is viewed
+    /// (`SmeltAccessorObject` in the runtime), so each read runs the getter, and
+    /// any other is rebuilt. `None` for every other pair.
+    fn dict_accessor_narrowing(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (
+            Some(Type::Dict(source_key, source_value)),
+            Some(Type::Dict(target_key, target_value)),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        let keyed = |key: TypeId| {
+            self.mir.types.get(key) == Some(&Type::String) || self.is_prop_key_record_key(key)
+        };
+        if self.mir.types.get(*source_value) != Some(&Type::Unknown)
+            || !keyed(*source_key)
+            || !keyed(*target_key)
+        {
+            return Ok(None);
+        }
+        let item = self.extract_rendered(&RustExpr::path("smelt_value"), *target_value, scope)?;
+        let held = RustExpr::path("smelt_source");
+        let (Some(view), Some(rebuilt)) = (
+            self.accessor_view_text("smelt_source.shared_object()", item.as_str(), *target_value)?,
+            self.dict_entries_rebuilt(&held, source, target, scope)?,
+        ) else {
+            return Ok(None);
+        };
+        let viewed = if self.is_prop_key_record_key(*target_key) {
+            "SmeltPropKeyRecord::smelt_of_view(smelt_view)"
+        } else {
+            "smelt_view"
+        };
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_source = {value}; match {view} {{ Some(smelt_view) => {viewed}, None => {rebuilt} }} }}",
+                value = value_text.cloned_value().delimited(),
+                rebuilt = rebuilt.delimited()
+            ),
+        ))))
+    }
+
     /// Rules of [`Self::rendered_at_type`] for two containers of one kind, element by element.
     pub(super) fn rendered_at_same_container(
         &self,
@@ -1637,60 +1754,11 @@ impl FunctionEmitter<'_> {
         if let Some(live) = self.dict_live_widening(value_text, source, target)? {
             return Ok(live);
         }
-        if let (
-            Some(
-                source_ty @ (Type::Dict(source_key, source_value)
-                | Type::JsMap(source_key, source_value)),
-            ),
-            Some(
-                target_ty @ (Type::Dict(target_key, target_value)
-                | Type::JsMap(target_key, target_value)),
-            ),
-        ) = (self.mir.types.get(source), self.mir.types.get(target))
-            && (source_key != target_key
-                || source_value != target_value
-                || self.call_rebinds(source)
-                || self.map_backing_differs(source_ty, target_ty))
-        {
-            let key_text = if self.mir.types.get(*target_key).is_some_and(Type::is_text) {
-                self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *source_key)?
-            } else {
-                self.at_call_part(source, 0, || {
-                    self.rendered_at_type(
-                        &RustExpr::path("smelt_key"),
-                        *source_key,
-                        *target_key,
-                        scope,
-                    )
-                })?
-            };
-            let mapped_value_text = self.at_call_part(source, 1, || {
-                self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *source_value,
-                    *target_value,
-                    scope,
-                )
-            })?;
-            let target_text = self.collected_container_type(target, scope)?;
-            if matches!(source_ty, Type::Dict(..))
-                && let Some(kept) =
-                    self.kept_entry_at(*source_key, *source_value, *target_value, scope)?
-            {
-                return Ok(RustExpr::opaque(format!(
-                    "{value_text}.smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {mapped_value_text}, Err(smelt_stray) => {kept} }})).collect::<{target_text}>()",
-                    value_text = value_text.tight(),
-                    key_text = key_text.delimited(),
-                    mapped_value_text = mapped_value_text.delimited(),
-                    kept = kept.delimited()
-                )));
-            }
-            return Ok(RustExpr::opaque(format!(
-                "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
-                value_text = value_text.tight(),
-                key_text = key_text.delimited(),
-                mapped_value_text = mapped_value_text.delimited()
-            )));
+        if let Some(viewed) = self.dict_accessor_narrowing(value_text, source, target, scope)? {
+            return Ok(viewed);
+        }
+        if let Some(rebuilt) = self.dict_entries_rebuilt(value_text, source, target, scope)? {
+            return Ok(rebuilt);
         }
         if let (Some(Type::Dict(source_key, source_value)), Some(Type::Class { .. })) =
             (self.mir.types.get(source), self.mir.types.get(target))

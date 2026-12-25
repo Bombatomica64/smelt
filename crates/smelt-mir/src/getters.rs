@@ -407,14 +407,20 @@ pub(crate) fn declares_getters(krate: &smelt_hir::Crate) -> bool {
 ///
 /// [`declares_getters`] is the same question before lowering.
 pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
-    if mir.classes.iter().any(|class| {
+    mir.classes.iter().any(|class| {
         class
             .descriptors
             .iter()
             .any(|member| member.getter.is_some())
-    }) {
-        return true;
-    }
+    }) || stores_getters(mir)
+}
+
+/// Whether an erased record of `mir` can store a getter as one of its own
+/// properties: an object literal built as such a record declares one, or the
+/// program installs property descriptors. An instance keeps its class's getters
+/// apart from its properties.
+#[must_use]
+pub fn stores_getters(mir: &Mir) -> bool {
     let marked = |operand: &Operand| {
         matches!(operand, Operand::Const(Constant::String(text))
             if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)

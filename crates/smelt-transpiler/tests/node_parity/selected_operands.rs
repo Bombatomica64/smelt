@@ -73,3 +73,19 @@ fn record_getter_runs_by_use() -> TestResult {
 fn call_runs_once_in_a_try() -> TestResult {
     verified_program("call_runs_once_in_a_try", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a getter in a literal typed as a record of numbers or texts,
+/// or in an untyped object read as one, runs at each read of its property; listing the
+/// keys, testing one, writing or deleting another runs none.
+#[test]
+fn typed_record_getters_run_by_read() -> TestResult {
+    verified_program("typed_record_getters", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a getter an untyped record holds runs where its property is
+/// read by a computed key, by a property key, behind `?.` or before `||`, where the read
+/// handed back the stored getter itself.
+#[test]
+fn keyed_record_getters_run() -> TestResult {
+    verified_program("keyed_record_getters", &[]).map(drop)
+}

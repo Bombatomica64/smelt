@@ -390,6 +390,12 @@ declare_needs! {
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
     /// a `Record<string, V>` handed to an `any`/`unknown` slot is that object.
     LiveDicts,
+    /// An erased record that can store a getter as one of its properties
+    /// (`smelt_mir::getters::stores_getters`): a read of a property calls it.
+    StoredGetters,
+    /// Such a record read as a typed dictionary, which is a live view of it
+    /// (`SmeltAccessorObject`).
+    AccessorDicts,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -528,6 +534,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
+    (
+        Need::AccessorDicts,
+        &[
+            Need::Unknown,
+            Need::JsString,
+            Need::Record,
+            Need::LiveDicts,
+            Need::StoredGetters,
+        ],
+    ),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -1084,6 +1100,12 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::getters::stores_getters(mir) {
+            demand.add(Need::StoredGetters);
+            if crate::emitter::live_view::program_reads_stored_getters_typed(mir) {
+                demand.add(Need::AccessorDicts);
+            }
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);

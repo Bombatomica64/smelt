@@ -150,6 +150,32 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The view of the erased object `object` as a typed dictionary of `item`s,
+    /// when it stores a getter (`SmeltObject::smelt_accessor_view`): an `Option`,
+    /// `None` for an object that stores none. `item_text` converts one erased
+    /// `smelt_value`. Answers `None` in a program where no such object is read
+    /// as a typed dictionary.
+    pub(super) fn accessor_view_text(
+        &self,
+        object: &str,
+        item_text: &str,
+        item: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        if !self.context.demand().has(Need::AccessorDicts)
+            || self.mir.types.get(item) == Some(&Type::Unknown)
+        {
+            return Ok(None);
+        }
+        let erased = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), item)?;
+        Ok(Some(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{object}.smelt_accessor_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased})",
+                erased = erased.delimited()
+            ),
+        )))
+    }
+
     /// The explicit boundary adapter that erases a typed list or string-keyed
     /// record of `item`s, as a method suffix on the container: its own
     /// `.into_smelt_unknown()` when `item` erases by its storage type's

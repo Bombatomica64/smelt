@@ -2,6 +2,7 @@
 //! expression, class method references, and match-result and regexp members.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -205,10 +206,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     ".cloned()"
                 };
-                return Ok(receiver_text.postfix(format!(
-                    ".{lookup}{cloned}.unwrap_or({})",
-                    self.absent_value()?.delimited()
-                )));
+                let read = receiver_text.postfix(format!(".{lookup}{cloned}"));
+                let read = self.stored_getter_run(read, receiver_text, (*key, *value))?;
+                return Ok(
+                    read.postfix(format!(".unwrap_or({})", self.absent_value()?.delimited()))
+                );
             }
             if self.dict_uses_smelt_record(*key) {
                 return Ok(receiver_text.postfix(format!(".{lookup}.expect(\"missing field\")")));
@@ -817,6 +819,7 @@ impl FunctionEmitter<'_> {
             ".get({key_text}){cloned}",
             key_text = key_text.delimited()
         ));
+        let read = self.stored_getter_run(read, store_text, (key_ty, value_ty))?;
         if value_ty == result_ty {
             return Ok(read);
         }
@@ -825,6 +828,36 @@ impl FunctionEmitter<'_> {
             return Ok(read.postfix(".flatten()"));
         }
         self.optional_value_map_expr(&read, value_ty, result_ty, &self.render_scope())
+    }
+}
+
+impl FunctionEmitter<'_> {
+    /// `read`, the stored entry of the dictionary `store_text`, as a property
+    /// read answers it: a getter an object literal left in a record of erased
+    /// values is called, with the record as its `this`.
+    pub(super) fn stored_getter_run(
+        &self,
+        read: RustExpr,
+        store_text: &RustExpr,
+        (key_ty, value_ty): (TypeId, TypeId),
+    ) -> Result<RustExpr, EmitError> {
+        if !self.context.demand().has(Need::StoredGetters) || !self.renders_erased(value_ty)? {
+            return Ok(read);
+        }
+        let receiver = if self.is_prop_key_record_key(key_ty) {
+            format!("{}.share_unknown()", store_text.tight())
+        } else if self.mir.types.get(key_ty) == Some(&Type::String) {
+            format!(
+                "SmeltUnknown::Object({}.shared_object())",
+                store_text.tight()
+            )
+        } else {
+            return Ok(read);
+        };
+        Ok(read.postfix(self.carrier_format(
+            self.carrier()?,
+            format_args!(".map(|smelt_value| smelt_resolve_accessor(smelt_value, || {receiver}))"),
+        )))
     }
 }
 
