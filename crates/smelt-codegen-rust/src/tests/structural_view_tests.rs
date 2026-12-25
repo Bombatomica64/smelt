@@ -516,6 +516,49 @@ fn a_view_target_is_an_enum_over_the_source_cell() {
     );
 }
 
+/// A loop that only reads fields through a view borrows the list's elements. One that
+/// may run code of the program holds the element, because that code can change the list.
+#[test]
+fn a_loop_over_views_borrows_the_element_it_reads() {
+    let source = source_for(
+        "interface Priced { cost: number; half(): number }\n\
+         class Good { cost: number; constructor(cost: number) { this.cost = cost; } half(): number { return this.cost / 2; } }\n\
+         function costs(views: Priced[]): number { let total = 0; for (const view of views) total += view.cost; return total; }\n\
+         function halves(views: Priced[]): number { let total = 0; for (const view of views) total += view.half(); return total; }\n\
+         function run(): number { const good = new Good(4); const views: Priced[] = [good]; good.cost = 6; return costs(views) + halves(views); }\n",
+    );
+    let body = program_body(&source);
+    assert!(body.contains("enum PricedSmeltView {"), "{body}");
+    let (costs, halves) = (rust_fn(&source, "costs"), rust_fn(&source, "halves"));
+    assert!(
+        costs.contains("view) in views.borrow().iter()") && !costs.contains("].clone()"),
+        "{costs}"
+    );
+    assert!(halves.contains("].clone()"), "{halves}");
+}
+
+/// An instance of a class with subclasses is a case of its own class: which cell it has
+/// is a question for the hierarchy, and the list of cases stays closed.
+#[test]
+fn a_view_of_a_hierarchy_has_a_case_for_each_class() {
+    let source = source_for(
+        "interface Named { name: string }\n\
+         class Animal { name: string; constructor(name: string) { this.name = name; } sound(): string { return ''; } }\n\
+         class Dog extends Animal { sound(): string { return 'woof'; } }\n\
+         function rename(n: Named): void { n.name = 'x'; }\n\
+         function run(which: boolean): string { const a: Animal = which ? new Dog('a') : new Animal('b'); rename(a); return a.name + a.sound(); }\n",
+    );
+    let body = program_body(&source);
+    let cases = body
+        .split_once("enum NamedSmeltView {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map_or("", |(cases, _)| cases);
+    for cell in ["RefCell<AnimalInner>", "RefCell<DogInner>"] {
+        assert!(cases.contains(cell), "no case of `{cell}`:\n{body}");
+    }
+    assert!(!body.contains("dyn NamedSmeltView"), "{body}");
+}
+
 /// A generic record is a view target at the arguments the source's own
 /// properties give it: one `impl` for the pair, however many calls convert
 /// between the two.

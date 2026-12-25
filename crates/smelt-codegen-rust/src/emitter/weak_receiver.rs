@@ -1016,10 +1016,13 @@ pub(crate) fn drop_impl_text(
     (name, type_params, type_args): (&str, &str, &str),
     release: bool,
 ) -> Option<String> {
-    let counted = if context.structural_views().is_closed(declared) {
-        "self.0.smelt_handles()"
+    let (counted, another) = if context.structural_views().is_closed(declared) {
+        ("self.0.smelt_handles()", "self.0.clone()")
     } else {
-        "::std::rc::Rc::strong_count(&self.0)"
+        (
+            "::std::rc::Rc::strong_count(&self.0)",
+            "::std::rc::Rc::clone(&self.0)",
+        )
     };
     let shared = if holds_others_closures(mir, context, declared) {
         format!("self.0.{SHARED_CLOSURES}()")
@@ -1034,7 +1037,7 @@ pub(crate) fn drop_impl_text(
         String::new()
     };
     Some(format!(
-        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if {counted} == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget(self.0.clone()); }} }}{release_text} }} }}"
+        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if {counted} == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget({another}); }} }}{release_text} }} }}"
     ))
 }
 

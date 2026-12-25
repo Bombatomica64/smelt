@@ -19,36 +19,40 @@
 //!
 //! # The representation
 //!
-//! What a hand-porting team writes for "any object that has these properties"
-//! is a trait with one accessor pair per property, implemented by every record
-//! that is used as one, and a handle holding a trait object. That is what a
-//! *view target* becomes:
+//! What a hand-porting team writes for "one of these records" is an enum of
+//! them, with one accessor pair per property. That is what a *view target*
+//! becomes ([`cases`]):
 //!
 //! ```text
-//! struct Named(Rc<dyn NamedSmeltView>);          // any object used as a Named
+//! struct Named(NamedSmeltView);                  // any object used as a Named
 //! struct NamedInner { label: JsString }          // a Named built as one
-//! trait NamedSmeltView {
+//! enum NamedSmeltView { Named(Rc<RefCell<NamedInner>>), Point(Rc<RefCell<PointInner>>) }
+//! impl NamedSmeltView {
 //!     fn label(&self) -> Ref<'_, JsString>;       // one pair per declared property,
 //!     fn label_mut(&self) -> RefMut<'_, JsString>; // at the property's own type
-//!     fn smelt_any(self: Rc<Self>) -> Rc<dyn Any>;       // checked casts back
+//!     fn smelt_any(self) -> Rc<dyn Any>;                 // checked casts back
 //!     fn smelt_debug(&self, ..) -> fmt::Result;
-//!     fn into_smelt_unknown_as_concrete(self: Rc<Self>) -> SmeltUnknown; // erasure (when the crate erases)
-//!     fn smelt_as_Other(self: Rc<Self>) -> Rc<dyn OtherSmeltView>; // one per view target this one converts to
+//!     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown; // erasure (when the crate erases)
+//!     fn smelt_as_Other(self) -> OtherSmeltView; // one per view target this one converts to
 //! }
-//! impl NamedSmeltView for RefCell<NamedInner> { .. }
-//! impl NamedSmeltView for RefCell<PointInner> { .. }   // projects `&inner.label`
 //! ```
 //!
-//! - **A conversion is an unsizing coercion** of the very same `Rc`
-//!   (`Named(point.0.clone())`): one allocation, so identity (the cell
-//!   address), every write in either direction and the object's open shape
-//!   (`smelt-runtime/src/runtime/live_view.rs`, keyed by that address) hold
-//!   through either handle. A view converted on to a further view goes
-//!   through its trait's `smelt_as_<Target>` method.
+//! A record with type parameters has one cell type for each list of arguments, so
+//! the records behind a view it takes part in are not a list the program can write.
+//! Such a view is a trait with the same methods, implemented by the cell of every
+//! record used as one, and its handle holds a trait object (`Slot<T>(Rc<dyn
+//! SlotSmeltView<T>>)`; [`StructuralViews::is_closed`] tells the two apart).
+//!
+//! - **A conversion keeps the very same `Rc`**
+//!   (`Named(NamedSmeltView::Point(point.0.clone()))`): one allocation, so
+//!   identity (the cell address), every write in either direction and the
+//!   object's open shape (`smelt-runtime/src/runtime/live_view.rs`, keyed by
+//!   that address) hold through either handle. A view converted on to a further
+//!   view goes through its `smelt_as_<Target>` method.
 //! - **The source keeps its concrete type** and its direct field access
 //!   (`point.0.borrow().x`). Only a type that some OTHER record is converted
-//!   to pays for dynamic dispatch on its property accesses, exactly as only a
-//!   class with subclasses does (`crate::class_polymorphism`).
+//!   to pays for asking which record it has, exactly as only a class with
+//!   subclasses does (`crate::class_polymorphism`).
 //! - **An accessor lends the property in place** (`Ref::map` over the
 //!   source's cell) when the two records declare it at the same type. When
 //!   the target declares it wider ([`property_widens`]: `unknown`, an optional of
@@ -75,7 +79,7 @@
 //! and `S` [`shares`] with `T`: both are plain object shapes
 //! ([`is_viewable_shape`]) and every property `T` declares is declared by `S`
 //! at the same type. `T` is then a view target, every shape that reaches it
-//! through such conversions implements its trait, and both are reference
+//! through such conversions is one of its cases, and both are reference
 //! records (`classify::reference_classes`).
 //!
 //! # Requirements
@@ -135,7 +139,7 @@
 //! # Class instances as sources
 //!
 //! A class instance is a source like any shape ([`is_viewable_class`],
-//! [`view_source_fields`]): its cell implements the target's trait from its
+//! [`view_source_fields`]): its cell answers the target's methods from its
 //! own stored data fields, so `rename(new Pt(..))` through a `Labeled`
 //! parameter writes the `Pt`. A class with subclasses is converted through
 //! its polymorphic cell trait's `smelt_as_<Target>` method, which every
