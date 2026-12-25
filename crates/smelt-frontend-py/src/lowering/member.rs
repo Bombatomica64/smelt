@@ -77,13 +77,14 @@ impl ModuleBuilder<'_> {
         let Item::Class(class) = self.item_ref(class_item) else {
             return None;
         };
-        class.static_methods.iter().copied().find(|item| {
+        let own = class.static_methods.iter().copied().find(|item| {
             matches!(
                 self.item_ref(*item),
                 Item::Function(function)
                     if self.ctx.krate.symbols.get(function.name) == Some(method_name)
             )
-        })
+        });
+        own.or_else(|| self.inherited_class_function(class.name, method_name))
     }
 
     /// Lower supported class method calls into their HIR runtime operations.

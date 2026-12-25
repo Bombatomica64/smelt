@@ -1085,7 +1085,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let manager = self.expression(&item.context_expr, body)?;
-        let enter = self.protocol_method_expr(
+        let entered = self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver: manager,
                 method: "__enter__".to_owned(),
@@ -1093,6 +1093,7 @@ impl ModuleBuilder<'_> {
             },
             body,
         )?;
+        let enter = self.at_own_class(entered, Self::expr_ty(body, manager), "__enter__", body);
         if let Some(vars) = &item.optional_vars {
             let enter_ty = Self::expr_ty(body, enter);
             let pat = self.binding_pattern_from_target(vars, body, Some(enter_ty))?;

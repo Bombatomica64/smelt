@@ -134,6 +134,17 @@ pub(crate) fn lower_manifest_source(
     (ctx.krate, ctx.module_namespaces, ctx.enum_members, outcome)
 }
 
+/// Finishes the classes of `krate` once every source is lowered; see
+/// `smelt_frontend_py::finish_attribute_accessors`.
+#[cfg(feature = "python")]
+pub(crate) fn finish_attribute_accessors(krate: &mut Crate) {
+    smelt_frontend_py::finish_attribute_accessors(krate);
+}
+
+/// Without the Python frontend no class has a Python property.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn finish_attribute_accessors(_krate: &mut Crate) {}
+
 /// Whether an absolute Python import of `module` can never name a project
 /// file; see `smelt_frontend_py::is_unshadowable_module`.
 #[cfg(feature = "python")]

@@ -92,6 +92,7 @@ pub fn is_unshadowable_module(module: &str) -> bool {
     top == "types" || ruff_python_stdlib::sys::is_builtin_module(minor, top)
 }
 
+pub use attribute_accessors::finish_attribute_accessors;
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
 pub use lowering::{ProgramClasses, imported_module_name};
@@ -491,10 +492,12 @@ fn is_generated_stub_file(path: &str, source: &str) -> bool {
         && source.starts_with(smelt_hir::PY_STUB_HEADER)
 }
 
+pub(crate) mod attribute_accessors;
 pub(crate) mod helpers;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
+pub(crate) mod protocol_accessors;
 #[doc(hidden)]
 pub mod test_support;
 pub(crate) mod ty_resolve;

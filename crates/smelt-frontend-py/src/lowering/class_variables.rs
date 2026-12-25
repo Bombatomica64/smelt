@@ -59,6 +59,9 @@ pub struct ProgramClasses {
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of the program's `@contextmanager` functions.
     context_managers: HashSet<String>,
+    /// `(receiver, method)` for every method call: the receiver when it is a
+    /// name, else nothing.
+    calls: HashSet<(String, String)>,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
@@ -68,6 +71,8 @@ pub struct ProgramClasses {
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
     /// The answer of [`Self::method_init_classes`].
     method_init: std::cell::OnceCell<HashSet<String>>,
+    /// The answer of [`Self::is_asked_of_protocols`] for each attribute.
+    asked_of_protocols: std::cell::OnceCell<HashSet<String>>,
     /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// What each dataclass lowered so far declares itself, by its class.
@@ -85,6 +90,7 @@ impl ProgramClasses {
                 program.add(ClassAttributeStores::of(parsed.syntax()));
             }
         }
+        program.add_copied_stores();
         program
     }
 
@@ -103,6 +109,7 @@ impl ProgramClasses {
         self.sketches.extend(module.sketches);
         self.context_managers.extend(module.context_managers);
         self.names_equality |= module.names_equality;
+        self.calls.extend(module.calls);
     }
 }
 
@@ -118,8 +125,6 @@ struct ClassAttributeStores {
     /// `(class, attribute)` for every store through a method's `self`, the
     /// class by its qualified name.
     own_stores: HashSet<(String, String)>,
-    /// Every name some class of the module lists as a base.
-    bases: HashSet<String>,
     /// Each class of the module, by name, with the names of its bases, in
     /// source order.
     class_bases: Vec<(String, Vec<String>)>,
@@ -127,6 +132,8 @@ struct ClassAttributeStores {
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of its `@contextmanager` functions.
     context_managers: HashSet<String>,
+    /// `(receiver, method)` for every method call, as in [`ProgramClasses`].
+    calls: HashSet<(String, String)>,
     /// Whether it reads an attribute `__eq__`.
     names_equality: bool,
     /// The enclosing class names while walking, innermost last.
@@ -193,6 +200,12 @@ impl ClassAttributeStores {
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
     fn visit_expr(&mut self, expr: &'a Expr) {
         self.names_equality |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__eq__");
+        if let Expr::Call(call) = expr
+            && let Expr::Attribute(attribute) = call.func.as_ref()
+        {
+            let receiver = expr_simple_name(&attribute.value).map_or_default(|name| self.original_name(name));
+            self.calls.insert((receiver, attribute.attr.to_string()));
+        }
         ruff_python_ast::visitor::walk_expr(self, expr);
     }
 
@@ -202,7 +215,6 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
                 let mut named_bases = Vec::new();
                 for base_expr in class.bases() {
                     if let Expr::Name(base_name) = base_expr {
-                        self.bases.insert(base_name.id.as_str().to_owned());
                         named_bases.push(base_name.id.as_str().to_owned());
                     }
                 }
@@ -263,13 +275,13 @@ impl ModuleBuilder<'_> {
     /// storage; see the file header.
     fn collect_class_attribute_stores(&mut self, module: &ModModule) {
         let mut stores = ClassAttributeStores::of(module);
-        self.subclassed_names = std::mem::take(&mut stores.bases);
         self.module_class_bases = std::mem::take(&mut stores.class_bases);
         self.program_classes = std::rc::Rc::clone(&self.ctx.program_classes);
         // A module lowered by itself is the whole program.
         if self.program_classes.sketches.is_empty() {
             let mut program = ProgramClasses::default();
             program.add(stores);
+            program.add_copied_stores();
             self.program_classes = std::rc::Rc::new(program);
         }
     }
@@ -543,7 +555,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<ClassVariableStore>, SmeltError> {
         let member = attr.attr.as_str();
         let span = self.span(attr.range);
-        let Some((class_sym, via_cls)) = self.class_object_receiver(attr, body) else {
+        let Some((class_sym, _)) = self.class_object_receiver(attr, body) else {
             return self.instance_class_variable_store(attr, body);
         };
         let Some((field, own)) = self.class_variable(class_sym, member) else {
@@ -555,14 +567,6 @@ impl ModuleBuilder<'_> {
                 span,
                 format!(
                     "storing `{member}` through `{class_name}` gives it its own class attribute shadowing the inherited one; per-subclass class attributes are not modeled"
-                ),
-            ));
-        }
-        if via_cls && self.subclassed_names.contains(class_name) {
-            return Err(SmeltError::unsupported(
-                span,
-                format!(
-                    "storing `cls.{member}` writes the class the method is called on, and `{class_name}` has subclasses; store through `{class_name}.{member}`"
                 ),
             ));
         }

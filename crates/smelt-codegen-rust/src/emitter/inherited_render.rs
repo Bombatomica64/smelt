@@ -350,6 +350,17 @@ impl<'mir> FunctionEmitter<'mir> {
         if let Some(copy) = self.role.inherited_impl_owner() {
             return self.is_method_receiver(local).then_some(copy);
         }
+        // The copy a frontend makes of a base's method for the `super` calls of
+        // `class` (Python) is a method of `class`; its receiver keeps the base's
+        // type.
+        if let HirOrigin::ClassMethod { class, .. } = self.function.origin
+            && self.is_method_receiver(local)
+            && let Ok(receiver) = self.local_decl(local)
+            && let Some(Type::Class { name, .. }) = self.mir.types.get(receiver.ty)
+            && *name != class
+        {
+            return Some(class);
+        }
         let captured = if let emit_role::EmitRole::Closure(scope) = &self.role {
             scope.copied_receiver.as_ref()
         } else {
@@ -427,6 +438,98 @@ impl<'mir> FunctionEmitter<'mir> {
             .unwrap_or(function)
     }
 
+    /// What a call of `function` on `args` answers in a body copied into a
+    /// subclass, where the subclass's own method declares another type than the
+    /// one the body was written against (`clone(): Square` for the `Shape` that
+    /// `twin()` of the base expects). `None` where the declared type holds.
+    pub(super) fn copied_call_answer(
+        &self,
+        function: &MirFunction,
+        args: &[Operand],
+    ) -> Result<Option<TypeId>, EmitError> {
+        let Some((entered, class)) = self.entered_override(function, args)? else {
+            return Ok(None);
+        };
+        let answered = crate::classes::copied_return_type(self.mir, entered, class);
+        let expected =
+            crate::classes::copied_member_type(self.mir, function, class, function.return_ty);
+        Ok((answered != expected
+            && !self.type_mentions_any(answered, &own_type_params(entered)))
+        .then_some(answered))
+    }
+
+    /// Give `rendered`, the arguments of a call of `function` on `args` after its
+    /// receiver, the types the method entered takes them at: in a body copied into
+    /// a subclass, the subclass's own method may accept more
+    /// (`label(value: int | str)` for the base's `label(value: int)`).
+    pub(super) fn widen_copied_call_arguments(
+        &self,
+        function: &MirFunction,
+        args: &[Operand],
+        rendered: &mut Vec<RustExpr>,
+    ) -> Result<(), EmitError> {
+        let Some((entered, class)) = self.entered_override(function, args)? else {
+            return Ok(());
+        };
+        let own_params = own_type_params(entered);
+        for (index, param) in entered.params.iter().skip(1).enumerate() {
+            let taken = crate::classes::copied_member_type(
+                self.mir,
+                entered,
+                class,
+                self.function_local_decl(entered, *param)?.ty,
+            );
+            let Some(argument) = rendered.get_mut(index) else {
+                rendered.push(self.missing_argument_value(taken)?);
+                continue;
+            };
+            let Some(declared) = function.params.get(index.saturating_add(1)) else {
+                continue;
+            };
+            let given = crate::classes::copied_member_type(
+                self.mir,
+                function,
+                class,
+                self.function_local_decl(function, *declared)?.ty,
+            );
+            // A callback and a list the method changes are lent, not given.
+            let is_lent = matches!(self.mir.types.get(given), Some(Type::Function(_)))
+                || self.parameter_needs_mutable_reference_in(entered, *param);
+            if taken != given && !is_lent && !self.type_mentions_any(taken, &own_params) {
+                *argument = self.rendered_at_type(argument, given, taken, &self.render_scope())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The method a call of `function` on `args` enters in a body copied into a
+    /// subclass, and that subclass.
+    fn entered_override<'f>(
+        &'f self,
+        function: &'f MirFunction,
+        args: &[Operand],
+    ) -> Result<Option<(&'f MirFunction, Symbol)>, EmitError> {
+        let (Some(receiver), HirOrigin::ClassMethod { method, .. }) =
+            (args.first(), &function.origin)
+        else {
+            return Ok(None);
+        };
+        let Some(class) = receiver
+            .local()
+            .and_then(|local| self.copied_receiver_class(local))
+        else {
+            return Ok(None);
+        };
+        let is_super_call = self
+            .written_receiver_class(receiver)?
+            .is_some_and(|written| self.context.is_super_call(self.mir, written, function.id));
+        // A method kept in a field is called through it, at the field's type.
+        let is_slot = self
+            .method_field(self.operand_ty(receiver)?, *method)
+            .is_some();
+        Ok((!is_super_call && !is_slot).then(|| (self.entered_method(function, receiver), class)))
+    }
+
     /// An emitter for `body`, one of the instance bodies of the class `owner`.
     pub(crate) fn for_class_body(
         mir: &'mir Mir,
@@ -446,4 +549,13 @@ impl<'mir> FunctionEmitter<'mir> {
             }
         }
     }
+}
+
+/// The type parameters `function` itself declares.
+fn own_type_params(function: &MirFunction) -> HashSet<Symbol> {
+    function
+        .type_params
+        .iter()
+        .map(|param| param.name)
+        .collect()
 }

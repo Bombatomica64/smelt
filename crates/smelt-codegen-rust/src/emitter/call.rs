@@ -1080,6 +1080,7 @@ impl FunctionEmitter<'_> {
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
             rendered_args.push(self.default_value(target_ty)?);
         }
+        self.widen_copied_call_arguments(function, args, &mut rendered_args)?;
         // An argument read through a reference class's cell
         // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
         // the end of the statement, so a method on a reference

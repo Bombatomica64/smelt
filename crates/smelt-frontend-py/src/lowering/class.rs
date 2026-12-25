@@ -614,7 +614,10 @@ impl ModuleBuilder<'_> {
             own_methods: Vec::new(),
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
-        let extended = self.with_equality_methods(class, class_name_str, class_ty)?;
+        self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
+        let copied = self.with_class_method_copies(class, class_name_str);
+        let compared = self.with_equality_methods(copied.as_ref().unwrap_or(class), class_name_str, class_ty)?;
+        let extended = compared.or(copied);
         let hashed = self.with_hash_method(extended.as_ref().unwrap_or(class), class_name_str)?;
         let class = hashed.as_ref().or(extended.as_ref()).unwrap_or(class);
         let method_init = self.has_method_init(class_name_str);
@@ -661,6 +664,9 @@ impl ModuleBuilder<'_> {
         let lookups = self.class_lookup_methods(class, (class_sym, class_ty), class_item_id, span)?;
         hir_module.items.extend(lookups.iter().copied());
         method_ids.extend(lookups);
+        let class_calls = self.reserve_class_calls((class_name_str, class_sym), class_item_id, span);
+        hir_module.items.extend(class_calls.iter().map(|(item, _)| *item));
+        method_ids.extend(class_calls.iter().map(|(item, _)| *item));
         let mut static_fields_out = match self.item_ref(class_item_id) {
             Item::Class(item) => item.static_fields.clone(),
             _ => Vec::new(),
@@ -918,6 +924,7 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+        self.finish_class_calls(&class_calls, class_ty, span);
 
         Ok((
             ClassBodyLowering {
@@ -1002,6 +1009,10 @@ impl ModuleBuilder<'_> {
             hir_module.items.extend(generated.iter().copied());
             method_ids.extend(generated);
         }
+
+        let overrides = self.property_overrides((class_sym, class_ty), (&descriptors, &*fields), span)?;
+        method_ids.extend(&overrides);
+        hir_module.items.extend(overrides);
 
         // `@dataclass` generates `__init__` and `__repr__` unless the class has
         // its own.
@@ -1764,8 +1775,11 @@ impl ModuleBuilder<'_> {
         let mut methods = Vec::new();
         for body_stmt in &class.body {
             match body_stmt {
+                Stmt::FunctionDef(func) if is_property_accessor(func, false) || is_property_accessor(func, true) => {
+                    self.protocol_property(func, (&mut fields, &mut methods))?;
+                }
                 Stmt::FunctionDef(func) => {
-                    if !func.decorator_list.is_empty() {
+                    if func.decorator_list.iter().any(|decorator| !is_decorated_with(std::slice::from_ref(decorator), "abstractmethod")) {
                         return Err(SmeltError::unsupported(
                             self.span(func.range),
                             format!(
@@ -1867,6 +1881,26 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// Add the property that `function`, a getter or a setter in a protocol,
+    /// declares to its `fields`, and the method it asks for to its `methods`.
+    fn protocol_property(&mut self, function: &StmtFunctionDef, (fields, methods): (&mut Vec<Field>, &mut Vec<MethodSig>)) -> Result<(), SmeltError> {
+        let span = self.span(function.range);
+        if !is_stub_body(&function.body) {
+            return Err(SmeltError::unsupported(span, format!("protocol property '{}' has a default implementation, which is not supported", function.name)));
+        }
+        let mut signature = self.abstract_method_sig(function)?;
+        let accessors = crate::protocol_accessors::protocol_accessors(&mut self.ctx.krate, signature.name);
+        if is_property_accessor(function, false) {
+            fields.push(Field { name: signature.name, ty: signature.return_ty, visibility: Visibility::Public, optional: false, span });
+            signature.name = accessors.read;
+        } else {
+            signature.name = accessors.store;
+        }
+        signature.required_params = Some(signature.params.len());
+        methods.push(signature);
+        Ok(())
+    }
+
     /// Whether a value of type `supplied` conforms to the protocol type
     /// `expected` (see [`Self::protocol_def`]).
     ///
@@ -1896,17 +1930,23 @@ impl ModuleBuilder<'_> {
                     && signature.params.iter().zip(&wanted.params).all(|(param, wanted_param)| {
                         let accepted = self.member_type(supplied, *value_owner, *param);
                         let passed = self.member_type(expected, *owner, wanted_param.ty);
-                        accepted == passed || self.type_assignable_to(passed, accepted)
+                        accepted == passed || self.type_assignable_to(passed, accepted) || self.is_value_of(passed, accepted)
                     })
                     && {
                         let returned = self.member_type(supplied, *value_owner, signature.return_ty);
                         let read = self.member_type(expected, *owner, wanted.return_ty);
-                        returned == read || self.type_assignable_to(returned, read)
+                        returned == read || self.type_assignable_to(returned, read) || self.is_value_of(returned, read)
                     }
             })
         });
+        // What a method answers is compared with the methods.
+        let mut plain = attributes;
+        plain.retain(|(_, field)| {
+            let accessors = crate::protocol_accessors::protocol_accessors(&mut self.ctx.krate, field.name);
+            !methods.iter().any(|(_, method)| method.name == accessors.read)
+        });
         methods_conform
-            && attributes.iter().all(|(owner, field)| {
+            && plain.iter().all(|(owner, field)| {
                 let read = self.member_type(expected, *owner, field.ty);
                 self.field_type(supplied, field.name).is_ok_and(|ty| ty == read)
             })
@@ -2104,7 +2144,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic

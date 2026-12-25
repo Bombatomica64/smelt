@@ -1765,7 +1765,9 @@ impl ModuleBuilder<'_> {
         if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
             return self.attribute_place(receiver, field, span, body);
         }
-        self.attribute_read(receiver, field, span, body)
+        let read = self.attribute_read(receiver, field, span, body)?;
+        // A property may return `Self`.
+        Ok(self.at_own_class(read, receiver_ty, attr.attr.as_str(), body))
     }
 
     /// An operation on `value`, a concrete union, run on the member it holds:

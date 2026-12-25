@@ -972,6 +972,12 @@ impl LoweringCtx<'_> {
                 // block-expression value. Used by comprehension lowering.
                 let tail = self.hir_block(*block_id)?.tail;
                 self.lower_block_stmts(*block_id)?;
+                // Nothing runs after a block that only raises: what would read
+                // its value is lowered where no edge leads.
+                if tail.is_none() && self.is_terminated()? {
+                    let unreached = self.function.push_block(expr.span);
+                    self.switch_to(unreached);
+                }
                 match tail {
                     Some(tail_expr) => self.lower_expr(tail_expr)?,
                     None => Operand::Const(Constant::None),

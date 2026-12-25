@@ -54,7 +54,7 @@ impl ModuleBuilder<'_> {
                 Some(value) => self.scope.locals.get(expr_simple_name(value)?).map(|local| Self::local_ty(body, *local)).and_then(|ty| self.compared_class(ty)).and_then(|class| self.ctx.krate.symbols.get(class)).map(str::to_owned),
                 None => expr_simple_name(other).map(str::to_owned),
             };
-            let Some(Expr::Call(test)) = class.and_then(|class| synthesized_expression(&format!("isinstance({name}, {class})"), c.range)) else {
+            let Some(Expr::Call(test)) = class.and_then(|spelled| synthesized_expression(&format!("isinstance({name}, {spelled})"), c.range)) else {
                 continue;
             };
             proven.extend(self.isinstance_facts(&test, body).unwrap_or_default().then_facts);

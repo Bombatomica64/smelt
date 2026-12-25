@@ -1,0 +1,99 @@
+//! Static and class methods, properties and attributes found by the class of
+//! the instance, through a base type and through a protocol.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: a static or class method called through an
+/// instance held at a base type is the one of the instance's class, `cls` is
+/// the class it was called on, and what it stores is stored there.
+#[test]
+fn a_class_method_is_of_the_class_called_on() -> TestResult {
+    for name in [
+        "abstract_class_methods",
+        "class_method_through_instance",
+        "class_methods_of_a_subclass",
+        "class_methods_overridden",
+        "cls_of_the_class_called_on",
+        "static_methods_by_class",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: a property of a class below answers for an
+/// attribute of the base, read and stored through the base type, in the base's
+/// methods and in its constructor. One without a setter raises.
+#[test]
+fn a_property_stands_for_an_attribute_of_a_base() -> TestResult {
+    for name in [
+        "property_of_a_narrower_type",
+        "property_of_a_second_base",
+        "property_over_a_generic_attribute",
+        "property_over_an_unset_attribute",
+        "property_stored_by_a_base_constructor",
+        "property_with_shared_values",
+        "property_without_a_setter",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Type preservation: the accessors a base gets have the attribute's own type,
+/// and an attribute no property stands for stays a plain field.
+#[test]
+fn only_an_attribute_with_a_property_below_gets_accessors() -> TestResult {
+    let program = verified_program("property_over_an_attribute")?;
+    ensure(
+        program.contains("fn __smelt_get_size_of_Base(&self) -> SmeltPyInt"),
+        "the base reads its attribute as a field, or at another type",
+    )?;
+    let of_dataclass = verified_program("property_over_a_dataclass_field")?;
+    ensure(
+        of_dataclass.contains("__smelt_get_x_of_Point"),
+        "the overridden field has no accessor",
+    )?;
+    ensure(
+        !of_dataclass.contains("__smelt_get_y_of_Point"),
+        "a field nothing overrides got an accessor",
+    )
+}
+
+/// Behaviour, against `CPython`: a protocol reads and stores an attribute that
+/// is a property of the class, or that the instance has not got yet, and may
+/// ask for a property itself.
+#[test]
+fn a_protocol_attribute_may_be_a_property() -> TestResult {
+    for name in [
+        "protocol_attribute_from_a_property",
+        "protocol_attribute_stores",
+        "protocol_attribute_without_a_value",
+        "protocol_properties",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: what an inherited method or property declared
+/// `-> Self` returns has the members of the class it was called on.
+#[test]
+fn self_is_the_class_called_on() -> TestResult {
+    verified_program("methods_that_return_self")?;
+    let program = verified_program("self_of_every_kind")?;
+    ensure(
+        !program.contains("SmeltPyValue::Object"),
+        "an instance returned as `Self` lost its type",
+    )
+}
+
+/// Behaviour, against `CPython`: a method of a base calls the override of the
+/// instance, whose return type may be narrower and whose parameters wider.
+#[test]
+fn a_base_method_calls_an_override_of_other_types() -> TestResult {
+    verified_program("overrides_of_a_narrower_type")?;
+    verified_program("overrides_called_by_a_base")?;
+    Ok(())
+}

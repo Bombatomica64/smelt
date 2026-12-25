@@ -150,8 +150,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The program's classes and the stores to their attributes; see
     /// `lowering/class_variables.rs`.
     program_classes: std::rc::Rc<ProgramClasses>,
-    /// Every name a class of this module lists as a base.
-    subclassed_names: HashSet<String>,
     /// For each class of this module (by qualified name), the methods its own
     /// bodies call through `super()`, each of which every class inheriting
     /// those bodies needs a definer alias for (`reserve_super_call_aliases`).
@@ -499,7 +497,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             class_static_methods,
             class_fields: HashMap::new(),
             program_classes: std::rc::Rc::default(),
-            subclassed_names: HashSet::new(),
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
             class_match_args: HashMap::new(),
@@ -815,6 +812,7 @@ include!("lowering/construction_flow.rs");
 include!("lowering/unset_attributes.rs");
 // Class attributes the program stores: `Square.side = 8.0`.
 include!("lowering/live_class_attributes.rs");
+include!("lowering/class_call_dispatch.rs");
 // Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
 include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
@@ -823,6 +821,8 @@ include!("lowering/type_name.rs");
 include!("lowering/class_init.rs");
 // Multiple inheritance: MRO lookups, `__init__` as a method.
 include!("lowering/multiple_inheritance.rs");
+// Properties that stand for an attribute of a class above
+include!("lowering/property_overrides.rs");
 // `enum.Enum` classes: singleton members, lookup, text.
 include!("lowering/enums.rs");
 // Function signature and pytest parametrization helpers.

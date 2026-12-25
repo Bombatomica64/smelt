@@ -353,7 +353,8 @@ impl PredeclaredLowering {
     }
 
     /// Finish lowering and hand back the crate.
-    pub(super) fn into_crate(self) -> smelt_hir::Crate {
+    pub(super) fn into_crate(mut self) -> smelt_hir::Crate {
+        crate::python::finish_attribute_accessors(&mut self.ts.krate);
         self.ts.krate
     }
 

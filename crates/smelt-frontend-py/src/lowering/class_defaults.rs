@@ -271,18 +271,29 @@ impl ModuleBuilder<'_> {
     fn instance_defaults(&self, class: Symbol) -> Vec<InstanceDefault> {
         let mro = self.class_mro(class);
         let mut found: Vec<InstanceDefault> = Vec::new();
+        let mut properties = HashSet::new();
         for owner in &mro {
             let Some(item) = self.class_item_named(*owner) else {
                 continue;
             };
             for value in &item.static_fields {
-                if !found.iter().any(|known| known.value.name == value.name) {
+                if !found.iter().any(|known| known.value.name == value.name) && self.ctx.krate.symbols.get(value.name).is_none_or(|name| !properties.contains(name)) {
                     found.push(InstanceDefault { value: value.clone(), owner: *owner });
                 }
             }
+            // An instance has what a property gives, not a value of a class
+            // above it.
+            properties.extend(self.own_properties(*owner));
         }
         found.retain(|default| !self.is_live_attribute(class, default.value.name) && mro.iter().any(|owner| self.declares_instance_field(*owner, default.value.name)));
         found
+    }
+
+    /// The names of the properties `class` itself has.
+    fn own_properties(&self, class: Symbol) -> impl Iterator<Item = &str> {
+        let sketch = self.ctx.krate.symbols.get(class).and_then(|name| self.program_classes.sketches.get(name));
+        let functions = sketch.into_iter().flat_map(|found| &found.functions);
+        functions.filter(|function| is_property_accessor(function, false)).map(|function| function.name.as_str())
     }
 
     /// Whether `class` itself declares the instance field `name`.
@@ -414,14 +425,23 @@ impl ModuleBuilder<'_> {
         defaults
     }
 
-    /// The fields a constructor of `class` keeps its own value of when it
-    /// copies those of a `base` instance.
+    /// The fields of a `base` instance that a constructor of `class` does not
+    /// copy: those `class` has a value of its own for, and those it has a
+    /// property for, which no constructor above stores: one that does is a
+    /// method (`construction_flow.rs`).
     fn fields_kept_from_base(&self, class: Symbol, base: Symbol) -> HashSet<Symbol> {
-        self.instance_defaults(class)
-            .into_iter()
+        let own = self.instance_defaults(class).into_iter();
+        let mut kept = own
             .filter(|default| default.owner == class && self.construction_use(base, default.value.name) == AttributeUse::Untouched)
             .map(|default| default.value.name)
-            .collect()
+            .collect::<HashSet<_>>();
+        let symbols = &self.ctx.krate.symbols;
+        if let Some(class_name) = symbols.get(class).filter(|name| !self.program_classes.has_own_constructor_kind(name)) {
+            let above = self.class_mro(base).into_iter().filter_map(|owner| self.class_item_named(owner));
+            let names = above.flat_map(|item| &item.fields).map(|field| field.name);
+            kept.extend(names.filter(|name| symbols.get(*name).is_some_and(|attribute| self.program_classes.has_property(class_name, attribute))));
+        }
+        kept
     }
 
     /// Complete the arguments `args` of the constructor of `base`, called to

@@ -1,0 +1,10 @@
+init 1
+init 2
+init 3
+init 4
+4 s1
+2120 s20
+3120 s30
+7 s4
+init 5
+[5, 51, 512]
