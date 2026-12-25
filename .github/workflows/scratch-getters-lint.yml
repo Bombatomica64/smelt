@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ 91cb017212a6bbcba1e642c4be2d15727900a740, 4bd67ae5393881f61b398d3f19cfeaa140d7cfc6 ]
+        ref: [ 5ba7325b81cd01980e348a0f1b557068e110dd39 ]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,4 +42,4 @@ jobs:
                   print('LINT', m['level'], m['code']['code'], at['file_name'], (at['text'] or [{'text': ''}])[0]['text'].strip()[:120])
           E
           python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json --messages clippy.json --cargo-status "$status"
-# round 9
+# round 10
