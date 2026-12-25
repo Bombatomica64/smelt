@@ -30,7 +30,6 @@ fn a_property_stands_for_an_attribute_of_a_base() -> TestResult {
     for name in [
         "property_of_a_narrower_type",
         "property_of_a_second_base",
-        "property_over_a_generic_attribute",
         "property_over_an_unset_attribute",
         "property_stored_by_a_base_constructor",
         "property_with_shared_values",
@@ -39,6 +38,18 @@ fn a_property_stands_for_an_attribute_of_a_base() -> TestResult {
         verified_program(name)?;
     }
     Ok(())
+}
+
+/// Type preservation: a subclass of `Box[str]` that has a property for the
+/// attribute is constructed from a `str`, not from any value.
+#[test]
+fn a_property_over_a_generic_attribute_has_the_type_the_class_gives_it() -> TestResult {
+    let program = verified_program("property_over_a_generic_attribute")?;
+    let (_, words) = program.split_once("impl Words {").unwrap_or_default();
+    ensure(
+        words.trim_start().starts_with("fn new(item: String)"),
+        "the constructor of `Words` takes an erased item",
+    )
 }
 
 /// Type preservation: the accessors a base gets have the attribute's own type,
