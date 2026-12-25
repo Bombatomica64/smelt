@@ -5840,7 +5840,7 @@ impl Memo {
     }
     fn get(&self, key: JsString) -> SmeltFuture<f64> {
     let _smelt_tmp_7: f64;
-    let known: Option<SmeltFuture<f64>> = self.0.borrow().entries.clone().get(&key);
+    let known: Option<SmeltFuture<f64>> = self.0.borrow().entries.get(&key);
     let _smelt_tmp_5: bool = !(known.is_none());
     if _smelt_tmp_5 {
     let _smelt_tmp_6: SmeltFuture<f64> = known.expect("optional value was absent after narrowing");

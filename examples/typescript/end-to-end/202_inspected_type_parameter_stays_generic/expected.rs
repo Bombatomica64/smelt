@@ -5618,7 +5618,7 @@ fn main() {
     let _smelt_tmp_67: SmeltList<f64> = { let smelt_mut_call_result = append_if_present(&mut shared, 3.0); smelt_mut_call_result };
     same = _smelt_tmp_67;
     _smelt_tmp_68 = { let smelt_push_item = 4.0; same.borrow_mut().push(smelt_push_item); same.len() as f64 };
-    _smelt_tmp_69 = JsString::join(shared.clone().borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_69 = JsString::join(shared.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     _smelt_tmp_70 = same.id() == shared.clone().id();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_69, _smelt_tmp_70)); };
     let _smelt_tmp_72: f64 = { let smelt_mut_call_result = push_if_truthy(&mut shared, 5.0); smelt_mut_call_result };

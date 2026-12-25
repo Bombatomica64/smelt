@@ -5572,22 +5572,19 @@ impl Registry {
     return this;
     }
     fn __smelt_get_first(&self) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_5: SmeltList<JsString>;
-    let _smelt_tmp_2: bool = self.0.borrow().slots.clone().is_empty();
+    let _smelt_tmp_2: bool = self.0.borrow().slots.is_empty();
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
-    _smelt_tmp_5 = self.0.borrow().slots.clone();
-    return Ok(_smelt_tmp_5.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()));
+    return Ok(self.0.borrow().slots.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()));
     }
     fn add(&self, name: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow().slots.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = name; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = name; self.0.borrow().slots.borrow_mut().push(smelt_push_item); self.0.borrow().slots.len() as f64 };
     return;
     }
     fn describe(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_1: f64 = self.0.borrow().slots.clone().len() as f64;
+    let _smelt_tmp_1: f64 = self.0.borrow().slots.len() as f64;
     let _smelt_tmp_2: bool = _smelt_tmp_1 > 3.0;
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("too many".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));

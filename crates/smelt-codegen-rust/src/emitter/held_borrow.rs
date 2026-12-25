@@ -113,8 +113,8 @@ impl FunctionEmitter<'_> {
     fn named_fields(&self) -> &HashMap<LocalId, NamedField> {
         self.named_fields.get_or_init(|| {
             let owner = match self.list_body {
-                Some(BodyKey::Function(id)) => smelt_mir::BodyOwner::Function(id),
-                Some(BodyKey::Closure(id)) => smelt_mir::BodyOwner::Closure(id),
+                Some(BodyKey::Function(id)) => BodyOwner::Function(id),
+                Some(BodyKey::Closure(id)) => BodyOwner::Closure(id),
                 None => return HashMap::new(),
             };
             let Some(names) = self.context.field_names(self.mir).of(owner) else {

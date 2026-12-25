@@ -6243,7 +6243,7 @@ fn main() {
     let _ = try_add(router.clone(), JsString::from("GET"), JsString::from("/posts/new"));
     let _ = try_add(router.clone(), JsString::from("POST"), JsString::from("/posts"));
     let _ = try_add(router.clone(), JsString::from("GET"), JsString::from("/users/(a|b)"));
-    _smelt_tmp_9 = JsString::join(router.0.borrow().log.clone().borrow().iter(), &JsString::from(", "));
+    _smelt_tmp_9 = JsString::join(router.0.borrow().log.borrow().iter(), &JsString::from(", "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     _smelt_tmp_11 = JsString::from(smelt_json_stringify(&router.0.borrow().routes.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown_with(|smelt_value| SmeltList::clone(&smelt_value).into_live_smelt_unknown()))).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
@@ -6445,11 +6445,10 @@ impl Router {
     let mut _smelt_tmp_38: SmeltRecord<JsString, SmeltRecord<JsString, SmeltList<JsString>>>;
     let mut _smelt_tmp_39: SmeltRecord<JsString, SmeltList<JsString>>;
     let mut _smelt_tmp_41: f64;
-    let mut _smelt_tmp_42: SmeltList<JsString>;
     let mut _smelt_tmp_43: JsString;
     let mut _smelt_tmp_44: JsString;
     let mut _smelt_tmp_45: f64;
-    let _smelt_tmp_5: bool = self.0.borrow().routes.clone().contains_key(&method);
+    let _smelt_tmp_5: bool = self.0.borrow().routes.contains_key(&method);
     let _smelt_tmp_6: bool = !(_smelt_tmp_5);
     if _smelt_tmp_6 {
     _smelt_tmp_7 = self.0.borrow().tries.clone();
@@ -6500,10 +6499,9 @@ impl Router {
     _smelt_tmp_38 = self.0.borrow().routes.clone();
     _smelt_tmp_39 = _smelt_tmp_38.get(&method).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
     _smelt_tmp_41 = { let smelt_push_item = handler; let smelt_slot = _smelt_tmp_39.entry_or_insert(path.clone(), || smelt_throw_absent("Cannot read properties of undefined (reading 'push')")); smelt_slot.borrow_mut().push(smelt_push_item); smelt_slot.len() as f64 };
-    _smelt_tmp_42 = self.0.borrow().log.clone();
     _smelt_tmp_43 = method + &JsString::from(" ");
     _smelt_tmp_44 = _smelt_tmp_43 + &path;
-    _smelt_tmp_45 = { let smelt_push_item = _smelt_tmp_44; _smelt_tmp_42.borrow_mut().push(smelt_push_item); _smelt_tmp_42.len() as f64 };
+    _smelt_tmp_45 = { let smelt_push_item = _smelt_tmp_44; self.0.borrow().log.borrow_mut().push(smelt_push_item); self.0.borrow().log.len() as f64 };
     return Ok(());
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

@@ -990,7 +990,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_56, _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62)); };
     let _smelt_tmp_64: JsString = via_global();
     _smelt_tmp_65 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_66 = JsString::join(_smelt_tmp_65.0.borrow().items.clone().borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_66 = JsString::join(_smelt_tmp_65.0.borrow().items.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_64, _smelt_tmp_66)); };
     arr = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     _smelt_tmp_70 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
@@ -1119,10 +1119,9 @@ impl Stack {
     return this;
     }
     fn push(&self, x: JsString, y: JsString) -> f64 {
-    let mut _smelt_tmp_3: SmeltList<JsString> = self.0.borrow().items.clone();
     let _smelt_tmp_4: JsString = x + &y;
-    let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
-    let _smelt_tmp_6: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; self.0.borrow().items.borrow_mut().push(smelt_push_item); self.0.borrow().items.len() as f64 };
+    let _smelt_tmp_6: f64 = self.0.borrow().items.len() as f64;
     let _smelt_tmp_7: f64 = 100.0 + _smelt_tmp_6;
     return _smelt_tmp_7;
     }
@@ -1205,7 +1204,7 @@ pub(crate) fn via_global() -> JsString {
     let _smelt_tmp_3: JsString = _smelt_tmp_2.slice(25.0);
     _smelt_tmp_4 = _smelt_tmp_1 + &_smelt_tmp_3;
     _smelt_tmp_5 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_6 = _smelt_tmp_5.0.borrow().items.clone().len() as f64;
+    _smelt_tmp_6 = _smelt_tmp_5.0.borrow().items.len() as f64;
     _smelt_tmp_7 = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
 }

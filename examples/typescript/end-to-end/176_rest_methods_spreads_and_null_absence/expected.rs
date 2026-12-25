@@ -6283,7 +6283,7 @@ impl Bag {
     let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![first]; smelt_list_items });
     let _smelt_tmp_5: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_rest = more.into_owned_vec(); let mut smelt_concat = _smelt_tmp_4.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     let _smelt_tmp_6: f64 = { let smelt_extend_list = _smelt_tmp_5; let smelt_extend_from: Vec<_> = smelt_extend_list.borrow().iter().cloned().collect(); _smelt_tmp_3.borrow_mut().extend(smelt_extend_from); _smelt_tmp_3.len() as f64 };
-    let _smelt_tmp_7: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_7: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_7;
     }
     fn __smelt_get_label(&self) -> Label {

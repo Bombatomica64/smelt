@@ -1011,12 +1011,11 @@ impl Counter {
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; self.0.borrow()._hits.borrow_mut().push(smelt_push_item); self.0.borrow()._hits.len() as f64 };
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.clone().borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
     return _smelt_tmp_1;
     }
 }
@@ -1035,12 +1034,11 @@ impl Reporting {
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; self.0.borrow()._hits.borrow_mut().push(smelt_push_item); self.0.borrow()._hits.len() as f64 };
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.clone().borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
     return _smelt_tmp_1;
     }
     fn report(&self) -> JsString {
@@ -1063,12 +1061,11 @@ impl DeclaredReporting {
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; self.0.borrow()._hits.borrow_mut().push(smelt_push_item); self.0.borrow()._hits.len() as f64 };
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.clone().borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
     return _smelt_tmp_1;
     }
     fn report(&self) -> JsString {
@@ -1087,7 +1084,7 @@ impl<T: Clone + Default + 'static> Boxed<T> {
     fn push(&self, item: T) -> f64 {
     let mut _smelt_tmp_2: SmeltList<T> = self.0.borrow().items.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = item; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    let _smelt_tmp_4: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_4: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_4;
     }
 }

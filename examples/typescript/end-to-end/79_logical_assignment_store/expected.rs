@@ -1748,7 +1748,7 @@ fn main() {
     _smelt_tmp_128 = JsString::from("nullish local: ") + &_smelt_tmp_127;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_128)); };
     optional = SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4c1fc0a993eec0c2Inner { field: None::<f64> })));
-    _smelt_tmp_131 = optional.0.borrow().field.clone().is_none();
+    _smelt_tmp_131 = optional.0.borrow().field.is_none();
     if _smelt_tmp_131 {
     __smelt_logical_value_30 = 4.0;
     optional.0.borrow_mut().field = Some(__smelt_logical_value_30);
