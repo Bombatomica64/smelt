@@ -1029,9 +1029,9 @@ export function run(inputs: number[][]): unknown {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(inputs: SmeltList<SmeltList<f64>>) -> SmeltUnknown {
-let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnknown::Number(smelt_value as f64)).collect::<Vec<_>>()) }).collect::<Vec<_>>()) });
-let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }).collect::<Vec<_>>()) }).collect::<Vec<_>>()) };
-return SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown();
+let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); smelt_l.into_linked_unknown_list("number", |smelt_value| SmeltUnknown::Number(smelt_value as f64)) }).collect::<Vec<_>>()) });
+let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(&SmeltArray::from(Into::<SmeltList<SmeltUnknown>>::into(smelt_value.clone())), move |smelt_value: SmeltUnknown| { match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
+return SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown_with(|smelt_value| SmeltList::clone(&smelt_value).into_live_smelt_unknown());
 }"#
     );
 }
@@ -1230,12 +1230,11 @@ store.header('y', 'z', true);
 }
 
 #[test]
-fn erased_object_field_list_alias_push_still_converts_concrete_elements() {
+fn a_typed_list_read_from_an_erased_field_is_linked_to_it() {
     // The other half of the same general rule: a `string[]` field extracts into
-    // `SmeltList<String>`, which shares no representation with `SmeltArray`, so
-    // there is nothing to alias and the elements genuinely have to be converted.
-    // The aliasing re-wrap is keyed on the element type rendering as
-    // `SmeltUnknown`, never on a library or a spelling.
+    // `SmeltList<JsString>`, which shares no representation with `SmeltArray`.
+    // The two buffers are linked, so the push writes the list alone and the
+    // field is never rebuilt from it.
     let source = source_for(
         r"
 type Holder = { items: string[] } & { other: unknown };
@@ -1246,11 +1245,11 @@ function record(holder: Holder, value: string): void {
 ",
     );
 
+    let record = emitted_function_body(&source, "fn record(");
+    assert!(record.contains("smelt_typed_array_list("), "{record}");
     assert!(
-        source.contains(
-            "let smelt_value = SmeltUnknown::Array(items.clone().into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect());"
-        ),
-        "{source}"
+        !record.contains("SmeltUnknown::Array(items"),
+        "the push rebuilds the field: {record}"
     );
 }
 

@@ -310,8 +310,8 @@ fn smelt_live_content_hash(value: &SmeltUnknown, depth: usize) -> u64 {
     }
     hasher.finish()
 }
-// @smelt:end
 
+// @smelt:end
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ Erase this list to a LIVE view: the erased array whose elements are this list's.
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }

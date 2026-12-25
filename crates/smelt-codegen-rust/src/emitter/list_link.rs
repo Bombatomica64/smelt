@@ -67,7 +67,7 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
-        if !self.context.demand().has(Need::ListLinks) {
+        if !self.context.demand().has(Need::ListLinks) || self.stores_erased_without_a_scope(item) {
             return Ok(None);
         }
         let unknown = self.type_id(Type::Unknown)?;
@@ -89,6 +89,10 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<RustExpr>, EmitError> {
         if !self.list_items_are_erased(source, &self.render_scope()) {
             return Ok(None);
+        }
+        // Erased at both types: the list itself.
+        if self.stores_erased_without_a_scope(target_item) {
+            return Ok(Some(list.clone()));
         }
         Ok(self.erased_array_link(target_item, scope)?.map(|link| {
             RustExpr::atom(link.list_expr(
@@ -139,6 +143,16 @@ impl FunctionEmitter<'_> {
             || matches!(self.mir.types.get(list_ty), Some(Type::List(item))
                 if matches!(self.mir.types.get(*item), Some(Type::Union(_)))
                     && self.concrete_union_members(*item).is_none())
+    }
+
+    /// Whether `item` is stored as the erased carrier in every scope:
+    /// `unknown`, `never` (`args as []`), a union with no enum of its own, a
+    /// type with no Rust form. A type parameter depends on the scope.
+    pub(crate) fn stores_erased_without_a_scope(&self, item: TypeId) -> bool {
+        !matches!(self.mir.types.get(item), Some(Type::TypeParam { .. }))
+            && self
+                .without_erasure_records(|| self.renders_erased(item))
+                .unwrap_or(false)
     }
 
     /// [`Self::list_items_are_erased`] at the emitted item's own scope.

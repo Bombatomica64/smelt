@@ -222,7 +222,7 @@ fn elements_read_from_erased(
     });
     crossings
         .elements
-        .retain(|element| !matches!(mir.types.get(*element), Some(Type::Unknown)));
+        .retain(|element| !emitter.stores_erased_without_a_scope(*element));
     Ok(crossings.elements)
 }
 

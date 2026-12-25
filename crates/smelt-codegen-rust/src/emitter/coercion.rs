@@ -1076,7 +1076,10 @@ impl FunctionEmitter<'_> {
             // value. The adapter is identity on an existing `SmeltUnknown` and
             // preserves the backing array id, so already-erased callers are
             // unaffected.
-            Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
+            Some(Type::List(item))
+                if self.list_items_render_as_unknown(target, scope)
+                    || self.stores_erased_without_a_scope(*item) =>
+            {
                 Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
