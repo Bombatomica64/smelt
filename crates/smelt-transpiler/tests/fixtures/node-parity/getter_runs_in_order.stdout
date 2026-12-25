@@ -1,0 +1,18 @@
+if no 1
+or 1 1
+or 2 1
+text high 1
+typeof number 1
+if yes 1
+or 1 1
+or 100 1
+text empty 1
+typeof number 1
+union 100,3 2
+bound 100,4 2
+maybe 100,100,6 2
+9 8 7 6
+5 4 3
+[ 2, 1 ] 0 -1 1
+13 -4 14 -5 15
+-6 16 16

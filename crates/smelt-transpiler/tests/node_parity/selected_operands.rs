@@ -40,3 +40,19 @@ fn selected_copied_records() -> TestResult {
 fn getter_runs_by_use() -> TestResult {
     verified_program("getter_runs_by_use", &[]).map(drop)
 }
+
+/// Behaviour, against Node: the same behind an interface, a union and a bound, for
+/// an instance and an object literal, and in the order of the source whichever type
+/// each read goes through.
+#[test]
+fn getter_runs_in_order() -> TestResult {
+    verified_program("getter_runs_in_order", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a getter runs on no path that does not read it (`&&`,
+/// `||`, `??`, `?:`, their assignments, a default, an early return, a `switch`), and
+/// in a loop's test once for each turn.
+#[test]
+fn getter_runs_lazily() -> TestResult {
+    verified_program("getter_runs_lazily", &[]).map(drop)
+}
