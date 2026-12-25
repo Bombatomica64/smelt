@@ -11,6 +11,8 @@
     reason = "tests assert on checker output and use `?` for setup failures"
 )]
 
+use std::fmt::Write as _;
+
 use oxc::allocator::Allocator;
 use oxc::ast::ast::Expression;
 use oxc::ast_visit::{Visit, walk};
@@ -1375,7 +1377,10 @@ fn a_member_is_lacked_as_the_proof_says() -> Result<(), Box<dyn std::error::Erro
             .filter_map(|item| item.as_str().map(str::to_owned))
             .collect()
     };
-    let list = cases["cases"].as_array().ok_or("no cases")?;
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
     assert!(!list.is_empty(), "no cases");
     for case in list {
         let (members, plain) = (texts(&case["members"]), texts(&case["plain"]));
@@ -1386,19 +1391,27 @@ fn a_member_is_lacked_as_the_proof_says() -> Result<(), Box<dyn std::error::Erro
             } else {
                 "number | undefined"
             };
-            source += &format!(
-                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void\n"
-            );
+            writeln!(
+                source,
+                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void"
+            )?;
         }
         for pair in case["uses"].as_array().into_iter().flatten() {
-            let [from, to] = texts(pair).try_into().map_err(|_| "a use is a pair")?;
-            source += &format!("to{to}(a{from} as {to})\n");
+            let names = texts(pair);
+            let [from, to] = names.as_slice() else {
+                return Err("a use is a pair".into());
+            };
+            writeln!(source, "to{to}(a{from} as {to})")?;
         }
         for name in texts(&case["unchecked"]) {
-            source += &format!("to{name}(JSON.parse(''))\n");
+            writeln!(source, "to{name}(JSON.parse(''))")?;
         }
         if case["deleted"] == true {
-            source += &format!("delete a{}.tag\n", members.last().ok_or("no members")?);
+            writeln!(
+                source,
+                "delete a{}.tag",
+                members.last().ok_or("no members")?
+            )?;
         }
         let facts = facts(&source)?;
         let mut lacked = Vec::new();
