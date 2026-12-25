@@ -632,11 +632,12 @@ impl ModuleBuilder<'_> {
         // accessors instead of the erased `SmeltUnknown` boundary.
         let match_ty = self.match_result_type();
         let ty = self.ctx.krate.types.intern(Type::List(match_ty));
-        Ok(Some(body.push_expr(Expr {
+        let matches = body.push_expr(Expr {
             kind: ExprKind::RegexMatchAll { regex, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(self.snapshot_iterator(matches, body)))
     }
 
     /// Lower direct TypeScript literal string replacement.
@@ -1189,7 +1190,7 @@ impl ModuleBuilder<'_> {
             && !elements.iter().all(|element| {
                 matches!(
                     self.ctx.krate.types.get(*element),
-                    Some(Type::Bool | Type::String | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::String | Type::Int | Type::FixedInt(_) | Type::Float)
                 )
             })
         {
@@ -1252,6 +1253,7 @@ impl ModuleBuilder<'_> {
                 Type::Bool
                 | Type::String
                 | Type::Int
+                | Type::FixedInt(_)
                 | Type::Float
                 | Type::Unknown
                 | Type::TypeParam { .. }
@@ -1572,7 +1574,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));

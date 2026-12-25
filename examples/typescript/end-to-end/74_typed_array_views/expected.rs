@@ -4480,7 +4480,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5529,14 +5529,20 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -6477,7 +6483,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_93)); };
     _smelt_tmp_95 = JsString::from(smelt_json_stringify(&from_elements.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_95)); };
-    _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_97)); };
     _smelt_tmp_99 = SmeltList::new((0..from_elements.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), &JsString::from(","));
@@ -6528,12 +6534,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_131 = -1.0;
     _smelt_tmp_132 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![_smelt_tmp_131, 300.0]; smelt_list_items });
     _smelt_tmp_133 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Int16, &_smelt_tmp_132.to_vec());
-    _smelt_tmp_134 = JsString::from(smelt_json_stringify(&_smelt_tmp_133.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_134 = JsString::from(smelt_json_stringify(&_smelt_tmp_133.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_134)); };
     _smelt_tmp_136 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![9.0]; smelt_list_items });
     _smelt_tmp_137 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_136.to_vec());
     _smelt_tmp_138 = SmeltRecord::from([(JsString::from("payload"), _smelt_tmp_137)]);
-    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown())).expect("JSON serialization failed"));
+    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown())).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_139)); };
     encoder = SmeltTextEncoder::new();
     encoded = encoder.encode(&JsString::from("hi"));

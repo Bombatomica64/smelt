@@ -1333,7 +1333,7 @@ impl FunctionEmitter<'_> {
         if self.mir.types.get(target).is_some_and(Type::is_text)
             && matches!(
                 self.mir.types.get(source),
-                Some(Type::Bool | Type::Int | Type::Float)
+                Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
             )
         {
             if self.mir.types.get(target) == Some(&Type::String) {
@@ -1789,7 +1789,16 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot_text = value_text.postfix(format!(".{SMELT_CALL}")).cloned_value();
+        // A callable interface that is a handle (one that holds itself) keeps
+        // the slot in its cell.
+        let slot_text = if self.is_reference_class_type(source) {
+            RustExpr::atom(format!(
+                "{{ let smelt_callable = {value}; let smelt_call = smelt_callable.0.borrow().{SMELT_CALL}.clone(); smelt_call }}",
+                value = value_text.cloned_value().delimited()
+            ))
+        } else {
+            value_text.postfix(format!(".{SMELT_CALL}")).cloned_value()
+        };
         Ok(Some(
             self.rendered_at_type(&slot_text, call_ty, target, scope)?,
         ))

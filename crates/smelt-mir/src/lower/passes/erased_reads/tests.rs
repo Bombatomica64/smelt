@@ -160,7 +160,7 @@ fn a_variable_written_twice_is_not_the_calls_own() {
 /// guarded; one of a declared type is read as it is.
 #[test]
 fn only_an_undeclared_object_type_is_guarded() {
-    let types = "type U = { a?: string } & ({ b: 1 } | { b?: 2 });\ninterface D { a?: string }\n";
+    let types = "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;\ninterface D { a?: string }\n";
     for (ty, expected) in [("U", 1), ("D", 0)] {
         let body = "try { return v.a; } catch { return 2; }";
         let mir = lower_source(&format!("{types}function f(v: {ty}) {{\n{body}\n}}\n"));

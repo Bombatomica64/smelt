@@ -1,7 +1,7 @@
 //! `isinstance` and `type(x).__name__` of a value whose type is a type parameter.
 
 use crate::common::{TestResult, ensure, generated_fn};
-use crate::verified_program;
+use crate::{verified_program, verify_python_parity};
 
 /// Behaviour, against `CPython`: every builtin class, a class, its subclass
 /// held through a slot of the base, an enum and a union's member, asked of a
@@ -80,4 +80,12 @@ fn a_tested_optional_is_present() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against `CPython`: an exception raised inside `__str__`,
+/// `__repr__` or an awaited coroutine reaches the `except` of its own class
+/// with its fields, past one naming another class.
+#[test]
+fn an_exception_keeps_its_class_until_it_is_caught() -> TestResult {
+    verify_python_parity("caught_classes")
 }

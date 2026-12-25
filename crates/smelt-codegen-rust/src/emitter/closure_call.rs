@@ -47,8 +47,8 @@ impl FunctionEmitter<'_> {
                 )
             };
             return Ok(RustExpr::atom(format!(
-                "{{ let mut smelt_bound_object = {object}.clone(); let smelt_bound_this = {receiver_text}; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object }}",
-                object = self.operand_expr(callee)?.tight(),
+                "{{ let mut smelt_bound_object = {object}; let smelt_bound_this = {receiver_text}; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object }}",
+                object = self.operand_expr(callee)?.cloned_value().delimited(),
                 receiver_text = receiver_text.delimited(),
             )));
         }
@@ -478,8 +478,8 @@ impl FunctionEmitter<'_> {
             };
             let coerced_call =
                 self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-            let map_expr = callee_text.postfix(format!(
-                ".clone().map(|smelt_function| {coerced_call})",
+            let map_expr = callee_text.cloned_value().postfix(format!(
+                ".map(|smelt_function| {coerced_call})",
                 coerced_call = coerced_call.delimited()
             ));
             // `o.m?.()` is still a member call: the present function runs

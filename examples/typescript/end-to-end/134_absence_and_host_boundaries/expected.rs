@@ -4499,7 +4499,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5287,14 +5287,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -5443,6 +5452,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 /// Erase a concrete RegExp into a `SmeltUnknown` at a dynamic boundary.
 impl IntoSmeltUnknown for SmeltRegExp {
@@ -6609,7 +6627,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_23 = pairs[0].clone().1.clone();
     _smelt_tmp_24 = _smelt_tmp_23.get(&JsString::from("id"));
     _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    _smelt_tmp_26 = pairs.get(1).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_26 = pairs[1].clone().1.clone();
     _smelt_tmp_27 = _smelt_tmp_26.get(&JsString::from("id"));
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_25, _smelt_tmp_28)); };
@@ -6627,7 +6645,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_41 = entries.len() as f64;
     _smelt_tmp_42 = JsString::from(match &entries.borrow().get(1).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_42, entries.borrow().get(1).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown())); };
-    _smelt_tmp_44 = SmeltRegExp::new(JsString::from("a/b"), JsString::new());
+    _smelt_tmp_44 = smelt_regex!("a/b", "");
     let _ = { smelt_console_log(format_args!("{}", JsString::from(&*_smelt_tmp_44.source).clone())); };
     let _smelt_tmp_46 = SmeltFuture::from_future_primed(Box::pin(run()));
     _smelt_tmp_47 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_46.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
@@ -6692,7 +6710,7 @@ pub(crate) fn make_record(keys: SmeltList<JsString>) -> SmeltRecord<JsString, Js
     if !(_smelt_tmp_6) { break; }
     key = keys.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = key.clone() + &JsString::from("!");
-    rec.insert(key.clone(), _smelt_tmp_7);
+    rec.insert(key, _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return rec;
@@ -6720,7 +6738,7 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
     } else {
     source = match data { SmeltUnion30::M1(value) => SmeltUnion41::M0(value), SmeltUnion30::M2(value) => SmeltUnion41::M1(value), SmeltUnion30::M3(value) => SmeltUnion41::M2(value), SmeltUnion30::M4(value) => SmeltUnion41::M3(value), SmeltUnion30::M5(value) => SmeltUnion41::M4(value), SmeltUnion30::M6(value) => SmeltUnion41::M5(value), SmeltUnion30::M7(value) => SmeltUnion41::M6(value), SmeltUnion30::M8(value) => SmeltUnion41::M7(value), SmeltUnion30::M9(value) => SmeltUnion41::M8(value), SmeltUnion30::M10(value) => SmeltUnion41::M9(value), SmeltUnion30::M11(value) => SmeltUnion41::M10(value), SmeltUnion30::M12(value) => SmeltUnion41::M11(value), SmeltUnion30::M13(value) => SmeltUnion41::M12(value), SmeltUnion30::M0(_) => smelt_throw_union_arm("Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer", "string") };
     }
-    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = match &(source) { SmeltUnion41::M0(value) => value.to_bytes(), SmeltUnion41::M1(value) => value.to_bytes(), SmeltUnion41::M2(value) => value.to_bytes(), SmeltUnion41::M3(value) => value.to_bytes(), SmeltUnion41::M4(value) => value.to_bytes(), SmeltUnion41::M5(value) => value.to_bytes(), SmeltUnion41::M6(value) => value.to_bytes(), SmeltUnion41::M7(value) => value.to_bytes(), SmeltUnion41::M8(value) => value.to_bytes(), SmeltUnion41::M9(value) => value.to_bytes(), SmeltUnion41::M10(value) => value.to_bytes(), SmeltUnion41::M11(value) => value.to_bytes(), SmeltUnion41::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-256").clone(); let smelt_data = match &(source) { SmeltUnion41::M0(value) => value.to_bytes(), SmeltUnion41::M1(value) => value.to_bytes(), SmeltUnion41::M2(value) => value.to_bytes(), SmeltUnion41::M3(value) => value.to_bytes(), SmeltUnion41::M4(value) => value.to_bytes(), SmeltUnion41::M5(value) => value.to_bytes(), SmeltUnion41::M6(value) => value.to_bytes(), SmeltUnion41::M7(value) => value.to_bytes(), SmeltUnion41::M8(value) => value.to_bytes(), SmeltUnion41::M9(value) => value.to_bytes(), SmeltUnion41::M10(value) => value.to_bytes(), SmeltUnion41::M11(value) => value.to_bytes(), SmeltUnion41::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     buffer = _smelt_tmp_8.await?;
     _smelt_tmp_10 = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &buffer, 0, None);
     return Ok(_smelt_tmp_10.get(0.0).unwrap_or_else(smelt_number_hole));

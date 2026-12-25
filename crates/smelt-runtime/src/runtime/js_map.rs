@@ -162,6 +162,21 @@ impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(slot).cloned() }
+    // @smelt:end
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.
     #[allow(dead_code)]

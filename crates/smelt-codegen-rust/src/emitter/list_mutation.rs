@@ -485,34 +485,6 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Converts JavaScript iterator `next()` over a lowered list to Rust text.
-    pub(super) fn list_next_expr(
-        &self,
-        list: &Operand,
-        dest_ty: TypeId,
-    ) -> Result<RustExpr, EmitError> {
-        let list_ty = self.operand_ty(list)?;
-        let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
-            return Err(EmitError::new("list next receiver must be a list"));
-        };
-        if !matches!(self.mir.types.get(dest_ty), Some(Type::GeneratorResult { yield_ty, .. }) if *yield_ty == *item_ty)
-        {
-            return Err(EmitError::new(
-                "list next destination must be an iterator result of the item",
-            ));
-        }
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
-            return Err(EmitError::new("list next receiver must be a mutable local"));
-        };
-        let list_text = self.local_value(*local)?;
-        let list_mut = list_write_expr(&list_text);
-        Ok(RustExpr::loose(format!(
-            "if {list_text}.is_empty() {{ SmeltGeneratorResult::Complete(()) }} else {{ SmeltGeneratorResult::Yielded({list_mut}.remove(0)) }}",
-            list_text = list_text.tight(),
-            list_mut = list_mut.tight()
-        )))
-    }
-
     /// Converts a collection clear operation to Rust text.
     pub(super) fn collection_clear_expr(
         &self,
@@ -809,10 +781,11 @@ impl FunctionEmitter<'_> {
             Some(Type::String) => Ok(Some(
                 list_text.postfix(".sort_by(|left, right| left.cmp(right))"),
             )),
-            Some(Type::Bool | Type::Int | Type::Float | Type::PyStr) => Ok(Some(
-                list_text
-                    .postfix(".sort_by(|left, right| left.to_string().cmp(&right.to_string()))"),
-            )),
+            Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float | Type::PyStr) => {
+                Ok(Some(list_text.postfix(
+                    ".sort_by(|left, right| left.to_string().cmp(&right.to_string()))",
+                )))
+            }
             Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name) => {
                 Ok(None)
             }

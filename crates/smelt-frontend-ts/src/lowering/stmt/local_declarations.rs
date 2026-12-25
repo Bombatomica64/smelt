@@ -786,6 +786,13 @@ impl ModuleBuilder<'_> {
             let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
+            let value = value.map(|value| {
+                if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
+                    self.collection_iterated_once(declarator, value, body)
+                } else {
+                    value
+                }
+            });
             if let BindingPattern::BindingIdentifier(binding) = &declarator.id
                 && value.is_none()
                 && let Some(previous) = predeclared_self

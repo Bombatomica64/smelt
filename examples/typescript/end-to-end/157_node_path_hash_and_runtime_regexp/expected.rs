@@ -4459,7 +4459,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5106,14 +5106,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -5262,6 +5271,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 /// Erase a concrete RegExp into a `SmeltUnknown` at a dynamic boundary.
 impl IntoSmeltUnknown for SmeltRegExp {
@@ -6337,12 +6355,12 @@ impl SmeltFromUnknown for UnsupportedPathError {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("UnsupportedPathError", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { smelt_result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { smelt_result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { smelt_result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        smelt_result
     }
 }
 
@@ -6469,7 +6487,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_83: JsString = try_flags(JsString::from("gg"));
     let _smelt_tmp_84: JsString = try_flags(JsString::from("q"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_82, _smelt_tmp_83, _smelt_tmp_84)); };
-    literal = SmeltRegExp::new(JsString::from("x+"), JsString::from("g"));
+    literal = smelt_regex!("x+", "g");
     let _ = { smelt_console_log(format_args!("{} {}", JsString::from(&*literal.source).clone(), JsString::from(&*literal.flags).clone())); };
     return Ok(());
 }
@@ -6589,7 +6607,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     return _smelt_tmp_7;
         }
         Err(e) => {
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
+    _smelt_tmp_8 = matches!(e, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
     _smelt_tmp_9 = JsString::from("rejected ") + &JsString::from(_smelt_tmp_8.to_string());
     return _smelt_tmp_9;
         }

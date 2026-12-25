@@ -12,7 +12,7 @@ fn remember (FuncId(0)) -> Future<String>
     %1 = async_resolve(0.0, move %2)
     global0[copy %0] = copy %1
     %4 = move %0 + "!"
-    global0[copy %4] = copy %1
+    global0[move %4] = copy %1
     return move %1
 
 async fn main_ (FuncId(1)) -> None

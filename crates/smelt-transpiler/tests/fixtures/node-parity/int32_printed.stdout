@@ -1,0 +1,96 @@
+P { x: 3, y: undefined, z: null, t: 'a' }
+P { x: 3, y: 4, z: -1, t: 'a' }
+{ row: 5, tag: 'q' } [ { row: 5, tag: 'q' } ] { r: { row: 5, tag: 'q' } }
+[
+      1, 22, 333,
+      4,  5,   6,
+      7,  8,   9,
+  10000
+] [
+      1, 22, 333,
+      4,  5,   6,
+      7,  8,   9,
+  10000
+] [ 1, 22, 333 ] [
+  1, 22, 333, 4,
+  5,  6,   7
+]
+[ 1, undefined, 333, 4, 5, 6, 7, 8 ] [ 333, 4, 5, 6, 7, 8 ]
+Map(2) { 'a' => 1, 'b' => 30 } Set(2) { 3, 1 } 1 true false
+[ 7, 'z' ]
+{
+  r: { row: 5, tag: 'q' },
+  list: [ 1, 2 ],
+  pair: [ 7, 'z' ],
+  u: 9,
+  at: Map(2) { 'a' => 1, 'b' => 30 }
+}
+{"row":5,"tag":"q"} {"x":3,"y":4,"z":-1,"t":"a"} [1,22,333,4,5,6,7,8,9,10000] {"r":{"row":5,"tag":"q"},"list":[1,2],"pair":[7,"z"],"u":9} [
+  {
+    "row": 5,
+    "tag": "q"
+  }
+]
+12 12 null 6 true
+12 12 null 6 true 12 12 null 6 1212null6true
+number number object number true false false false 1 1 1
+12 12.00 1100 12-12 12 12 12n 12
+true false false true false false true false false true false
+false true 12 m false
+0 undefined 1 s 0
+0 undefined 1 s 0 0 undefined 1 s 0undefined1s0
+number undefined number string false true true true 2 2 1
+0 0.00 0 0-0 0 0 0n 3
+false false false false false false false false false false false
+false true 0 a false
+-5 -5 -5 -5 -5
+-5 -5 -5 -5 -5 -5 -5 -5 -5 -5-5-5-5-5
+number number number number true false false true 1 1 1
+-5 -5.00 -101 -5--5 -5 -5 -5n 3
+true true true true true true true false false true false
+false true -5  false
+1 1 1 1 1
+1 1 1 1 1 1 1 1 1 11111
+number number number number true false false true 1 1 1
+1 1.00 1 1-1 1 1 1n 3
+true true true true true true true false true false true
+false true 1 b true
+{ a: 1, b: 2 } [ 1, 2 ] [ [ 'a', 1 ], [ 'b', 2 ] ]
+3 true
+{ '5': 'five' } five
+[ 3, 'a', 10 ] 2 true 3,a,10
+[
+    1, 10000, 22,
+  333,     4,  5,
+    6,     7,  8,
+    9
+] [
+  10000, 333, 22,
+      9,   8,  7,
+      6,   5,  4,
+      1
+] 2 true 10395
+{
+  r: { row: 5, tag: 'q' },
+  list: [ 1, 2 ],
+  pair: [ 7, 'z' ],
+  u: 9,
+  at: Map(2) { 'a' => 1, 'b' => 30 }
+}
+{ row: 5, tag: 'q' }
+{ row: 12, tag: 'q' } [
+  10000,   9,  8,
+      7,   6,  5,
+      4, 333, 22,
+      1
+]
+5 true number [ 5 ]
+5 [ 5 ]
+{ row: 5, tag: 'q' } [ { row: 5, tag: 'q' } ]
+5 { row: 5, tag: 'q' }
+Box { v: 4 } Box { v: { row: 5, tag: 'q' } } Box { v: undefined }
+{ row: 3, other: [ 1, 5 ] }
+1 Map(1) { { row: 5, tag: 'q' } => 1 }
+five
+5 5
+5 ababababab ----x [ 'a', 'b', 'c' ] [ 1, 1, 1, 1, 1 ]

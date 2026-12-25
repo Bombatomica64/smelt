@@ -4494,7 +4494,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5282,14 +5282,20 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -6869,25 +6875,25 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     bytes.set_index(2.0, 33.0);
     bytes.set_index(3.0, 63.0);
     let from_buffer: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(buffer.clone().to_bytes()));
-    let _smelt_tmp_16: SmeltFuture<SmeltArrayBuffer> = { let smelt_response = from_buffer.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) })) };
+    let _smelt_tmp_16: SmeltFuture<SmeltArrayBuffer> = { let smelt_response = from_buffer; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) })) };
     let _smelt_tmp_17: SmeltArrayBuffer = _smelt_tmp_16.await?;
     let _smelt_tmp_18: f64 = _smelt_tmp_17.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_18))); };
     _smelt_tmp_20 = bytes.clone().subarray((0.0) as i64, Some((2.0) as i64));
     _smelt_tmp_21 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(_smelt_tmp_20.to_bytes()));
-    let _smelt_tmp_22: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_21.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_22: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_21; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_23 = _smelt_tmp_22.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     _smelt_tmp_25 = bytes.clone().subarray((1.0) as i64, Some((3.0) as i64));
     _smelt_tmp_26 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(_smelt_tmp_25.to_bytes()));
-    let _smelt_tmp_27: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_26.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };
+    let _smelt_tmp_27: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_26; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };
     window = _smelt_tmp_27.await?;
     _smelt_tmp_29 = window.clone().length();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_29), smelt_console_number(window.get(0.0).unwrap_or_else(smelt_number_hole)), true)); };
     _smelt_tmp_31 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
     wide = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint32, &_smelt_tmp_31.to_vec());
     _smelt_tmp_33 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(wide.to_bytes()));
-    let _smelt_tmp_34: SmeltFuture<SmeltArrayBuffer> = { let smelt_response = _smelt_tmp_33.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) })) };
+    let _smelt_tmp_34: SmeltFuture<SmeltArrayBuffer> = { let smelt_response = _smelt_tmp_33; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) })) };
     _smelt_tmp_35 = _smelt_tmp_34.await?;
     _smelt_tmp_36 = _smelt_tmp_35.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_36))); };
@@ -6900,7 +6906,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_44 = params.clone().append(&JsString::from("a"), &JsString::from("1"));
     _smelt_tmp_45 = params.clone().append(&JsString::from("b"), &JsString::from("two"));
     _smelt_tmp_46 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(params.clone().to_text().into_bytes(), "application/x-www-form-urlencoded;charset=UTF-8".to_owned()));
-    let _smelt_tmp_47: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_46.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_47: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_46; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_48 = _smelt_tmp_47.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
     _smelt_tmp_50 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(params.to_text().into_bytes(), "application/x-www-form-urlencoded;charset=UTF-8".to_owned()));
@@ -6912,7 +6918,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_56 = form.clone().append(&JsString::from("name"), SmeltFormDataValue::Text((JsString::from("smelt")).to_string()));
     _smelt_tmp_57 = form.clone().append(&JsString::from("kind"), SmeltFormDataValue::Text((JsString::from("codec")).to_string()));
     _smelt_tmp_58 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.clone().to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    let _smelt_tmp_59: SmeltFuture<SmeltFormData> = { let smelt_request = _smelt_tmp_58.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_request.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) })) };
+    let _smelt_tmp_59: SmeltFuture<SmeltFormData> = { let smelt_request = _smelt_tmp_58; SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_request.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) })) };
     parsed = _smelt_tmp_59.await?;
     _smelt_tmp_61 = parsed.clone().get(&JsString::from("name")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
     _smelt_tmp_62 = parsed.get(&JsString::from("kind")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
@@ -6925,19 +6931,19 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_70 = form_type.starts_with(&_smelt_tmp_69);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_70)); };
     _smelt_tmp_72 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
-    blob = SmeltBlob::from_string_parts((_smelt_tmp_72).clone().into(), (JsString::from("text/plain")).clone(), None::<String>, None);
+    blob = SmeltBlob::from_string_parts(_smelt_tmp_72.into(), JsString::from("text/plain").clone(), None::<String>, None);
     _smelt_tmp_74 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.clone().to_bytes(), blob.clone().blob_type()));
     _smelt_tmp_75 = _smelt_tmp_74.headers();
     _smelt_tmp_76 = (_smelt_tmp_75.get(&JsString::from("content-type"))).map(JsString::from);
     _smelt_tmp_77 = _smelt_tmp_76.unwrap_or(JsString::from("null"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
     _smelt_tmp_79 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.to_bytes(), blob.blob_type()));
-    let _smelt_tmp_80: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_79.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };
+    let _smelt_tmp_80: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_79; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };
     _smelt_tmp_81 = _smelt_tmp_80.await?;
     _smelt_tmp_82 = _smelt_tmp_81.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_82))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.clone().to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    let _smelt_tmp_85: SmeltFuture<SmeltArrayBuffer> = { let smelt_request = request.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) })) };
+    let _smelt_tmp_85: SmeltFuture<SmeltArrayBuffer> = { let smelt_request = request; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) })) };
     as_buffer = _smelt_tmp_85.await?;
     _smelt_tmp_87 = as_buffer.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_87), false)); };

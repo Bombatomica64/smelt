@@ -140,9 +140,9 @@ let _smelt_tmp_5: SmeltRecord<JsString, f64>;
 let _smelt_tmp_7: f64;
 let mut sink: SmeltList<Row> = SmeltList::from({ let smelt_list_items: Vec<Row> = vec![]; smelt_list_items });
 let _smelt_tmp_3: SmeltRecord<JsString, f64> = SmeltRecord::from([(JsString::from("id"), 1.0)]);
-let _ = self._add_row(&mut sink, { let smelt_record_map = _smelt_tmp_3.clone(); Row { id: smelt_record_map.get_text("id").cloned().map_or(0.0, |smelt_value| smelt_value) } }, None::<JsString>);
+let _ = self._add_row(&mut sink, { let smelt_record_map = _smelt_tmp_3; Row { id: smelt_record_map.get_text("id").cloned().map_or(0.0, |smelt_value| smelt_value) } }, None::<JsString>);
 _smelt_tmp_5 = SmeltRecord::from([(JsString::from("id"), 5.0)]);
-let _ = self._add_row(&mut sink, { let smelt_record_map = _smelt_tmp_5.clone(); Row { id: smelt_record_map.get_text("id").cloned().map_or(0.0, |smelt_value| smelt_value) } }, Some(JsString::from("twice")));
+let _ = self._add_row(&mut sink, { let smelt_record_map = _smelt_tmp_5; Row { id: smelt_record_map.get_text("id").cloned().map_or(0.0, |smelt_value| smelt_value) } }, Some(JsString::from("twice")));
 _smelt_tmp_7 = sink.len() as f64;
 return _smelt_tmp_7;
 }"#

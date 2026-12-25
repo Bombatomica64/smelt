@@ -51,6 +51,15 @@ impl ModuleBuilder<'_> {
             ) {
                 return Ok(call);
             }
+            // An array, a `Set`, a `Map` or a string answers its live iterator.
+            if matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                Some(Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::String)
+            ) && let Some(iterator) =
+                self.fresh_iterator(receiver, self.span(call.span.start, call.span.end), body)?
+            {
+                return Ok(iterator);
+            }
             self.roll_back_to(mark, body);
         }
         self.computed_member_value_call_inner(call, member, body)

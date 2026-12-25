@@ -172,7 +172,7 @@ return Ok(_smelt_tmp_1);
 
 fn plain_json(owner: JsString) -> JsString {
 let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("owner"), owner)]);
-let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.into_smelt_unknown()).expect("JSON serialization failed"));
 return _smelt_tmp_2;
 }"#
     );

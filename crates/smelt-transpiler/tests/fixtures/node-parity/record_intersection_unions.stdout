@@ -1,0 +1,7 @@
+c! 6 c!
+s! 9 {"kind":"circle","r":2,"name":"c!"}
+9
+[{"kind":"circle","r":0,"name":"c!"},{"kind":"square","s":5,"name":"z"}]
+null
+p! 16
+circle5 squareyy

@@ -31,7 +31,9 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{
+    has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
+};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -107,9 +109,10 @@ declare_needs! {
     /// JavaScript `symbol` values and property-key records (`SmeltSymbol`,
     /// `SmeltPropKey`).
     Symbol,
-    /// The iterator-result enum a list's `next()` answers with.
+    /// The typed iterator a generator or a built-in iterator is held as, and
+    /// the step its `next()` answers with.
     IteratorResult,
-    /// Generator state machines.
+    /// Generator bodies, hand-written iterators and asynchronous generators.
     Generator,
     /// The timer queue and promise task queue.
     Timers,
@@ -273,6 +276,8 @@ declare_needs! {
     /// The steps of a loop over a Python `dict` or `set` that raise when it
     /// changed size (`smelt_py_next_position`).
     PyWalk,
+    /// A loop over a collection it does not write.
+    SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
@@ -334,6 +339,8 @@ declare_needs! {
     UnknownAssign,
     /// A run-time `new RegExp(p)`.
     RegExpCompile,
+    /// A regex literal, or a `new RegExp` of two literal texts.
+    RegexpLiterals,
     /// Vitest mocks and asymmetric matchers.
     VitestMock,
     /// The generated test runner (`crate::test_plan`).
@@ -620,12 +627,15 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::Unknown,
         ],
     ),
-    // These are emitted inside the carrier's block, or carry its values.
-    (Need::IteratorResult, &[Need::Unknown]),
+    // A step nobody can catch a throw of unwinds. The state machine itself is
+    // typed: only its erased views, compiled in with the carrier, name it.
+    (Need::IteratorResult, &[Need::PanicRoute]),
+    // A body throws the carrier's values.
     (
         Need::Generator,
         &[Need::Unknown, Need::IteratorResult, Need::DepGenawaiter],
     ),
+    // These are emitted inside the carrier's block, or carry its values.
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
@@ -673,6 +683,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UriDecode, &[Need::Unknown, Need::UriEncode]),
     (Need::Base64, &[Need::Unknown]),
     (Need::RegExpCompile, &[Need::Unknown]),
+    (Need::RegexpLiterals, &[Need::DepRegress]),
     (Need::UrlThrowing, &[Need::Unknown, Need::Url]),
     (
         Need::TypedArrayViewChecked,
@@ -1162,6 +1173,14 @@ impl RuntimeDemand {
         // unions no position holds), and each enum is written against what its
         // arms are. So the types inside every union count too.
         if demand.has(Need::Unknown) {
+            // An erased value read as an `int32` is checked by the trait.
+            if mir
+                .types
+                .lookup(&Type::FixedInt(smelt_hir::IntWidth::I32))
+                .is_some()
+            {
+                demand.add(Need::Int32Values);
+            }
             let with_unions = ReachableTypes::of_with_unions(mir);
             demand.scan_types(mir, &with_unions);
             demand.close();
@@ -1349,6 +1368,15 @@ impl RuntimeDemand {
                     || class_read_with_a_runtime_key(mir, locals, place)
                 {
                     self.add(Need::Unknown);
+                }
+                // An erased value may be a function, whose closure records its
+                // own `length` and `name`. A program that never reads one pays
+                // nothing.
+                if operand_reads_erased_field(mir, locals, operand, "length") {
+                    self.add(Need::FunctionLengths);
+                }
+                if operand_reads_erased_field(mir, locals, operand, "name") {
+                    self.add(Need::FunctionNames);
                 }
                 match place {
                     Place::Index { base, index, .. } => {
@@ -1604,7 +1632,11 @@ impl RuntimeDemand {
                         self.add(Need::FunctionIdentity);
                     }
                 }
-                Type::Generator { .. } => self.add(Need::Generator),
+                Type::Generator { is_async, .. } => self.add(if *is_async {
+                    Need::Generator
+                } else {
+                    Need::IteratorResult
+                }),
                 Type::Optional(inner, absence) => {
                     if *absence == smelt_hir::Absence::Null {
                         self.add(Need::NullCodec);
@@ -1788,6 +1820,11 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        if let Rvalue::ExternalClassInstance { class, args } = value
+            && regexp_literal(mir, *class, args).is_some()
+        {
+            self.add(Need::RegexpLiterals);
+        }
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
@@ -1829,10 +1866,8 @@ impl RuntimeDemand {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` or `name` read off a function value may reach it through an
-        // adapter built for another signature, so the closure records its own.
-        // An erased value may be a function too. A program that never reads one
-        // pays nothing.
+        // A `length` read off a function value may reach it through an adapter
+        // built for another signature, so the closure records its own.
         if let Rvalue::Len { operand } = value
             && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
@@ -1845,17 +1880,6 @@ impl RuntimeDemand {
             && mir.symbols.get(*class) == Some("Object")
         {
             self.add(Need::InstanceOfObject);
-        }
-        let (mut reads_length, mut reads_name) = (false, false);
-        value.reads(|operand| {
-            reads_length |= operand_reads_erased_field(mir, locals, operand, "length");
-            reads_name |= operand_reads_erased_field(mir, locals, operand, "name");
-        });
-        if reads_length {
-            self.add(Need::FunctionLengths);
-        }
-        if reads_name {
-            self.add(Need::FunctionNames);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list

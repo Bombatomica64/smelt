@@ -4250,7 +4250,7 @@ fn module_const_slots() -> TestResult {
         .nth(1)
         .and_then(|rest| rest.split("\n}\n").next())
         .ok_or("no `split_words` in the generated program")?;
-    for rebuilt in ["SmeltPrimSet::from(", "SmeltRegExp::new("] {
+    for rebuilt in ["SmeltPrimSet::from(", "SmeltRegExp::new(", "smelt_regex!("] {
         ensure(
             !split_words.contains(rebuilt),
             format!("`split_words` still builds `{rebuilt}..)` per call"),

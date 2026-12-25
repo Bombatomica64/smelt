@@ -479,7 +479,7 @@ impl FunctionEmitter<'_> {
                     })
                     .collect::<Result<Vec<_>, EmitError>>()?
                     .join(", ");
-                format!("smelt_inspect_array(smelt_ctx, smelt_depth, &[{entries}])")
+                format!("smelt_inspect_array(smelt_ctx, smelt_depth, None, &[{entries}])")
             }
             Some(Type::TypeParam { name }) => {
                 return Ok(params

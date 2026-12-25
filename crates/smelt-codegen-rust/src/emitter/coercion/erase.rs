@@ -217,10 +217,9 @@ impl FunctionEmitter<'_> {
             && !function.may_throw
         {
             let function_text = self.operand_expr(operand)?;
-            return Ok(function_text.postfix(self.carrier_format(
-                self.carrier()?,
-                format_args!(".clone().into_smelt_unknown()"),
-            )));
+            return Ok(function_text.cloned_value().postfix(
+                self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
+            ));
         }
         let adapter = match self.rest_vector_unknown_adapter(operand)? {
             Some(adapter) => adapter,
@@ -566,8 +565,8 @@ impl FunctionEmitter<'_> {
                 let method =
                     self.container_erasure_with(&self.container_erasure_method(&[*item])?, &[*item])?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "({}).clone(){method}",
-                    value.parenthesized_if_needed()
+                    "{}{method}",
+                    value.expr().cloned_value().tight()
                 ))))
             }
             Some(Type::Tuple(items)) => {
@@ -585,11 +584,12 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Array(vec![{values}].into())"))))
             }
             Some(Type::Optional(inner, _)) => {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *inner)?;
+                let value_wrap =
+                    self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
                 Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
-                    "{}.clone().map_or({absent}, |smelt_value| {value_wrap})",
-                    value.parenthesized_if_needed(), value_wrap = value_wrap.delimited()
+                    "{}.map_or({absent}, |smelt_value| {value_wrap})",
+                    value.expr().cloned_value().tight(), value_wrap = value_wrap.delimited()
                 ))))
             }
             Some(Type::Function(function)) => self.erase_function_value(value_text, function, value),
@@ -602,8 +602,8 @@ impl FunctionEmitter<'_> {
             // generator through the prelude's `IntoSmeltUnknown` iterator
             // adapter rather than failing emission.
             Some(Type::Generator { .. }) => Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
-                "{}.clone().into_smelt_unknown()",
-                value.parenthesized_if_needed()
+                "{}.into_smelt_unknown()",
+                value.expr().cloned_value().tight()
             )))),
             Some(Type::GeneratorResult { yield_ty, return_ty }) => {
                 self.erased_iterator_result_expr(&RustExpr::opaque(value.parenthesized_if_needed()), *yield_ty, *return_ty)
@@ -1185,9 +1185,11 @@ impl FunctionEmitter<'_> {
         //
         // The reference view also holds the live handle, so narrowing it back
         // yields this instance rather than a rebuilt copy (`reference_origin`).
+        let object_id =
+            crate::function_identity::reference_object_id(self.context, name, "smelt_struct_value");
         let object_ctor = if self.is_reference_class_type(target) {
             crate::reference_origin::with_origin_expr(
-                "SmeltObject::with_id(smelt_reference_object_identity(&smelt_struct_value.0), smelt_object_entries)",
+                &format!("SmeltObject::with_id({object_id}, smelt_object_entries)"),
                 "smelt_struct_value",
             )
         } else if crate::json_extras::has_field(self.mir, self.context, name) {
@@ -1261,7 +1263,7 @@ impl FunctionEmitter<'_> {
             && self.rust_shape(target)? != RustShape::GenericClass
         {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
-                &RustExpr::chain("smelt_reference_object_identity(&smelt_struct_value.0)"),
+                &RustExpr::chain(object_id),
                 &format!(
                     "{entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}",
                     write_through = write_through.delimited()
@@ -1290,8 +1292,8 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{}.clone().into_smelt_unknown()",
-                        value.parenthesized_if_needed()
+                        "{}.into_smelt_unknown()",
+                        value.expr().cloned_value().tight()
                     ),
                 ),
             ));

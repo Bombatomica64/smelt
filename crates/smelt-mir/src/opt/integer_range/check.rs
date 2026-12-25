@@ -21,9 +21,10 @@ use std::collections::HashMap;
 use smelt_hir::{BinOp, IntWidth};
 
 use super::operations::{self, Form};
+use super::related::Known;
 use super::{
-    Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Hulls, Interval, State, Value,
-    defined_value,
+    Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Hulls, Interval, Related, State,
+    Value, defined_value,
 };
 use crate::{LocalId, Operand, Rvalue};
 
@@ -39,6 +40,8 @@ pub(super) struct Claims<'body> {
     pub(super) forms: &'body Forms,
     /// The retyped locals.
     pub(super) widths: &'body HashMap<LocalId, IntWidth>,
+    /// The differences that some of the ranges rest on.
+    pub(super) related: Option<&'body Related>,
 }
 
 /// What is wrong with a claim.
@@ -54,12 +57,15 @@ pub(super) enum Defect {
     Code(Definition),
     /// A `usize` local may be negative, or a retyped local has no range.
     Width(LocalId),
+    /// A difference is about a local that may hold no exact integer.
+    Relation(LocalId),
 }
 
 impl Claims<'_> {
     /// The first claim about the body that does not hold.
     pub(super) fn defect(&self, analysis: &Analysis<'_>) -> Option<Defect> {
         self.width_defect()
+            .or_else(|| self.relation_defect())
             .or_else(|| self.edge_defect(analysis))
             .or_else(|| self.definition_defect(analysis))
     }
@@ -74,6 +80,16 @@ impl Claims<'_> {
             });
             (!holds).then_some(Defect::Width(*local))
         })
+    }
+
+    /// Checks that the differences are only about locals whose every value, given
+    /// them, is an exact integer.
+    fn relation_defect(&self) -> Option<Defect> {
+        self.related?
+            .integers
+            .iter()
+            .find(|local| !self.hulls.get(local).is_some_and(|hull| hull.is_bounded()))
+            .map(|local| Defect::Relation(*local))
     }
 
     /// Checks that the claims are closed under the entry and every edge.
@@ -104,11 +120,13 @@ impl Claims<'_> {
         self.widths.iter().find_map(|(local, width)| {
             let hull = self.hulls.get(local)?;
             self.definitions.get(local)?.iter().find_map(|site| {
-                let mut state = self.states.get(site.block)?.clone()?;
+                let entry = self.states.get(site.block)?.clone()?;
+                let mut known = Known::at(site.block, entry, self.related);
                 let statements = &analysis.blocks.get(site.block)?.statements;
                 for earlier in statements.get(..site.statement)? {
-                    analysis.apply(earlier, &mut state);
+                    analysis.advance(earlier, &mut known, self.related);
                 }
+                let state = analysis.values_at(&known, self.related);
                 let Some(value) = defined_value(analysis.blocks, *site) else {
                     return Some(Defect::Value(*site));
                 };

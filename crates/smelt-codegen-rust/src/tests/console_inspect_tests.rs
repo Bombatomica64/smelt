@@ -57,12 +57,12 @@ fn records_and_classes_get_field_listing_impls() {
         "{source}"
     );
     assert!(
-        source.contains("smelt_inspect_object(ctx, depth, \"\", &entries)"),
+        source.contains("smelt_inspect_object(ctx, depth, None, \"\", &entries)"),
         "{source}"
     );
     assert!(source.contains("impl SmeltInspect for Pair {"), "{source}");
     assert!(
-        source.contains("smelt_inspect_object(ctx, depth, \"Pair\", &entries)"),
+        source.contains("smelt_inspect_object(ctx, depth, None, \"Pair\", &entries)"),
         "{source}"
     );
 }

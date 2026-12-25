@@ -314,11 +314,11 @@ fn new (FuncId(26)) -> Holder
   locals
     %0 user this: Holder
     %1 temp: Stack
+    %2 temp: Stack
   bb0:
-    %0 = struct36 {}
     %1 = call fn25() -> bb1
   bb1:
-    %0.field37 = move %1
+    %0 = struct36 {field37: move %1}
     return move %0
 
 fn smelt_global_init__s__0 (FuncId(27)) -> Stack

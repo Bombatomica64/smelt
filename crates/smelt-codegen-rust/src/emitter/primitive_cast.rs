@@ -414,7 +414,7 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::chain(format!("({operand_expr}).plain()", operand_expr = operand_expr.delimited())))
             }
             (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::PyInt) => {
-                Ok(RustExpr::chain(format!("({operand_expr}).clone()", operand_expr = operand_expr.delimited())))
+                Ok(operand_expr.cloned_value())
             }
             (smelt_hir::PrimitiveCastOp::ToString, Type::PyStr, Type::PyInt | Type::PyValue) => {
                 Ok(RustExpr::chain(format!("({operand_expr}).to_string()", operand_expr = operand_expr.delimited())))

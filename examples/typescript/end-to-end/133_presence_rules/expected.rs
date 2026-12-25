@@ -4495,7 +4495,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5536,14 +5536,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -5692,6 +5701,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 /// Erase a concrete RegExp into a `SmeltUnknown` at a dynamic boundary.
 impl IntoSmeltUnknown for SmeltRegExp {
@@ -6245,10 +6263,10 @@ impl SmeltFromUnknown for Wrapper {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Wrapper", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { smelt_result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
+        smelt_result
     }
 }
 
@@ -6395,14 +6413,14 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_31, _smelt_tmp_33)); };
     let _smelt_tmp_35: JsString = buckets();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
-    _smelt_tmp_37 = SmeltRegExp::new(JsString::from("^[0-9]+$"), JsString::new());
+    _smelt_tmp_37 = smelt_regex!("^[0-9]+$", "");
     let _smelt_tmp_38: bool = matches(SmeltUnion15::M1(_smelt_tmp_37), JsString::from("123"));
-    _smelt_tmp_39 = SmeltRegExp::new(JsString::from("^[0-9]+$"), JsString::new());
+    _smelt_tmp_39 = smelt_regex!("^[0-9]+$", "");
     let _smelt_tmp_40: bool = matches(SmeltUnion15::M1(_smelt_tmp_39), JsString::from("abc"));
     let _smelt_tmp_41: bool = matches(SmeltUnion15::M0(true), JsString::from("x"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_40, _smelt_tmp_41)); };
-    _smelt_tmp_43 = SmeltRegExp::new(JsString::from("^a(?=/next)"), JsString::new());
-    _smelt_tmp_44 = SmeltRegExp::new(JsString::from("x/y"), JsString::new());
+    _smelt_tmp_43 = smelt_regex!("^a(?=/next)", "");
+    _smelt_tmp_44 = smelt_regex!("x/y", "");
     _smelt_tmp_45 = JsString::from(format!("/{}/{}", _smelt_tmp_44.source, _smelt_tmp_44.flags));
     let _ = { smelt_console_log(format_args!("{} {}", JsString::from(&*_smelt_tmp_43.source).clone(), _smelt_tmp_45)); };
     return;
@@ -6438,7 +6456,7 @@ use super::*;
 
 pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut p: JsString;
-    let mut __smelt_update_tmp: f64;
+    let mut __smelt_update_tmp: usize;
     let mut next: Option<JsString>;
     let mut _smelt_tmp_10: usize;
     let mut _smelt_tmp_11: bool;
@@ -6448,16 +6466,16 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_17: f64;
     let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let mut out: Vec<JsString> = Vec::new();
-    let mut i: f64 = 0.0;
+    let mut i: usize = 0;
     let mut _smelt_tmp_9: usize = 0;
     loop {
     _smelt_tmp_10 = parts.len();
     _smelt_tmp_11 = _smelt_tmp_9 < _smelt_tmp_10;
     if !(_smelt_tmp_11) { break; }
     p = parts[_smelt_tmp_9].clone();
-    __smelt_update_tmp = i + 1.0;
+    __smelt_update_tmp = i + 1;
     i = __smelt_update_tmp;
-    next = parts.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
+    next = parts.get(__smelt_update_tmp).cloned();
     _smelt_tmp_13 = next.is_none();
     if _smelt_tmp_13 {
     _smelt_tmp_15 = JsString::new() + &p;
@@ -6533,6 +6551,6 @@ pub(crate) fn buckets() -> JsString {
 pub(crate) fn matches(matcher: SmeltUnion15, part: JsString) -> bool {
     let mut _smelt_tmp_3: bool;
     let _smelt_tmp_2: bool = matches!(&matcher, SmeltUnion15::M0(smelt_held) if *smelt_held == true);
-    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.clone().into_smelt_unknown())).test(&part) };
+    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.into_smelt_unknown())).test(&part) };
     return _smelt_tmp_3;
 }

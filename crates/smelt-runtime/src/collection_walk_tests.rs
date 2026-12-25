@@ -59,6 +59,9 @@ trait Walked {
     fn slots(&self) -> usize;
     fn next(&self, from: usize) -> usize;
     fn read(&self, position: usize) -> Option<(u16, usize)>;
+    /// The same two steps by slot, for a loop that writes nothing.
+    fn next_slot(&self, from: usize) -> usize;
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)>;
 }
 
 /// A key no container treats as an array index.
@@ -105,6 +108,13 @@ impl Walked for SmeltJsMap<f64, usize> {
         self.smelt_entry_at(position)
             .map(|(key, value)| (key as u16, value))
     }
+    fn next_slot(&self, from: usize) -> usize {
+        self.smelt_next_slot(from)
+    }
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_in(slot)
+            .map(|(key, value)| (key as u16, value))
+    }
 }
 
 impl Walked for SmeltJsMap<JsString, usize> {
@@ -138,6 +148,13 @@ impl Walked for SmeltJsMap<JsString, usize> {
         self.smelt_entry_at(position)
             .map(|(key, value)| (number(&key), value))
     }
+    fn next_slot(&self, from: usize) -> usize {
+        self.smelt_next_slot(from)
+    }
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_in(slot)
+            .map(|(key, value)| (number(&key), value))
+    }
 }
 
 impl Walked for SmeltJsSet<f64> {
@@ -169,6 +186,12 @@ impl Walked for SmeltJsSet<f64> {
     fn read(&self, position: usize) -> Option<(u16, usize)> {
         self.smelt_member_at(position).map(|key| (key as u16, 0))
     }
+    fn next_slot(&self, from: usize) -> usize {
+        self.smelt_next_slot(from)
+    }
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)> {
+        self.smelt_member_in(slot).map(|key| (key as u16, 0))
+    }
 }
 
 impl Walked for SmeltPrimSet<u16> {
@@ -199,6 +222,12 @@ impl Walked for SmeltPrimSet<u16> {
     }
     fn read(&self, position: usize) -> Option<(u16, usize)> {
         self.smelt_member_at(position).map(|key| (key, 0))
+    }
+    fn next_slot(&self, from: usize) -> usize {
+        self.smelt_next_slot(from)
+    }
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)> {
+        self.smelt_member_in(slot).map(|key| (key, 0))
     }
 }
 
@@ -234,6 +263,13 @@ impl Walked for SmeltRecord<JsString, usize> {
     }
     fn read(&self, position: usize) -> Option<(u16, usize)> {
         self.smelt_entry_at(position)
+            .map(|(key, value)| (number(&key), value))
+    }
+    fn next_slot(&self, from: usize) -> usize {
+        self.smelt_next_slot(from)
+    }
+    fn read_slot(&self, slot: usize) -> Option<(u16, usize)> {
+        self.smelt_entry_in(slot)
             .map(|(key, value)| (number(&key), value))
     }
 }
@@ -300,7 +336,14 @@ fn check_entries<W: Walked>(
             turn
         );
     }
-    prop_assert_eq!(walked.held(), held, "the entries at turn {}", turn);
+    prop_assert_eq!(walked.held(), &held[..], "the entries at turn {}", turn);
+    let mut slot = walked.next_slot(0);
+    let mut stepped = Vec::new();
+    while slot != usize::MAX {
+        stepped.extend(walked.read_slot(slot));
+        slot = walked.next_slot(slot + 1);
+    }
+    prop_assert_eq!(stepped, held, "a walk by slot at turn {}", turn);
     Ok(())
 }
 

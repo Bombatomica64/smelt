@@ -73,6 +73,12 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.tight()
             )));
         }
+        if let Some((needle, test)) = self.token_member_search(item_ty, item)? {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                list_text = list_text.tight()
+            )));
+        }
         // An element that may be absent (`(number | undefined)[]`): the needle is
         // looked for as a value of the element's type.
         if self.is_optional_item_value(item_ty, needle_ty) {
@@ -104,6 +110,14 @@ impl FunctionEmitter<'_> {
                             erased_item = erased_item.delimited()
                         ),
                     )
+                } else if self.keeps_identity_at(inner, item_ty) {
+                    let seen = self.rendered_at_type(
+                        &RustExpr::path("smelt_needle").cloned_value(),
+                        inner,
+                        item_ty,
+                        &self.render_scope(),
+                    )?;
+                    format!("*smelt_item == {}", seen.as_binary_operand())
                 } else {
                     return Ok(RustExpr::path("false"));
                 };
@@ -129,9 +143,10 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
                 ))));
             }
-            // A record handed in as another record type its object is seen at
-            // (`crate::structural_views`) is searched for as that object.
-            if self.sees_in_place(needle_ty, item_ty) {
+            // A record handed in as another record type its object is seen at,
+            // or an instance whose interface record names it, is searched for
+            // as that object.
+            if self.keeps_identity_at(needle_ty, item_ty) {
                 let needle = self.rendered_at_type(
                     &self.operand_expr(item)?,
                     needle_ty,
@@ -1378,10 +1393,9 @@ impl FunctionEmitter<'_> {
         // handle holds it (`into_owned_vec`).
         let items_text = match self.owned_last_list_handle(list)? {
             Some(owned) => format!("{}.into_owned_vec()", owned.tight()),
-            None => format!(
-                "{}.clone()",
-                list_read_expr(&self.operand_borrow_expr(list)?).tight()
-            ),
+            None => list_read_expr(&self.operand_borrow_expr(list)?)
+                .cloned_value()
+                .into_string(),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
         let value_text = self.operand_expr(value)?;
@@ -1709,7 +1723,7 @@ impl FunctionEmitter<'_> {
                     Some(Type::Optional(inner, _))
                         if self.mir.types.get(*inner) == Some(&Type::Float) =>
                     {
-                        Ok(text.postfix(".clone().unwrap_or(1.0)"))
+                        Ok(text.cloned_value().postfix(".unwrap_or(1.0)"))
                     }
                     Some(Type::Float) => Ok(text),
                     _ => Err(EmitError::new("array flat depth must be numeric")),

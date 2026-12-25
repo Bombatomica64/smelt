@@ -395,7 +395,7 @@ fn module_bound_intersection_alias_reads_its_slot() {
         r"
 type A = { locale?: unknown };
 type B = { weekStartsOn?: number };
-type DefaultOptions = A & B;
+type DefaultOptions = A & B & Record<string, unknown>;
 
 let defaultOptions: DefaultOptions = {};
 
@@ -697,7 +697,7 @@ __smelt_delegate = _smelt_tmp_2;
 let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
-_smelt_tmp_4 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -727,7 +727,7 @@ __smelt_delegate = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
-_smelt_tmp_5 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -892,7 +892,7 @@ fn instanceof_boxed_primitive_wrapper_emits_marker_check() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
 return _smelt_tmp_1;
 }"#
     );
@@ -913,7 +913,7 @@ fn instanceof_buffer_and_is_buffer_emit_marker_check() {
     assert_eq!(
         rust_items(&instance, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
 return _smelt_tmp_1;
 }"#
     );
@@ -1076,13 +1076,13 @@ const isSignal = signal instanceof AbortSignal;
     // is observed in `emission_rules_behaviour`.
     assert!(
         source.contains(
-            "matches!(controller.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(signal.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );
@@ -1286,7 +1286,7 @@ export function firstGroup(input: string): string | undefined {
     assert_eq!(
         rust_items(&source, &["fn first_group"]),
         r#"fn first_group(input: JsString) -> Option<JsString> {
-let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<result>\\w+)"), JsString::new());
+let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(?<result>\\w+)", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.exec(&input);
 let _smelt_tmp_4: Option<SmeltMatch> = m.as_ref().map(|_smelt_value| _smelt_value.clone());
 let _smelt_tmp_5: Option<JsString> = _smelt_tmp_4.as_ref().and_then(|_smelt_value| _smelt_value.named_group_owned("result"));

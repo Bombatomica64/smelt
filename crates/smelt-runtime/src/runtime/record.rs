@@ -167,6 +167,21 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     #[allow(dead_code)]
     #[inline]
     fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> { self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
+    // @smelt:end
 // @smelt:if reference_origins
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
 // @smelt:else

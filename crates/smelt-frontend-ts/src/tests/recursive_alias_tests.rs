@@ -4,7 +4,11 @@
 use super::*;
 
 /// The lowered type of parameter `index` of the module function named `name`.
-fn param_type(ctx: &HirCtx, name: &str, index: usize) -> Result<smelt_hir::TypeId, String> {
+pub(super) fn param_type(
+    ctx: &HirCtx,
+    name: &str,
+    index: usize,
+) -> Result<smelt_hir::TypeId, String> {
     ctx.krate
         .items
         .iter()
@@ -18,7 +22,7 @@ fn param_type(ctx: &HirCtx, name: &str, index: usize) -> Result<smelt_hir::TypeI
 }
 
 /// The arms of the union `ty`.
-fn arms(ctx: &HirCtx, ty: smelt_hir::TypeId) -> Result<Vec<smelt_hir::TypeId>, String> {
+pub(super) fn arms(ctx: &HirCtx, ty: smelt_hir::TypeId) -> Result<Vec<smelt_hir::TypeId>, String> {
     match ctx.krate.types.get(ty) {
         Some(Type::Union(arms)) => Ok(arms.clone()),
         other => Err(format!("expected a union, got {other:?}")),
@@ -26,7 +30,7 @@ fn arms(ctx: &HirCtx, ty: smelt_hir::TypeId) -> Result<Vec<smelt_hir::TypeId>, S
 }
 
 /// The type and optionality of the field `field` of the record `ty`.
-fn field(
+pub(super) fn field(
     ctx: &HirCtx,
     ty: smelt_hir::TypeId,
     field: &str,

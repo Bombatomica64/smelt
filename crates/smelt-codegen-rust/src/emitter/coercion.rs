@@ -790,7 +790,8 @@ impl FunctionEmitter<'_> {
                     .postfix(self.carrier_format(self.carrier()?, format_args!("{method}"))))
             }
             Some(Type::Optional(inner, _)) => {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *inner)?;
+                let value_wrap =
+                    self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
                 Ok(smelt_owned_text.postfix(self.carrier_format(
                     self.carrier()?,
@@ -892,7 +893,15 @@ impl FunctionEmitter<'_> {
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr)
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::PyInt
+                    | Type::FixedInt(_)
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+            )
         );
         let source_inner_is_erased = matches!(
             self.mir.types.get(source_ty),
@@ -1029,6 +1038,12 @@ impl FunctionEmitter<'_> {
                 "match {smelt_owned_text} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::Int) => self.extract_int(&smelt_owned_text),
+            // Throws for a value that is no `int32`: nothing is cut to fit.
+            Some(Type::FixedInt(smelt_hir::IntWidth::I32)) => {
+                Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                    "<i32 as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
+                ))))
+            }
             // A Python `int` read back out of the carrier (a `json.loads`
             // result, a value through an erased generic): the runtime's adapter.
             Some(Type::PyValue) => {

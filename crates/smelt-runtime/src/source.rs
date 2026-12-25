@@ -295,6 +295,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/object_model.rs"),
     },
     RuntimeModule {
+        name: "open_record",
+        source: include_str!("runtime/open_record.rs"),
+    },
+    RuntimeModule {
         name: "prim_set",
         source: include_str!("runtime/prim_set.rs"),
     },
@@ -1017,6 +1021,7 @@ mod tests {
                 format!("type {name}"),
                 format!("const {name}:"),
                 format!("static {name}"),
+                format!("macro_rules! {name} "),
             ];
             assert!(
                 declarations

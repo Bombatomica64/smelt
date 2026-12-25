@@ -24,7 +24,7 @@ fn chunk (FuncId(0)) -> List<List<T>>
   bb2:
     %7 = copy %3 + copy %1
     %11 = primitive_cast_float copy %3
-    %12 = primitive_cast_float copy %7
+    %12 = primitive_cast_float move %7
     %8 = list_slice copy %0, move %11, move %12
     %9 = list_push copy %2, move %8
     goto bb3

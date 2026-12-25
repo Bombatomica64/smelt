@@ -356,17 +356,17 @@ const order: Order = JSON.parse("{}");
     );
 }
 
-/// A property smelt already stores as a dynamic value (an intersection alias
-/// names no generated struct) is passed through unchecked, so it does not
+/// A property smelt already stores as a dynamic value (an intersection with a
+/// dictionary names no generated struct) is passed through unchecked, so it does not
 /// switch the checks off for the rest of the object; the same alias as the
 /// WHOLE target keeps the dynamic parse. A plain object-literal alias lowers
 /// to an interface struct, so the fixture spells the dynamic record as an
-/// intersection.
+/// intersection with a dictionary.
 #[test]
 fn passes_dynamically_stored_properties_through_unchecked() {
     let ts_source = source_for(
         r#"
-type Pair = { a: number } & { b: string };
+type Pair = { a: number } & Record<string, unknown>;
 interface Holder { id: number; pair: Pair }
 const holder: Holder = JSON.parse("{}");
 const bare: Pair = JSON.parse("{}");
@@ -521,6 +521,12 @@ fn lowers_bare_array_call_like_new_array() {
     // requirement: a `SmeltList` pushed through `borrow_mut`; new
     // requirement: the same elements, one owner, no shared buffer until the
     // list escapes). See the `list_vec_lowering` node parity fixture.
+    //
+    // Expectation changed again with the checked length as a value of its own
+    // (`integer_range::allocated`): once the allocation has returned, `total` is
+    // a whole number, so `i` counts in `usize` (old requirement: an `f64`
+    // counter compared with `total`; new requirement: the same elements, with
+    // the `RangeError` still thrown where the list is allocated).
     let source = source_for(
         r"
 export function build(total: number): number[] {
@@ -538,13 +544,16 @@ export function build(total: number): number[] {
         r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
-let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity(smelt_array_length(total) as usize));
-let mut i: f64 = 0.0;
+let mut _smelt_tmp_8: f64;
+let _smelt_tmp_7: usize = smelt_array_length(total) as usize;
+let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity(_smelt_tmp_7));
+let mut i: usize = 0;
 loop {
-_smelt_tmp_4 = i < total;
+_smelt_tmp_4 = i < _smelt_tmp_7;
 if !(_smelt_tmp_4) { break; }
-_smelt_tmp_6 = { let smelt_push_item = i; result.push(smelt_push_item); () };
-i = i + 1.0;
+_smelt_tmp_8 = i as f64;
+_smelt_tmp_6 = { let smelt_push_item = _smelt_tmp_8; result.push(smelt_push_item); () };
+i = i + 1;
 }
 return SmeltList::from(result);
 }"

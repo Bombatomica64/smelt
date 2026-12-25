@@ -42,6 +42,8 @@
 //!   dictionary type (see [`collect_view_flow_triggers`]), or
 //! - it is an object shape converted to, or from, another object shape that
 //!   shares its properties (see `crate::structural_views`), or
+//! - its instances are converted to an interface compared by identity (see
+//!   [`collect_compared_instance_triggers`]), or
 //! - its instances are THROWN (see [`collect_thrown_class_triggers`]), or it
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
@@ -114,8 +116,10 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
-    references.extend(crate::record_identity::identity_compared_records(mir));
-    references.extend(identity_keyed_classes(mir));
+    let mut compared = crate::record_identity::identity_compared_records(mir);
+    compared.extend(identity_keyed_classes(mir));
+    collect_compared_instance_triggers(mir, &compared, &mut references);
+    references.extend(compared);
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // A value such a property cannot hold is kept beside the object's cell.
@@ -162,6 +166,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // indirection it is; before the heritage closure, so a lifted class's
     // chain follows it.
     collect_by_value_cycle_triggers(mir, &mut references);
+    // Only a handle can be answered before its fields are converted.
+    references.extend(crate::self_holding::self_holding_records(mir));
     // A record built from a typed dictionary adopts it: the dictionary
     // becomes a live view of the record, which only a reference record has
     // (`crate::dict_adoption`).
@@ -179,6 +185,25 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // regression from prior behavior.
     references.retain(|name| !class_has_index_store(mir, *name));
     references
+}
+
+/// The classes whose instances become a record in `compared`, the record types
+/// told apart by identity.
+///
+/// The interface's record is another Rust value that stands for the instance,
+/// and it names it by the address of the instance's cell
+/// (`crate::function_identity`). A by-value instance has no cell, so two records
+/// built from one instance would be two objects.
+fn collect_compared_instance_triggers(
+    mir: &Mir,
+    compared: &HashSet<Symbol>,
+    references: &mut HashSet<Symbol>,
+) {
+    crate::class_getter_slots::for_each_instance_into_interface(mir, |class, record| {
+        if compared.contains(&record) {
+            references.insert(class);
+        }
+    });
 }
 
 /// The subclasses Python's `isinstance` or `type(x).__name__` can find in a
@@ -1237,6 +1262,19 @@ pub(crate) fn record_field_type(
         .map(|candidate| candidate.ty)
 }
 
+/// The type a read of the property `property` answers on the record type named
+/// `record`: a field's declared type, or what an instance getter returns.
+pub(crate) fn property_read_type(
+    mir: &Mir,
+    record: Symbol,
+    property: Symbol,
+) -> Option<smelt_hir::TypeId> {
+    record_field_type(mir, record, property).or_else(|| {
+        crate::class_getter_slots::instance_getter(mir, record, property)
+            .map(|getter| getter.read_ty)
+    })
+}
+
 /// The property spelled `key` in source of the record type named `record`.
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
@@ -1254,6 +1292,22 @@ pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<sm
             .or_else(|| mir.symbols.get(candidate.name))
             == Some(key)
     })
+}
+
+/// The properties of the record type named `record`, by their spelling in
+/// source: [`record_property`] for a literal, which asks for each of them.
+pub(crate) fn record_properties(mir: &Mir, record: Symbol) -> HashMap<&str, smelt_mir::MirField> {
+    let mut properties = HashMap::new();
+    for field in record_fields(mir, record) {
+        let spelled = mir
+            .names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name));
+        if let Some(spelled) = spelled {
+            properties.entry(spelled).or_insert(field);
+        }
+    }
+    properties
 }
 
 /// `ty` without its optional layers.
@@ -1362,9 +1416,13 @@ pub(crate) fn for_each_operand_flow(
                     value: Rvalue::Struct { class, fields },
                     ..
                 } => {
+                    let declared: HashMap<Symbol, smelt_hir::TypeId> = record_fields(mir, *class)
+                        .into_iter()
+                        .map(|slot| (slot.name, slot.ty))
+                        .collect();
                     for (field, operand) in fields {
-                        if let Some(slot) = record_field_type(mir, *class, *field) {
-                            hand(operand, slot, SlotOwner::Declaration);
+                        if let Some(slot) = declared.get(field) {
+                            hand(operand, *slot, SlotOwner::Declaration);
                         }
                     }
                 }
@@ -1377,11 +1435,12 @@ pub(crate) fn for_each_operand_flow(
                     if let Some(Type::Class { name, .. }) =
                         local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
                     {
+                        let declared = record_properties(mir, *name);
                         for (key, operand) in entries {
                             let Operand::Const(Constant::String(property)) = key else {
                                 continue;
                             };
-                            if let Some(slot) = record_property(mir, *name, property) {
+                            if let Some(slot) = declared.get(property.as_str()) {
                                 hand(operand, slot.ty, SlotOwner::Declaration);
                             }
                         }
@@ -1602,7 +1661,9 @@ fn scan_value_flows(
                     // element, handed on without a local of its own.
                     Place::Field { base, field } if parts => {
                         match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                            Some(Type::Class { name, .. }) => {
+                                property_read_type(mir, *name, *field)
+                            }
                             _ => None,
                         }
                     }

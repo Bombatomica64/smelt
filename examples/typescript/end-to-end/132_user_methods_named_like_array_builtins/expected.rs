@@ -1174,9 +1174,9 @@ impl Stack {
 
 impl Holder {
     fn new() -> Self {
-    let mut this: Self = Holder { stack: Default::default() };
+    let this: Holder;
     let _smelt_tmp_1: Stack = Stack::new();
-    this.stack = _smelt_tmp_1;
+    this = Holder { stack: _smelt_tmp_1 };
     return this;
     }
 }

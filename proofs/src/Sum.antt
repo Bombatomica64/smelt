@@ -6,11 +6,11 @@ from native.Int use linear, neg, ℤ, 𝟘, ◌+◌, ◌-◌
 from smelt.Bound use Bound, Within, plus
 from smelt.Closure use Holds, State
 from smelt.Fact use fact
-from smelt.Forget use forget, forget_sound, same_or_not, set, set_other, set_same
+from smelt.Forget use forget, forget_sound, set, set_other, set_same
 from smelt.Point use At, Point, assume, step, step_sound
 from smelt.Table use Table, entry, entry-table, table
 from std.Bool use Bool, cond, false, true
-from std.Logic use inl, inr, ◌≢◌
+from std.Logic use ◌≢◌
 from std.Option use none, some
 from std.Path use refl, subst, sym, ◌≡◌
 
@@ -150,7 +150,7 @@ move_sound n x y most least (some z) σ d h m l = go (eqb y x) refl
 unfoldable pub offset : Bound → ℤ → Bound
 offset b k = plus b (some k)
 
-offset_sound : (u v w r k : ℤ) (b : Bound)
+pub offset_sound : (u v w r k : ℤ) (b : Bound)
     → Within u v b
     → w - r ≡ u - v + k
     → Within w r (offset b k)
