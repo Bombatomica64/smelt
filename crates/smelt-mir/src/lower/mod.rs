@@ -305,8 +305,8 @@ struct HelperTypes {
 /// - lowering an item function or module body fails (e.g. an index does not fit
 ///   in the target integer width, or a referenced local/block/type cannot be
 ///   resolved during lowering).
-pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
-    let hir_errors = smelt_hir::validate(krate);
+pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
+    let hir_errors = smelt_hir::validate(source);
     if !hir_errors.is_empty() {
         return Err(hir_errors
             .into_iter()
@@ -317,7 +317,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             .collect());
     }
 
-    let shared = redeclared_fields::share_redeclared_fields(krate);
+    let shared = redeclared_fields::share_redeclared_fields(source);
     let krate = shared.as_ref();
 
     // From here on a name is what JavaScript reports, no longer a key.

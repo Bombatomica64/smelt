@@ -25,8 +25,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Body, Class, Crate, Expr, ExprId, ExprKind, Item, Symbol, Type, TypeId, TypeInterner,
-    Visibility,
+    Body, Class, Crate, ExprId, ExprKind, Item, Symbol, Type, TypeId, TypeInterner, Visibility,
     type_normalize::{peel_optional, rebuild_optional},
 };
 
@@ -35,6 +34,10 @@ use crate::type_arguments::substitute_and_intern;
 /// The type a class stores a field at that it declares narrower, in the scope of
 /// the class's own type parameters, by class and field.
 type StoredTypes = HashMap<(Symbol, Symbol), TypeId>;
+
+/// The callables read at a narrower type, each with the read of the stored one and
+/// that one's type.
+type StoredCallables = HashMap<ExprId, (ExprId, TypeId)>;
 
 /// `krate` with one field per property of an object: a field a class declares
 /// again is dropped from it, and each use of it goes through the inherited one.
@@ -201,8 +204,8 @@ impl Narrowing<'_> {
                 wanted_arms.iter().all(|arm| arms.contains(arm))
             }
             (Some(Type::Union(arms)), Some(_)) => arms.contains(&wanted_base),
-            (Some(Type::Class { name, .. }), Some(Type::Class { name: wanted, .. })) => {
-                self.derives_from(*wanted, *name)
+            (Some(Type::Class { name: sup, .. }), Some(Type::Class { name: sub, .. })) => {
+                self.derives_from(*sub, *sup)
             }
             (Some(Type::Function(stored)), Some(Type::Function(declared))) => {
                 stored.params == declared.params
@@ -289,81 +292,75 @@ impl Uses<'_> {
 /// Makes every read of a field declared again a read of the stored one, asserted
 /// at the type it had. A call of a stored callable asserts its answer.
 fn read_through_storage(body: &mut Body, types: &mut TypeInterner, uses: &Uses<'_>) {
-    let mut callables = HashSet::new();
-    for index in 0..body.exprs.len() {
-        let id = ExprId(u32::try_from(index).unwrap_or(u32::MAX));
-        let Some(expr) = body.exprs.get(index) else {
+    let ids = || (0..).map(ExprId);
+    let mut callables = StoredCallables::new();
+    for id in ids().take(body.exprs.len()) {
+        let Some(expr) = body.exprs.get(position(id)) else {
             continue;
-        };
-        let (receiver, field, optional) = match expr.kind {
-            ExprKind::Field { receiver, field } => (receiver, field, false),
-            ExprKind::OptionalField { receiver, field } => (receiver, field, true),
-            _ => continue,
         };
         let read_ty = expr.ty;
-        let Some(receiver_ty) = body.exprs.get(receiver.0 as usize).map(|held| held.ty) else {
+        let (receiver, field, optional) = if let ExprKind::Field { receiver, field } = expr.kind {
+            (receiver, field, false)
+        } else if let ExprKind::OptionalField { receiver, field } = expr.kind {
+            (receiver, field, true)
+        } else {
             continue;
         };
-        let Some(mut stored) = uses.stored_type(types, receiver_ty, field) else {
+        let Some(declared) = body
+            .exprs
+            .get(position(receiver))
+            .and_then(|object| uses.stored_type(types, object.ty, field))
+        else {
             continue;
         };
-        if optional {
-            let (base, _, null) = peel_optional(types, stored);
-            stored = rebuild_optional(types, base, true, null);
-        }
+        let stored = or_undefined(types, declared, optional);
         if stored == read_ty {
             continue;
         }
+        let read = body.narrow_from(id, stored);
         if matches!(
             types.get(peel_optional(types, stored).0),
             Some(Type::Function(_))
         ) {
-            callables.insert(id);
+            callables.insert(id, (read, stored));
         }
-        body.narrow_from(id, stored);
     }
     if callables.is_empty() {
         return;
     }
-    for index in 0..body.exprs.len() {
-        let id = ExprId(u32::try_from(index).unwrap_or(u32::MAX));
-        let Some(call) = body.exprs.get(index) else {
+    for id in ids().take(body.exprs.len()) {
+        let Some(call) = body.exprs.get_mut(position(id)) else {
             continue;
         };
-        let ExprKind::ClosureCall { callee, .. } = &call.kind else {
+        let call_ty = call.ty;
+        let ExprKind::ClosureCall { callee, .. } = &mut call.kind else {
             continue;
         };
-        let (callee, call_ty) = (*callee, call.ty);
-        if !callables.contains(&callee) {
-            continue;
-        }
-        let Some(ExprKind::TypeAssert { value }) =
-            body.exprs.get(callee.0 as usize).map(|expr| &expr.kind)
-        else {
+        let Some((read, stored)) = callables.get(callee).copied() else {
             continue;
         };
-        let value = *value;
-        let Some(callee_ty) = body.exprs.get(value.0 as usize).map(|expr| expr.ty) else {
-            continue;
-        };
-        let (callable, undefined, _) = peel_optional(types, callee_ty);
+        let (callable, undefined, _) = peel_optional(types, stored);
         let Some(Type::Function(function)) = types.get(callable) else {
             continue;
         };
-        let mut answer = function.return_ty;
-        if undefined {
-            let (base, _, null) = peel_optional(types, answer);
-            answer = rebuild_optional(types, base, true, null);
-        }
-        if let Some(Expr {
-            kind: ExprKind::ClosureCall { callee, .. },
-            ..
-        }) = body.exprs.get_mut(index)
-        {
-            *callee = value;
-        }
+        *callee = read;
+        let answer = or_undefined(types, function.return_ty, undefined);
         if answer != call_ty {
             body.narrow_from(id, answer);
         }
     }
+}
+
+/// `ty`, or with `optional` what `?.` answers for it: `undefined` too.
+fn or_undefined(types: &mut TypeInterner, ty: TypeId, optional: bool) -> TypeId {
+    if !optional {
+        return ty;
+    }
+    let (base, _, null) = peel_optional(types, ty);
+    rebuild_optional(types, base, true, null)
+}
+
+/// Where the expression `id` is in its body.
+fn position(id: ExprId) -> usize {
+    usize::try_from(id.0).unwrap_or(usize::MAX)
 }

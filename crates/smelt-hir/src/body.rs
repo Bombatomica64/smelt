@@ -112,11 +112,12 @@ impl Body {
     }
 
     /// Makes `expr` a flow narrowing, at its own type, of what it was: a read of
-    /// a place whose type is `held`. See [`Self::push_flow_narrowing`].
-    pub fn narrow_from(&mut self, expr: ExprId, held: TypeId) {
+    /// a place whose type is `held`. Answers that read. See
+    /// [`Self::push_flow_narrowing`].
+    pub fn narrow_from(&mut self, expr: ExprId, held: TypeId) -> ExprId {
         let value = ExprId(id_index(self.exprs.len()));
         let Some(narrowed) = self.exprs.get_mut(expr.0 as usize) else {
-            return;
+            return expr;
         };
         let read = Expr {
             kind: std::mem::replace(&mut narrowed.kind, ExprKind::TypeAssert { value }),
@@ -125,6 +126,7 @@ impl Body {
         };
         self.exprs.push(read);
         self.flow_narrowings.insert(expr);
+        value
     }
 
     /// Forgets every expression after the first `count`, and what was noted of
