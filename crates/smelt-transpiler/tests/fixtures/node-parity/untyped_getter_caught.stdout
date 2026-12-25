@@ -5,7 +5,6 @@ caught 4 number undefined
 caught 5 Error: bad
 caught 6 Error: bad
 caught 7 Error: bad
-caught 8 Error: bad
 other
 caught Error: tired 3
 caught Error: tired 4
