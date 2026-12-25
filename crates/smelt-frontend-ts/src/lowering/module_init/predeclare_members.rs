@@ -223,9 +223,9 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             if self.is_resolvable_property_key(key)
-                && let Ok(member) = self.property_key_symbol(key)
+                && let Ok(required) = self.property_key_symbol(key)
             {
-                declared.required.insert(member);
+                declared.required.insert(required);
             } else {
                 declared.asks_more = true;
             }
@@ -239,10 +239,10 @@ impl ModuleBuilder<'_> {
                 None => declared.asks_more = true,
             }
         }
-        let name = interface.id.name.as_str();
+        let spelling = interface.id.name.as_str();
         let name = self
-            .module_qualified_type_name(name)
-            .unwrap_or_else(|| self.intern_type_name(name));
+            .module_qualified_type_name(spelling)
+            .unwrap_or_else(|| self.intern_type_name(spelling));
         let known = self.ctx.declared_interfaces.entry(name).or_default();
         known.required.extend(declared.required);
         known.parents.extend(declared.parents);
@@ -386,9 +386,7 @@ impl ModuleBuilder<'_> {
                 .body
                 .iter()
                 .filter_map(|member| match member {
-                    oxc::ast::ast::TSSignature::TSCallSignatureDeclaration(signature) => {
-                        Some(signature)
-                    }
+                    TSSignature::TSCallSignatureDeclaration(signature) => Some(signature),
                     _ => None,
                 })
                 .collect::<Vec<_>>();
