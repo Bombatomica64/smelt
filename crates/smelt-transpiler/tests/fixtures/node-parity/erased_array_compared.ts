@@ -63,12 +63,23 @@ const t = held.pair[0] as [number[], string]; t[0].push(2); held.pair[0][0].push
 console.log(map.get('k')!.length, w.length, n.a.x.length, t[0].length, maps(), opts(), eithers(), nest(), pair());
 console.log(JSON.stringify(held), held.maps[0].get('k').length);
 
-// a function compared first and called later writes the array it is given
-type Grow = (list: number[]) => void;
-const f: any = { fns: [(list: any) => { list.push(9); }], recs: [{ run: (list: any) => { list.push(8); } }] };
-function isFn(g: Grow): boolean { const l = f.fns as Grow[]; return l.includes(g); }
-const grown = f.fns[0] as Grow;
-const mine: number[] = [1];
-console.log(isFn(grown)); grown(mine); console.log(isFn(grown), mine);
-function runs(): string { const l = f.recs as { run: Grow }[]; return l.join(); }
-console.log(runs()); (f.recs[0] as { run: Grow }).run(mine); console.log(runs(), mine);
+// a function that was compared is the same one when it is called: its lists are the caller's
+type Give = () => number[];
+type Take = (list: number[]) => number[];
+function calls(): void {
+  const store: any = { xs: [1] };
+  const f: any = { gives: [() => store.xs], takes: [(l: any) => l], recs: [{ run: () => store.xs, take: (l: any) => l }] };
+  function gives(): string { const l = f.gives as Give[]; return String(l.length > 0); }
+  function hasGive(g: any): boolean { const l = f.gives as Give[]; return l.includes(g as Give); }
+  const other: Take = (l) => l;
+  function takes(): boolean { const l = f.takes as Take[]; return l.includes(other); }
+  function recs(): string { const l = f.recs as { run: Give; take: Take }[]; return l.join(); }
+  console.log(gives(), takes(), recs(), hasGive(f.gives[0]));
+  const give = f.gives[0] as Give; give().push(2); console.log(store.xs.length);
+  const rec = f.recs[0] as { run: Give; take: Take }; rec.run().push(3); console.log(store.xs.length);
+  const mine: number[] = [7]; rec.take(mine).push(8); (f.takes[0] as Take)(mine).push(9); console.log(mine);
+  console.log(gives(), takes(), recs(), hasGive(give));
+  give().push(4); rec.run().push(5); console.log(store.xs, rec.take(mine) === mine);
+  const all = f.gives as Give[]; console.log(all.includes(give), all[0] === give); all[0]().push(6); console.log(store.xs.length);
+}
+calls();

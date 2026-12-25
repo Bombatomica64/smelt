@@ -12,7 +12,11 @@ false true false false false
 3
 3 3 3 3 false true false false false
 {"maps":[{}],"opts":[[1,2,3],"w"],"eithers":[{"kind":"l","xs":[1,2,3]}],"sets":[{}],"nest":[{"a":{"x":[1,2,3]}}],"pair":[[[1,2,3],"p"]]} 3
-true
-true [ 1, 9 ]
-[object Object]
-[object Object] [ 1, 9, 8 ]
+true false [object Object] true
+2
+3
+[ 7, 8, 9 ]
+true false [object Object] true
+[ 1, 2, 3, 4, 5 ] true
+true true
+6
