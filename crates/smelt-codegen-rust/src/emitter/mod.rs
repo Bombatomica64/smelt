@@ -517,6 +517,8 @@ pub(crate) struct EmitContext {
     program_reads_this: bool,
     /// Whether a class declares a `[Symbol.iterator]()` method.
     iterator_methods: bool,
+    /// Whether a `Set` or a `Map` holds functions over a type parameter.
+    generic_callback_containers: bool,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -879,6 +881,11 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             iterator_methods: declares_iterator_method(mir),
+            generic_callback_containers: mir
+                .types
+                .all()
+                .iter()
+                .any(|ty| holds_generic_callbacks(mir, ty)),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
@@ -1063,6 +1070,12 @@ impl EmitContext {
     /// as `any` answers it as a method of its class, not as its own property.
     pub(crate) const fn iterator_methods(&self) -> bool {
         self.iterator_methods
+    }
+
+    /// Whether a `Set` or a `Map` holds functions over a type parameter
+    /// ([`holds_generic_callbacks`]).
+    pub(crate) const fn generic_callback_containers(&self) -> bool {
+        self.generic_callback_containers
     }
 
     /// Return whether any record type is emitted as a reference class.
@@ -2658,4 +2671,20 @@ fn declares_iterator_method(mir: &Mir) -> bool {
         matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { method, .. }
             if mir.symbols.get(method) == Some(SMELT_SYMBOL_ITERATOR))
     })
+}
+
+/// Whether `ty` is a `Set` or a `Map` of functions over a type parameter:
+/// `Set<(state: S) => void>` in a `Store<S>`. No `SmeltFromUnknown` is written for
+/// such a function type, so its values are converted where the container is.
+pub(in crate::emitter) fn holds_generic_callbacks(mir: &Mir, ty: &Type) -> bool {
+    let (Type::Set(item) | Type::JsMap(_, item)) = ty else {
+        return false;
+    };
+    is_generic_callback(mir, *item)
+}
+
+/// Whether `item` is a function type over a type parameter.
+pub(in crate::emitter) fn is_generic_callback(mir: &Mir, item: TypeId) -> bool {
+    matches!(mir.types.get(item), Some(Type::Function(_)))
+        && crate::deep_equality::mentions_type_param(mir, item, 0)
 }

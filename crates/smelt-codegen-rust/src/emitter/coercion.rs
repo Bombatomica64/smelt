@@ -1283,6 +1283,17 @@ impl FunctionEmitter<'_> {
                     "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text})).collect::<::indexmap::IndexMap<_, _>>() }} else {{ ::indexmap::IndexMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
                 ))))
             }
+            // A container of functions over a type parameter converts each one
+            // here, where the parameter has a name.
+            Some(own @ (Type::Set(item) | Type::JsMap(_, item)))
+                if crate::emitter::holds_generic_callbacks(self.mir, own) =>
+            {
+                let (function, elements) = match own {
+                    Type::JsMap(key, _) => ("smelt_map_from_unknown_with", vec![*key, *item]),
+                    _ => ("smelt_set_from_unknown_with", vec![*item]),
+                };
+                self.generic_callbacks_from_unknown(function, text, &elements, scope)
+            }
             // A source `Map` recovers through `SmeltJsMap`'s `SmeltFromUnknown`
             // impl, which round-trips the `__smelt_map` marker: an erased Map
             // rebuilds its entries (and stable id) from the marker payload, and a

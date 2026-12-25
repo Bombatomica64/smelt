@@ -201,6 +201,8 @@ pub(crate) struct ProgramFacts {
     pub(crate) reads_this: bool,
     /// Some class declares a `[Symbol.iterator]()` method.
     pub(crate) iterator_methods: bool,
+    /// A `Set` or a `Map` holds functions over a type parameter.
+    pub(crate) generic_callback_containers: bool,
     /// Some record type is a live record (see `emitter::live_view`).
     pub(crate) live_records: bool,
     /// Some generic class is widened (see `crate::class_widening`), or some
@@ -235,6 +237,7 @@ impl ProgramFacts {
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             iterator_methods: context.iterator_methods(),
+            generic_callback_containers: context.generic_callback_containers(),
             live_records: context.has_live_records(),
             widened_classes: !context.widened_classes().is_empty() || converted_views,
             converted_views,
@@ -351,6 +354,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "stand_ins" => Some(facts.stand_ins),
         "reads_this" => Some(facts.reads_this),
         "iterator_methods" => Some(facts.iterator_methods),
+        "generic_callback_containers" => Some(facts.generic_callback_containers),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
         // The checked store of a structural view's converted property.

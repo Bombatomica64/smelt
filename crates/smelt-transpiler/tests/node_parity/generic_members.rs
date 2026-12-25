@@ -75,3 +75,11 @@ fn a_generic_store_takes_callbacks_of_its_state() -> TestResult {
 fn a_generic_store_takes_selectors_of_any_answer() -> TestResult {
     verified_program("generic_store_selectors", &[]).map(drop)
 }
+
+/// A `Set` and a `Map` of callbacks over the class's own `S` are one container
+/// with their untyped view: what either handle adds, removes or replaces, the
+/// other one sees.
+#[test]
+fn containers_of_callbacks_over_a_class_parameter() -> TestResult {
+    verified_program("generic_callback_containers", &[]).map(drop)
+}

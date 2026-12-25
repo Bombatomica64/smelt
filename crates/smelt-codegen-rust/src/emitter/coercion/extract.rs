@@ -623,7 +623,14 @@ pub(super) fn erased_to_list_expr(
     placed: Option<&str>,
     methods: bool,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, (adoption, placed), methods)
+    erased_to_bounded_list_expr(
+        text,
+        item_text,
+        char_text,
+        None,
+        (adoption, placed),
+        methods,
+    )
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.

@@ -159,6 +159,7 @@ fn every_need_closes_to_a_self_contained_runtime() {
         erased_view_write_through: true,
         reads_this: true,
         iterator_methods: true,
+        generic_callback_containers: true,
         live_records: true,
         widened_classes: true,
         converted_views: true,

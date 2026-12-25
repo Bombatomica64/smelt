@@ -1,0 +1,5 @@
+any 3 [ 0, 1, 2 ] [ 0, 1, 2 ] 3
+held 3 3
+inherited [ 5, 6, 7 ]
+taken 0 1
+own iterator [ 1, 2 ]
