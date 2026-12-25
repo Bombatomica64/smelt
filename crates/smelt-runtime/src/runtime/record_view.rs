@@ -114,7 +114,17 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
     //~ [`Self::smelt_widened`] in the same way; `erase` converts a `V`, which
     //~ is what the storage then holds.
     fn smelt_widened_data<V: SmeltFromUnknown + Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {
-        self.smelt_storage_at().unwrap_or_else(|| if self.smelt_is_storage() { self.smelt_moved(widen, narrow, SmeltRecord::smelt_object_with(erase)) } else { self.smelt_view(widen, narrow, Box::new(Self::smelt_viewed_object)) })
+        if let Some(storage) = self.smelt_storage_at() { return storage; }
+// @smelt:if live_views
+        //~ The entries of a live view are an object's properties, which can hold
+        //~ more than `S`: the result is a view of that object, not of `S`.
+        let object = self.store.live.borrow().as_ref().map(|link| SmeltObject::smelt_live_view_of(self.id, ::std::rc::Rc::clone(&link.object)));
+        let erase = ::std::rc::Rc::new(erase);
+        let one = ::std::rc::Rc::clone(&erase);
+        if let Some(view) = object.and_then(|object| object.smelt_typed_view(V::smelt_from_unknown, move |value| one(value))) { return view; }
+        let erase = move |value: &V| erase(value);
+// @smelt:end
+        if self.smelt_is_storage() { self.smelt_moved(widen, narrow, SmeltRecord::smelt_object_with(erase)) } else { self.smelt_view(widen, narrow, Box::new(Self::smelt_viewed_object)) }
     }
     //~ What gives a storage of `S` as an erased object, each value by `erase`.
     fn smelt_object_with(erase: impl Fn(&S) -> SmeltUnknown + 'static) -> Box<dyn Fn(&Self) -> Option<SmeltObject>> where S: SmeltFromUnknown {
@@ -140,12 +150,10 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
         view
     }
     fn smelt_moved<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: Box<dyn Fn(&SmeltRecord<JsString, V>) -> Option<SmeltObject>>/*@end*/) -> SmeltRecord<JsString, V> {
-        let entries = self.store.borrow().entries().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>();
-        let storage = SmeltRecord::with_id_from_entries(self.id, entries.into_iter().map(|(key, value)| (key, smelt_seen_present(widen(value)))));
+        //~ The entries are the storage's alone from here on.
+        let entries = ::std::mem::take(&mut *self.store.borrow_mut());
+        let storage = SmeltRecord::with_id_from_entries(self.id, entries.entries().map(|entry| (entry.key.clone(), smelt_seen_present(widen(entry.value.clone())))));
         drop(self.store.seen.set(::std::rc::Rc::new(SmeltSeenAs { storage: storage.clone(), read: Box::new(narrow), write: Box::new(widen)/*@if unknown*/, object/*@end*/ })));
-        //~ The entries are the storage's alone now.
-        let moved = ::std::mem::take(&mut *self.store.borrow_mut());
-        drop(moved);
         storage
     }
 }

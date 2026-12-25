@@ -59,3 +59,16 @@ fn record_views_held() -> TestResult {
 fn record_view_misfits() -> TestResult {
     verify_decided_difference("record_view_misfits")
 }
+
+/// An `any` name taken before the record is widened is a name of it still.
+#[test]
+fn widened_records_untyped() -> TestResult {
+    verified_program("widened_records_untyped", &[]).map(drop)
+}
+
+/// A widened record is frozen under each of its names, and its symbol keys are
+/// listed without a read of their values.
+#[test]
+fn widened_record_states() -> TestResult {
+    verified_program("widened_record_states", &[]).map(drop)
+}

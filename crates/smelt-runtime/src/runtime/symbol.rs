@@ -223,12 +223,9 @@ mod smelt_prop_key {
         //~ ascending, then string keys, then symbol keys, each of the last two
         //~ in insertion order.
         pub fn iter(&self) -> ::std::vec::IntoIter<(SmeltPropKey, V)> { let (mut strings, symbols): (Vec<_>, Vec<_>) = self.record.iter().filter(|(key, _)| smelt_prop_key_is_own(key)).map(|(key, value)| (SmeltPropKey::from_storage_key(&key), value)).partition(|(key, _)| key.as_string().is_some()); strings.extend(symbols); strings.into_iter() }
-        //~ The own keys, in own-key order.
-// @smelt:if accessor_dicts
+        //~ The own keys, in own-key order. No value is read: a getter would run,
+        //~ and a view (`record_view.rs`) would convert it.
         pub fn keys(&self) -> ::std::vec::IntoIter<SmeltPropKey> { let (mut strings, symbols): (Vec<_>, Vec<_>) = self.record.keys().filter(smelt_prop_key_is_own).map(|key| SmeltPropKey::from_storage_key(&key)).partition(|key| key.as_string().is_some()); strings.extend(symbols); strings.into_iter() }
-// @smelt:else
-//=         pub fn keys(&self) -> ::std::vec::IntoIter<SmeltPropKey> { self.iter().map(|(key, _)| key).collect::<Vec<_>>().into_iter() }
-// @smelt:end
         //~ The own values, in own-key order.
         pub fn values(&self) -> ::std::vec::IntoIter<V> { self.iter().map(|(_, value)| value).collect::<Vec<_>>().into_iter() }
         //~ The number of own keys.
@@ -238,20 +235,12 @@ mod smelt_prop_key {
         //~ `Object.entries`: the string-keyed own entries, in own-key order.
         pub fn string_entries(&self) -> Vec<(JsString, V)> { self.iter().filter_map(|(key, value)| key.as_string().cloned().map(|text| (text, value))).collect() }
         //~ `Object.getOwnPropertySymbols`: the symbol keys, in insertion order.
-// @smelt:if accessor_dicts
         pub fn symbols(&self) -> Vec<SmeltSymbol> { self.keys().filter_map(|key| key.as_symbol().cloned()).collect() }
-// @smelt:else
-//=         pub fn symbols(&self) -> Vec<SmeltSymbol> { self.iter().filter_map(|(key, _)| key.as_symbol().cloned()).collect() }
-// @smelt:end
         //~ `for...in`: the own string keys in own-key order, then the
         //~ inherited members an erased `Object.create(proto)` object carries as
         //~ `__smelt_proto:<key>` entries, unprefixed and not repeating an own
         //~ key.
-// @smelt:if accessor_dicts
         pub fn for_in_keys(&self) -> Vec<JsString> { let mut keys: Vec<JsString> = self.keys().filter_map(|key| key.as_string().cloned()).collect(); let mut seen: ::std::collections::HashSet<JsString> = keys.iter().cloned().collect(); for key in self.record.keys() { if let Some(inherited) = key.to_string_lossy().strip_prefix("__smelt_proto:") { let inherited = JsString::from(inherited); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
-// @smelt:else
-//=         pub fn for_in_keys(&self) -> Vec<JsString> { let mut keys: Vec<JsString> = self.string_entries().into_iter().map(|(key, _)| key).collect(); let mut seen: ::std::collections::HashSet<JsString> = keys.iter().cloned().collect(); for key in self.record.keys() { if let Some(inherited) = key.to_string_lossy().strip_prefix("__smelt_proto:") { let inherited = JsString::from(inherited); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
-// @smelt:end
         //~ The record as an erased object with its own id, each value erased
         //~ by `item`: a copy, since the values change representation.
         pub fn to_unknown_with(&self, mut item: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(self.record.id, self.record.iter().map(|(key, value)| (key, item(value))).collect())) }

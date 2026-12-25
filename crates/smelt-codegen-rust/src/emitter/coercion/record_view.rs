@@ -34,8 +34,11 @@ enum Widest {
 
 /// The absences and the types a value type is a union of.
 struct ValueArms {
+    /// Whether `undefined` is one.
     undefined: bool,
+    /// Whether `null` is one.
     null: bool,
+    /// The types.
     arms: Vec<TypeId>,
 }
 
@@ -191,10 +194,14 @@ impl FunctionEmitter<'_> {
     /// carrier, whose records have views of their own.
     fn value_arms(&self, ty: TypeId) -> Option<ValueArms> {
         let (base, undefined, null) = peel_optional(&self.mir.types, ty);
-        let arms = match self.mir.types.get(base)? {
-            Type::Unknown => return None,
-            Type::Union(_) => self.concrete_union_members(base)?.to_vec(),
-            _ => vec![base],
+        let held = self.mir.types.get(base)?;
+        if matches!(held, Type::Unknown) {
+            return None;
+        }
+        let arms = if matches!(held, Type::Union(_)) {
+            self.concrete_union_members(base)?.to_vec()
+        } else {
+            vec![base]
         };
         Some(ValueArms {
             undefined,
