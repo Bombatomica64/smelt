@@ -13,14 +13,14 @@
 }
 
 {
-  class Tagged {
+  class MarkedNote {
     tag?: string;
     n = 1;
     constructor(tag: string) {
       this.tag = tag;
     }
   }
-  const t = new Tagged("t");
+  const t = new MarkedNote("t");
   const a: any = t;
   delete a.tag;
   console.log(a.tag, "tag" in a, t.tag, t);

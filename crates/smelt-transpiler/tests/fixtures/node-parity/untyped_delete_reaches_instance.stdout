@@ -1,6 +1,6 @@
 undefined false n
 again n,tag
-undefined false undefined Tagged { n: 1 }
+undefined false undefined MarkedNote { n: 1 }
 base [ 'tag', 'own' ] true undefined Base { tag: undefined, own: 1 }
 base [ 'own' ] false undefined Base { own: 1 }
 base {"own":1} [ 'own' ] false

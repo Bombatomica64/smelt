@@ -224,7 +224,7 @@ impl FunctionEmitter<'_> {
                 .and_then(|class_ty| self.redeclared_field_storage(class_ty, field.name))
                 .unwrap_or(field.ty);
             let Ok(converted_at_storage) = self.rendered_at_type(
-                &RustExpr::path("value"),
+                &RustExpr::path("smelt_value"),
                 unknown_ty,
                 stored_ty,
                 &self.render_scope(),
@@ -252,7 +252,7 @@ impl FunctionEmitter<'_> {
             let presence = owner.is_some_and(|name| {
                 presence_storage::is_presence_field(self.mir, name, field.name)
             });
-            let converted = if presence {
+            let stored = if presence {
                 removals.push_str(&format!(
                     "{key:?} => self.0.borrow_mut().{field_name} = {}, ",
                     presence_storage::ABSENT
@@ -262,7 +262,7 @@ impl FunctionEmitter<'_> {
                 converted
             };
             arms.push_str(&format!(
-                "            {key:?} => {{ let smelt_field_value = {converted}; {pin}self.0.borrow_mut().{field_name} = smelt_field_value; }}\n",
+                "            {key:?} => {{ let smelt_field_value = {stored}; {pin}self.0.borrow_mut().{field_name} = smelt_field_value; }}\n",
                 // Overwriting a weak-receiver closure someone else still holds
                 // (see `emitter::weak_receiver`) keeps the instance alive for it.
                 pin = if self.weak_receiver_field(field.name) {
@@ -272,7 +272,7 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     String::new()
-                }, converted = converted.delimited()
+                }, stored = stored.delimited()
             ));
         }
         let removal = if removals.is_empty() {
@@ -281,7 +281,7 @@ impl FunctionEmitter<'_> {
             format!("{{ match key {{ {removals}_ => {{}} }} return }}")
         };
         Ok(self.carrier_format(self.carrier()?, format_args!(
-            "    /// Assign an own-property field from a write through this instance's erased view, or remove one it deletes.\n    #[allow(dead_code, unreachable_patterns)]\n    fn {SET_FIELD_METHOD}(&self, key: &str, value: Option<SmeltUnknown>) {{\n        let Some(value) = value else {{ {removal} }};\n        match key {{\n{arms}            _ => {{ let _ = value; }}\n        }}\n    }}\n"
+            "    /// Assign an own-property field from a write through this instance's erased view, or remove one it deletes.\n    #[allow(dead_code, unreachable_patterns)]\n    fn {SET_FIELD_METHOD}(&self, key: &str, smelt_value: Option<SmeltUnknown>) {{\n        let Some(smelt_value) = smelt_value else {{ {removal} }};\n        match key {{\n{arms}            _ => {{ let _ = smelt_value; }}\n        }}\n    }}\n"
         )))
     }
 }
