@@ -17,7 +17,11 @@ fn attributes_stored_outside_the_constructor() -> TestResult {
             || program.contains("count: Option<SmeltPyInt>"),
         "`count` should be an integer that may be missing",
     )?;
-    verified_program("attributes_stored_by_methods")?;
+    let methods = verified_program("attributes_stored_by_methods")?;
+    ensure(
+        methods.contains("drawn: Shape"),
+        "an attribute that takes a subclass too should be of the class",
+    )?;
     verified_program("attributes_of_unannotated_values").map(drop)
 }
 

@@ -88,3 +88,45 @@ r.load("5", False)
 print(r.value, r.pair)
 r.clear()
 print(r.pair)
+
+
+# A subclass always stores what its base may leave out.
+class Door2(Base):
+    def __init__(self) -> None:
+        self.state = "new"
+
+
+plain = Base()
+made = Door2()
+doors: list[Base] = [plain, made]
+for door in doors:
+    try:
+        print(door.state)
+    except AttributeError as error:
+        print(error)
+made.open()
+print(made.state)
+
+
+class Shape:
+    def text(self) -> str:
+        return "shape"
+
+
+class Circle(Shape):
+    def text(self) -> str:
+        return "circle"
+
+
+class Page:
+    def __init__(self) -> None:
+        self.drawn = Shape()
+
+    def draw(self) -> None:
+        self.drawn = Circle()
+
+
+page = Page()
+print(page.drawn.text())
+page.draw()
+print(page.drawn.text())

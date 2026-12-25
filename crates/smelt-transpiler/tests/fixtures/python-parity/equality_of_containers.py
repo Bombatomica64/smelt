@@ -34,3 +34,4 @@ def same(left: list[int] | None, right: list[float]) -> bool:
 
 
 print(same(maybe, [1.0]), same(some, [1.0]), same([], []))
+print(empty == [1], [2] == empty, none == ["b"], {"a": empty} == {"a": [1]}, {"a": empty} == {"a": none})

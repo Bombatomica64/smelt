@@ -4,6 +4,10 @@
 //! The frontend reads that field wherever an operation takes an `int`; what is
 //! left here is what Rust asks of the type itself: its order, and its number
 //! where it is held as a Python value of no static type.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the rustc `unreachable_pub` lint requires explicit crate visibility in private modules"
+)]
 
 use smelt_mir::{Mir, MirClass, MirClassProtocol};
 

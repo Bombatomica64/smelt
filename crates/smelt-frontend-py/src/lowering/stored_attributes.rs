@@ -97,12 +97,12 @@ impl ModuleBuilder<'_> {
         let mut stored: Vec<(&str, TextRange, Vec<Option<TypeId>>)> = Vec::new();
         let mut declared: HashMap<&str, TypeId> = HashMap::new();
         for function in functions {
-            let stores = AttributeStores::of(function);
-            if stores.is_empty() {
+            let of_function = AttributeStores::of(function);
+            if of_function.is_empty() {
                 continue;
             }
             let parameters = self.annotated_parameter_types(function);
-            for store in stores {
+            for store in of_function {
                 let ty = self.store_type(&store, &parameters);
                 if let Some(found) = ty.filter(|_| store.annotation.is_some()) {
                     declared.entry(store.name).or_insert(found);

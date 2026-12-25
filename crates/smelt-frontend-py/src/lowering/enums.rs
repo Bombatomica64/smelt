@@ -287,14 +287,14 @@ impl ModuleBuilder<'_> {
             static_field(self, &alias, global);
             other_names.push((alias, global));
         }
-        let declares = |name: &str| {
+        let has_method = |name: &str| {
             class.body.iter().any(|statement| matches!(statement, Stmt::FunctionDef(function) if function.name.as_str() == name))
         };
         let mut methods = Vec::new();
-        if !declares("__str__") {
+        if !has_method("__str__") {
             methods.push(self.enum_text_method(shape, false)?);
         }
-        if !declares("__repr__") {
+        if !has_method("__repr__") {
             methods.push(self.enum_text_method(shape, true)?);
         }
         let lookup = self.enum_lookup_function(shape, &members)?;

@@ -58,3 +58,33 @@ t.reset()
 t.show()
 if t.label is not None:
     print(t.label.upper())
+
+
+# None in an attribute that may also be missing is a value like any other.
+class Bag:
+    note: str | None
+
+
+def inside() -> None:
+    own = Bag()
+    own.note = None
+    print(own.note, own.note is None)
+    own.note = "a"
+    print(own.note.upper())
+
+
+inside()
+bag = Bag()
+bag.note = None
+print(bag.note, bag.note is None)
+bag.note = "b"
+print(bag.note.upper())
+
+
+# The variable takes another value while the loop runs.
+item = Bag()
+item.note = "first"
+for turn in range(2):
+    print(item.note)
+    item = Bag()
+    item.note = None

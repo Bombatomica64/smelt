@@ -408,4 +408,16 @@ impl ModuleBuilder<'_> {
             _ => value,
         }
     }
+
+    /// The value that the assignment of `stored` to `place` was given, without
+    /// the tuple [`Self::stored_in`] may keep it in.
+    fn given_value(&self, stored: smelt_hir::ExprId, place: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        let Some(value_type) = self.unset_place_value(place, body) else {
+            return stored;
+        };
+        match Self::expr_kind(body, stored) {
+            Some(ExprKind::TupleLit(items)) if Self::expr_ty(body, stored) != value_type => items.first().copied().unwrap_or(stored),
+            _ => stored,
+        }
+    }
 }

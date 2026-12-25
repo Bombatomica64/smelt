@@ -122,12 +122,13 @@ impl ModuleBuilder<'_> {
         };
         // The classes of this module are found by name through what holds one,
         // the class with the copy first of all.
-        for (name, item) in &self.items {
-            let is_own_class = name == class_name;
-            if is_own_class || (matches!(self.item_ref(*item), Item::Class(_)) && !names.items.contains_key(name)) {
-                names.items.insert(name.clone(), *item);
-            }
-        }
+        let own_classes = self
+            .items
+            .iter()
+            .filter(|(name, item)| *name == class_name || (matches!(self.item_ref(**item), Item::Class(_)) && !names.items.contains_key(*name)))
+            .map(|(name, item)| (name.clone(), *item))
+            .collect::<Vec<_>>();
+        names.items.extend(own_classes);
         let own_type = self.type_aliases.get("Self").cloned();
         self.exchange_names(&mut names);
         let written_type = own_type.and_then(|class| self.type_aliases.insert("Self".to_owned(), class));

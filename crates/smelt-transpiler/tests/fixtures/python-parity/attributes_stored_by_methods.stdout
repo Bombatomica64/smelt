@@ -11,3 +11,8 @@ open
 5 (1, '5')
 5 (1, '5')
 None
+'Base' object has no attribute 'state'
+new
+open
+shape
+circle

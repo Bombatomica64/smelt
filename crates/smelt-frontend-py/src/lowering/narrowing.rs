@@ -356,7 +356,7 @@ impl ModuleBuilder<'_> {
                     _ => false,
                 } =>
             {
-                *value
+                self.given_value(*value, *place, body)
             }
             Some(HirStmt::Let { pat, value: Some(value), .. })
                 if matches!(body.patterns.get(usize::try_from(pat.0).unwrap_or(usize::MAX)), Some(HirPattern::Binding(stored)) if NarrowKey::Local(*stored) == key) =>
