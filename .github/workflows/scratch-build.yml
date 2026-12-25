@@ -26,6 +26,4 @@ jobs:
           name: bin-h
           path: target/debug/smelt
       - run: cargo test -p smelt-frontend-ts --lib type_predicate
-        continue-on-error: true
-      - run: python3 scratch-tools/scratch/trace.py && cargo test -p smelt-frontend-ts --lib instanceof_narrows -- --nocapture
-# build 13
+# build 14
