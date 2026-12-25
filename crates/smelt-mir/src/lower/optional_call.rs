@@ -70,7 +70,7 @@ impl LoweringCtx<'_> {
             span,
         } = call;
         if let Some(bound) = self.type_param_bound(receiver_ty) {
-            let args = self.lower_arguments(args)?;
+            let passed = self.lower_arguments(args)?;
             return self.place_source_call_op(
                 returns,
                 span,
@@ -79,12 +79,12 @@ impl LoweringCtx<'_> {
                     bound,
                     method,
                     type_args: type_args.clone(),
-                    args,
+                    args: passed,
                 },
             );
         }
         if matches!(self.krate.types.get(receiver_ty), Some(Type::Union(_))) {
-            let args = self.lower_arguments(args)?;
+            let passed = self.lower_arguments(args)?;
             return self.place_source_call_op(
                 returns,
                 span,
@@ -92,7 +92,7 @@ impl LoweringCtx<'_> {
                     receiver,
                     method,
                     type_args: type_args.clone(),
-                    args,
+                    args: passed,
                 },
             );
         }
@@ -175,7 +175,7 @@ impl LoweringCtx<'_> {
         let receiver_operand = self.lower_expr(receiver)?;
         let branches = dispatched || catches || (optional && runs_code);
         if !branches {
-            let args = self.lower_arguments(args)?;
+            let passed = self.lower_arguments(args)?;
             return self.assign_temp(
                 returns,
                 span,
@@ -183,7 +183,7 @@ impl LoweringCtx<'_> {
                     receiver: receiver_operand,
                     method,
                     type_args: type_args.clone(),
-                    args,
+                    args: passed,
                 },
             );
         }
@@ -214,10 +214,13 @@ impl LoweringCtx<'_> {
                 span,
                 Rvalue::Use(Operand::Copy(Place::Local(receiver_local))),
             )?;
-            let returns = self.optional_method_answer_type(inner_ty, method, returns);
-            self.lower_method_call(&MethodCall { returns, ..*call }, unwrapped, inner_ty, false)?
+            let present_call = MethodCall {
+                returns: self.optional_method_answer_type(inner_ty, method, returns),
+                ..*call
+            };
+            self.lower_method_call(&present_call, unwrapped, inner_ty, false)?
         } else {
-            let args = self.lower_arguments(args)?;
+            let passed = self.lower_arguments(args)?;
             self.assign_temp(
                 returns,
                 span,
@@ -225,7 +228,7 @@ impl LoweringCtx<'_> {
                     receiver: Operand::Copy(Place::Local(receiver_local)),
                     method,
                     type_args: type_args.clone(),
-                    args,
+                    args: passed,
                 },
             )?
         };

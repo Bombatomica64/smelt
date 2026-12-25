@@ -134,10 +134,6 @@ pub(crate) struct Implementor {
 
 /// How one implementor provides one member.
 #[derive(Debug, Clone)]
-#[expect(
-    variant_size_differences,
-    reason = "a method is an index and two flags, and a program has few implementors"
-)]
 pub(crate) enum MemberImpl {
     /// Call the class's own (possibly inherited) method.
     Method {

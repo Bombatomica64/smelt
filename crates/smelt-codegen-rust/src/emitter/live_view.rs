@@ -252,14 +252,16 @@ pub(crate) fn hands_to_erased_calls(mir: &Mir, wanted: impl Fn(TypeId) -> bool) 
             .iter()
             .flat_map(crate::function_identity::block_operations)
             .any(|operation| {
-                let args = match operation {
-                    Rvalue::ClosureCall { callee, args } if read(callee).is_some_and(is_erased) => {
-                        args
-                    }
-                    Rvalue::BoundMethod { args, .. } => args,
-                    _ => return false,
+                let handed = if let Rvalue::ClosureCall { callee, args } = operation
+                    && read(callee).is_some_and(is_erased)
+                {
+                    args
+                } else if let Rvalue::BoundMethod { args, .. } = operation {
+                    args
+                } else {
+                    return false;
                 };
-                args.iter().filter_map(read).any(&wanted)
+                handed.iter().filter_map(read).any(&wanted)
             })
     })
 }
@@ -621,8 +623,8 @@ impl FunctionEmitter<'_> {
             }
         }
         // Own-property methods take their field's place among the own keys.
-        if let Some(class) = class {
-            for own in crate::class_proto::own_method_entries(self.mir, self.context, class)? {
+        if let Some(declared) = class {
+            for own in crate::class_proto::own_method_entries(self.mir, self.context, declared)? {
                 let at = own
                     .anchor
                     .and_then(|anchor| statements.iter().position(|(key, _)| *key == anchor))
@@ -674,7 +676,7 @@ impl FunctionEmitter<'_> {
             let stored_ty = self
                 .redeclared_field_storage(target, field.name)
                 .unwrap_or(field.ty);
-            let Ok(converted) = self.rendered_at_type(
+            let Ok(typed) = self.rendered_at_type(
                 &RustExpr::path("value"),
                 unknown_ty,
                 stored_ty,
@@ -683,10 +685,10 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             let converted = if class.is_some() && stored_ty == field.ty {
-                self.record_slot_abi_adapter(&converted, target, &field)?
-                    .unwrap_or(converted)
+                self.record_slot_abi_adapter(&typed, target, &field)?
+                    .unwrap_or(typed)
             } else {
-                converted
+                typed
             };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;

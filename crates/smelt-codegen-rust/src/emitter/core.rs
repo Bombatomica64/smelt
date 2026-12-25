@@ -219,7 +219,7 @@ impl<'mir> FunctionEmitter<'mir> {
         mir: &'mir Mir,
         context: &'mir EmitContext,
         function: &'mir MirFunction,
-        record: smelt_hir::Symbol,
+        record: Symbol,
     ) -> Result<Self, EmitError> {
         let type_params = crate::structural_views::record_type_params(mir, record)
             .into_iter()

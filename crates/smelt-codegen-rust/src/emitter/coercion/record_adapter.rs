@@ -50,10 +50,10 @@ impl FunctionEmitter<'_> {
         field: Symbol,
     ) -> Option<&FunctionType> {
         let held = self.structural_record_field(ty, field)?.ty;
-        match self.mir.types.get(held)? {
-            Type::Function(function) => Some(function),
-            _ => None,
-        }
+        let Some(Type::Function(function)) = self.mir.types.get(held) else {
+            return None;
+        };
+        Some(function)
     }
 
     /// `value_text`, an object of type `source`, at `target` when that stays the
@@ -898,8 +898,8 @@ impl FunctionEmitter<'_> {
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
             // A field a subclass redeclares is stored at its declaring level's
             // type (`emitter::redeclared_field`).
-            let value = self.field_value_at_storage(value.into(), target, &field)?;
-            let stored = self.accessor_storage(*name, &field, value);
+            let at_storage = self.field_value_at_storage(value, target, &field)?;
+            let stored = self.accessor_storage(*name, &field, at_storage);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()

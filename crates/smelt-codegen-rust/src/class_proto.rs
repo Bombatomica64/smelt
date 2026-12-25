@@ -1148,15 +1148,15 @@ pub(crate) fn class_proto_entries_method(
         let adapter = method_adapter(mir, context, class.name, function, &rust_method)?;
         let key = format!("{METHOD_KEY_PREFIX}{}", property.unwrap_or(&source_name));
         let member = if property.is_some() {
-            let setter = match setter {
-                Some(setter) => format!(
+            let setter_entry = match setter {
+                Some(written) => format!(
                     ", (\"__smelt_setter\".to_owned(), {})",
-                    setter_adapter(mir, context, class.name, setter)?.delimited()
+                    setter_adapter(mir, context, class.name, written)?.delimited()
                 ),
                 None => String::new(),
             };
             format!(
-                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter}){setter}])))",
+                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter}){setter_entry}])))",
                 adapter = adapter.delimited()
             )
         } else {
