@@ -98,6 +98,14 @@ fn written_properties(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
     written
 }
 
+/// The names of the properties written or deleted through some record type.
+pub(crate) fn written_names(mir: &Mir) -> HashSet<Symbol> {
+    written_properties(mir)
+        .into_iter()
+        .map(|(_, field)| field)
+        .collect()
+}
+
 /// The properties the program writes or deletes through typed dictionaries.
 #[derive(Default)]
 struct WrittenKeys {
@@ -172,7 +180,7 @@ fn for_each_dictionary_view(mir: &Mir, mut flow: impl FnMut(Symbol, TypeId, Type
 
 /// The parameters of the function `callee` names: index, declared type, and the
 /// type the call's own type arguments give it.
-fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)> {
+pub(crate) fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)> {
     let Callee::Static(function, stated) = callee else {
         return Vec::new();
     };
@@ -317,7 +325,9 @@ impl StrayPlan {
         let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
         for target in targets.iter().copied().map(Symbol) {
             for source in views.implementors(target) {
-                let Some(instance) = structural_views::view_instance(mir, *source, target) else {
+                let Some(instance) =
+                    structural_views::view_instance(mir, views.seen(), *source, target)
+                else {
                     continue;
                 };
                 let mut undeclared = instance
@@ -360,7 +370,7 @@ impl StrayPlan {
             .filter_map(|source| {
                 Some((
                     *source,
-                    structural_views::view_instance(mir, *source, target)?,
+                    structural_views::view_instance(mir, views.seen(), *source, target)?,
                 ))
             })
             .collect();
@@ -372,8 +382,15 @@ impl StrayPlan {
                 .iter()
                 .filter_map(|args| at_arguments(mir, own.ty, &params, args))
                 .collect();
-            let wider = |held: TypeId, wanted: TypeId| {
-                structural_views::field_access(mir, held, wanted) == Some(FieldAccess::Converted)
+            let wider = |held: TypeId, wanted: TypeId| match structural_views::field_access(
+                mir,
+                views.seen(),
+                held,
+                wanted,
+            ) {
+                Some(FieldAccess::Converted) => true,
+                Some(FieldAccess::Viewed) => !views.takes_back(mir, held, wanted),
+                Some(FieldAccess::Lent | FieldAccess::Absent) | None => false,
             };
             let mut sources: Vec<Symbol> = instances
                 .iter()
@@ -435,7 +452,7 @@ impl StrayPlan {
                         .get(field.name)
                         .or_else(|| mir.symbols.get(field.name));
                     if key.is_some_and(|name| written.reaches(dictionary, name))
-                        && structural_views::field_access(mir, field.ty, value)
+                        && structural_views::field_access(mir, views.seen(), field.ty, value)
                             == Some(FieldAccess::Converted)
                     {
                         self.stored.insert((own.0, field.name.0));
@@ -734,6 +751,29 @@ impl Crossing<'_> {
         FunctionEmitter::for_generated_item(self.mir, self.context, host, self.scope.clone())
     }
 
+    /// `value`, an owned value of type `from`, as the value of type `to` it is.
+    pub(crate) fn converted(
+        &self,
+        value: &str,
+        from: TypeId,
+        to: TypeId,
+    ) -> Result<String, EmitError> {
+        Ok(self
+            .emitter()?
+            .converted_value_text(&RustExpr::path(value), from, to)?
+            .into_string())
+    }
+
+    /// `value`, a record of type `from`, as an `Option` of the type `to`: the same
+    /// object, where it is one.
+    pub(crate) fn cast(&self, value: &str, from: TypeId, to: TypeId) -> Result<String, EmitError> {
+        let checked = self.emitter()?.checked_cast_text(from, to)?;
+        Ok(format!(
+            "{{ let smelt_struct_value = {value}; {} }}",
+            checked.unwrap_or_else(|| "{ let _ = smelt_struct_value; None }".to_owned())
+        ))
+    }
+
     /// `value`, a value of type `ty`, erased: each optional layer's `None` is the
     /// absence it stands for. A list or a record is kept as the object it is, so
     /// what a later write does to it is seen by everyone who holds it.
@@ -784,11 +824,7 @@ impl Crossing<'_> {
 /// which of the values its object keeps are `item`'s. Empty when no property of
 /// the program can hold another type's value, and for a type whose values only
 /// its conversion can tell (an erased or generic one).
-pub(crate) fn admitting_text(
-    mir: &Mir,
-    context: &EmitContext,
-    item: TypeId,
-) -> String {
+pub(crate) fn admitting_text(mir: &Mir, context: &EmitContext, item: TypeId) -> String {
     if !context.strays().mistypes() {
         return String::new();
     }
@@ -825,6 +861,18 @@ fn admits(mir: &Mir, ty: TypeId, absence: Absence) -> bool {
         }
         _ => true,
     }
+}
+
+/// What a write through a view hands over when its value is not taken as it is.
+pub(crate) enum OtherValue<'text> {
+    /// An erased value, which may still be one of the stored type's.
+    Erased,
+    /// A value known to be none of them: a record of another type. `order` answers
+    /// the object's own keys from `smelt_cell`.
+    NotHeld {
+        /// Rust text.
+        order: &'text str,
+    },
 }
 
 /// One stray-capable property of the cell of a record, seen by a view.
@@ -898,11 +946,24 @@ impl StrayField<'_> {
 
     /// The statements storing `smelt_value`, which the view was assigned:
     /// `fit` answers it as a `Result`, the stored type's value or the erased
-    /// one its field cannot take as it is.
-    pub(crate) fn written(&self, get_mut: &str, value: &str, fit: &str) -> String {
+    /// one its field cannot take as it is, which `other` stores.
+    pub(crate) fn written(
+        &self,
+        get_mut: &str,
+        value: &str,
+        fit: &str,
+        other: &OtherValue<'_>,
+    ) -> String {
         let store = format!("{}::{}", self.view_trait, store_method(get_mut));
+        let keep = match other {
+            OtherValue::Erased => format!("{store}(self, smelt_cell, Some(smelt_other))"),
+            OtherValue::NotHeld { order } => format!(
+                "smelt_stray_put(&smelt_cell, || {order}, {}, smelt_other)",
+                key_text(self.crossing.mir, self.name)
+            ),
+        };
         let stored = format!(
-            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {store}(self, smelt_cell, Some(smelt_other)) }}",
+            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {keep} }}",
             self.held.1,
             self.assign("smelt_stored")
         );

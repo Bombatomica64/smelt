@@ -79,6 +79,7 @@ mod optional_chains;
 mod overloaded_callables;
 mod parameter_defaults;
 mod pattern_assignments;
+mod property_records;
 mod random_program_faults;
 mod record_intersections;
 mod record_key_spelling;

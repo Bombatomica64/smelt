@@ -171,7 +171,11 @@ interface O { k: "l"; extra: number }
 type From = A | C | string;
 type To = B | string;"#,
     );
-    assert!(text.contains("BInner {"), "`A` fits `B`: {text}");
+    // As the object it is: the two types declare the same properties.
+    assert!(
+        text.contains("::M1(B(value.0.clone()))"),
+        "`A` fits `B`: {text}"
+    );
     assert_eq!(excluded(&text), 1, "`O` does not fit `L`'s place: {text}");
 }
 

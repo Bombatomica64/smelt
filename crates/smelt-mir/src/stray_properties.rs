@@ -17,8 +17,9 @@
 //!
 //! A property `p` of a record `S` is *stray-capable* when the program writes `p`
 //! through another type `W` that an `S` can be seen as ([`Seen::holds`]) and that
-//! declares `p` wider than `S` does ([`property_widens`]). A type parameter
-//! counts at each type the program gives it.
+//! declares `p` wider than `S` does ([`property_widens`]), or as another record
+//! type (`next: B` over `next: A`). A type parameter counts at each type the
+//! program gives it.
 //!
 //! So is one that `S` does not declare and `W` has optional: `{ a: number }` seen
 //! as `{ a: number; b?: string }` may be given a `b`, and another view of the
@@ -173,6 +174,15 @@ struct Record {
     ancestry: HashSet<Symbol>,
 }
 
+/// The records of a program, to compare two of them by their properties.
+#[derive(Clone, Copy)]
+struct Shapes<'own> {
+    /// The program's types.
+    types: &'own TypeInterner,
+    /// What each record type and typed dictionary is seen as.
+    seen: &'own HashMap<TypeId, Seen>,
+}
+
 /// What an object is seen as.
 #[derive(Debug, Clone)]
 enum Seen {
@@ -197,8 +207,9 @@ impl Seen {
     /// Whether an object of the record `owner` with the properties `stored` can
     /// be seen as this: it is this record, at any type arguments, or
     /// [`Self::holds`] says so.
-    fn shows(&self, types: &TypeInterner, owner: Symbol, stored: &[Property]) -> bool {
-        matches!(self, Self::Record(name, _) if *name == owner) || self.holds(types, stored)
+    fn shows(&self, shapes: Shapes<'_>, owner: Symbol, stored: &[Property]) -> bool {
+        matches!(self, Self::Record(name, _) if *name == owner)
+            || self.holds(shapes, stored, &mut HashSet::new())
     }
 
     /// The properties an object with the properties `stored` may be given through
@@ -219,8 +230,14 @@ impl Seen {
 
     /// Whether an object with the properties `stored` can be seen as this: it has
     /// every one this declares, at the same type or a narrower one, but for those
-    /// that may be missing.
-    fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
+    /// that may be missing. `assumed` are the pairs of records being compared, which
+    /// a record that holds itself needs again.
+    fn holds(
+        &self,
+        shapes: Shapes<'_>,
+        stored: &[Property],
+        assumed: &mut HashSet<(TypeId, TypeId)>,
+    ) -> bool {
         let mut bound = HashMap::new();
         match self {
             Self::Record(_, wanted) => {
@@ -230,8 +247,8 @@ impl Seen {
                             .iter()
                             .find(|held| held.symbol == own.symbol)
                             .map_or_else(
-                                || may_be_missing(types, own.ty),
-                                |held| fits(types, held.ty, own.ty, &mut bound),
+                                || may_be_missing(shapes.types, own.ty),
+                                |held| shapes.fits((held.ty, own.ty), &mut bound, assumed),
                             )
                     })
             }
@@ -239,7 +256,7 @@ impl Seen {
                 !stored.is_empty()
                     && stored
                         .iter()
-                        .all(|held| fits(types, held.ty, *value, &mut bound))
+                        .all(|held| shapes.fits((held.ty, *value), &mut bound, assumed))
             }
         }
     }
@@ -250,38 +267,75 @@ fn may_be_missing(types: &TypeInterner, ty: TypeId) -> bool {
     matches!(types.get(ty), Some(Type::Optional(_, Absence::Undefined)))
 }
 
-/// Whether a property stored at `held` can be seen at `wanted`, a type parameter
-/// of `wanted` being what `bound` says: the first type it met.
-fn fits(
-    types: &TypeInterner,
-    held: TypeId,
-    wanted: TypeId,
-    bound: &mut HashMap<Symbol, TypeId>,
-) -> bool {
-    if held == wanted || property_widens(types, held, wanted) {
-        return true;
+impl Shapes<'_> {
+    /// Whether a property stored at `held` can be seen at `wanted`, a type parameter
+    /// of `wanted` being what `bound` says: the first type it met.
+    fn fits(
+        self,
+        (held, wanted): (TypeId, TypeId),
+        bound: &mut HashMap<Symbol, TypeId>,
+        assumed: &mut HashSet<(TypeId, TypeId)>,
+    ) -> bool {
+        let types = self.types;
+        if held == wanted || property_widens(types, held, wanted) {
+            return true;
+        }
+        match (types.get(held), types.get(wanted)) {
+            (_, Some(Type::TypeParam { name })) => *bound.entry(*name).or_insert(held) == held,
+            (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) => {
+                own == asked && self.fits((*stored, *seen), bound, assumed)
+            }
+            (_, Some(Type::Optional(seen, _))) => self.fits((held, *seen), bound, assumed),
+            (Some(Type::Union(own)), Some(Type::Union(_))) => own
+                .iter()
+                .all(|arm| self.fits((*arm, wanted), bound, assumed)),
+            (_, Some(Type::Union(arms))) => arms
+                .iter()
+                .any(|arm| self.fits((held, *arm), bound, assumed)),
+            (Some(Type::Class { name, .. }), Some(Type::Class { name: seen, .. }))
+                if name != seen =>
+            {
+                match (self.seen.get(&held), self.seen.get(&wanted)) {
+                    (Some(Seen::Record(_, stored)), Some(view)) => {
+                        !assumed.insert((held, wanted)) || view.holds(self, stored, assumed)
+                    }
+                    _ => false,
+                }
+            }
+            (Some(own), Some(seen)) => {
+                mentions_param(types, wanted)
+                    && std::mem::discriminant(own) == std::mem::discriminant(seen)
+                    && own.children().count() == seen.children().count()
+                    && own
+                        .children()
+                        .zip(seen.children())
+                        .all(|pair| self.fits(pair, bound, assumed))
+            }
+            (None, _) | (_, None) => false,
+        }
     }
-    match (types.get(held), types.get(wanted)) {
-        (_, Some(Type::TypeParam { name })) => *bound.entry(*name).or_insert(held) == held,
-        (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) => {
-            own == asked && fits(types, *stored, *seen, bound)
-        }
-        (_, Some(Type::Optional(seen, _))) => fits(types, held, *seen, bound),
-        (_, Some(Type::Union(arms))) => arms.iter().any(|arm| fits(types, held, *arm, bound)),
-        (Some(Type::Class { name, .. }), Some(Type::Class { name: seen, .. })) if name != seen => {
-            false
-        }
-        (Some(own), Some(seen)) => {
-            mentions_param(types, wanted)
-                && std::mem::discriminant(own) == std::mem::discriminant(seen)
-                && own.children().count() == seen.children().count()
-                && own
-                    .children()
-                    .zip(seen.children())
-                    .all(|(stored, asked)| fits(types, stored, asked, bound))
-        }
-        (None, _) | (_, None) => false,
+
+    /// Whether a value written at type `wide` can be one a property of type `held`
+    /// does not have.
+    fn leaves_stray(self, held: TypeId, wide: TypeId) -> bool {
+        let types = self.types;
+        property_widens(types, held, wide)
+            // `v?: T` over `v: number`: the absence, whatever `T` is.
+            || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
+                && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
+            // Another record or arm, seen through the property as the one it holds.
+            || held != wide
+                && is_record_or_union(types, held)
+                && self.fits((held, wide), &mut HashMap::new(), &mut HashSet::new())
     }
+}
+
+/// Whether `ty` is a record type or a union, or an optional one.
+fn is_record_or_union(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(
+        types.get(peel_optional(types, ty).0),
+        Some(Type::Class { .. } | Type::Union(_))
+    )
 }
 
 /// Whether `ty` mentions a type parameter.
@@ -290,15 +344,6 @@ fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
         matches!(found, Type::TypeParam { .. })
             || found.children().any(|child| mentions_param(types, child))
     })
-}
-
-/// Whether a value written at type `wide` can be one a property of type `held`
-/// does not have.
-fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
-    property_widens(types, held, wide)
-        // `v?: T` over `v: number`: the absence, whatever `T` is.
-        || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
-            && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
 }
 
 /// By record (its name or its type) and property, the wider types the property is
@@ -384,7 +429,7 @@ impl StrayProperties {
                 .flatten()
             {
                 let mut added = view.added(&self.types, stored).peekable();
-                if added.peek().is_none() || !view.shows(&self.types, *owner, stored) {
+                if added.peek().is_none() || !view.shows(self.shapes(), *owner, stored) {
                     continue;
                 }
                 for own in added {
@@ -465,14 +510,14 @@ impl StrayProperties {
                 .iter()
                 .filter(|held| held.is(key))
                 .filter_map(|held| Some((held, view.property(held)?)))
-                .filter(|(held, wide)| leaves_stray(&self.types, held.ty, *wide))
+                .filter(|(held, wide)| self.shapes().leaves_stray(held.ty, *wide))
                 .chain(
                     view.added(&self.types, stored)
                         .filter(|own| own.is(key))
                         .map(|own| (own, own.ty)),
                 )
                 .peekable();
-            if wider.peek().is_none() || !view.shows(&self.types, *name, stored) {
+            if wider.peek().is_none() || !view.shows(self.shapes(), *name, stored) {
                 continue;
             }
             for (held, wide) in wider {
@@ -510,6 +555,14 @@ impl StrayProperties {
     #[must_use]
     pub fn stores(&self, owner: Symbol, property: Symbol) -> bool {
         self.stored.contains_key(&(owner, property))
+    }
+
+    /// The records, to compare.
+    const fn shapes(&self) -> Shapes<'_> {
+        Shapes {
+            types: &self.types,
+            seen: &self.seen,
+        }
     }
 
     /// Whether the program has none.
@@ -556,7 +609,7 @@ impl StrayProperties {
                             .any(|kept| !self.admits(read.ty, *kept))
                     })
             };
-            (throws || added()) && view.shows(&self.types, *owner, stored)
+            (throws || added()) && view.shows(self.shapes(), *owner, stored)
         })
     }
 

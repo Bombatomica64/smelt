@@ -1,0 +1,6 @@
+4 true
+{ kind: 'square', s: 1 } {"shape":{"kind":"square","s":1}}
+{ kind: 'circle', r: 2 }
+4
+{ kind: 'text', t: 'hi' } {"shape":{"kind":"text","t":"hi"}}
+read

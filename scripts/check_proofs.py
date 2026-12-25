@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views")
+              "views", "seen")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -462,6 +462,30 @@ def render_view(case):
     return f"judge {views} {records} {untyped} {numbers[left]} {numbers[right]} ≡ {case['answer']}"
 
 
+def render_seen(case):
+    """The AnTT type of one case of seen.json: a pair is a record and the one it is seen as."""
+    only_keys(case, ("name", "records", "asked", "shares"))
+    if type(case["shares"]) is not bool:
+        raise CaseError(f"{case['shares']!r} is not true or false")
+    records = case["records"]
+    # The pairs that the one asked for needs, each with what it needs.
+    pairs = [tuple(case["asked"])]
+    rows = []
+    for source, target in pairs:
+        own, needs = True, []
+        for name, wanted in records[target].items():
+            held = records[source].get(name)
+            if held in records and wanted in records and held != wanted:
+                if (held, wanted) not in pairs:
+                    pairs.append((held, wanted))
+                needs.append(str(pairs.index((held, wanted))))
+            elif held != wanted:
+                own = False
+        listed = f"[ {', '.join(needs)} ]" if needs else "[]"
+        rows.append(f"({str(own).lower()}, {listed})")
+    return f"shares [ {', '.join(rows)} ] 0 ≡ {str(case['shares']).lower()}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -485,6 +509,8 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
+from smelt.Seen use shares
+use smelt.Seen
 from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from native.Int use computes, neg_of_nat, of_nat
@@ -494,18 +520,18 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs Seen.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, seen_records):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view))
+             ("view", views, render_view), ("seen", seen_records, render_seen))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -531,6 +557,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(VERDICTS) - {case["answer"] for case in views}
     if missing:
         raise CaseError(f"no view case expects {sorted(missing)}")
+    if {case["shares"] for case in seen_records} != {True, False}:
+        raise CaseError("the seen cases expect one answer only")
     return "\n".join(text)
 
 

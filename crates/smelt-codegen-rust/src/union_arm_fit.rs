@@ -116,14 +116,14 @@ fn covers_every_literal(mir: &Mir, source: &Properties, fits: &[ArmFit]) -> bool
 ///
 /// A `switch` over a union of n object types asks every arm in every case, so
 /// what one question costs is paid n² times.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct RecordFacts {
     /// The types asked about so far.
     known: RefCell<HashMap<TypeId, Rc<Properties>>>,
 }
 
 /// The properties of one object type; none for any other type.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Properties {
     /// Each property with its type, at the object type's type arguments.
     declared: Vec<(Symbol, TypeId)>,

@@ -1,0 +1,13 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "a_record_that_holds_itself", "records": {"A": {"v": "number", "next": "A"}, "B": {"v": "number", "next": "B"}}, "asked": ["A", "B"], "shares": true},
+    {"name": "a_property_inside_differs", "records": {"A": {"v": "number", "next": "A"}, "B": {"v": "string", "next": "B"}}, "asked": ["A", "B"], "shares": false},
+    {"name": "two_that_hold_each_other", "records": {"Ping": {"n": "number", "to": "Pong"}, "Pong": {"n": "number", "to": "Ping"}, "Pi": {"n": "number", "to": "Po"}, "Po": {"n": "number", "to": "Pi"}}, "asked": ["Ping", "Pi"], "shares": true},
+    {"name": "one_of_two_that_hold_each_other_differs", "records": {"Ping": {"n": "number", "to": "Pong"}, "Pong": {"n": "number", "to": "Ping"}, "Pi": {"n": "number", "to": "Po"}, "Po": {"n": "boolean", "to": "Pi"}}, "asked": ["Ping", "Pi"], "shares": false},
+    {"name": "the_same_record_inside", "records": {"Leaf": {"n": "number"}, "A": {"x": "Leaf"}, "B": {"x": "Leaf"}}, "asked": ["A", "B"], "shares": true},
+    {"name": "a_missing_property_far_down", "records": {"L": {"n": "number"}, "M": {"n": "number", "m": "number"}, "C": {"x": "L"}, "D": {"x": "M"}, "A": {"c": "C", "self": "A"}, "B": {"c": "D", "self": "B"}}, "asked": ["A", "B"], "shares": false},
+    {"name": "fewer_properties_inside", "records": {"L": {"n": "number", "m": "string"}, "M": {"n": "number"}, "C": {"x": "L"}, "D": {"x": "M"}, "A": {"c": "C", "self": "A"}, "B": {"c": "D", "self": "B"}}, "asked": ["A", "B"], "shares": true},
+    {"name": "a_good_property_after_a_bad_one", "records": {"L": {"n": "number"}, "M": {"n": "string"}, "A": {"bad": "L", "self": "A"}, "B": {"bad": "M", "self": "B"}}, "asked": ["A", "B"], "shares": false}
+  ]
+}

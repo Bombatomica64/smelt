@@ -1051,7 +1051,7 @@ impl RuntimeDemand {
         let unnamed = views
             .participants()
             .any(|name| views.holds_unnamed_cells(mir, name));
-        if views.has_converted_fields() || unnamed {
+        if views.erases_values() || unnamed {
             demand.add(Need::Unknown);
         }
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);

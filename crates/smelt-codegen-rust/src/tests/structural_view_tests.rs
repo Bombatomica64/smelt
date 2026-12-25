@@ -753,3 +753,52 @@ fn a_stray_property_of_a_class_is_one_of_its_hierarchy() {
         vec!["Pt.v", "Sub.v"]
     );
 }
+
+/// The cases that the model of `SeenRecords` answers too (`proofs/src/Seen.antt`),
+/// each as a program that hands a value of the first record to a slot of the second.
+#[test]
+fn records_that_need_each_other_share_as_their_proof_says() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/seen.json"))
+            .unwrap_or_default();
+    let mut answers = HashSet::new();
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().into_iter().flatten() {
+        let mut program = String::new();
+        for (name, fields) in case["records"].as_object().into_iter().flatten() {
+            let listed: Vec<String> = fields
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(field, ty)| {
+                    let text = ty.as_str().unwrap_or_default();
+                    // A record that holds one of its own type ends somewhere.
+                    if case["records"].get(text).is_some() {
+                        format!("{field}: {text} | null")
+                    } else {
+                        format!("{field}: {text}")
+                    }
+                })
+                .collect();
+            program.push_str(&format!("interface {name} {{ {} }}\n", listed.join("; ")));
+        }
+        let (from, to) = (
+            case["asked"][0].as_str().unwrap_or_default(),
+            case["asked"][1].as_str().unwrap_or_default(),
+        );
+        program.push_str(&format!(
+            "export function pass(value: {from}): {to} {{ return value; }}\n"
+        ));
+        let found = optimized_mir(&program).and_then(|mut mir| {
+            let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
+            let (source, target) = (symbol(from)?, symbol(to)?);
+            Some(StructuralViews::plan(&mir).converts(source, target))
+        });
+        answers.extend(found);
+        if case["shares"].as_bool() != found {
+            wrong.push(format!("{}: {found:?}\n{program}", case["name"]));
+        }
+    }
+    assert_eq!(answers, HashSet::from([true, false]));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

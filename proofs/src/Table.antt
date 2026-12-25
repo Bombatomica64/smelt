@@ -20,7 +20,7 @@ entry t i j = get_or (get_or t i []) j none
 unfoldable pub table : ℕ → (ℕ → ℕ → Bound) → Table
 table n f = tabulate n λ i. tabulate n (f i)
 
-get-tabulate {ℓ} :
+pub get-tabulate {ℓ} :
     {A : Type ℓ} (n : ℕ) (f : ℕ → A) (d : A) (i : ℕ) → i < n → get_or (tabulate n f) i d ≡ f i
 unfolding tabulate
 get-tabulate zero f d i h = absurd omega

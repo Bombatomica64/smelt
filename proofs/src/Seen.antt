@@ -1,0 +1,151 @@
+-- Which pairs of records share when a pair may need others: `SeenRecords` in
+-- crates/smelt-codegen-rust/src/seen_records.rs.
+--
+-- An object of one record is seen as another when each of its properties can be reached. One that holds a
+-- record is reached by seeing that record as the one asked for, so the pair needs another pair, or itself.
+-- Pairs are numbers. `own p` says that the properties of p that hold no other record are reached, and
+-- `needs p` lists the pairs of the ones that do. Every pair is taken to share; one that cannot is removed,
+-- which may leave another that needs it, until none is left to remove.
+--
+-- Whatever is removed first, the same pairs are left (`one_answer`). They are the most that can share
+-- (`greatest`), and from an object of one of them no property, however deep, is out of reach (`reached`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.Bool use eqb
+from smelt.Default use In
+from smelt.Table use get-tabulate, tabulate
+from smelt.View use has
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Pairs : Type 0
+Pairs = ℕ → Bool
+
+abbrev pub Needs : Type 0
+Needs = ℕ → List ℕ
+
+unfoldable pub all_in : List ℕ → Pairs → Bool
+all_in [] s = true
+all_in (q ∷ qs) s = s q && all_in qs s
+
+-- can p share, if those of s do?
+unfoldable pub able : Pairs → Needs → Pairs → ℕ → Bool
+able own needs s p = own p && all_in (needs p) s
+
+-- all that cannot share leave at once, `k` times
+unfoldable pub rounds : ℕ → ℕ → Pairs → Needs → List Bool → List Bool
+rounds zero n own needs s = s
+rounds (suc k) n own needs s =
+    rounds k n own needs (tabulate n λ p. has s p && able own needs (has s) p)
+
+unfoldable pub size : List (Bool × List ℕ) → ℕ
+size [] = zero
+size (p ∷ ps) = suc (size ps)
+
+unfoldable pub row : List (Bool × List ℕ) → ℕ → Bool × List ℕ
+row [] p = (false, [])
+row (r ∷ rs) zero = r
+row (r ∷ rs) (suc p) = row rs p
+
+-- does the pair p share? Each pair is given by what its other properties say, and what it needs
+unfoldable pub shares : List (Bool × List ℕ) → ℕ → Bool
+shares ps p =
+    let n = size ps in
+    has (rounds n n (λ q. (row ps q).0) (λ q. (row ps q).1) (tabulate n λ q. true)) p
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} e = (refl, e)
+both {a = false} e = absurd (grind_qf e)
+
+pair : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+pair {a = true} x y = y
+pair {a = false} x y = absurd (grind_qf x)
+
+contradicts : {A : Type 0} {a : Bool} → a ≡ true → not a ≡ true → A
+contradicts {a = true} x y = absurd (grind_qf y)
+contradicts {a = false} x y = absurd (grind_qf x)
+
+decided : (a : Bool) → (a ≡ true → false ≡ true) → not a ≡ true
+decided true h = absurd (grind_qf (h refl))
+decided false h = refl
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b e = grind e
+
+all_are : (qs : List ℕ) (s : Pairs) → ((q : ℕ) → In q qs → s q ≡ true) → all_in qs s ≡ true
+unfolding all_in
+all_are [] s h = refl
+all_are (q ∷ qs) s h = pair (h q (inl refl)) (all_are qs s λ x i. h x (inr i))
+
+each_is : (qs : List ℕ) (s : Pairs) → all_in qs s ≡ true → (q : ℕ) → In q qs → s q ≡ true
+unfolding all_in
+each_is [] s h q i = absurd i
+each_is (x ∷ qs) s h q (inl e) = subst (λ y. s y ≡ true) e (both h).0
+each_is (x ∷ qs) s h q (inr i) = each_is qs s (both h).1 q i
+
+unfoldable pub without : ℕ → Pairs → Pairs
+without p s q = s q && not (eqb p q)
+
+mod _ (own : Pairs) (needs : Needs) where
+  -- each of these has all it needs among them
+  abbrev pub Supported : Pairs → Type 0
+  Supported s = (p : ℕ) → s p ≡ true → able own needs s p ≡ true
+
+  -- what is left after some removals, in any order
+  pub data Left : Pairs → Type 0 where
+    all : Left (λ p. true)
+    remove : {s : Pairs} (p : ℕ) → Left s → not (able own needs s p) ≡ true → Left (without p s)
+
+  -- a pair whose properties are reached from one that shares
+  pub data Below (p : ℕ) : ℕ → Type 0 where
+    here : Below p p
+    inside : {q r : ℕ} → Below p q → In r (needs q) → Below p r
+
+  more : (s t : Pairs) → ((q : ℕ) → t q ≡ true → s q ≡ true)
+      → (p : ℕ) → able own needs t p ≡ true → able own needs s p ≡ true
+  unfolding able
+  more s t sub p h = pair (both h).0 (all_are (needs p) s λ q i. sub q (each_is (needs p) t (both h).1 q i))
+
+  -- no removal takes a pair out of a set in which each has all it needs
+  pub greatest : {s : Pairs} → Left s
+      → (t : Pairs) → Supported t → (q : ℕ) → t q ≡ true → s q ≡ true
+  unfolding without
+  greatest all t h q i = refl
+  greatest (remove {s = s} p l e) t h q i =
+      pair (greatest l t h q i) (decided (eqb p q) λ x.
+        contradicts (more s t (greatest l t h) p
+          (h p (subst (λ y. t y ≡ true) (sym (same p q x)) i))) e)
+
+  -- two ways to remove that both end leave the same pairs
+  pub one_answer : {s t : Pairs} → Left s → Supported s → Left t → Supported t
+      → (q : ℕ) → (s q ≡ true → t q ≡ true) × (t q ≡ true → s q ≡ true)
+  one_answer {s = s} {t = t} l h m k q = (greatest m s h q, greatest l t k q)
+
+  stays : (s : Pairs) → Supported s → (p : ℕ) → s p ≡ true → {q : ℕ} → Below p q → s q ≡ true
+  unfolding able
+  stays s h p i here = i
+  stays s h p i (inside {q = q} b m) = each_is (needs q) s (both (h q (stays s h p i b))).1 _ m
+
+  -- however deep in the object, the properties that hold no record are reached
+  pub reached : (s : Pairs) → Supported s → (p : ℕ) → s p ≡ true → {q : ℕ} → Below p q → own q ≡ true
+  unfolding able
+  reached s h p i b = (both (h _ (stays s h p i b))).0
+
+  -- the rounds keep every such set too
+  pub rounds_keep : (k n : ℕ) (s : List Bool) (t : Pairs)
+      → Supported t → ((q : ℕ) → t q ≡ true → q < n)
+      → ((q : ℕ) → t q ≡ true → has s q ≡ true)
+      → (q : ℕ) → t q ≡ true → has (rounds k n own needs s) q ≡ true
+  unfolding rounds has
+  rounds_keep zero n s t h small sub q i = sub q i
+  rounds_keep (suc k) n s t h small sub q i =
+      rounds_keep k n (tabulate n λ p. has s p && able own needs (has s) p) t h small
+        (λ x j. get-tabulate n (λ p. has s p && able own needs (has s) p) false x (small x j)
+          ∙ pair (sub x j) (more (has s) t sub x (h x j)))
+        q i
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding tabulate has all_in able rounds size row shares
+runs = tt

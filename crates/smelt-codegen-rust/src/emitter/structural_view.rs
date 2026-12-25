@@ -801,7 +801,12 @@ impl FunctionEmitter<'_> {
             || crate::structural_views::is_viewable_shape(self.mir, *to).is_none()
         {
             "callable-accessor-or-index-shape"
-        } else if crate::structural_views::shares(self.mir, *from, *to) {
+        } else if crate::structural_views::shares(
+            self.mir,
+            self.context.structural_views().seen(),
+            *from,
+            *to,
+        ) {
             "shares-but-no-flow-seen-or-subclass-redeclares-or-optional-property-held-at-another-type"
         } else {
             let held =
