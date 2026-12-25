@@ -251,7 +251,8 @@ fn shared_tuples(
         }
         files.push((input.path.as_str(), file));
     }
-    let reached = shared.reached(converter);
+    let sources: Vec<_> = files.iter().map(|(_, file)| *file).collect();
+    let reached = shared.reached(converter, &sources);
     if reached.is_empty() {
         return Ok((HashSet::new(), HashMap::new()));
     }

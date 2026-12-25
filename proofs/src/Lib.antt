@@ -25,4 +25,5 @@ pub mod Shrink
 pub mod Store
 pub mod Sum
 pub mod Table
+pub mod Tuples
 pub mod View

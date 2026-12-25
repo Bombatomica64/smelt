@@ -180,8 +180,10 @@ pub(crate) fn collect_file_types(
     while let Some(node) = work.pop() {
         evolving.declare(node);
         if let Some(key) = span_key(text, node) {
-            if is_value_position(node) && !collected.values.contains_key(&key) {
-                let ty = converter.checker().get_type_at_location(node);
+            if is_value_position(node)
+                && !collected.values.contains_key(&key)
+                && let Some(ty) = value_type(converter, node)
+            {
                 let id = converter.convert_root(ty);
                 collected.values.insert(key, id);
                 evolving.observe_value(converter, node, id, ty);
@@ -197,6 +199,109 @@ pub(crate) fn collect_file_types(
     }
     collected.evolved_arrays = evolving.into_evolved_types(converter);
     collected
+}
+
+/// The type of the value at `node`: for the pattern of an assignment, of the
+/// value it takes apart, as the checker answers for the pattern of a
+/// declaration.
+///
+/// `[n = 3] = [null]` spells an array literal, and `getTypeAtLocation` types it
+/// as one, `[number]`, which says nothing of the `null` it takes apart. `None`
+/// where the checker has no type for the value.
+fn value_type(converter: &mut Converter<'_>, node: P<Node>) -> Option<P<Type>> {
+    match assigned_value(node) {
+        None => Some(converter.checker().get_type_at_location(node)),
+        Some(AssignedValue::Of(pattern)) => converter
+            .checker()
+            .get_type_of_assignment_pattern_exported(pattern),
+        Some(AssignedValue::OrDefault(element, written)) => {
+            let present = converter
+                .checker()
+                .get_type_of_assignment_pattern_exported(element)?;
+            let default = converter.checker().get_type_at_location(written);
+            let checker = converter.checker();
+            Some(
+                if checker.is_type_assignable_to_exported(default, present) {
+                    present
+                } else {
+                    checker.get_union_type_exported(&[present, default])
+                },
+            )
+        }
+        Some(AssignedValue::Unknown) => None,
+    }
+}
+
+/// Where the checker finds the type of the value an assignment pattern takes
+/// apart.
+enum AssignedValue {
+    /// It answers for this pattern, or for the rest element that is one.
+    Of(P<Node>),
+    /// The value of this element, or its default where it is missing.
+    OrDefault(P<Node>, P<Node>),
+    /// It has none: an outer pattern has a default or is a rest element.
+    Unknown,
+}
+
+/// The value the pattern `node` of an assignment or a loop takes apart, `None`
+/// when `node` is no such pattern.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other kind of parent is answered alike"
+)]
+fn assigned_value(node: P<Node>) -> Option<AssignedValue> {
+    if !ast::is_assignment_pattern(node) || !ast::is_assignment_target(node) {
+        return None;
+    }
+    let parent = node.parent()?;
+    // A default (`[[a] = [1]] = rows`) is spelled as an assignment is.
+    let element = match parent.kind() {
+        Kind::BinaryExpression if ast::is_assignment_target(parent) => Some(parent),
+        Kind::SpreadElement => Some(parent),
+        _ => None,
+    };
+    Some(match element {
+        None if pattern_is_reached(node) => AssignedValue::Of(node),
+        Some(rest) if rest.kind() == Kind::SpreadElement && element_is_reached(rest) => {
+            AssignedValue::Of(rest)
+        }
+        Some(default)
+            if default.kind() == Kind::BinaryExpression && element_is_reached(default) =>
+        {
+            AssignedValue::OrDefault(default, default.as_binary_expression().right.get())
+        }
+        _ => AssignedValue::Unknown,
+    })
+}
+
+/// Whether the element or property value `element` belongs to a pattern the
+/// checker reaches from its assignment.
+fn element_is_reached(element: P<Node>) -> bool {
+    element.parent().is_some_and(|parent| {
+        let holder = if ast::is_property_assignment(parent) {
+            parent.parent()
+        } else {
+            Some(parent)
+        };
+        holder.is_some_and(|pattern| {
+            ast::is_assignment_pattern(pattern) && pattern_is_reached(pattern)
+        })
+    })
+}
+
+/// Whether the checker reaches `pattern` from the assignment or loop it belongs
+/// to through elements and properties alone.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other kind of parent is answered alike"
+)]
+fn pattern_is_reached(pattern: P<Node>) -> bool {
+    ast::is_array_literal_or_object_literal_destructuring_pattern(Some(pattern))
+        && pattern.parent().is_some_and(|parent| match parent.kind() {
+            Kind::BinaryExpression => !ast::is_assignment_target(parent),
+            Kind::ForOfStatement => true,
+            _ => element_is_reached(pattern),
+        })
 }
 
 /// The name of a declaration whose calls carry their resolved signature: an

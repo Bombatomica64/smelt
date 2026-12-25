@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "keys", "seen")
+              "views", "handles", "tuples", "keys", "seen")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -52,6 +52,9 @@ CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
 HANDLE_READS = {"record": "record_itself", "accessor": "accessor"}
+TUPLE_ANSWERS = ("value", "shared")
+# How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
+NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 CAPTURE_STEPS = ("assign", "start", "other")
@@ -506,6 +509,82 @@ def render_handle(case):
             f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
 
 
+def render_tuple(case):
+    """The AnTT type of one case of tuples.json."""
+    only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
+    if case["answer"] not in TUPLE_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    places = {name: number for number, name in enumerate(case["places"])}
+    tuples = {}
+
+    def step(ty, index):
+        """The type at an index of a value of type `ty`, and the step there."""
+        if ty == "any":
+            return ty, "any"
+        kind, *held = ty
+        return (held[index], f"at {index}") if kind == "tuple" else (held[0], "any")
+
+    def place(text):
+        """The type, the declaration and the steps of `rows[0][1]`."""
+        name, *indices = text.replace("]", "").split("[")
+        ty, steps = case["places"][name], []
+        for index in indices:
+            ty, taken = step(ty, int(index))
+            steps.append(taken)
+        return ty, places[name], steps
+
+    def in_place(_, number, steps):
+        listed = f"[ {', '.join(steps)} ]" if steps else "[]"
+        return f"place {number} (short {NAMED_STEPS} {listed} false)"
+
+    def is_tuple(ty):
+        return isinstance(ty, list) and ty[0] == "tuple"
+
+    def holder(ty, number, steps):
+        if is_tuple(ty):
+            return f"tuple {tuples.setdefault(json.dumps(ty), len(tuples))}"
+        return in_place(ty, number, steps)
+
+    def inside(at, shape, index):
+        """The value at an index of a value of the shape `shape`, which is held `at` a place."""
+        ty, number, steps = at
+        inner, taken = step(shape, index)
+        return ("any" if ty == "any" else inner), number, [*steps, taken]
+
+    flows = []
+
+    def relate(own, used):
+        """The flows of a value of one place used at another, as `SharedTuples::relate` finds them."""
+        if not all(ty == "any" or isinstance(ty, list) for ty in (own[0], used[0])):
+            return
+        if is_tuple(own[0]) or is_tuple(used[0]):
+            flows.extend((holder(*own), to) for to in (holder(*used), in_place(*used)))
+            if is_tuple(used[0]):
+                flows.append((holder(*used), holder(*own)))
+        # What is inside an erased value is found by the other side's steps.
+        shapes = (own[0] if own[0] != "any" else used[0], used[0] if used[0] != "any" else own[0])
+        if "any" in shapes:
+            return
+        for one in range(len(shapes[0]) - 1):
+            for other in range(len(shapes[1]) - 1):
+                if one == other or not all(map(is_tuple, shapes)):
+                    relate(*(inside(at, shape, index) for at, shape, index in zip((own, used), shapes, (one, other))))
+
+    for source, target in case["flows"]:
+        own, used = place(source), place(target)
+        flows.append((in_place(*own), in_place(*used)))
+        relate(own, used)
+    writes = [holder(*place(written)) for written in case["writes"]]
+    asked = holder(*place(case["ask"]))
+    if not asked.startswith("tuple "):
+        raise CaseError(f"{case['ask']} is no tuple")
+    flows = [f"({one}, {other})" for one, other in dict.fromkeys(flows)]
+    pairs = ", ".join(flows)
+    marks = ", ".join(writes)
+    return (f"Tuples.judge {len(flows) + 1} {NAMED_STEPS} {f'[ {pairs} ]' if pairs else '[]'} "
+            f"{f'[ {marks} ]' if marks else '[]'} {asked.removeprefix('tuple ')} ≡ Tuples.{case['answer']}")
+
+
 def render_keys(case):
     """The AnTT type of one case of keys.json: the answer for each member that admits `undefined`."""
     only_keys(case, ("name", "members", "plain", "uses", "unchecked", "deleted", "lacked"))
@@ -555,6 +634,8 @@ from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
 use smelt.View
+from smelt.Tuples use any, at, place, short, tuple
+use smelt.Tuples
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -563,18 +644,18 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Seen.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Seen.runs Tuples.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, keys, seen_as):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view), ("handle", handles, render_handle),
+             ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen))
     for prefix, cases, one in kinds:
         if not cases:
@@ -586,7 +667,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
             seen.add((prefix, name))
             try:
                 statement = one(case)
-            except (CaseError, KeyError, TypeError, ValueError) as error:
+            except (CaseError, IndexError, KeyError, TypeError, ValueError) as error:
                 raise CaseError(f"{prefix} case `{name}`: {error!r}") from error
             text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = refl\n")
     missing = set(ANSWERS) - {case["answer"] for case in zones}
@@ -607,6 +688,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(HANDLE_READS) - {case["answer"] for case in handles}
     if missing:
         raise CaseError(f"no handle case expects {sorted(missing)}")
+    missing = set(TUPLE_ANSWERS) - {case["answer"] for case in tuples}
+    if missing:
+        raise CaseError(f"no tuple case expects {sorted(missing)}")
     return "\n".join(text)
 
 

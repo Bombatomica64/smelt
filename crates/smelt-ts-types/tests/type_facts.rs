@@ -11,6 +11,7 @@
     reason = "tests assert on checker output and use `?` for setup failures"
 )]
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
@@ -1484,6 +1485,64 @@ fn shared(facts: &TsTypeFacts, source: &str) -> Vec<String> {
         .collect()
 }
 
+/// `toBe` compares by identity, behind a modifier too.
+#[test]
+fn a_tuple_an_expectation_compares_is_shared() -> Result<(), String> {
+    let source = r"
+declare function expect(value: unknown): Matchers;
+interface Matchers { not: Matchers; toBe(value: unknown): void; toEqual(value: unknown): void }
+const same: /*same*/[number, 1] = [1, 1]; expect(same).toBe(same)
+const other: /*other*/[number, 2] = [1, 2]; expect(other).not.toBe(other)
+const equal: /*equal*/[number, 3] = [1, 3]; expect(equal).not.toEqual(equal)
+";
+    assert_eq!(shared(&facts(source)?, source), ["same", "other"]);
+    Ok(())
+}
+
+/// The pattern of an assignment has the type of what it takes apart, not the one
+/// of the literal it is spelled as.
+#[test]
+fn an_assignment_pattern_has_the_type_of_its_value() -> Result<(), String> {
+    let source = r"
+declare let n: number | null;
+declare let s: string;
+declare let rest: (string | number)[];
+declare const rows: (number | null)[][];
+declare const nested: [[string, number], [string, number]?];
+[n = 0] = [null] as (number | null)[];
+for ([n = 1] of rows) n;
+[[s, n]] = nested;
+[, [s, n = 2] = ['d', 5]] = nested;
+[...[s, n = 3]] = nested[0];
+({ a: [s, n = 4] } = { a: nested[0] });
+[s, ...rest] = nested[0];
+const written = [n = 6];
+";
+    let facts = facts(source)?;
+    let pair = "[string, number]";
+    for (pattern, expected) in [
+        ("[n = 0]", "(number | null)[]"),
+        ("[n = 1]", "(number | null)[]"),
+        (
+            "[[s, n]]",
+            "[[string, number], ([string, number] | undefined)?]",
+        ),
+        ("[s, n]", pair),
+        ("[s, n = 2]", pair),
+        ("[s, n = 3]", pair),
+        ("[s, n = 4]", pair),
+        ("[s, ...rest]", pair),
+        ("[n = 6]", "number[]"),
+    ] {
+        assert_eq!(
+            type_of(&facts, source, pattern, 0)?.display.as_deref(),
+            Some(expected),
+            "{pattern}"
+        );
+    }
+    Ok(())
+}
+
 /// A write, an identity test and a computed index share the tuple type they
 /// see, and every type its values come from; a value only read stays one.
 #[test]
@@ -1542,5 +1601,104 @@ function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
     let read = analyze(vec![SourceInput::new(FILE, exported).read_by_python(true)])
         .map_err(|error| error.to_string())?;
     assert_eq!(shared(&read, exported), ["own"]);
+    Ok(())
+}
+
+/// The TypeScript text of a type of `proofs/cases/tuples.json`.
+fn case_type(ty: &serde_json::Value) -> String {
+    let Some([kind, held @ ..]) = ty.as_array().map(Vec::as_slice) else {
+        return ty.as_str().unwrap_or("unknown").to_owned();
+    };
+    let held: Vec<String> = held.iter().map(case_type).collect();
+    if kind == "tuple" {
+        format!("[{}]", held.join(", "))
+    } else {
+        format!("({})[]", held.join(" | "))
+    }
+}
+
+/// `value` where `path` says inside a new value of the case's type `ty`:
+/// `[[value]]` for `[0][0]`, with the other positions of a tuple left unset.
+fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
+    let [index, inner @ ..] = path else {
+        return value.to_owned();
+    };
+    let held = ty.as_array().map(|parts| &parts[1..]).unwrap_or_default();
+    let is_tuple = ty[0] == "tuple";
+    let element = held.get(if is_tuple { *index } else { 0 });
+    let element = wrapped(value, inner, element.unwrap_or(&serde_json::Value::Null));
+    let width = if is_tuple { held.len() } else { index + 1 };
+    let mut elements = vec!["undefined as never".to_owned(); width];
+    elements[*index] = element;
+    format!("[{}]", elements.join(", "))
+}
+
+/// One case as a program: `flows` hands a value from place to place, and
+/// `writes` writes into one.
+fn case_program(case: &serde_json::Value) -> String {
+    let mut program = String::new();
+    for (name, ty) in case["places"].as_object().into_iter().flatten() {
+        let ty = case_type(ty);
+        program.push_str(&format!(
+            "let {name}: /*{name}*/{ty} = undefined as never\n"
+        ));
+    }
+    for flow in case["flows"].as_array().into_iter().flatten() {
+        let (from, to) = (flow[0].as_str(), flow[1].as_str());
+        let (from, to) = (from.unwrap_or_default(), to.unwrap_or_default());
+        let name = to.split('[').next().unwrap_or_default();
+        let path: Vec<usize> = to[name.len()..]
+            .split(['[', ']'])
+            .filter_map(|index| index.parse().ok())
+            .collect();
+        let value = wrapped(from, &path, &case["places"][name]);
+        program.push_str(&format!("{name} = {value}\n"));
+    }
+    for written in case["writes"].as_array().into_iter().flatten() {
+        let written = written.as_str().unwrap_or_default();
+        program.push_str(&format!("{written}[0] = undefined as never\n"));
+    }
+    program
+}
+
+/// The cases that the model of this rule answers too
+/// (`proofs/src/Tuples.antt`), each as a program.
+#[test]
+fn a_tuple_is_shared_as_its_proof_says() -> Result<(), String> {
+    let text = include_str!("../../../proofs/cases/tuples.json");
+    let cases: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let mut answers = BTreeSet::new();
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().into_iter().flatten() {
+        let program = case_program(case);
+        let asked = case["ask"].as_str().unwrap_or_default();
+        let is_shared = shared(&facts(&program)?, &program)
+            .iter()
+            .any(|name| name == asked);
+        let answer = if is_shared { "shared" } else { "value" };
+        if case["answer"].as_str() != Some(answer) {
+            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        }
+        answers.insert(answer);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(answers, BTreeSet::from(["shared", "value"]));
+    Ok(())
+}
+
+/// A type that grows with every step has no end to compare: some flow is not
+/// known, so every tuple is shared.
+#[test]
+fn a_type_without_an_end_shares_every_tuple() -> Result<(), String> {
+    let source = r"
+interface Nest<T> { held: T; inner: Nest<T[]> }
+interface Twin<T> { held: T; inner: Twin<T[]> }
+declare let from: Nest<number>
+declare let to: Twin<string | number>
+to = from
+const read: /*read*/[number, number] = [1, 2]
+console.log(read[0])
+";
+    assert_eq!(shared(&facts(source)?, source), ["read"]);
     Ok(())
 }

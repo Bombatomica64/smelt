@@ -21,6 +21,10 @@
 //! variable, parameter, property or function result that holds them instead, so
 //! one write to some `number[]` says nothing about the others.
 //!
+//! The rule of the marks and flows is proved: `proofs/src/Tuples.antt`, where a
+//! tuple that `reached` leaves out is never one some write went through. That the
+//! uses and flows are all found is not.
+//!
 //! # What does not count
 //!
 //! - A value made on the spot (`entries().sort()`): nothing else holds it.
@@ -52,8 +56,15 @@ use crate::{
     },
 };
 
-/// How deep two related types are compared and places are followed.
-const MAX_DEPTH: usize = 4;
+/// How many steps into a declaration's value a place names one by one
+/// ([`Path`]).
+const NAMED_STEPS: usize = 4;
+
+/// How deep two related types are compared. Each pair is compared once, so only
+/// a generic type that grows with every step (`interface Nest<T> { inner:
+/// Nest<T[]> }`) is deeper, and it has no end: every tuple is then shared
+/// ([`SharedTuples::gave_up`]).
+const MAX_NESTING: usize = 64;
 
 /// The array methods that change their receiver.
 const MUTATORS: [&str; 9] = [
@@ -101,33 +112,71 @@ impl Step {
     }
 }
 
-/// A value inside another one: the steps to it. Followed no further than
-/// [`MAX_DEPTH`].
+/// The values inside another one that the steps lead to. A path that would have
+/// more than [`NAMED_STEPS`] stands for everything from there on.
+///
+/// `covers` in `proofs/src/Tuples.antt` says which values those are, and
+/// `after_covers` and `append_covers` that the two operations lose none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
-struct Path([Option<Step>; MAX_DEPTH]);
+struct Path {
+    /// The steps, from the outside in.
+    steps: [Option<Step>; NAMED_STEPS],
+    /// Whether it stands for what is further inside too, at any depth.
+    beyond: bool,
+}
 
 impl Path {
     /// The steps, from the outside in.
     fn steps(self) -> impl Iterator<Item = Step> {
-        self.0.into_iter().flatten()
+        self.steps.into_iter().flatten()
     }
 
-    /// `step` further; `None` when that is too far.
-    fn then(mut self, step: Step) -> Option<Self> {
-        *self.0.iter_mut().find(|slot| slot.is_none())? = Some(step);
-        Some(self)
+    /// `step` further.
+    fn then(mut self, step: Step) -> Self {
+        if !self.beyond {
+            match self.steps.iter_mut().find(|slot| slot.is_none()) {
+                Some(slot) => *slot = Some(step),
+                None => self.beyond = true,
+            }
+        }
+        self
     }
 
-    /// What is left of this path after the steps of `start`, when it goes
-    /// through them.
-    fn after(self, start: Self) -> Option<impl Iterator<Item = Step>> {
-        let through = start.steps().count();
-        (self.steps().count() >= through
-            && self
-                .steps()
-                .zip(start.steps())
-                .all(|(one, other)| one.meets(other)))
-        .then(|| self.steps().skip(through))
+    /// The steps of `rest` further.
+    fn append(self, rest: Self) -> Self {
+        let mut whole = rest.steps().fold(self, Self::then);
+        whole.beyond |= rest.beyond;
+        whole
+    }
+
+    /// Where the values of this path are inside one that is at `start`: `None`
+    /// when no value of this path is inside a value of `start`.
+    fn after(self, start: Self) -> Option<Self> {
+        let everything = Self {
+            beyond: true,
+            ..Self::default()
+        };
+        let mut own = self.steps();
+        for step in start.steps() {
+            match own.next() {
+                Some(taken) if taken.meets(step) => {}
+                None if self.beyond => return Some(everything),
+                Some(_) | None => return None,
+            }
+        }
+        if start.beyond {
+            return Some(everything);
+        }
+        let rest = own.fold(Self::default(), Self::then);
+        Some(Self {
+            beyond: self.beyond,
+            ..rest
+        })
+    }
+
+    /// Whether this names the value itself, and not only something inside it.
+    fn is_whole(self) -> bool {
+        self.steps().next().is_none()
     }
 }
 
@@ -151,11 +200,11 @@ impl Place {
     }
 
     /// What is `step` inside this place.
-    fn inner(self, step: Step) -> Option<Self> {
-        Some(Self {
-            path: self.path.then(step)?,
+    fn inner(self, step: Step) -> Self {
+        Self {
+            path: self.path.then(step),
             ..self
-        })
+        }
     }
 }
 
@@ -188,7 +237,7 @@ impl Held {
     fn inner(self, ty: P<Type>, step: Step) -> Self {
         Self {
             ty,
-            place: self.place.and_then(|place| place.inner(step)),
+            place: self.place.map(|place| place.inner(step)),
         }
     }
 
@@ -254,6 +303,9 @@ pub(crate) struct SharedTuples {
     kept: HashSet<P<Type>>,
     /// The pairs already related, with whether a name holds the value.
     compared: HashSet<Related>,
+    /// Whether two types were too deep to compare whole ([`MAX_NESTING`]), so
+    /// that some flow is not known.
+    gave_up: bool,
 }
 
 impl SharedTuples {
@@ -309,7 +361,20 @@ impl SharedTuples {
 
     /// The tuple types with a shared value that can be lists
     /// ([`has_one_element_type`]).
-    pub(crate) fn reached(self, converter: &mut Converter<'_>) -> HashSet<P<Type>> {
+    pub(crate) fn reached(
+        mut self,
+        converter: &mut Converter<'_>,
+        files: &[P<SourceFile>],
+    ) -> HashSet<P<Type>> {
+        if self.gave_up {
+            let written = files
+                .iter()
+                .flat_map(|file| written_tuples(converter, *file));
+            let all: Vec<P<Type>> = written.map(|(_, ty)| ty).collect();
+            let made = converter.converted_types().filter(|ty| is_fixed_tuple(*ty));
+            self.marked
+                .extend(all.into_iter().chain(made).map(Holder::Tuple));
+        }
         let mut reached = HashSet::new();
         let mut work: Vec<Holder> = self.marked.into_iter().collect();
         while let Some(holder) = work.pop() {
@@ -324,15 +389,17 @@ impl SharedTuples {
                     for &(path, source) in
                         self.arrivals.get(&place.declaration).into_iter().flatten()
                     {
-                        let Some(mut rest) = place.path.after(path) else {
+                        let Some(rest) = place.path.after(path) else {
                             continue;
                         };
                         match source {
-                            Holder::Tuple(_) if rest.next().is_none() => work.push(source),
+                            Holder::Tuple(_) if rest.is_whole() => work.push(source),
+                            // What is inside a tuple has a flow of its own.
                             Holder::Tuple(_) => {}
-                            Holder::Place(from) => {
-                                work.extend(rest.try_fold(from, Place::inner).map(Holder::Place));
-                            }
+                            Holder::Place(from) => work.push(Holder::Place(Place {
+                                path: from.path.append(rest),
+                                ..from
+                            })),
                         }
                     }
                 }
@@ -465,8 +532,8 @@ impl SharedTuples {
                 _ => {}
             }
         } else if called_method == "toBe"
-            && receiver.kind() == Kind::CallExpression
-            && let Some(&actual) = receiver.arguments().first()
+            && let Some(asserted) = asserting_call(receiver)
+            && let Some(&actual) = asserted.arguments().first()
             && let Some(&expected) = arguments.first()
             && has_identity(converter, expected)
         {
@@ -529,7 +596,7 @@ impl SharedTuples {
             Kind::ForOfStatement => {
                 let over = node.as_for_in_or_of_statement();
                 if let Some(place) =
-                    place_of(converter, over.expression()).and_then(|place| place.inner(Step::Any))
+                    place_of(converter, over.expression()).map(|place| place.inner(Step::Any))
                     && over.initializer().kind() == Kind::VariableDeclarationList
                 {
                     let names = over.initializer().as_variable_declaration_list();
@@ -557,9 +624,8 @@ impl SharedTuples {
         if node.kind() == Kind::CallExpression
             && own.place.is_none()
             && let (Some(from), Some(to)) = (copied_from(converter, node), place)
-            && let (Some(element), Some(copy)) = (from.inner(Step::Any), to.inner(Step::Any))
         {
-            self.link(element, copy);
+            self.link(from.inner(Step::Any), to.inner(Step::Any));
         }
         let ty = if typed_by_a_pattern(node) {
             own.ty
@@ -656,9 +722,7 @@ impl SharedTuples {
                 Kind::ArrowFunction | Kind::FunctionExpression
             ) {
                 for &parameter in argument.parameters() {
-                    if let Some(element) = receiver.inner(Step::Any) {
-                        self.link(element, Place::of(parameter));
-                    }
+                    self.link(receiver.inner(Step::Any), Place::of(parameter));
                     self.link(receiver, Place::of(parameter));
                 }
             }
@@ -696,9 +760,12 @@ impl SharedTuples {
         }
         if own == expected
             || (own.ty == expected.ty && expected.place.is_none())
-            || walk.depth > MAX_DEPTH
             || !self.compared.insert((own, expected, walk.named))
         {
+            return;
+        }
+        if walk.depth > MAX_NESTING {
+            self.gave_up = true;
             return;
         }
         for from in arms(own.ty) {
@@ -923,21 +990,36 @@ fn has_one_element_type(converter: &mut Converter<'_>, ty: P<Type>) -> bool {
         return true;
     };
     rest.iter().all(|element| element == first)
-        || !elements
-            .iter()
-            .any(|element| is_open(converter, *element, 0))
+        || !elements.iter().any(|element| is_open(converter, *element))
 }
 
 /// Whether `ty` is erased or mentions a type parameter.
-fn is_open(converter: &mut Converter<'_>, ty: P<Type>, depth: usize) -> bool {
-    depth <= MAX_DEPTH
-        && arms(ty).into_iter().any(|arm| {
-            arm.flags()
+fn is_open(converter: &mut Converter<'_>, ty: P<Type>) -> bool {
+    let mut seen = HashSet::new();
+    let mut work = vec![(ty, 0_usize)];
+    while let Some((next, depth)) = work.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        if depth > MAX_NESTING {
+            return true;
+        }
+        for arm in arms(next) {
+            if arm
+                .flags()
                 .intersects(TypeFlags::Any | TypeFlags::Unknown | TypeFlags::Instantiable)
-                || type_arguments(converter, arm)
+            {
+                return true;
+            }
+            let arguments = type_arguments(converter, arm);
+            work.extend(
+                arguments
                     .into_iter()
-                    .any(|argument| is_open(converter, argument, depth.saturating_add(1)))
-        })
+                    .map(|argument| (argument, depth.saturating_add(1))),
+            );
+        }
+    }
+    false
 }
 
 /// The type of `value` and the place it is read from.
@@ -1015,7 +1097,7 @@ fn place_of(converter: &mut Converter<'_>, value: P<Node>) -> Option<Place> {
             let property = converter.checker().get_symbol_at_location_exported(value);
             match property.and_then(declared_in_program) {
                 Some(declaration) => Some(Place::of(declaration)),
-                None => place_of(converter, value.expression()?)?.inner(Step::Any),
+                None => Some(place_of(converter, value.expression()?)?.inner(Step::Any)),
             }
         }
         Kind::ElementAccessExpression => {
@@ -1026,7 +1108,7 @@ fn place_of(converter: &mut Converter<'_>, value: P<Node>) -> Option<Place> {
                 Some(at) if is_fixed_tuple(ty) => Step::At(at),
                 _ => Step::Any,
             };
-            place_of(converter, receiver)?.inner(step)
+            Some(place_of(converter, receiver)?.inner(step))
         }
         Kind::CallExpression => {
             if let Some(function) = called(converter, value) {
@@ -1037,7 +1119,7 @@ fn place_of(converter: &mut Converter<'_>, value: P<Node>) -> Option<Place> {
                 .filter(|callee| callee.kind() == Kind::PropertyAccessExpression)?;
             let receiver = place_of(converter, callee.expression()?)?;
             match callee.name()?.text() {
-                method if ELEMENTS.contains(&method) => receiver.inner(Step::Any),
+                method if ELEMENTS.contains(&method) => Some(receiver.inner(Step::Any)),
                 method if ITSELF.contains(&method) => Some(receiver),
                 _ => None,
             }
@@ -1097,7 +1179,7 @@ fn target_of(converter: &mut Converter<'_>, node: P<Node>) -> Option<Place> {
                 .iter()
                 .position(|element| *element == node)?;
             let step = ty.map_or(Step::Any, |literal| step(literal, at));
-            target_of(converter, parent)?.inner(step)
+            Some(target_of(converter, parent)?.inner(step))
         }
         Kind::ReturnStatement => tsrs_ast::get_containing_function(parent).map(Place::of),
         Kind::ArrowFunction => Some(Place::of(parent)),
@@ -1122,7 +1204,7 @@ fn property_target(converter: &mut Converter<'_>, property: P<Node>) -> Option<P
     });
     match declared.and_then(declared_in_program) {
         Some(declaration) => Some(Place::of(declaration)),
-        None => target_of(converter, literal)?.inner(Step::Any),
+        None => Some(target_of(converter, literal)?.inner(Step::Any)),
     }
 }
 
@@ -1138,7 +1220,7 @@ fn argument_target(converter: &mut Converter<'_>, call: P<Node>, value: P<Node>)
     let parameters = function.parameters();
     let last = parameters.last().copied();
     match parameters.get(position).copied().or(last)? {
-        rest if last == Some(rest) && is_rest(rest) => Place::of(rest).inner(Step::Any),
+        rest if last == Some(rest) && is_rest(rest) => Some(Place::of(rest).inner(Step::Any)),
         parameter => Some(Place::of(parameter)),
     }
 }
@@ -1152,7 +1234,17 @@ fn inserted_into(converter: &mut Converter<'_>, call: P<Node>) -> Option<Place> 
     if !INSERTS.contains(&callee.name()?.text()) {
         return None;
     }
-    place_of(converter, callee.expression()?)?.inner(Step::Any)
+    Some(place_of(converter, callee.expression()?)?.inner(Step::Any))
+}
+
+/// The call `expect(value)` a matcher is asked of: `receiver` itself, or what
+/// its modifiers (`expect(value).not`) are read from.
+fn asserting_call(receiver: P<Node>) -> Option<P<Node>> {
+    let mut asserted = receiver;
+    while asserted.kind() == Kind::PropertyAccessExpression {
+        asserted = asserted.expression()?;
+    }
+    (asserted.kind() == Kind::CallExpression).then_some(asserted)
 }
 
 /// Whether `parameter` is `...name`.
@@ -1182,7 +1274,7 @@ fn pattern_source(converter: &mut Converter<'_>, binding: P<Node>) -> Option<Pla
         .elements()
         .iter()
         .position(|element| *element == binding)?;
-    source.inner(step(ty, at))
+    Some(source.inner(step(ty, at)))
 }
 
 /// The step to the element at `at` of a value of type `ty`: the elements of an
@@ -1213,12 +1305,23 @@ pub(crate) fn written_at(
     file: P<SourceFile>,
     shared: &HashSet<P<Type>>,
 ) -> Vec<u32> {
+    written_tuples(converter, file)
+        .into_iter()
+        .filter(|(_, ty)| shared.contains(ty))
+        .filter_map(|(node, _)| location_of(node).map(|location| location.start))
+        .collect()
+}
+
+/// A tuple type and the node that writes it.
+type Written = (P<Node>, P<Type>);
+
+/// The tuple types `file` writes, each with its node.
+fn written_tuples(converter: &mut Converter<'_>, file: P<SourceFile>) -> Vec<Written> {
     let mut found = Vec::new();
     for_each_node(file.as_node(), &mut |node| {
-        if node.kind() == Kind::TupleType
-            && shared.contains(&converter.checker().get_type_from_type_node_exported(node))
-        {
-            found.extend(location_of(node).map(|location| location.start));
+        if node.kind() == Kind::TupleType {
+            let ty = converter.checker().get_type_from_type_node_exported(node);
+            found.push((node, ty));
         }
     });
     found

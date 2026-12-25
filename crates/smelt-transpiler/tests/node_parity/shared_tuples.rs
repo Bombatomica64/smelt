@@ -75,6 +75,39 @@ fn a_shared_tuple_is_read_as_any_other() -> TestResult {
     Ok(())
 }
 
+/// A literal takes the type of its place wherever one is written: the arguments
+/// of `new Set`, `new Map` and of a generic class, calls, `return`, defaults,
+/// spreads, the arms of `?:` and `??`, and other literals. `["s", 9]` in a
+/// `new Set<[string, number]>` used to hold the text `"9"`.
+#[test]
+fn a_literal_of_a_shared_tuple_keeps_its_types() -> TestResult {
+    verify_node_parity("shared_tuple_literals")
+}
+
+/// The patterns of assignments and loops take apart what they are given, not the
+/// literal they are spelled as: `[n = 3] = [null]` leaves `null`.
+#[test]
+fn an_assignment_takes_a_shared_tuple_apart() -> TestResult {
+    verify_node_parity("shared_tuple_assignments")
+}
+
+/// Two places of a tuple whose types look alike at run time (`number[]` and
+/// `string[]`, a list and a pair, two records of which one has a property more),
+/// filled from a value of unknown type: each is read as its place says and stays
+/// the object it is, and an identity test sees the value itself.
+///
+/// Type preservation, on the same source: each list type stays an arm, so no
+/// `number[]` becomes a list of numbers and texts.
+#[test]
+fn a_place_of_a_shared_tuple_has_its_own_type() -> TestResult {
+    let program = verified_program("shared_tuple_positions", &[])?;
+    let arms = "    M0(SmeltList<f64>),\n    M1(SmeltList<JsString>),\n";
+    ensure(
+        program.contains(arms),
+        "`[number[], string[]]` does not keep its two list types",
+    )
+}
+
 /// A tuple holding the record that holds it.
 #[test]
 fn a_tuple_in_a_cycle() -> TestResult {

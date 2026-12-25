@@ -204,6 +204,7 @@ pub(crate) fn map_viewed_classes(
 /// Such a dictionary erases to a live view of itself (`SmeltLiveDict` in the
 /// runtime, `FunctionEmitter::dict_erases_live`), which needs the live-view
 /// link on erased stores; a program without such a flow keeps its runtime.
+/// A dictionary inside another container handed to such a slot is found too.
 /// A flow this scan does not see (`classify::for_each_value_flow_into_parts`
 /// reads values straight from locals) erases by copy, as before.
 pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
@@ -221,6 +222,29 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
                     && mir.types.get(*value) != Some(&Type::Unknown)
         )
     };
+    // One inside another container is shown by that container's view.
+    let holds_typed_dict = |ty: TypeId| {
+        let mut held = vec![ty];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(next) = held.pop() {
+            if typed_dict(next) {
+                return true;
+            }
+            if let Some(
+                container @ (Type::List(_)
+                | Type::Set(_)
+                | Type::JsMap(..)
+                | Type::Dict(..)
+                | Type::Tuple(_)
+                | Type::Optional(..)),
+            ) = mir.types.get(next)
+                && seen.insert(next)
+            {
+                held.extend(container.children());
+            }
+        }
+        false
+    };
     let erased_slot = |ty: TypeId| match mir.types.get(strip(ty)) {
         Some(Type::Unknown | Type::TypeParam { .. }) => true,
         Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
@@ -228,9 +252,20 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
     };
     let mut found = false;
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        found |= typed_dict(source) && erased_slot(slot);
+        found |= holds_typed_dict(source) && erased_slot(slot);
     });
-    found || hands_to_erased_calls(mir, typed_dict)
+    found || hands_to_erased_calls(mir, holds_typed_dict)
+}
+
+/// Whether the program hands a `Set` to a slot of a type parameter, whose body
+/// can erase it: the set's own conversion then says that it is a live view.
+pub(crate) fn program_lends_sets(mir: &Mir) -> bool {
+    let mut found = false;
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        found |= matches!(mir.types.get(source), Some(Type::Set(_)))
+            && matches!(mir.types.get(slot), Some(Type::TypeParam { .. }));
+    });
+    found
 }
 
 /// Whether the program hands a value of a type `wanted` picks to a call of an

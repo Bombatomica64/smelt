@@ -637,11 +637,7 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(linked);
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {value_text}).collect::<Vec<_>>()) }}",
-                op = op.tight(),
-                value_text = value_text.delimited()
-            )));
+            return Ok(list_of_converted(&op, &value_text));
         }
         if let Some(Type::List(target_item)) = self.mir.types.get(target)
             && matches!(
@@ -1139,11 +1135,7 @@ impl FunctionEmitter<'_> {
             )? {
                 return Ok(linked);
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {smelt_owned_value}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element_text}).collect::<Vec<_>>()) }}",
-                smelt_owned_value = smelt_owned_value.tight(),
-                element_text = element_text.delimited()
-            )));
+            return Ok(list_of_converted(&smelt_owned_value, &element_text));
         }
         // A set at another member type, member by member in insertion order.
         if let (Some(&Type::Set(source_item)), Some(&Type::Set(target_item))) =
@@ -1870,4 +1862,21 @@ impl FunctionEmitter<'_> {
         };
         Ok(Some(self.rendered_at_type(&read, call_ty, target, scope)?))
     }
+}
+
+/// `list` with each element, a `smelt_value`, converted by `element`. Where that
+/// is the element itself, nothing is to convert and it stays the same list: two
+/// types that render alike, as a type that names itself and its expansion do.
+fn list_of_converted(list: &RustExpr, element: &RustExpr) -> RustExpr {
+    if element.as_str() == "smelt_value" {
+        return RustExpr::atom(format!(
+            "Into::<SmeltList<_>>::into({list})",
+            list = list.delimited()
+        ));
+    }
+    RustExpr::atom(format!(
+        "{{ let smelt_l: SmeltList<_> = {list}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element}).collect::<Vec<_>>()) }}",
+        list = list.tight(),
+        element = element.delimited()
+    ))
 }
