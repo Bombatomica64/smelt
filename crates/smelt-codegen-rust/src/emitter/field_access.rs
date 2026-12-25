@@ -206,8 +206,8 @@ impl FunctionEmitter<'_> {
                 } else {
                     ".cloned()"
                 };
-                let read = receiver_text.postfix(format!(".{lookup}{cloned}"));
-                let read = self.stored_getter_run(read, receiver_text, (*key, *value))?;
+                let entry = receiver_text.postfix(format!(".{lookup}{cloned}"));
+                let read = self.stored_getter_run(entry, receiver_text, (*key, *value))?;
                 return Ok(
                     read.postfix(format!(".unwrap_or({})", self.absent_value()?.delimited()))
                 );
@@ -815,11 +815,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let owned = self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty);
         let cloned = if owned { "" } else { ".cloned()" };
-        let read = store_text.postfix(format!(
+        let entry = store_text.postfix(format!(
             ".get({key_text}){cloned}",
             key_text = key_text.delimited()
         ));
-        let read = self.stored_getter_run(read, store_text, (key_ty, value_ty))?;
+        let read = self.stored_getter_run(entry, store_text, (key_ty, value_ty))?;
         if value_ty == result_ty {
             return Ok(read);
         }

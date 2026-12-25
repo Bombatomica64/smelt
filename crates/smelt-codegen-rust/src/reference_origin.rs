@@ -296,7 +296,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         Some(class),
         fields,
     )?;
-    let accessors = crate::emitter::record_coercion::accessor_conversions(
+    let converted_accessors = crate::emitter::record_coercion::accessor_conversions(
         mir,
         context,
         scoped_type_params,
@@ -368,16 +368,16 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             ),
         };
         // A property that is a getter there stays one.
-        let conversions = accessors.get(&field.name);
-        if let Some(conversions) = conversions {
+        let accessor = converted_accessors.get(&field.name);
+        if let Some(conversions) = accessor {
             let object = RustExpr::atom("&smelt_object");
-            let live = crate::accessor_prelude::of_object_expr(&object, key, conversions);
+            let getter = crate::accessor_prelude::of_object_expr(&object, key, conversions);
             assigns.push(format!(
                 "if let Some(smelt_live) = {} {{ {place} = smelt_live; }} else {{",
-                live.delimited()
+                getter.delimited()
             ));
         }
-        let close = conversions.map(|_| "}".to_owned());
+        let close = accessor.map(|_| "}".to_owned());
         if is_callback {
             let mut restore = crate::rust::CodeWriter::new();
             if let Some(converted) = functions.get(&field.name) {

@@ -1186,16 +1186,16 @@ impl FunctionEmitter<'_> {
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
-                    let typed_view = format!(
+                    let own_view = format!(
                         "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
                         erased_item = erased_item.delimited(),
                         admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
                     );
                     let typed_view = match self.accessor_view_text("smelt_values", item_text, *item)? {
                         Some(view) => format!(
-                            "match {view} {{ Some(smelt_view) => smelt_view, None => {typed_view} }}"
+                            "match {view} {{ Some(smelt_view) => smelt_view, None => {own_view} }}"
                         ),
-                        None => typed_view,
+                        None => own_view,
                     };
                     if self.context.demand().has(Need::ClassValue) {
                         format!(

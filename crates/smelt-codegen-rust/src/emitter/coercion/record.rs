@@ -524,14 +524,14 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 .get(field.name)
                                 .or_else(|| mir.symbols.get(field.name))
                                 .unwrap_or("field");
-                            let fill = |body: &mut CodeWriter| {
+                            let fill = |filled: &mut CodeWriter| {
                             if is_callback_field(mir, field.ty) {
                                 if hidden {
                                     return;
                                 }
                                 if let Some(converted) = functions.get(&field.name) {
                                     emit_function_field(
-                                        body,
+                                        filled,
                                         mir,
                                         "object",
                                         &format!("result.{field_name}"),
@@ -543,7 +543,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                     );
                                 }
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
-                                    body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
+                                    filled.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
                                         absent.line(format!("{throw};"));
                                     });
                                 }
@@ -567,7 +567,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             } else {
                                 format!("smelt_erased_member(&object, {key:?})")
                             };
-                            body.block(
+                            filled.block(
                                 format!("if let Some(smelt_field) = {read}"),
                                 |assign| {
                                     let converted = if type_holds_generated_record(mir, field.ty) {
@@ -594,7 +594,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             // only observable if one is read, so absence is not a shape mismatch
                             // (es-toolkit's `cloneDeep` spec reads the clone's other members).
                             if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty).filter(|_| !hidden) {
-                                body.block("else", |absent| absent.line(format!("{throw};")));
+                                filled.block("else", |absent| absent.line(format!("{throw};")));
                             }
                             };
                             // A property that is a getter there stays one.

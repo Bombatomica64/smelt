@@ -2541,10 +2541,7 @@ impl FunctionEmitter<'_> {
         binder: &str,
     ) -> Option<String> {
         // A stored getter answers with its value, as any read of it.
-        let stores_getters = self
-            .context
-            .demand()
-            .has(crate::runtime_demand::Need::StoredGetters);
+        let stores_getters = self.context.demand().has(Need::StoredGetters);
         let read = if stores_getters {
             format!("smelt_erased_member(smelt_map, {key:?})")
         } else {

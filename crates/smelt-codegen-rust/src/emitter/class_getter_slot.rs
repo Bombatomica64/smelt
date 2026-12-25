@@ -54,13 +54,13 @@ impl FunctionEmitter<'_> {
             "smelt_object_entries.push(({key:?}.to_owned(), {property}));",
             property = property.delimited()
         );
-        let push = if crate::accessor_prelude::holds_undefined(self.mir, field.ty) {
+        let statement = if crate::accessor_prelude::holds_undefined(self.mir, field.ty) {
             format!("if smelt_accessor.is_present() {{ {push} }}")
         } else {
             push
         };
         Ok(format!(
-            "{{ let smelt_accessor = {slot}; {push} }}",
+            "{{ let smelt_accessor = {slot}; {statement} }}",
             slot = slot.cloned_value().delimited()
         ))
     }

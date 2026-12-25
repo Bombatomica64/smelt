@@ -181,13 +181,12 @@ impl ModuleBuilder<'_> {
                 "an object literal whose `[Symbol.*]` member's value does not have the type its record declares, and no adapter reaches it, is not lowered yet; annotate the value with the member's type",
             ));
         }
-        let declared = ty;
-        let ty = self.accessor_literal_map_type(declared, &entries, body);
-        let mut entries = self.record_literal_accessor_entries(ty, entries, body);
-        let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+        let stored_ty = self.accessor_literal_map_type(ty, &entries, body);
+        let mut entries = self.record_literal_accessor_entries(stored_ty, entries, body);
+        let bound_to_record = matches!(self.ctx.krate.types.get(stored_ty), Some(Type::Class { .. }))
             && type_hint.is_some_and(|hint| {
-                hint == ty
-                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&ty))
+                hint == stored_ty
+                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&stored_ty))
             });
         let bound_methods = if bound_to_record {
             bound_methods
@@ -227,13 +226,13 @@ impl ModuleBuilder<'_> {
         };
         let record = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
-            ty,
+            ty: stored_ty,
             span: self.span(object.span.start, object.span.end),
         });
         if bound_methods.is_empty() {
-            return Ok(self.accessor_literal_at(record, declared, type_hint, body));
+            return Ok(self.accessor_literal_at(record, ty, type_hint, body));
         }
-        self.self_bound_record(record, ty, bound_methods, object.span, body)
+        self.self_bound_record(record, stored_ty, bound_methods, object.span, body)
     }
 
     /// `literal`, an object literal with a getter stored as a map of erased

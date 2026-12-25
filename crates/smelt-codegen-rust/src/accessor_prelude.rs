@@ -195,12 +195,12 @@ pub(crate) fn erased_property_expr(
     erase: &RustExpr,
     recover: Option<&RustExpr>,
 ) -> RustExpr {
-    let erase = erase.delimited();
+    let erased = erase.delimited();
     slot.postfix(recover.map_or_else(
-        || format!(".into_property(|smelt_value| {erase})"),
-        |recovered| {
-            let recovered = recovered.delimited();
-            format!(".into_property_with(|smelt_value| {erase}, |smelt_value| {recovered})")
+        || format!(".into_property(|smelt_value| {erased})"),
+        |conversion| {
+            let recovered = conversion.delimited();
+            format!(".into_property_with(|smelt_value| {erased}, |smelt_value| {recovered})")
         },
     ))
 }

@@ -229,10 +229,9 @@ pub(crate) fn program_reads_erased_as_dicts(mir: &Mir) -> bool {
 /// the dictionary is a live view of it (`SmeltAccessorObject` in the runtime):
 /// its type has no place for the getter, and a copy would run it once.
 pub(crate) fn program_reads_stored_getters_typed(mir: &Mir) -> bool {
-    reads_as_typed_dicts(mir, |ty| match ty {
-        Type::Unknown | Type::TypeParam { .. } => true,
-        Type::Dict(_, value) => mir.types.get(*value) == Some(&Type::Unknown),
-        _ => false,
+    reads_as_typed_dicts(mir, |ty| {
+        matches!(ty, Type::Unknown | Type::TypeParam { .. })
+            || matches!(ty, Type::Dict(_, value) if mir.types.get(*value) == Some(&Type::Unknown))
     })
 }
 

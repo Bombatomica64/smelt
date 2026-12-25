@@ -2123,12 +2123,7 @@ impl FunctionEmitter<'_> {
                 return Err(EmitError::new("fromEntries receiver must be erased"));
             }
             // The keys of a view of an object with getters run none of them.
-            smelt_hir::DictProjectionOp::Keys
-                if self
-                    .context
-                    .demand()
-                    .has(crate::runtime_demand::Need::AccessorDicts) =>
-            {
+            smelt_hir::DictProjectionOp::Keys if self.context.demand().has(Need::AccessorDicts) => {
                 format!(
                     "{receiver}.keys().filter_map(|key| key.as_string().cloned()).collect::<Vec<_>>()"
                 )
@@ -2167,12 +2162,7 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(self.operand_ty(record)?),
             Some(Type::Dict(_, value)) if self.mir.types.get(*value) == Some(&Type::Unknown)
         );
-        if !holds_erased
-            || !self
-                .context
-                .demand()
-                .has(crate::runtime_demand::Need::StoredGetters)
-        {
+        if !holds_erased || !self.context.demand().has(Need::StoredGetters) {
             return Ok(projected);
         }
         let receiver = self.operand_borrow_expr(record)?;

@@ -775,8 +775,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 key_text = key_text.tight()
             )))
         } else if self.dict_uses_js_key_map(key_ty) && value_is_unknownish {
-            let read = base_text.postfix(format!(".get(&{}).cloned()", key_text.tight()));
-            let read = self.stored_getter_run(read, base_text, (key_ty, value_ty))?;
+            let entry = base_text.postfix(format!(".get(&{}).cloned()", key_text.tight()));
+            let read = self.stored_getter_run(entry, base_text, (key_ty, value_ty))?;
             Ok(read.postfix(self.carrier_format(
                 self.carrier()?,
                 format_args!(".unwrap_or(SmeltUnknown::Undefined)"),
@@ -1567,8 +1567,8 @@ impl FunctionEmitter<'_> {
                 )));
             }
             if self.dict_uses_smelt_record(*key) || self.dict_uses_js_key_map(*key) {
-                let read = base_text.postfix(format!(".get(&{})", key_text.tight()));
-                let read = self.stored_getter_run(read, &base_text, (*key, *value))?;
+                let entry = base_text.postfix(format!(".get(&{})", key_text.tight()));
+                let read = self.stored_getter_run(entry, &base_text, (*key, *value))?;
                 return Ok(read.postfix(".expect(\"missing field\")"));
             }
             return Ok(base_text.postfix(format!(

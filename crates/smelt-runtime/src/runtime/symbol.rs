@@ -271,7 +271,7 @@ mod smelt_prop_key {
     impl<V> SmeltPropKeyRecord<V> {
         //~ The record over `view`, a live view of an object with accessors
         //~ (`SmeltObject::smelt_accessor_view`).
-        pub fn smelt_of_view(view: SmeltRecord<JsString, V>) -> Self { Self::of(view) }
+        pub const fn smelt_of_view(view: SmeltRecord<JsString, V>) -> Self { Self::of(view) }
     }
     impl SmeltPropKeyRecord<SmeltUnknown> {
         //~ The erased object this record is, over the same store.

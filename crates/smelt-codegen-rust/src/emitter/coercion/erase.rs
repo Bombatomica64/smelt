@@ -973,8 +973,11 @@ impl FunctionEmitter<'_> {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
                         return self.accessor_property_statement(*name, field, &slot);
                     }
-                    let stored = field_place(field.name, &field_name)?.cloned_value();
-                    let optional_read = self.slot_read_at_substituted_abi(stored, target, field.name)?;
+                    let optional_read = self.slot_read_at_substituted_abi(
+                        field_place(field.name, &field_name)?.cloned_value(),
+                        target,
+                        field.name,
+                    )?;
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
                     // `undefined` erases to `undefined`.

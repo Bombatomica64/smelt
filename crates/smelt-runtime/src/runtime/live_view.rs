@@ -445,7 +445,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
 //~ and one of the values runs each getter once.
 /// An erased object with accessors as the object behind its typed dictionary
 /// views.
-struct SmeltAccessorObject(SmeltObject);
+pub struct SmeltAccessorObject(SmeltObject);
 
 impl SmeltLiveObject for SmeltAccessorObject {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }

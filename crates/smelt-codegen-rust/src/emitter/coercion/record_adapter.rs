@@ -885,15 +885,15 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let stored = self.accessor_storage(*name, &field, value);
+            let plain = self.accessor_storage(*name, &field, value);
             let stored = if source_is_erased
                 && !hidden
                 && crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name)
             {
                 let object = RustExpr::atom("&smelt_record_map.shared_object()");
-                self.accessor_of_erased(*name, &field, &object, &stored, scope)?
+                self.accessor_of_erased(*name, &field, &object, &plain, scope)?
             } else {
-                stored
+                plain
             };
             field_text.push(format!(
                 "{field_name}: {stored}",

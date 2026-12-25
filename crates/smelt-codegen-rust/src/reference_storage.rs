@@ -1047,7 +1047,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     };
     let slot_reads =
         emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
-    let accessors = emitter::record_coercion::accessor_conversions(
+    let converted_accessors = emitter::record_coercion::accessor_conversions(
         mir,
         context,
         scoped_type_params,
@@ -1152,7 +1152,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     // An accessor stays one, which every read of the erased
                     // object runs (`crate::accessor_prelude`).
-                    if let Some(conversions) = accessors.get(&field.name) {
+                    if let Some(conversions) = converted_accessors.get(&field.name) {
                         let property = crate::accessor_prelude::erased_property_expr(
                             &RustExpr::path(place).cloned_value(),
                             &conversions.erase,

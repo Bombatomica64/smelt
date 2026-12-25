@@ -14,11 +14,6 @@
 //! rarely carries one, and counting it would add an erased temporary to every
 //! read ahead of one.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "read by the lowering and by the optimizer, outside this private module"
-)]
-
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{ExprKind, Literal, Symbol, Type, TypeId, TypeInterner, TypeParamDef};
