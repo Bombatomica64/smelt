@@ -2139,7 +2139,7 @@ fn record_methods(
     methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
     methods.push(Method::new(
         DEBUG_METHOD.to_owned(),
-        format!("::std::fmt::Debug::fmt(&*{}, formatter)", cell.borrows.0),
+        format!("::std::fmt::Debug::fmt(&{}, formatter)", cell.borrows.0),
     ));
     methods.extend(crate::emitter::weak_receiver::closure_check_impl(
         mir,

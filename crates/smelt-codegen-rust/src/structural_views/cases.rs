@@ -200,21 +200,20 @@ pub(crate) struct ViewedCell {
     pub(crate) try_borrow: &'static str,
     /// What comes before the name of another method of the view, called for the cell.
     path: String,
-    /// The receiver among that call's arguments, when it is one.
-    receiver: &'static str,
+    /// Whether the cell is that call's first argument.
+    named: bool,
 }
 
 impl ViewedCell {
     /// The cell in the `impl` of the trait `view`. A method `taken` has the handle.
     fn of_trait(view: &str, taken: bool) -> Self {
-        let (place, borrows, receiver) = if taken {
+        let (place, borrows) = if taken {
             (
                 "&*self",
                 (
-                    "::std::cell::RefCell::borrow(&*self)",
-                    "::std::cell::RefCell::borrow_mut(&*self)",
+                    "::std::cell::RefCell::borrow(&self)",
+                    "::std::cell::RefCell::borrow_mut(&self)",
                 ),
-                "&*self, ",
             )
         } else {
             (
@@ -223,7 +222,6 @@ impl ViewedCell {
                     "::std::cell::RefCell::borrow(self)",
                     "::std::cell::RefCell::borrow_mut(self)",
                 ),
-                "self, ",
             )
         };
         Self {
@@ -231,7 +229,7 @@ impl ViewedCell {
             borrows,
             try_borrow: "::std::cell::RefCell::try_borrow(self)",
             path: format!("{view}::"),
-            receiver,
+            named: true,
         }
     }
 
@@ -242,14 +240,16 @@ impl ViewedCell {
             borrows: ("smelt_viewed.borrow()", "smelt_viewed.borrow_mut()"),
             try_borrow: "smelt_viewed.try_borrow()",
             path: format!("Self::{name}(::std::rc::Rc::clone(smelt_viewed))."),
-            receiver: "",
+            named: false,
         }
     }
 
     /// The call of the view's method `store`, which stores `value`
     /// (`crate::stray_storage::store_method`).
     pub(crate) fn store_call(&self, store: &str, value: &str) -> String {
-        format!("{}{store}({}smelt_cell, {value})", self.path, self.receiver)
+        let cell = if self.named { self.place } else { "" };
+        let separator = if self.named { ", " } else { "" };
+        format!("{}{store}({cell}{separator}smelt_cell, {value})", self.path)
     }
 }
 
@@ -370,6 +370,6 @@ pub(crate) fn address_text(context: &EmitContext, record: Symbol, handle: &str) 
     if context.structural_views().is_closed(record) {
         format!("{handle}.0.smelt_address()")
     } else {
-        format!("::std::rc::Rc::as_ptr(&{handle}.0).cast::<()>() as usize")
+        format!("::std::rc::Rc::as_ptr(&{handle}.0) as *const () as usize")
     }
 }

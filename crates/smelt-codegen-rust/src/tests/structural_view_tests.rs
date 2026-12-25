@@ -481,10 +481,10 @@ fn a_pair_that_does_not_share_plans_no_view() {
 }
 
 /// The emitted pair: the source keeps its concrete cell, the target's handle
-/// holds the view trait object, the conversion unsizes the same `Rc`, and a
-/// property of the target is reached through its accessors.
+/// holds an enum of the records behind it, the conversion is the source's case with
+/// the same `Rc`, and a property of the target is reached through its accessors.
 #[test]
-fn a_view_target_is_a_trait_object_over_the_source_cell() {
+fn a_view_target_is_an_enum_over_the_source_cell() {
     let source = source_for(
         "type Point = { x: number; label: string };\ninterface Named { label: string }\n\
          function rename(p: Named): void { p.label = '!' + p.label; p.label += '?'; }\n\
@@ -493,12 +493,11 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
     let body = program_body(&source);
     for expected in [
         "struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);",
-        "struct Named(::std::rc::Rc<dyn NamedSmeltView>);",
-        "fn label(&self) -> ::std::cell::Ref<'_, JsString>;",
-        "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString>;",
-        "impl NamedSmeltView for ::std::cell::RefCell<NamedInner>",
-        "impl NamedSmeltView for ::std::cell::RefCell<PointInner>",
-        "rename(Named(a.clone().0.clone()))",
+        "struct Named(NamedSmeltView);",
+        "enum NamedSmeltView { Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }",
+        "fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
+        "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
+        "rename(Named(NamedSmeltView::Point(a.clone().0.clone())))",
         "(*p.0.label_mut()) = ",
         "JsString::from(\"!\") + &(*p.0.label())",
         "(*p.0.label_mut()).push_str(",
@@ -923,10 +922,11 @@ fn a_method_called_through_a_view_makes_no_closure() {
     assert!(body("call").contains(".grow_call(2.0)"), "{}", body("call"));
     assert!(body("pass").contains(".grow()"), "{}", body("pass"));
     assert!(
-        source.contains("let smelt_method_receiver = Square(self); smelt_method_receiver.grow(")
-            || source.contains(
-                "let mut smelt_method_receiver = Square(self); smelt_method_receiver.grow("
-            ),
+        source.contains(
+            "let smelt_method_receiver = Square(smelt_viewed); smelt_method_receiver.grow("
+        ) || source.contains(
+            "let mut smelt_method_receiver = Square(smelt_viewed); smelt_method_receiver.grow("
+        ),
         "{source}"
     );
 }
@@ -947,7 +947,7 @@ fn a_view_that_erases_nothing_carries_no_erased_runtime() {
              class Square {{ next?: Square; constructor(public side: number) {{}} get area(): number {{ return this.side; }} grow(): number {{ this.side += 1; return this.side; }} }}\n\
              const square = new Square(2);\nconst seen: Slot = square;\nsquare.grow();\nconsole.log(seen === square);\n",
         ));
-        assert!(source.contains("dyn SlotSmeltView"), "{slot}: {source}");
+        assert!(source.contains("enum SlotSmeltView"), "{slot}: {source}");
         assert_eq!(
             source.contains("enum SmeltUnknown"),
             carries,

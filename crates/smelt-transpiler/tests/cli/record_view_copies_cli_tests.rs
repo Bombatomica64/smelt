@@ -18,7 +18,7 @@
 //!
 //! Each test checks the program against Node, builds and runs the generated
 //! crate, and asserts the Rust types it emits: every record keeps its own
-//! struct, the slot types are views (`Rc<dyn ..SmeltView>`), and no
+//! struct, the slot types are views (`..SmeltView`), and no
 //! field-wise copy of the converted record is built.
 
 use crate::common;
@@ -134,26 +134,10 @@ fn a_record_seen_at_a_wider_property_type_is_the_same_object() -> TestResult {
     has(&rust, " b: Box_", what)?;
     has(&rust, " kept: Loose", what)?;
     has(&rust, " m: Maybe", what)?;
-    has(
-        &rust,
-        "struct Loose(::std::rc::Rc<dyn LooseSmeltView>)",
-        what,
-    )?;
-    has(
-        &rust,
-        "impl LooseSmeltView for ::std::cell::RefCell<Box_Inner>",
-        what,
-    )?;
-    has(
-        &rust,
-        "impl OpenSmeltView for ::std::cell::RefCell<Box_Inner>",
-        what,
-    )?;
-    has(
-        &rust,
-        "impl MaybeSmeltView for ::std::cell::RefCell<Box_Inner>",
-        what,
-    )?;
+    has(&rust, "struct Loose(LooseSmeltView)", what)?;
+    has(&rust, "enum LooseSmeltView {", what)?;
+    has(&rust, "enum OpenSmeltView {", what)?;
+    has(&rust, "enum MaybeSmeltView {", what)?;
     // The wide property is answered through converting guards at the slot's
     // own type; `Box` keeps `n: f64`.
     has(&rust, "fn n(&self) -> SmeltFieldRead<'_, SmeltUnion", what)?;
@@ -281,8 +265,8 @@ fn a_literal_converted_to_two_record_types_is_one_object() -> TestResult {
     has(&rust, "smelt_origin::<SmeltRecord", what)?;
     lacks(&rust, "smelt_origin::<A>", what)?;
     lacks(&rust, "smelt_origin::<B>", what)?;
-    has(&rust, "struct A(::std::rc::Rc<dyn ASmeltView>)", what)?;
-    has(&rust, "struct B(::std::rc::Rc<dyn BSmeltView>)", what)?;
+    has(&rust, "struct A(ASmeltView)", what)?;
+    has(&rust, "struct B(BSmeltView)", what)?;
     // Neither `A` nor `B` is ever built from the literal: no copy.
     lacks(&rust, "RefCell::new(AInner {", what)?;
     lacks(&rust, "RefCell::new(BInner {", what)?;
