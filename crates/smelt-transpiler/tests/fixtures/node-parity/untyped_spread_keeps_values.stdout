@@ -1,0 +1,6 @@
+str 1 null function {"z":1,"s":"str","n":null}
+str 2 {"z":1,"s":"str","n":null,"y":2}
+{"k":"k","n":3}
+1 x 8 first n,s,other,call
+3 {"n":1}
+6 x
