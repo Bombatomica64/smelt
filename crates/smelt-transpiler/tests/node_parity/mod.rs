@@ -48,6 +48,7 @@ mod generic_value_text;
 mod given_up_values;
 mod in_bounds_reads;
 mod index_keys;
+mod inferred_returns;
 mod inline_object_types;
 mod instance_forms;
 mod instance_printing;

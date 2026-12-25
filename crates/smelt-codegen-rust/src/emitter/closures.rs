@@ -115,6 +115,17 @@ impl FunctionEmitter<'_> {
             Some(Type::Function(function)) => Some(function.return_ty),
             _ => None,
         };
+        // In a copy of a base's method the destination is spelled in the
+        // receiving class's scope and the closure in the base's. A destination
+        // that is the closure's own return there asks for no conversion.
+        let own_return = self.mir_closure(id)?.return_ty;
+        let target_return_ty = target_return_ty.filter(|target| {
+            crate::generic_bindings::substitute_existing_type(
+                self.mir,
+                own_return,
+                self.role.closure_inherited_type_args(),
+            ) != *target
+        });
         // The contextual function type may spell an overlapping parameter more
         // loosely than the closure's own MIR param local (e.g. an optional
         // `target?: V` lowers to `Option<SmeltUnknown>` in the destination
