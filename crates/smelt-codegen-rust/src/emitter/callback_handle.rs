@@ -660,7 +660,7 @@ pub(crate) fn is_erased_unknown_rest_function_in(
         Some(Type::List(item))
             if matches!(
                 types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
+                Some(Type::Unknown | Type::Never)
             )
     )
 }

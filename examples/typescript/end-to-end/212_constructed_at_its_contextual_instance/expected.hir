@@ -26,7 +26,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #13: String = "-"
     #14: fn(None | Some<String | Float>, String) -> String = @5(unwrap_or)
     #15: String = call #14(#12, #13)
-    #16: None = @13(console_log)
+    #16: None = @13(console_format)
     #17: None = call #16(#10, #15)
     #18: String = "a"
     #19: String | Float = assert_type #18
@@ -50,7 +50,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #37: String = "-"
     #38: fn(None | Some<String | Float>, String) -> String = @5(unwrap_or)
     #39: String = call #38(#36, #37)
-    #40: None = @15(console_log)
+    #40: None = @15(console_format)
     #41: None = call #40(#34, #39)
     #42: Float = 1.0
     #43: String | Float = assert_type #42

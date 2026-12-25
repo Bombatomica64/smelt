@@ -134,7 +134,7 @@ module examples/typescript/end-to-end/134_absence_and_host_boundaries/input.ts (
     #115: List<Float> = byte_array_elements #114
     #116: Float = 171.0
     #117: Float = list_find #115, #116
-    #118: None = @16(console_log)
+    #118: None = @16(console_format)
     #119: None = call #118(#113, #117)
     #120: Float = 10.0
     #121: Float = 255.0

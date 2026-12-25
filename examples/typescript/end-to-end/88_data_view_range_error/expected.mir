@@ -259,27 +259,27 @@ fn main (FuncId(7)) -> None throws
   bb17:
     %22 = call fn2(copy %1, 8.0) -> bb18
   bb18:
-    %23 = call @console_log(move %20, move %21, move %22) -> bb19
+    %23 = call @console_log_format(move %20, move %21, move %22) -> bb19
   bb19:
     %24 = call fn0(copy %1, 1.9) -> bb20
   bb20:
     %25 = call fn0(copy %1, 2.0) -> bb21
   bb21:
-    %26 = call @console_log(move %24, move %25) -> bb22
+    %26 = call @console_log_format(move %24, move %25) -> bb22
   bb22:
     %27 = -1.0
     %28 = call fn0(copy %1, move %27) -> bb23
   bb23:
     %29 = call fn0(move %1, inf) -> bb24
   bb24:
-    %30 = call @console_log(move %28, move %29) -> bb25
+    %30 = call @console_log_format(move %28, move %29) -> bb25
   bb25:
     %2 = typed_array_new DataView move %0 2.0 2.0
     %32 = call fn3(copy %2, 1.0) -> bb26
   bb26:
     %33 = call fn3(copy %2, 2.0) -> bb27
   bb27:
-    %34 = call @console_log(move %32, move %33) -> bb28
+    %34 = call @console_log_format(move %32, move %33) -> bb28
   bb28:
     %35 = call fn4(copy %2) -> bb29
   bb29:

@@ -3936,12 +3936,13 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
     let key = key.as_js_str();
     if smelt_live_get(object, key).is_none() { return; }
-    if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
-    let declared = object.smelt_field_names().iter().any(|name| key == **name);
+    let dictionary = object.smelt_dynamic_entries().is_some();
+    if dictionary && object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
+    let hidden = !dictionary && !object.smelt_field_remove(key) && object.smelt_field_names().iter().any(|name| key == **name);
     let removed = smelt_open_shape_write(&**object, |shape| {
         let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
         shape.order.retain(|name| name.as_js_str() != key);
-        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
+        if hidden && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
@@ -5656,7 +5657,7 @@ fn smelt_json_stringify_with(value: &SmeltUnknown, replacer: &SmeltUnknown) -> R
     let holder = SmeltUnknown::Object(SmeltObject::new(Vec::from([(String::new(), value.clone())])));
     let value = smelt_json_property(&replacer, &holder, SmeltJsonKey::Top, value.clone());
     let mut out = String::new();
-    smelt_json_write(&value, &replacer, &mut out)?;
+    smelt_json_write(&value, &replacer, &mut Vec::new(), &mut out)?;
     Ok(out)
 }
 
@@ -5728,7 +5729,6 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
     }
     value
 }
-
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -5759,7 +5759,6 @@ fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     }
     out.push('"');
 }
-
 #[allow(dead_code)]
 fn smelt_json_quote_str(text: &str, out: &mut String) {
     use ::std::fmt::Write as _;
@@ -5793,8 +5792,24 @@ fn smelt_json_number(value: f64, out: &mut String) {
     out.push_str(&smelt_number_to_string(value));
 }
 
-/// Appends the JSON text of `value` (see `smelt_json_stringify`).
-fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mut String) -> Result<(), &'static str> {
+/// What `JSON.stringify` throws for an object inside itself.
+const SMELT_JSON_CIRCULAR: &str = "Converting circular structure to JSON";
+
+/// Appends the JSON text of `value` (see `smelt_json_stringify`); `open` holds
+/// the ids of the objects around it.
+fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &mut Vec<usize>, out: &mut String) -> Result<(), &'static str> {
+    let id = match value { SmeltUnknown::Array(values) => Some(values.id()), SmeltUnknown::Object(values) => Some(values.id), _ => None };
+    if id.is_some_and(|id| open.contains(&id)) { return Err(SMELT_JSON_CIRCULAR); }
+    let around = open.len();
+    open.extend(id);
+    let written = smelt_json_write_opened(value, replacer, open, out);
+    open.truncate(around);
+    written
+}
+
+/// [`smelt_json_write`] of a value that is no part of itself so far.
+#[allow(dead_code)]
+fn smelt_json_write_opened(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &mut Vec<usize>, out: &mut String) -> Result<(), &'static str> {
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) => out.push_str("null"),
         SmeltUnknown::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -5806,7 +5821,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
             for (index, element) in values.iter().enumerate() {
                 if index > 0 { out.push(','); }
                 let element = smelt_json_property(replacer, value, SmeltJsonKey::Index(index), element);
-                smelt_json_write(&element, replacer, out)?;
+                smelt_json_write(&element, replacer, open, out)?;
             }
             out.push(']');
         }
@@ -5817,7 +5832,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
                     if index > 0 { out.push(','); }
                     smelt_json_quote(JsString::from(index.to_string()), out);
                     out.push(':');
-                    smelt_json_write(element, replacer, out)?;
+                    smelt_json_write(element, replacer, open, out)?;
                 }
                 out.push('}');
                 return Ok(());
@@ -5843,7 +5858,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
                 first = false;
                 smelt_json_quote(&key, out);
                 out.push(':');
-                smelt_json_write(&entry, replacer, out)?;
+                smelt_json_write(&entry, replacer, open, out)?;
             }
             out.push('}');
         }
@@ -5860,7 +5875,7 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
         SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
-        _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, out)?; Ok(true) }
+        _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
 
@@ -6432,14 +6447,14 @@ fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
 
 /// `formatPrimitive` for a string entry: a long multi-line string is split at
 /// its newlines into `'line\n' +` pieces, one per row.
-fn smelt_inspect_string(ctx: &SmeltInspectContext, value: impl SmeltJsText) -> String {
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
     let value = value.as_js_str();
     let length = value.len();
-    if length > 16 && length + ctx.indentation + 4 > 80 {
+    if length > 16 && length + indentation + 4 > 80 {
         let units = value.units();
         let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
         if lines.len() > 1 {
-            let separator = format!(" +\n{}", " ".repeat(ctx.indentation + 2));
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
             return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
         }
     }
@@ -6664,12 +6679,12 @@ impl SmeltInspect for bool {
 }
 
 impl SmeltInspect for String {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, JsString::from(self.as_str())) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) }
     fn smelt_console_text(&self) -> String { self.clone() }
 }
 
 impl SmeltInspect for JsString {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, self) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, self) }
     fn smelt_console_text(&self) -> String { self.to_string_lossy() }
 }
 
@@ -6782,7 +6797,7 @@ impl SmeltInspect for SmeltUnknown {
             Self::Undefined => "undefined".to_owned(),
             Self::Bool(value) => value.to_string(),
             Self::Number(value) => smelt_console_number(*value),
-            Self::String(value) => smelt_inspect_string(ctx, value),
+            Self::String(value) => smelt_inspect_string(ctx.indentation, value),
             Self::Array(array) => {
                 let named = smelt_array_named_properties(array.id());
                 let values = array.clone().into_vec();

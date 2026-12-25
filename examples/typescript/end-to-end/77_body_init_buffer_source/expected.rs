@@ -230,6 +230,70 @@ fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
     smelt_string_to_number(&text.to_string_lossy())
 }
 
+/// Whether `ch` is an ECMA-262 `StrWhiteSpaceChar` (`WhiteSpace` or `LineTerminator`).
+#[allow(dead_code)]
+const fn smelt_is_js_whitespace(ch: char) -> bool {
+    matches!(ch, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+/// ECMA-262 `parseInt(text, radix)`, with `radix` as the number the caller
+/// passed (`0` when it was absent or `undefined`).
+#[allow(dead_code)]
+fn smelt_parse_int(text: &(impl SmeltHostText + ?Sized), radix: f64) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let (sign, text) = match text.as_bytes().first() { Some(b'-') => (-1.0, &text[1..]), Some(b'+') => (1.0, &text[1..]), _ => (1.0, text) };
+    let wrapped = if radix.is_finite() { radix.trunc().rem_euclid(4_294_967_296.0) } else { 0.0 };
+    let radix_int32 = if wrapped >= 2_147_483_648.0 { wrapped - 4_294_967_296.0 } else { wrapped };
+    let (mut radix, mut strip_prefix) = (10_u32, true);
+    if radix_int32 != 0.0 {
+        let Some(given) = (2..=36_u32).find(|candidate| f64::from(*candidate).total_cmp(&radix_int32).is_eq()) else { return f64::NAN; };
+        radix = given;
+        strip_prefix = radix == 16;
+    }
+    let mut digits = text;
+    if strip_prefix && matches!(digits.get(..2), Some("0x" | "0X")) {
+        digits = &digits[2..];
+        radix = 16;
+    }
+    let end = digits.find(|ch: char| !ch.is_digit(radix)).unwrap_or(digits.len());
+    let digits = &digits[..end];
+    if digits.is_empty() { return f64::NAN; }
+    let magnitude = if radix == 10 {
+        digits.parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        u128::from_str_radix(digits, radix).map_or_else(
+            |_| digits.chars().fold(0.0, |value, ch| { let scaled = value * f64::from(radix); scaled + f64::from(ch.to_digit(radix).unwrap_or(0)) }),
+            |value| value as f64,
+        )
+    };
+    sign * magnitude
+}
+
+/// ECMA-262 `parseFloat(text)`: the longest `StrDecimalLiteral` prefix.
+#[allow(dead_code)]
+fn smelt_parse_float(text: &(impl SmeltHostText + ?Sized)) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let bytes = text.as_bytes();
+    let signed = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    if text[signed..].starts_with("Infinity") {
+        return if bytes[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let digits_from = |mut at: usize| { while at < bytes.len() && bytes[at].is_ascii_digit() { at += 1; } at };
+    let int_end = digits_from(signed);
+    let mut end = int_end;
+    if bytes.get(int_end) == Some(&b'.') {
+        let frac_end = digits_from(int_end + 1);
+        if frac_end > int_end + 1 || int_end > signed { end = frac_end; }
+    }
+    if end == signed { return f64::NAN; }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let exp_start = if matches!(bytes.get(end + 1), Some(b'+' | b'-')) { end + 2 } else { end + 1 };
+        let exp_end = digits_from(exp_start);
+        if exp_end > exp_start { end = exp_end; }
+    }
+    text[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
 /// Expand one JavaScript replacement pattern against a match (ECMA-262 `GetSubstitution`).
 fn smelt_js_substitution(replacement: &[u16], haystack: &[u16], found: ::std::ops::Range<usize>, groups: &[Option<::std::ops::Range<usize>>], named: Option<&dyn Fn(&str) -> Option<::std::ops::Range<usize>>>, out: &mut Vec<u16>) {
     let dollar = u16::from(b'$');
@@ -916,6 +980,9 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); ::std::panic::panic_any(error) }
+
 thread_local! {
     static SMELT_VIRTUAL_TIME: ::std::cell::Cell<::std::time::Duration> = const { ::std::cell::Cell::new(::std::time::Duration::ZERO) };
     static SMELT_TIMER_EPOCH: ::std::cell::Cell<Option<::std::time::Instant>> = const { ::std::cell::Cell::new(None) };
@@ -1811,6 +1878,31 @@ fn smelt_restore_host_origin<T: Clone + 'static>(value: &SmeltUnknown) -> Option
 
 impl<K, V> Clone for SmeltRecord<K, V> {
     fn clone(&self) -> Self { Self { id: self.id, store: self.store.clone() } }
+}
+
+impl<K, V> serde::Serialize for SmeltRecord<K, V> where K: Eq + ::std::hash::Hash + Clone + serde::Serialize, V: serde::Serialize {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let store = self.store.borrow();
+        let mut map = serde::Serializer::serialize_map(serializer, Some(store.len()))?;
+        for entry in store.entries() { serde::ser::SerializeMap::serialize_entry(&mut map, &entry.key, &entry.value)?; }
+        serde::ser::SerializeMap::end(map)
+    }
+}
+
+impl<'de, K, V> serde::Deserialize<'de> for SmeltRecord<K, V> where K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + serde::Deserialize<'de>, V: serde::Deserialize<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SmeltRecordVisitor<K, V>(::std::marker::PhantomData<(K, V)>);
+        impl<'de, K, V> serde::de::Visitor<'de> for SmeltRecordVisitor<K, V> where K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + serde::Deserialize<'de>, V: serde::Deserialize<'de> {
+            type Value = SmeltRecord<K, V>;
+            fn expecting(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("an object") }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let record = SmeltRecord::new();
+                while let Some((key, value)) = map.next_entry::<K, V>()? { record.insert(key, value); }
+                Ok(record)
+            }
+        }
+        deserializer.deserialize_map(SmeltRecordVisitor(::std::marker::PhantomData))
+    }
 }
 
 trait SmeltOwnedOptionCloned<T> {
@@ -3109,6 +3201,8 @@ impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = Smelt
 impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { SmeltArray::with_storage(list.id(), list.storage()) } }
 impl From<&SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: &SmeltList<SmeltUnknown>) -> Self { SmeltArray::with_storage(list.id(), list.storage()) } }
 impl<T: Clone> From<&SmeltList<T>> for Vec<T> { fn from(list: &SmeltList<T>) -> Self { list.to_vec() } }
+impl<T: serde::Serialize> serde::Serialize for SmeltList<T> { fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { serde::Serialize::serialize(&*self.borrow(), serializer) } }
+impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for SmeltList<T> { fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> { <Vec<T> as serde::Deserialize>::deserialize(deserializer).map(SmeltList::new) } }
 type SmeltPromiseFuture = ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<SmeltUnknown, Box<dyn std::error::Error>>>>>;
 
 type SmeltJobFuture = ::std::pin::Pin<Box<dyn ::std::future::Future<Output = ()>>>;
@@ -5275,6 +5369,273 @@ impl SmeltFromUnknown for JsNull {
     }
 }
 
+impl serde::Serialize for JsString {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
+        serializer.serialize_str(&self.to_string_lossy())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for JsString {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: serde::Deserializer<'de> {
+        <String as serde::Deserialize>::deserialize(deserializer).map(Self::from)
+    }
+}
+
+impl serde::Serialize for SmeltUnknown {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
+        match self {
+            Self::Null => serializer.serialize_none(),
+            Self::Undefined => serializer.serialize_none(),
+            Self::Bool(value) => serializer.serialize_bool(*value),
+            Self::Number(value) => if !value.is_finite() { serializer.serialize_none() } else if *value == value.trunc() && value.abs() < 1e21 { serializer.serialize_i64(*value as i64) } else { serializer.serialize_f64(*value) },
+            Self::String(value) => value.serialize(serializer),
+            Self::Symbol(_) => serializer.serialize_none(),
+            Self::Array(values) => serde::Serialize::serialize(&values.clone().into_vec(), serializer),
+            Self::Object(values) => { use serde::ser::SerializeMap as _; if let Some(elements) = smelt_host_buffer_own_elements(self) { let mut map = serializer.serialize_map(Some(elements.len()))?; for (index, element) in elements.iter().enumerate() { map.serialize_entry(&index.to_string(), element)?; } return map.end(); } let shape = smelt_for_in_object_shape(values); let store = values.store.borrow(); let included = |entry: &&SmeltFieldEntry<JsString, SmeltUnknown>| !matches!(entry.value, Self::Undefined | Self::Function(_) | Self::Symbol(_)) && smelt_is_for_in_shape_key(shape, &entry.key); let mut map = serializer.serialize_map(Some(store.entries().filter(included).count()))?; for entry in store.entries().filter(included) { map.serialize_entry(&entry.key, &entry.value)?; } map.end() },
+            Self::Function(_) => serializer.serialize_none(),
+            Self::Promise(_) => serializer.serialize_str("[object Promise]"),
+        }
+    }
+}
+
+/// `JSON.stringify(value)`: the JSON text, or the `TypeError` message for a
+/// value JSON cannot hold (a bigint).
+fn smelt_json_stringify(value: &SmeltUnknown) -> Result<String, &'static str> {
+    smelt_json_stringify_with(value, &SmeltUnknown::Undefined)
+}
+
+/// `JSON.stringify(value, replacer)`. The replacer is ECMA-262's: a function
+/// called for every property with its holder as `this` (`key`, `value`) and
+/// whose answer is serialized instead; an array of strings and numbers, the
+/// only keys an object serializes, in that order; anything else is ignored.
+#[allow(dead_code)]
+fn smelt_json_stringify_with(value: &SmeltUnknown, replacer: &SmeltUnknown) -> Result<String, &'static str> {
+    let replacer = SmeltJsonReplacer::of(replacer);
+    let holder = SmeltUnknown::Object(SmeltObject::new(Vec::from([(String::new(), value.clone())])));
+    let value = smelt_json_property(&replacer, &holder, SmeltJsonKey::Top, value.clone());
+    let mut out = String::new();
+    smelt_json_write(&value, &replacer, &mut Vec::new(), &mut out)?;
+    Ok(out)
+}
+
+/// The property a value is serialized as: what `toJSON(key)` receives.
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub enum SmeltJsonKey<'a> {
+    /// The value `JSON.stringify` was called with (key `""`).
+    Top,
+    /// An array element.
+    Index(usize),
+    /// A declared property.
+    Name(&'a str),
+    /// A property whose key is a JavaScript string.
+    Text(JsStr<'a>),
+}
+
+impl SmeltJsonKey<'_> {
+    /// The key as `toJSON` receives it.
+    fn text(self) -> String {
+        match self { Self::Top => String::new(), Self::Index(index) => index.to_string(), Self::Name(name) => name.to_owned(), Self::Text(text) => text.to_string_lossy() }
+    }
+}
+
+/// The `replacer` argument of `JSON.stringify`, read once.
+enum SmeltJsonReplacer {
+    /// No replacer (or one that is neither a function nor an array).
+    None,
+    /// The property allowlist of a replacer array, deduplicated, in order.
+    Keys(Vec<String>),
+    /// A replacer function.
+    Function(SmeltDynCallable),
+}
+
+impl SmeltJsonReplacer {
+    /// Reads a source replacer: a function, an array of keys (each string
+    /// or number, others skipped, as `JSON.stringify` does), or nothing.
+    fn of(replacer: &SmeltUnknown) -> Self {
+        match replacer {
+            SmeltUnknown::Function(function) => Self::Function(function.clone()),
+            SmeltUnknown::Array(keys) => {
+                let mut list: Vec<String> = Vec::new();
+                for key in keys {
+                    let key = match key { SmeltUnknown::String(text) => text.to_string(), SmeltUnknown::Number(number) => smelt_number_to_string(number), _ => continue };
+                    if !list.contains(&key) { list.push(key); }
+                }
+                Self::Keys(list)
+            }
+            _ => Self::None,
+        }
+    }
+}
+
+/// The value `SerializeJSONProperty` serializes for `value`, the property
+/// `key` of `holder`: a `Date` is its ISO text (`Date.prototype.toJSON`), an
+/// object with a `toJSON` method is that method's answer (called with the
+/// object as `this` and `key`), and then a replacer function's answer (called
+/// with `holder` as `this`).
+fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key: SmeltJsonKey<'_>, value: SmeltUnknown) -> SmeltUnknown {
+    let mut value = value;
+    if let SmeltUnknown::Object(object) = &value {
+        if let Some(SmeltUnknown::Function(to_json)) = object.get("toJSON").or_else(|| object.get("__smelt_proto:toJSON")).or_else(|| object.get("__smelt_method:toJSON")) {
+            value = to_json(Vec::from([SmeltUnknown::String(key.text().into())])).unwrap_or_else(|error| smelt_panic_throw(error));
+        }
+    }
+    if let SmeltJsonReplacer::Function(function) = replacer {
+        let _ = holder;
+        value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
+    }
+    value
+}
+fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
+    use ::std::fmt::Write as _;
+    let text = text.as_js_str();
+    let units = text.units();
+    out.reserve(units.len() + 2);
+    out.push('"');
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        index += 1;
+        match unit {
+            0x22 => out.push_str("\\\""),
+            0x5c => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0c => out.push_str("\\f"),
+            0x0a => out.push_str("\\n"),
+            0x0d => out.push_str("\\r"),
+            0x09 => out.push_str("\\t"),
+            0xd800..=0xdbff if index < units.len() && (0xdc00..=0xdfff).contains(&units[index]) => {
+                let low = units[index];
+                index += 1;
+                let code = 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+            }
+            0x00..=0x1f | 0xd800..=0xdfff => { let _ = write!(out, "\\u{unit:04x}"); }
+            _ => out.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        }
+    }
+    out.push('"');
+}
+#[allow(dead_code)]
+fn smelt_json_quote_str(text: &str, out: &mut String) {
+    use ::std::fmt::Write as _;
+    out.reserve(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if u32::from(ch) < 0x20 => { let _ = write!(out, "\\u{:04x}", u32::from(ch)); }
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
+fn smelt_json_number(value: f64, out: &mut String) {
+    use ::std::fmt::Write as _;
+    if !value.is_finite() { out.push_str("null"); return; }
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+        #[allow(clippy::cast_possible_truncation)]
+        let integer = value as i64;
+        let _ = write!(out, "{integer}");
+        return;
+    }
+    out.push_str(&smelt_number_to_string(value));
+}
+
+/// What `JSON.stringify` throws for an object inside itself.
+const SMELT_JSON_CIRCULAR: &str = "Converting circular structure to JSON";
+
+/// Appends the JSON text of `value` (see `smelt_json_stringify`); `open` holds
+/// the ids of the objects around it.
+fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &mut Vec<usize>, out: &mut String) -> Result<(), &'static str> {
+    let id = match value { SmeltUnknown::Array(values) => Some(values.id()), SmeltUnknown::Object(values) => Some(values.id), _ => None };
+    if id.is_some_and(|id| open.contains(&id)) { return Err(SMELT_JSON_CIRCULAR); }
+    let around = open.len();
+    open.extend(id);
+    let written = smelt_json_write_opened(value, replacer, open, out);
+    open.truncate(around);
+    written
+}
+
+/// [`smelt_json_write`] of a value that is no part of itself so far.
+#[allow(dead_code)]
+fn smelt_json_write_opened(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &mut Vec<usize>, out: &mut String) -> Result<(), &'static str> {
+    match value {
+        SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) => out.push_str("null"),
+        SmeltUnknown::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+        SmeltUnknown::Number(number) => smelt_json_number(*number, out),
+        SmeltUnknown::String(text) => smelt_json_quote(text, out),
+        SmeltUnknown::Promise(_) => out.push_str("\"[object Promise]\""),
+        SmeltUnknown::Array(values) => {
+            out.push('[');
+            for (index, element) in values.iter().enumerate() {
+                if index > 0 { out.push(','); }
+                let element = smelt_json_property(replacer, value, SmeltJsonKey::Index(index), element);
+                smelt_json_write(&element, replacer, open, out)?;
+            }
+            out.push(']');
+        }
+        SmeltUnknown::Object(values) => {
+            out.push('{');
+            if let Some(elements) = smelt_host_buffer_own_elements(value) {
+                for (index, element) in elements.iter().enumerate() {
+                    if index > 0 { out.push(','); }
+                    smelt_json_quote(JsString::from(index.to_string()), out);
+                    out.push(':');
+                    smelt_json_write(element, replacer, open, out)?;
+                }
+                out.push('}');
+                return Ok(());
+            }
+            let shape = smelt_for_in_object_shape(values);
+            let entries: Vec<(JsString, SmeltUnknown)> = 'entries: {
+                if let SmeltJsonReplacer::Keys(keys) = replacer {
+                    break 'entries keys.iter().filter_map(|key| values.get(key.as_str()).map(|entry| (JsString::from(key.as_str()), entry))).collect();
+                }
+                let store = values.store.borrow();
+                store.entries().filter(|entry| smelt_is_for_in_shape_key(shape, &entry.key)).map(|entry| (entry.key.clone(), entry.value.clone())).collect()
+            };
+            let mut first = true;
+            for (key, entry) in entries {
+                let entry = smelt_resolve_accessor(entry, || value.clone());
+                let entry = smelt_json_property(replacer, value, SmeltJsonKey::Text(key.as_js_str()), entry);
+                if matches!(entry, SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_)) { continue; }
+                if !first { out.push(','); }
+                first = false;
+                smelt_json_quote(&key, out);
+                out.push(':');
+                smelt_json_write(&entry, replacer, open, out)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+impl<'de> serde::Deserialize<'de> for SmeltUnknown {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: serde::Deserializer<'de> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(smelt_unknown_from_json_value(value))
+    }
+}
+
+fn smelt_unknown_from_json_value(value: serde_json::Value) -> SmeltUnknown {
+    match value {
+        serde_json::Value::Null => SmeltUnknown::Null,
+        serde_json::Value::Bool(value) => SmeltUnknown::Bool(value),
+        serde_json::Value::Number(value) => SmeltUnknown::Number(value.as_f64().unwrap_or_default()),
+        serde_json::Value::String(value) => SmeltUnknown::String(value.into()),
+        serde_json::Value::Array(values) => SmeltUnknown::Array(values.into_iter().map(smelt_unknown_from_json_value).collect()),
+        serde_json::Value::Object(values) => SmeltUnknown::Object(SmeltObject::new(values.into_iter().map(|(key, value)| (key, smelt_unknown_from_json_value(value))).collect())),
+    }
+}
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6757,6 +7118,768 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
     done
 }
 
+/// One argument of a `console` call whose format is only known at run time.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltFormatArg<'a> {
+    Undefined,
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(&'a JsString),
+    Value(&'a dyn SmeltInspect),
+}
+
+/// The argument without a directive, as `console.log(value)` prints it.
+impl ::std::fmt::Display for SmeltFormatArg<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match self {
+            Self::Undefined => out.write_str("undefined"),
+            Self::Null => out.write_str("null"),
+            Self::Bool(value) => ::std::fmt::Display::fmt(value, out),
+            Self::Number(value) => out.write_str(&smelt_console_number(value)),
+            Self::Text(value) => ::std::fmt::Display::fmt(value, out),
+            Self::Value(value) => out.write_str(&value.smelt_console_text()),
+        }
+    }
+}
+
+#[allow(dead_code)]
+impl SmeltFormatArg<'_> {
+    /// The argument as `directive` (`s`, `d`, `i`, `f`, `j`, `O` or `o`) writes it.
+    fn directive(self, directive: char) -> String {
+        match (directive, self) {
+            ('s', Self::Value(value)) => smelt_inspect_styled(value, SmeltInspectStyle::Shallow),
+            ('o', Self::Value(value)) => smelt_inspect_styled(value, SmeltInspectStyle::Hidden),
+            ('j', Self::Value(value)) => smelt_inspect_json(value),
+            ('d', Self::Value(value)) => smelt_console_number(smelt_string_to_number(&smelt_inspect_styled(value, SmeltInspectStyle::Number))),
+            ('d', Self::Undefined) => "NaN".to_owned(),
+            ('d', Self::Null) => "0".to_owned(),
+            ('d', Self::Bool(value)) => u8::from(value).to_string(),
+            ('d', Self::Text(value)) => smelt_console_number(smelt_js_string_to_number(value)),
+            ('i', _) => smelt_console_number(smelt_parse_int(self.converted().as_str(), 0.0)),
+            ('f', _) => smelt_console_number(smelt_parse_float(self.converted().as_str())),
+            ('j', Self::Number(value)) if !value.is_finite() => "null".to_owned(),
+            ('j', Self::Number(_)) => self.converted(),
+            ('j', Self::Text(value)) => { let mut out = String::new(); smelt_json_quote(value, &mut out); out }
+            ('O' | 'o', Self::Text(value)) => smelt_inspect_string(0, value),
+            _ => self.to_string(),
+        }
+    }
+    /// `String(value)`.
+    fn converted(self) -> String {
+        match self {
+            Self::Number(value) => smelt_number_to_string(value),
+            Self::Value(value) => smelt_inspect_styled(value, SmeltInspectStyle::Text),
+            _ => self.to_string(),
+        }
+    }
+}
+
+/// `console.log(first, ...rest)`, or `console.error` with `stderr`.
+#[allow(dead_code)]
+fn smelt_console_format(stderr: bool, args: &[SmeltFormatArg<'_>]) {
+    let formatted = smelt_format(args);
+    let line = SmeltFormatLine(formatted.as_ref().map(|(text, _)| text), formatted.as_ref().map_or(args, |(_, rest)| rest));
+    if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
+}
+
+/// The formatted text, if there is one, and the arguments after it.
+struct SmeltFormatLine<'a>(Option<&'a String>, &'a [SmeltFormatArg<'a>]);
+
+impl ::std::fmt::Display for SmeltFormatLine<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        if let Some(text) = self.0 { out.write_str(text)?; }
+        for (index, arg) in self.1.iter().enumerate() {
+            if index > 0 || self.0.is_some() { out.write_str(" ")?; }
+            ::std::fmt::Display::fmt(arg, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// The formatted text and the arguments no directive took; `None` when the
+/// first argument is no format.
+fn smelt_format<'a>(args: &'a [SmeltFormatArg<'a>]) -> Option<(String, &'a [SmeltFormatArg<'a>])> {
+    let [SmeltFormatArg::Text(format), rest @ ..] = args else { return None };
+    let (units, mut rest) = (format.units(), rest);
+    if rest.is_empty() || !units.contains(&u16::from(b'%')) { return None; }
+    let (mut text, mut written, mut index) = (String::new(), 0, 0);
+    while index + 1 < units.len() {
+        if units[index] != u16::from(b'%') { index += 1; continue; }
+        let directive = char::from_u32(u32::from(units[index + 1])).unwrap_or('\0');
+        let value = match (directive, rest) {
+            ('%', _) => "%".to_owned(),
+            ('c', [_, after @ ..]) => { rest = after; String::new() }
+            ('s' | 'd' | 'i' | 'f' | 'j' | 'O' | 'o', [arg, after @ ..]) => { rest = after; arg.directive(directive) }
+            _ => { index += 2; continue; }
+        };
+        text.push_str(&String::from_utf16_lossy(&units[written..index]));
+        text.push_str(&value);
+        index += 2;
+        written = index;
+    }
+    if written == 0 { return None; }
+    text.push_str(&String::from_utf16_lossy(&units[written..]));
+    Some((text, rest))
+}
+
+/// How far `util.inspect` draws, and whether hidden properties show.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SmeltInspectStyle {
+    #[default]
+    Console,
+    Shallow,
+    Hidden,
+    Json,
+    Text,
+    Number,
+}
+
+impl SmeltInspectStyle {
+    const fn converts(self) -> bool { matches!(self, Self::Json | Self::Text | Self::Number) }
+}
+
+/// `util.inspect` state for one `console.log` argument (Node's `ctx`).
+#[derive(Default)]
+struct SmeltInspectContext {
+    indentation: usize,
+    current_depth: usize,
+    seen: Vec<usize>,
+    circular: Vec<usize>,
+    style: SmeltInspectStyle,
+    key: String,
+    answered: bool,
+}
+
+impl SmeltInspectContext {
+    const fn deepest(&self) -> usize { match self.style { SmeltInspectStyle::Console => 2, SmeltInspectStyle::Shallow => 0, _ => 4 } }
+    fn calls(&mut self, method: &str, depth: usize) -> bool {
+        match (self.style, method) {
+            (SmeltInspectStyle::Json, "toJSON") => !::std::mem::replace(&mut self.answered, true),
+            (SmeltInspectStyle::Text | SmeltInspectStyle::Number, "toString") | (SmeltInspectStyle::Number, "valueOf") => true,
+            (SmeltInspectStyle::Shallow, "toString") if depth == 0 => { self.style = SmeltInspectStyle::Text; true }
+            _ => false,
+        }
+    }
+    fn absent(&self, word: &str, depth: usize) -> String {
+        match self.style {
+            SmeltInspectStyle::Json if word == "undefined" => "",
+            SmeltInspectStyle::Text | SmeltInspectStyle::Number if depth > 0 => "",
+            SmeltInspectStyle::Number if word == "null" => "0",
+            _ => word,
+        }.to_owned()
+    }
+    fn number(&self, value: f64) -> String {
+        match self.style {
+            SmeltInspectStyle::Json if !value.is_finite() => "null".to_owned(),
+            style if style.converts() => smelt_number_to_string(value),
+            _ => smelt_console_number(value),
+        }
+    }
+    fn circular_text(&mut self, identity: Option<usize>) -> Option<String> {
+        let id = identity.filter(|id| self.seen.contains(id))?;
+        let index = self.circular.iter().position(|known| *known == id).unwrap_or_else(|| { self.circular.push(id); self.circular.len() - 1 });
+        Some(format!("[Circular *{}]", index + 1))
+    }
+    fn open(&mut self, identity: Option<usize>, depth: usize) {
+        self.current_depth = depth;
+        self.seen.extend(identity);
+    }
+    fn close(&mut self, identity: Option<usize>) -> String {
+        let Some(id) = identity else { return String::new() };
+        self.seen.pop();
+        self.circular.iter().position(|known| *known == id).map_or_else(String::new, |index| format!("<ref *{}>", index + 1))
+    }
+}
+
+/// Node's `util.inspect`, implemented once per Rust storage type.
+trait SmeltInspect {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String;
+    fn smelt_inspect_is_number(&self) -> bool { false }
+    fn smelt_inspect_is_hole(&self) -> bool { false }
+    fn smelt_console_text(&self) -> String { self.smelt_inspect(&mut SmeltInspectContext::default(), 0) }
+}
+
+/// `util.inspect(value)` in a style of its own, for one directive.
+fn smelt_inspect_styled(value: &dyn SmeltInspect, style: SmeltInspectStyle) -> String {
+    value.smelt_inspect(&mut SmeltInspectContext { style, ..SmeltInspectContext::default() }, 0)
+}
+
+/// `JSON.stringify(value)` as `%j` writes it.
+fn smelt_inspect_json(value: &dyn SmeltInspect) -> String {
+    let mut ctx = SmeltInspectContext { style: SmeltInspectStyle::Json, ..SmeltInspectContext::default() };
+    let text = value.smelt_inspect(&mut ctx, 0);
+    if !ctx.circular.is_empty() { "[Circular]".to_owned() } else if text.is_empty() { "undefined".to_owned() } else { text }
+}
+
+/// An array converted: its JSON, or its elements joined.
+fn smelt_convert_array(ctx: &mut SmeltInspectContext, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+    let json = ctx.style == SmeltInspectStyle::Json;
+    if ctx.circular_text(identity).is_some() { return String::new(); }
+    if !json { ctx.style = SmeltInspectStyle::Text; }
+    ctx.open(identity, 0);
+    let mut output = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        (ctx.key, ctx.answered) = (index.to_string(), false);
+        let text = if entry.smelt_inspect_is_hole() { String::new() } else { entry.smelt_inspect(ctx, 1) };
+        output.push(if json && text.is_empty() { "null".to_owned() } else { text });
+    }
+    let _ = ctx.close(identity);
+    if json { format!("[{}]", output.join(",")) } else { output.join(",") }
+}
+
+/// An object converted: its JSON, or what `Object.prototype.toString` answers.
+fn smelt_convert_object(ctx: &mut SmeltInspectContext, identity: Option<usize>, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+    if ctx.style != SmeltInspectStyle::Json { return "[object Object]".to_owned(); }
+    if ctx.circular_text(identity).is_some() { return String::new(); }
+    ctx.open(identity, 0);
+    let mut out = "{".to_owned();
+    for (key, entry) in entries {
+        (ctx.key, ctx.answered) = ((*key).to_owned(), false);
+        let text = entry.smelt_inspect(ctx, 1);
+        if text.is_empty() { continue; }
+        if out.len() > 1 { out.push(','); }
+        smelt_json_quote(JsString::from(*key), &mut out);
+        out.push(':');
+        out.push_str(&text);
+    }
+    let _ = ctx.close(identity);
+    out.push('}');
+    out
+}
+
+/// How one entry of a container is inspected, when not by its Rust type's own impl.
+type SmeltInspector<'a, T> = &'a dyn Fn(&T, &mut SmeltInspectContext, usize) -> String;
+
+/// One container entry, drawn by an inspector (`SmeltInspector`).
+struct SmeltInspectWith<'a, T> {
+    value: &'a T,
+    inspect: SmeltInspector<'a, T>,
+}
+
+impl<T: SmeltInspect> SmeltInspect for SmeltInspectWith<'_, T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { (self.inspect)(self.value, ctx, depth) }
+    fn smelt_inspect_is_number(&self) -> bool { self.value.smelt_inspect_is_number() }
+    fn smelt_inspect_is_hole(&self) -> bool { self.value.smelt_inspect_is_hole() }
+}
+
+/// The JavaScript `.length` of rendered text, in UTF-16 code units.
+fn smelt_inspect_len(text: &str) -> usize { text.encode_utf16().count() }
+
+/// `strEscape`: quote `value` the way `util.inspect` shows a string.
+fn smelt_inspect_quote(value: &str) -> String {
+    let quote = smelt_inspect_quote_char(value);
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push(quote);
+    for ch in value.chars() { smelt_inspect_escape(&mut out, ch, quote); }
+    out.push(quote);
+    out
+}
+
+/// The quote `strEscape` picks for `value`.
+fn smelt_inspect_quote_char(value: &str) -> char {
+    if !value.contains('\'') {
+        '\''
+    } else if !value.contains('"') {
+        '"'
+    } else if !value.contains('`') && !value.contains("${") {
+        '`'
+    } else {
+        '\''
+    }
+}
+
+/// Appends `ch` to a string quoted with `quote`, escaped as `strEscape` does.
+fn smelt_inspect_escape(out: &mut String, ch: char, quote: char) {
+    let code = ch as u32;
+    match ch {
+        '\u{8}' => out.push_str("\\b"),
+        '\t' => out.push_str("\\t"),
+        '\n' => out.push_str("\\n"),
+        '\u{c}' => out.push_str("\\f"),
+        '\r' => out.push_str("\\r"),
+        '\\' => out.push_str("\\\\"),
+        '\'' if quote == '\'' => out.push_str("\\'"),
+        _ if code < 0x20 || (0x7f..0xa0).contains(&code) => out.push_str(&format!("\\x{code:02X}")),
+        _ => out.push(ch),
+    }
+}
+
+/// `strEscape` over a JavaScript string: a lone surrogate shows as its
+/// `\uXXXX` escape in lowercase hex, as Node prints it.
+fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let quote = smelt_inspect_quote_char(&value.to_string_lossy());
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push(quote);
+    for decoded in value.chars_lossless() {
+        match decoded {
+            Ok(ch) => smelt_inspect_escape(&mut out, ch, quote),
+            Err(lone) => { let _ = ::std::fmt::Write::write_fmt(&mut out, format_args!("\\u{lone:04x}")); }
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `formatPrimitive` for a string entry: a long multi-line string is split at
+/// its newlines into `'line\n' +` pieces, one per row.
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let length = value.len();
+    if length > 16 && length + indentation + 4 > 80 {
+        let units = value.units();
+        let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
+        if lines.len() > 1 {
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
+            return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
+        }
+    }
+    smelt_inspect_quote_js(value)
+}
+
+/// A property key: bare when it is an identifier (`/^[a-zA-Z_][a-zA-Z_0-9]*$/`), quoted otherwise.
+fn smelt_inspect_key(key: &str) -> String {
+    let mut chars = key.chars();
+    let identifier = chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_');
+    if identifier { key.to_owned() } else { smelt_inspect_quote(key) }
+}
+
+/// `padStart`/`padEnd` to a JavaScript length.
+fn smelt_inspect_pad(text: &str, width: usize, start: bool) -> String {
+    let pad = " ".repeat(width.saturating_sub(smelt_inspect_len(text)));
+    if start { format!("{pad}{text}") } else { format!("{text}{pad}") }
+}
+
+/// `groupArrayElements`: lay a long array of short entries out in columns.
+fn smelt_inspect_group(ctx: &SmeltInspectContext, output: Vec<String>, numbers: bool, has_more: bool) -> Vec<String> {
+    let separator_space = 2usize;
+    let output_length = if has_more { output.len() - 1 } else { output.len() };
+    let data_len = output[..output_length].iter().map(|entry| smelt_inspect_len(entry)).collect::<Vec<_>>();
+    let total_length = data_len.iter().map(|len| len + separator_space).sum::<usize>();
+    let max_length = data_len.iter().copied().max().unwrap_or(0);
+    let actual_max = max_length + separator_space;
+    if actual_max * 3 + ctx.indentation < 80 && (total_length as f64 / actual_max as f64 > 5.0 || max_length <= 6) {
+        let average_bias = (actual_max as f64 - total_length as f64 / output.len() as f64).sqrt();
+        let biased_max = (actual_max as f64 - 3.0 - average_bias).max(1.0);
+        let square = ((2.5 * biased_max * output_length as f64).sqrt() / biased_max + 0.5).floor();
+        let columns = square
+            .min(((80 - ctx.indentation) / actual_max) as f64)
+            .min(12.0)
+            .min(15.0) as usize;
+        if columns <= 1 {
+            return output;
+        }
+        let max_line_length = (0..columns)
+            .map(|column| {
+                (column..output.len())
+                    .step_by(columns)
+                    .filter_map(|index| data_len.get(index).copied())
+                    .max()
+                    .unwrap_or(0)
+                    + separator_space
+            })
+            .collect::<Vec<_>>();
+        let mut grouped = Vec::new();
+        let mut row = 0;
+        while row < output_length {
+            let end = (row + columns).min(output_length);
+            let mut line = String::new();
+            for index in row..end - 1 {
+                line.push_str(&smelt_inspect_pad(&format!("{}, ", output[index]), max_line_length[index - row], numbers));
+            }
+            let last = end - 1;
+            if numbers {
+                line.push_str(&smelt_inspect_pad(&output[last], max_line_length[last - row] - separator_space, true));
+            } else {
+                line.push_str(&output[last]);
+            }
+            grouped.push(line);
+            row += columns;
+        }
+        if has_more {
+            grouped.push(output[output_length].clone());
+        }
+        return grouped;
+    }
+    output
+}
+
+/// `reduceToSingleString`: join rendered entries on one line or one per line.
+fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, reference: &str, open: &str, close: &str, depth: usize, array: Option<bool>, has_more: bool) -> String {
+    let entries = output.len();
+    let separator = if reference.is_empty() { "" } else { " " };
+    let output = match array {
+        Some(numbers) if entries > 6 => smelt_inspect_group(ctx, output, numbers, has_more),
+        _ => output,
+    };
+    if ctx.current_depth.saturating_sub(depth) < 3 && entries == output.len() {
+        let start = output.len() + ctx.indentation + smelt_inspect_len(reference) + smelt_inspect_len(open) + 10;
+        let mut total = output.len() + start;
+        let mut fits = total + output.len() <= 80;
+        for entry in &output {
+            if !fits {
+                break;
+            }
+            total += smelt_inspect_len(entry);
+            fits = total <= 80;
+        }
+        if fits {
+            let joined = output.join(", ");
+            if !joined.contains('\n') {
+                return format!("{reference}{separator}{open} {joined} {close}");
+            }
+        }
+    }
+    let indentation = format!("\n{}", " ".repeat(ctx.indentation));
+    format!("{reference}{separator}{open}{indentation}  {}{indentation}{close}", output.join(&format!(",{indentation}  ")))
+}
+
+/// The `... N more items` entry past `maxArrayLength` (100).
+fn smelt_inspect_more(remaining: usize) -> String {
+    format!("... {remaining} more item{}", if remaining > 1 { "s" } else { "" })
+}
+
+/// `formatArray`/`formatList`: an array (or tuple) of inspectable entries.
+fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+    if ctx.style.converts() { return smelt_convert_array(ctx, identity, entries); }
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
+    if entries.is_empty() {
+        if ctx.style == SmeltInspectStyle::Hidden { return "[ [length]: 0 ]".to_owned(); }
+        return "[]".to_owned();
+    }
+    if depth > ctx.deepest() {
+        return "[Array]".to_owned();
+    }
+    let depth = depth + 1;
+    ctx.open(identity, depth);
+    let mut output = Vec::new();
+    let mut numbers = true;
+    let mut index = 0;
+    ctx.indentation += 2;
+    while index < entries.len() && output.len() < 100 {
+        let holes = entries[index..].iter().take_while(|entry| entry.smelt_inspect_is_hole()).count();
+        if holes > 0 {
+            output.push(format!("<{holes} empty item{}>", if holes == 1 { "" } else { "s" }));
+            numbers = false;
+            index += holes;
+            continue;
+        }
+        numbers &= entries[index].smelt_inspect_is_number();
+        output.push(entries[index].smelt_inspect(ctx, depth));
+        index += 1;
+    }
+    ctx.indentation -= 2;
+    let remaining = entries.len() - index;
+    if remaining > 0 {
+        output.push(smelt_inspect_more(remaining));
+    }
+    if ctx.style == SmeltInspectStyle::Hidden { output.push(format!("[length]: {}", entries.len())); }
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
+}
+
+/// `formatRaw` over an object's own enumerable properties.
+fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+    if ctx.style.converts() { return smelt_convert_object(ctx, identity, entries); }
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
+    let open = if constructor.is_empty() { "{".to_owned() } else { format!("{constructor} {{") };
+    if entries.is_empty() {
+        return format!("{open}}}");
+    }
+    if depth > ctx.deepest() {
+        return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
+    }
+    let depth = depth + 1;
+    ctx.open(identity, depth);
+    let mut output = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        ctx.indentation += 2;
+        let text = value.smelt_inspect(ctx, depth);
+        ctx.indentation -= 2;
+        output.push(format!("{}: {text}", smelt_inspect_key(key)));
+    }
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
+}
+
+/// `formatSet`/`formatMap`: a keyed collection with its `Set(n)`/`Map(n)` prefix.
+fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+    if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {kind}]") }; }
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
+    let open = format!("{kind}({}) {{", entries.len());
+    if entries.is_empty() {
+        return format!("{open}}}");
+    }
+    if depth > ctx.deepest() {
+        return format!("[{kind}]");
+    }
+    let depth = depth + 1;
+    ctx.open(identity, depth);
+    let shown = entries.len().min(100);
+    let mut output = Vec::with_capacity(shown + 1);
+    ctx.indentation += 2;
+    for (key, value) in &entries[..shown] {
+        let key_text = key.smelt_inspect(ctx, depth);
+        match value {
+            Some(value) => {
+                let value_text = value.smelt_inspect(ctx, depth);
+                output.push(format!("{key_text} => {value_text}"));
+            }
+            None => output.push(key_text),
+        }
+    }
+    ctx.indentation -= 2;
+    let remaining = entries.len() - shown;
+    if remaining > 0 {
+        output.push(smelt_inspect_more(remaining));
+    }
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
+}
+
+impl SmeltInspect for f64 {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { ctx.number(*self) }
+    fn smelt_inspect_is_number(&self) -> bool { true }
+    fn smelt_inspect_is_hole(&self) -> bool { smelt_is_number_hole(*self) }
+}
+
+impl SmeltInspect for i64 {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { ctx.number(*self as f64) }
+    fn smelt_inspect_is_number(&self) -> bool { true }
+}
+
+impl SmeltInspect for bool {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { if ctx.style == SmeltInspectStyle::Number { u8::from(*self).to_string() } else { self.to_string() } }
+}
+
+impl SmeltInspect for String {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.clone(), SmeltInspectStyle::Json => { let mut out = Self::new(); smelt_json_quote(JsString::from(self.as_str()), &mut out); out }, _ => smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) } }
+    fn smelt_console_text(&self) -> String { self.clone() }
+}
+
+impl SmeltInspect for JsString {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.to_string_lossy(), SmeltInspectStyle::Json => { let mut out = String::new(); smelt_json_quote(self, &mut out); out }, _ => smelt_inspect_string(ctx.indentation, self) } }
+    fn smelt_console_text(&self) -> String { self.to_string_lossy() }
+}
+
+impl SmeltInspect for () {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { ctx.absent("undefined", depth) }
+}
+
+impl SmeltInspect for JsNull {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { ctx.absent("null", depth) }
+}
+
+impl<T: SmeltInspect> SmeltInspect for Option<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        match self { Some(value) => value.smelt_inspect(ctx, depth), None => ctx.absent("undefined", depth) }
+    }
+    fn smelt_inspect_is_number(&self) -> bool { self.as_ref().is_some_and(SmeltInspect::smelt_inspect_is_number) }
+    fn smelt_console_text(&self) -> String {
+        match self { Some(value) => value.smelt_console_text(), None => "undefined".to_owned() }
+    }
+}
+
+macro_rules! smelt_inspect_tuple {
+    ($($name:ident $index:tt),+) => {
+        impl<$($name: SmeltInspect),+> SmeltInspect for ($($name,)+) {
+            fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+                let entries: &[&dyn SmeltInspect] = &[$(&self.$index),+];
+                smelt_inspect_array(ctx, depth, None, entries)
+            }
+        }
+    };
+}
+smelt_inspect_tuple!(A 0);
+smelt_inspect_tuple!(A 0, B 1);
+smelt_inspect_tuple!(A 0, B 1, C 2);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+smelt_inspect_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+
+impl<T: SmeltInspect> SmeltInspect for SmeltList<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_list_with(self, ctx, depth, &T::smelt_inspect) }
+}
+
+/// A typed array, each element drawn by `inspect`.
+fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    let values = list.borrow();
+    let elements = values.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+    if ctx.style.converts() { return smelt_convert_array(ctx, Some(list.id()), &elements.iter().map(|value| value as &dyn SmeltInspect).collect::<Vec<_>>()); }
+    let named = smelt_array_named_properties(list.id()); let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();
+    let entries = elements.iter().map(|value| value as &dyn SmeltInspect).chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect)).collect::<Vec<_>>();
+    smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
+}
+
+impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_record_with(self, ctx, depth, &V::smelt_inspect) }
+}
+
+/// A string-keyed record, each value drawn by `inspect`.
+fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsString, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, V>) -> String {
+    let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+    let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
+    let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+    let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+    smelt_inspect_object(ctx, depth, Some(record.id), "", &entries)
+}
+
+impl<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone> SmeltInspect for SmeltJsMap<K, V> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_map_with(self, ctx, depth, &K::smelt_inspect, &V::smelt_inspect) }
+}
+
+/// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`.
+fn smelt_inspect_map_with<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    let pairs = map.iter().collect::<Vec<_>>();
+    let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
+    let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
+    smelt_inspect_collection(ctx, depth, Some(map.id), "Map", &entries)
+}
+
+impl<T: SmeltInspect + Clone + IntoSmeltUnknown> SmeltInspect for SmeltJsSet<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_set_with(self, ctx, depth, &T::smelt_inspect) }
+}
+
+/// A `Set` of non-primitives, each member drawn by `inspect`.
+fn smelt_inspect_set_with<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    let members = set.iter().collect::<Vec<_>>();
+    let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+    let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
+    smelt_inspect_collection(ctx, depth, Some(set.id), "Set", &entries)
+}
+
+/// One `key: value` entry of an array's own named properties.
+struct SmeltInspectKeyed<'a> {
+    /// The property name.
+    key: &'a str,
+    /// The property value.
+    value: &'a SmeltUnknown,
+}
+
+impl SmeltInspect for SmeltInspectKeyed<'_> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        format!("{}: {}", smelt_inspect_key(self.key), self.value.smelt_inspect(ctx, depth))
+    }
+}
+
+impl SmeltInspect for SmeltUnknown {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        if let Some(text) = smelt_convert_erased(self, ctx, depth) { return text; }
+        match self {
+            Self::Null => "null".to_owned(),
+            Self::Undefined => "undefined".to_owned(),
+            Self::Bool(value) => value.to_string(),
+            Self::Number(value) => smelt_console_number(*value),
+            Self::String(value) => smelt_inspect_string(ctx.indentation, value),
+            Self::Array(array) => {
+                let named = smelt_array_named_properties(array.id());
+                let values = array.clone().into_vec();
+                let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();
+                let entries = values.iter().map(|value| value as &dyn SmeltInspect).chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect)).collect::<Vec<_>>();
+                smelt_inspect_array(ctx, depth, Some(array.id()), &entries)
+            }
+            Self::Object(object) if smelt_is_accessor(object) => match (object.contains_key("__smelt_get"), object.contains_key("__smelt_setter")) { (true, true) => "[Getter/Setter]", (true, false) => "[Getter]", _ => "[Setter]" }.to_owned(),
+            Self::Object(object) => {
+                
+                if let Some(Self::Array(members)) = object.get("__smelt_set") {
+                    let members = members.iter().collect::<Vec<_>>();
+                    let entries = members.iter().map(|member| (member as &dyn SmeltInspect, None)).collect::<Vec<_>>();
+                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Set", &entries);
+                }
+                if let Some(Self::Array(items)) = object.get("__smelt_map") {
+                    let pairs = items.iter().filter_map(|item| match item { Self::Array(pair) => Some((pair.get(0).unwrap_or(Self::Undefined), pair.get(1).unwrap_or(Self::Undefined))), _ => None }).collect::<Vec<_>>();
+                    let entries = pairs.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
+                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Map", &entries);
+                }
+                let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
+                let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
+                if pairs.iter().any(|(key, value)| key.eq_str_prefix("__smelt") || matches!(value, Self::Function(_))) {
+                    return self.to_string();
+                }
+                let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
+                let entries = pairs.iter().zip(&key_texts).map(|((_, value), key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+                smelt_inspect_object(ctx, depth, Some(object.id), &constructor, &entries)
+            }
+            Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => self.to_string(),
+        }
+    }
+    fn smelt_inspect_is_number(&self) -> bool { matches!(self, Self::Number(_)) }
+    fn smelt_console_text(&self) -> String {
+        match self {
+            Self::String(value) => value.to_string(),
+            _ => self.smelt_inspect(&mut SmeltInspectContext::default(), 0),
+        }
+    }
+}
+/// A regex match prints as Node prints the match array: its elements, then
+/// `index`, `input` and `groups`, which its erasure carries.
+impl SmeltInspect for SmeltMatch {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        self.clone().into_smelt_unknown().smelt_inspect(ctx, depth)
+    }
+}
+impl<'a> SmeltFormatArg<'a> {
+    fn of(value: &'a SmeltUnknown) -> Self {
+        match value {
+            SmeltUnknown::Undefined => Self::Undefined,
+            SmeltUnknown::Null => Self::Null,
+            SmeltUnknown::Bool(value) => Self::Bool(*value),
+            SmeltUnknown::Number(value) => Self::Number(*value),
+            SmeltUnknown::String(value) => Self::Text(value),
+            _ => Self::Value(value),
+        }
+    }
+}
+
+/// The text of an erased value where it is converted, not drawn.
+fn smelt_convert_erased(value: &SmeltUnknown, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
+    let converts_itself = match value {
+        SmeltUnknown::Object(object) => ["toString", "__smelt_proto:toString", "__smelt_method:toString", "__smelt_symbol_to_primitive", "__smelt_method:__smelt_symbol_to_primitive"].iter().any(|name| object.contains_key(*name)),
+        value => !matches!(value, SmeltUnknown::Array(_)),
+    };
+    Some(match ctx.style {
+        SmeltInspectStyle::Json => smelt_erased_json(value, ctx),
+        SmeltInspectStyle::Text | SmeltInspectStyle::Number if depth > 0 && matches!(value, SmeltUnknown::Undefined | SmeltUnknown::Null) => String::new(),
+        SmeltInspectStyle::Number if matches!(value, SmeltUnknown::Symbol(_)) => "NaN".to_owned(),
+        SmeltInspectStyle::Number if !matches!(value, SmeltUnknown::Array(_)) => smelt_number_to_string(smelt_unknown_to_number(value)),
+        SmeltInspectStyle::Text | SmeltInspectStyle::Number => smelt_erased_to_js_string(value).to_string_lossy(),
+        SmeltInspectStyle::Shallow if depth == 0 && converts_itself => smelt_erased_to_js_string(value).to_string_lossy(),
+        _ => return None,
+    })
+}
+
+/// The JSON of an erased value, empty for one without a JSON text.
+fn smelt_erased_json(value: &SmeltUnknown, ctx: &mut SmeltInspectContext) -> String {
+    let value = smelt_resolve_accessor(value.clone(), || SmeltUnknown::Undefined);
+    let answer = if ctx.answered { value } else { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, SmeltJsonKey::Name(&ctx.key), value) };
+    match &answer {
+        SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => return String::new(),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => return String::new(),
+        _ => {}
+    }
+    let mut out = String::new();
+    match smelt_json_write(&answer, &SmeltJsonReplacer::None, &mut Vec::new(), &mut out) {
+        Ok(()) => out,
+        Err(SMELT_JSON_CIRCULAR) => { ctx.circular.push(0); String::new() }
+        Err(message) => smelt_panic_throw(smelt_prototype_type_error(message.to_owned())),
+    }
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
@@ -6931,7 +8054,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     parsed = _smelt_tmp_59.await?;
     _smelt_tmp_61 = parsed.clone().get(&JsString::from("name")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
     _smelt_tmp_62 = parsed.get(&JsString::from("kind")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
-    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_61 { Some(smelt_value) => format!("{}", smelt_value.clone().into_smelt_unknown()), None => "null".to_owned() }, match &_smelt_tmp_62 { Some(smelt_value) => format!("{}", smelt_value.clone().into_smelt_unknown()), None => "null".to_owned() })); };
+    let _ = { let smelt_arg_0 = _smelt_tmp_61.clone().map_or(SmeltUnknown::Null, |smelt_value| smelt_value.into_smelt_unknown()); let smelt_arg_1 = _smelt_tmp_62.clone().map_or(SmeltUnknown::Null, |smelt_value| smelt_value.into_smelt_unknown()); smelt_console_format(false, &[SmeltFormatArg::of(&smelt_arg_0), SmeltFormatArg::of(&smelt_arg_1)]); };
     _smelt_tmp_64 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_65 = _smelt_tmp_64.headers();
     _smelt_tmp_66 = (_smelt_tmp_65.get(&JsString::from("content-type"))).map(JsString::from);

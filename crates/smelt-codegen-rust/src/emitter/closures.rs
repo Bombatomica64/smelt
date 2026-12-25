@@ -755,7 +755,26 @@ impl FunctionEmitter<'_> {
                         return Ok(format!("{name}: {target_ty_text}", name = name.delimited()));
                     }
                     let by_ref = by_ref_prefix(index, local.ty);
-                    if !by_ref.is_empty() && (needs_mut || body_moves_into_static_block) {
+                    // A type that passes by value everywhere else is by reference
+                    // here because a generic class stores the function
+                    // (`crate::stored_callables`): the body uses the value.
+                    let takes_value =
+                        !by_ref.is_empty() && !emitter.param_type_is_by_shared_reference(local.ty);
+                    if takes_value
+                        && !needs_mut
+                        && matches!(
+                            emitter.mir.types.get(local.ty),
+                            Some(Type::Float | Type::Int | Type::Bool)
+                        )
+                    {
+                        return Ok(format!(
+                            "&{name}: &{local_ty_text}",
+                            name = name.delimited()
+                        ));
+                    }
+                    if !by_ref.is_empty()
+                        && (needs_mut || body_moves_into_static_block || takes_value)
+                    {
                         // The contextual `dyn Fn` passes this parameter by shared
                         // reference, but this particular closure body cannot use a
                         // borrow. Either it needs a MUTABLE binding — it reassigns the

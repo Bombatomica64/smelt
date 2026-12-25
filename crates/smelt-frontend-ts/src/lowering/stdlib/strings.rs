@@ -1037,17 +1037,14 @@ impl ModuleBuilder<'_> {
             let separator = call.arguments.get(1);
             return self.finish_string_join_call(call, items, separator, body);
         }
-        let items = self.present_builtin_receiver(&member.object, body)?;
         let separator = match call.arguments.as_slice() {
             [] => None,
             [separator_argument] => Some(separator_argument),
-            _ => {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    "array join supports zero or one string separator argument",
-                ));
-            }
+            // The checker admits more only where the receiver is no array: a
+            // `join` of its own, reached through `any`.
+            _ => return Ok(None),
         };
+        let items = self.present_builtin_receiver(&member.object, body)?;
         self.finish_string_join_call(call, items, separator, body)
     }
 

@@ -332,76 +332,31 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// What the method behind a slot takes for its parameter `index`, of type
-    /// `param`, from the arguments the slot's closure received.
-    ///
-    /// The method may declare its parameters otherwise than the slot does: more
-    /// of them (each optional, so it is `undefined`), a rest where the slot has
-    /// single ones (`collects`), or single ones where the slot has a rest.
-    fn slot_argument_expr(
+    /// The method `function` of an instance of `source` as a function of its
+    /// parameters after the receiver.
+    fn method_callable_type(
         &self,
-        slot: &smelt_hir::FunctionType,
-        index: usize,
-        param: TypeId,
-        collects: bool,
-    ) -> Result<RustExpr, EmitError> {
-        let scope = self.render_scope();
-        let received = |at: usize| {
-            if self.param_passed_by_mut_ref(slot, at) {
-                RustExpr::loose(format!("*smelt_arg{at}")).cloned_value()
-            } else {
-                RustExpr::path(format!("smelt_arg{at}")).cloned_value()
-            }
-        };
-        let rest = slot.rest.unwrap_or(slot.params.len());
-        if collects
-            && slot.rest != Some(index)
-            && let Some(&Type::List(item)) = self.mir.types.get(param)
-        {
-            let singles = slot
-                .params
-                .iter()
-                .enumerate()
-                .take(rest)
-                .skip(index)
-                .map(|(at, from)| {
-                    let value = self.rendered_at_type(&received(at), *from, item, &scope)?;
-                    Ok(value.into_string())
-                })
-                .collect::<Result<Vec<_>, EmitError>>()?
-                .join(", ");
-            let Some(&list) = slot.params.get(rest) else {
-                return Ok(RustExpr::atom(format!("SmeltList::from(vec![{singles}])")));
-            };
-            let others = self.rendered_at_type(&received(rest), list, param, &scope)?;
-            return Ok(RustExpr::atom(format!(
-                "SmeltList::from({{ let mut smelt_collected = vec![{singles}]; smelt_collected.extend({others}.borrow().iter().cloned()); smelt_collected }})",
-                others = others.tight()
-            )));
-        }
-        if index < rest || (collects && slot.rest == Some(index)) {
-            let from = slot.params.get(index).copied().unwrap_or(param);
-            return self.rendered_at_type(&received(index), from, param, &scope);
-        }
-        let missing = if matches!(self.mir.types.get(param), Some(Type::Optional(..))) {
-            RustExpr::path("None")
-        } else {
-            self.missing_argument_value(param)?
-        };
-        let Some(&Type::List(item)) = slot
-            .rest
-            .and_then(|at| slot.params.get(at))
-            .and_then(|list| self.mir.types.get(*list))
-        else {
-            return Ok(missing);
-        };
-        let value = self.rendered_at_type(&RustExpr::path("smelt_value"), item, param, &scope)?;
-        Ok(RustExpr::atom(format!(
-            "match smelt_arg{rest}.borrow().get({at}).cloned() {{ Some(smelt_value) => {value}, None => {missing} }}",
-            at = index.saturating_sub(rest),
-            value = value.delimited(),
-            missing = missing.delimited()
-        )))
+        source: TypeId,
+        function: &MirFunction,
+    ) -> Result<smelt_hir::FunctionType, EmitError> {
+        let params = function
+            .params
+            .iter()
+            .skip(1)
+            .map(|param| {
+                let declared = self.function_local_decl(function, *param)?.ty;
+                Ok(self.source_method_substituted_ty(source, function, declared))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(smelt_hir::FunctionType {
+            params,
+            rest: function.rest.and_then(|index| index.checked_sub(1)),
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: function.return_ty,
+            is_async: function.is_async,
+            may_throw: false,
+        })
     }
 
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
@@ -639,44 +594,75 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        let mut arg_preludes = Vec::new();
-        // What the source declares for each argument: the parameters of its method
-        // after the receiver, or those of the slot itself for a stored function.
-        let declared_params = if dispatches_to_source_field {
-            function_ty
-                .params
-                .iter()
-                .enumerate()
-                .map(|(index, param)| (None, *param, function_ty.rest == Some(index)))
-                .collect()
+        let source_arity = if dispatches_to_source_field {
+            function_ty.params.len()
         } else {
-            source_function
-                .params
-                .iter()
-                .enumerate()
-                .skip(1)
-                .map(|(at, local)| {
-                    let declared = self.function_local_decl(source_function, *local)?.ty;
-                    let param =
-                        self.source_method_substituted_ty(source, source_function, declared);
-                    // `rest` of a method counts its receiver.
-                    Ok((Some(*local), param, source_function.rest == Some(at)))
-                })
-                .collect::<Result<Vec<_>, EmitError>>()?
+            source_function.params.len().saturating_sub(1)
         };
-        let args = declared_params
-            .into_iter()
-            .enumerate()
-            .map(|(index, (method_param, source_param, collects))| {
-                let arg_text =
-                    self.slot_argument_expr(function_ty, index, source_param, collects)?;
-                let Some(source_local) = method_param else {
-                    return Ok(arg_text);
+        // The method as its own parameters take the slot's arguments, where the
+        // two do not match one by one: an override may collect in a rest
+        // parameter what the base names, name what the base collects, or take more.
+        let regrouped = (!dispatches_to_source_field)
+            .then(|| self.method_callable_type(source, source_function))
+            .transpose()?
+            .filter(|own| {
+                own.rest != function_ty.rest || own.params.len() > function_ty.params.len()
+            });
+        let is_regrouped = |index: usize| {
+            regrouped.as_ref().filter(|own| {
+                own.rest == Some(index)
+                    || function_ty.rest.is_some_and(|rest| index >= rest)
+                    || index >= function_ty.params.len()
+            })
+        };
+        let mut arg_preludes = Vec::new();
+        let args = (0..source_arity)
+            .map(|index| {
+                if let Some(own) = is_regrouped(index)
+                    && let Some(param) = own.params.get(index)
+                {
+                    let argument = self.forwarded_adapter_argument(
+                        own,
+                        function_ty,
+                        index,
+                        *param,
+                        None,
+                        &field_substitution,
+                        false,
+                    )?;
+                    return Ok(RustExpr::opaque(argument));
+                }
+                let Some(target_param) = function_ty.params.get(index) else {
+                    return Err(EmitError::new("a virtual method slot lacks a parameter"));
                 };
-                if self.parameter_needs_mutable_reference_in(source_function, source_local) {
-                    if index < function_ty.params.len()
-                        && self.param_passed_by_mut_ref(function_ty, index)
-                    {
+                let source_param = if dispatches_to_source_field {
+                    *target_param
+                } else {
+                    source_function
+                        .params
+                        .get(index.saturating_add(1))
+                        .and_then(|param| self.function_local_decl(source_function, *param).ok())
+                        .map_or(*target_param, |decl| {
+                            self.source_method_substituted_ty(source, source_function, decl.ty)
+                        })
+                };
+                let arg_source_text = if self.param_passed_by_mut_ref(function_ty, index) {
+                    RustExpr::loose(format!("*smelt_arg{index}")).cloned_value()
+                } else {
+                    RustExpr::path(format!("smelt_arg{index}")).cloned_value()
+                };
+                let arg_text = self.rendered_at_type(
+                    &arg_source_text,
+                    *target_param,
+                    source_param,
+                    &self.render_scope(),
+                )?;
+                if !dispatches_to_source_field
+                    && let Some(source_local) =
+                        source_function.params.get(index.saturating_add(1)).copied()
+                    && self.parameter_needs_mutable_reference_in(source_function, source_local)
+                {
+                    if self.param_passed_by_mut_ref(function_ty, index) {
                         Ok(RustExpr::path(format!("smelt_arg{index}")))
                     } else {
                         let local_name = format!("smelt_arg_{index}");
@@ -686,7 +672,10 @@ impl FunctionEmitter<'_> {
                         ));
                         Ok(RustExpr::loose(format!("&mut {local_name}")))
                     }
-                } else if matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
+                } else if !dispatches_to_source_field
+                    && let Some(source_local) =
+                        source_function.params.get(index.saturating_add(1)).copied()
+                    && matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
                     && !self.function_parameter_requires_owned_in(source_function, source_local)?
                 {
                     // The method only borrows this callback.

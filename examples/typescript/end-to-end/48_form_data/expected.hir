@@ -75,7 +75,7 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     #50: String | File = tuple_index #48, 1
     #51: String = %2
     #52: String | File = %3
-    #53: None = @7(console_log)
+    #53: None = @7(console_format)
     #54: None = call #53(#51, #52)
     #55: FormData = %0
     #56: String = "a"
@@ -160,7 +160,7 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     #135: String | File = tuple_index #133, 1
     #136: String = %9
     #137: String | File = %10
-    #138: None = @12(console_log)
+    #138: None = @12(console_format)
     #139: None = call #138(#136, #137)
     #140: Response = %6
     #141: Bool = response_body_used #140
@@ -214,7 +214,7 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     #188: String = "text"
     #189: String | File = %17
     #190: String = unknown_cast #189 as String
-    #191: None = @14(console_log)
+    #191: None = @14(console_format)
     #192: None = call #191(#187, #188, #190)
     #193: String = %16
     #194: String = "file"
@@ -231,7 +231,7 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     #205: File = unknown_cast #204 as File
     #206: Future<String> = blob_text #205
     #207: String = await #206
-    #208: None = @15(console_log)
+    #208: None = @15(console_format)
     #209: None = call #208(#193, #194, #197, #200, #203, #207)
     #210: String = "plain"
     #211: String = "content-type"

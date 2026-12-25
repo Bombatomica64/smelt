@@ -537,7 +537,11 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return Ok(None);
         };
-        if !self.is_live_record_type(ty) {
+        // A view of a class instance takes away a field the class declares; its
+        // methods and accessors stay with the class.
+        let instance =
+            self.context.is_live_class(*name) && self.context.erased_view_write_through();
+        if !instance && !self.is_live_record_type(ty) {
             return Ok(None);
         }
         let mut declared = false;
@@ -548,7 +552,7 @@ impl FunctionEmitter<'_> {
         {
             declared |= self.symbol_source_name(own.name)? == field;
         }
-        if !declared && smelt_stdlib::is_object_prototype_member(field) {
+        if !declared && (instance || smelt_stdlib::is_object_prototype_member(field)) {
             return Ok(None);
         }
         let receiver = self.operand_borrow_expr(operand)?;
@@ -714,6 +718,7 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(" ");
         let mut set_arms = String::new();
+        let mut remove_arms = String::new();
         for field in self.class_or_interface_fields(name) {
             if !field.visibility.is_own_property() {
                 continue;
@@ -740,6 +745,12 @@ impl FunctionEmitter<'_> {
             };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;
+            if crate::presence_storage::is_presence_field(self.mir, name, field.name)
+                && !stray.iter().any(|own| own == key)
+            {
+                let removal = self.record_property_removal("self", None, target, field.name)?;
+                remove_arms.push_str(&format!("if key == {key:?} {{ {removal}; return true; }} "));
+            }
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
             let guard = if stray.iter().any(|own| own == key) {
@@ -792,6 +803,13 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
+        let remove_method = if remove_arms.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool {{ {remove_arms}false }}\n"
+            )
+        };
         // The cell the object is: a view target's handle, and one of a
         // polymorphic class, holds it as its trait object
         // (`crate::structural_views`, `crate::class_polymorphism`).
@@ -834,7 +852,7 @@ impl FunctionEmitter<'_> {
                  \x20   fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {live_cell} }}\n\
                  \x20   fn smelt_live_address(&self) -> usize {{ ::std::rc::Rc::as_ptr(&self.0) as *const () as usize }}\n\
                  \x20   fn smelt_live_handle(&self) -> &dyn ::std::any::Any {{ self }}\n\
-                 {always_present_method}\
+                 {always_present_method}{remove_method}\
                  }}\n"
             ),
         ))

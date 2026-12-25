@@ -77,7 +77,7 @@ fn main (FuncId(3)) -> None
     %9 = tuple_index move %1, 0
     %10 = global_get #1
     %11 = string_join move %10, "|"
-    %12 = call @console_log(move %8, move %9, move %11) -> bb4
+    %12 = call @console_log_format(move %8, move %9, move %11) -> bb4
   bb4:
     %13 = closure ClosureId(0) []
     %2 = move %13
@@ -85,7 +85,7 @@ fn main (FuncId(3)) -> None
     %15 = json_stringify move %14
     %16 = closure_call move %2(false)
     %17 = json_stringify move %16
-    %18 = call @console_log(move %15, move %17) -> bb5
+    %18 = call @console_log_format(move %15, move %17) -> bb5
   bb5:
     return undefined
 

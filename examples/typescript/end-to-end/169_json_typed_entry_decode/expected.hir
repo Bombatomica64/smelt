@@ -63,7 +63,7 @@ module examples/typescript/end-to-end/169_json_typed_entry_decode/input.ts (Modu
     #41: Float = primitive_cast_js_number #36
     #42: Float = primitive_cast_js_number #40
     #43: Float = Add #41, #42
-    #44: None = @23(console_log)
+    #44: None = @23(console_format)
     #45: None = call #44(#32, #43)
     #46: Order = %1
     #47: (Float, Float) = #46.range
@@ -106,7 +106,7 @@ module examples/typescript/end-to-end/169_json_typed_entry_decode/input.ts (Modu
     #84: (String, Bool) = %3
     #85: Float = 1.0
     #86: Bool = tuple_index #84, 1
-    #87: None = @27(console_log)
+    #87: None = @27(console_format)
     #88: None = call #87(#83, #86)
     #89: String = "[3,1,2]"
     #90: List<Float> = json_decode #89

@@ -1,0 +1,11 @@
+run 1 run 2
+1
+1 all 3 all 4
+2 more 5
+named 6 [ 'first' ]
+second 7 [ 'first', 'second' ]
+named 6 1
+b 7
+12
+2 1 2 { a: 1, b: 2 } { a: 1, b: 2 } [ 1, 2 ] true true
+2 8 { q: 4 } 4
