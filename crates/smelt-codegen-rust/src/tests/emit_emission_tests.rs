@@ -685,7 +685,8 @@ SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = S
 fn delegated() -> SmeltGenerator<f64, JsString, SmeltUnknown> {
 let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None));
 let smelt_generator_producer_input = smelt_generator_input.clone();
-let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {
+let smelt_generator_completion = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own)); let smelt_generator_producer_completion = smelt_generator_completion.clone();
+let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; let smelt_generator_completion = smelt_generator_producer_completion; async move {
 let __smelt_delegate: SmeltGenerator<f64, JsString, SmeltUnknown>;
 let mut __smelt_delegate_step: SmeltGeneratorResult<f64, JsString>;
 let mut _smelt_tmp_4: bool;
@@ -701,13 +702,13 @@ _smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_)
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
-__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_6).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)), SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
+__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_6).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => { smelt_generator_completion.set(SmeltCompletion::Own); SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)) }, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { smelt_generator_completion.set(__smelt_delegate.clone().answered()); let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
 }
 _smelt_tmp_8 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => JsString::from(smelt_value.to_string()), SmeltGeneratorResult::Complete(smelt_value) => smelt_value };
 return Ok::<JsString, Box<dyn std::error::Error>>(_smelt_tmp_8);
 } });
 let mut smelt_generator = smelt_generator;
-SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } })
+SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } }).completing(smelt_generator_completion)
 }
 
 fn __smelt_symbol_iterator(&self) -> SmeltGenerator<f64, JsString, SmeltUnknown>
@@ -715,7 +716,8 @@ fn __smelt_symbol_iterator(&self) -> SmeltGenerator<f64, JsString, SmeltUnknown>
 fn delegated_iterable(value: IterableValue) -> SmeltGenerator<f64, JsString, SmeltUnknown> {
 let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None));
 let smelt_generator_producer_input = smelt_generator_input.clone();
-let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {
+let smelt_generator_completion = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own)); let smelt_generator_producer_completion = smelt_generator_completion.clone();
+let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; let smelt_generator_completion = smelt_generator_producer_completion; async move {
 let __smelt_delegate: SmeltGenerator<f64, JsString, SmeltUnknown>;
 let mut __smelt_delegate_step: SmeltGeneratorResult<f64, JsString>;
 let mut _smelt_tmp_5: bool;
@@ -731,13 +733,13 @@ _smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_)
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
-__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_7).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)), SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
+__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_7).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => { smelt_generator_completion.set(SmeltCompletion::Own); SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)) }, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { smelt_generator_completion.set(__smelt_delegate.clone().answered()); let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
 }
 _smelt_tmp_9 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => JsString::from(smelt_value.to_string()), SmeltGeneratorResult::Complete(smelt_value) => smelt_value };
 return Ok::<JsString, Box<dyn std::error::Error>>(_smelt_tmp_9);
 } });
 let mut smelt_generator = smelt_generator;
-SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } })
+SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } }).completing(smelt_generator_completion)
 }"#
     );
 }

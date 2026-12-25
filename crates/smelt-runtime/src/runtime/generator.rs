@@ -290,10 +290,7 @@ fn smelt_sent_value<T: 'static>(value: SmeltUnknown) -> T {
     let nothing: Box<dyn ::std::any::Any> = Box::new(());
     let held: Box<dyn ::std::any::Any> = match value.clone() { SmeltUnknown::Number(value) => Box::new(value), SmeltUnknown::String(value) => Box::new(value), SmeltUnknown::Bool(value) => Box::new(value), _ => Box::new(()) };
     let sent: Box<dyn ::std::any::Any> = Box::new(value);
-    match sent.downcast::<T>().or_else(|_| held.downcast::<T>()).or_else(|_| nothing.downcast::<T>()) {
-        Ok(value) => *value,
-        Err(_) => smelt_throw_builtin_error("TypeError", "a value sent to a generator is not of the type the generator receives".to_owned()),
-    }
+    *sent.downcast::<T>().or_else(|_| held.downcast::<T>()).or_else(|_| nothing.downcast::<T>()).unwrap_or_else(|_| smelt_throw_builtin_error("TypeError", "a value sent to a generator is not of the type the generator receives".to_owned()))
 }
 impl<Y: IntoSmeltUnknown + 'static, R: IntoSmeltUnknown + Clone + Default + 'static, N: Default + 'static> IntoSmeltUnknown for SmeltGenerator<Y, R, N> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.into_erased(smelt_sent_value, smelt_sent_value, IntoSmeltUnknown::into_smelt_unknown, IntoSmeltUnknown::into_smelt_unknown) }
