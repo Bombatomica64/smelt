@@ -1375,15 +1375,22 @@ fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
         )
     };
     let asserted = [5, 23].map(|levels| {
-        let types = nested("Own", levels, "a?: number")
-            + &nested("Deep", levels, "a?: number; m_deep: number | undefined");
-        types + "declare const own: Own\nexport const deep = own as Deep\n"
+        [
+            nested("Own", levels, "a?: number"),
+            nested("Deep", levels, "a?: number; m_deep: number | undefined"),
+            "declare const own: Own\nexport const deep = own as Deep\n".to_owned(),
+        ]
+        .concat()
     });
     // The member asked about is the first one of its name.
-    let used = nested("Seen", 5, "m_same: number | undefined")
-        + &nested("Cast", 5, "m_same: number | undefined")
-        + "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
-           const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n";
+    let used = [
+        nested("Seen", 5, "m_same: number | undefined"),
+        nested("Cast", 5, "m_same: number | undefined"),
+        "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
+         const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n"
+            .to_owned(),
+    ]
+    .concat();
     let endless = "interface Grow<T> { m_value: T | undefined; more: Grow<Grow<T>> }\n\
          interface Other { m_other: number | undefined; m_plain: number }\n\
          declare const text: string\nexport const grown = JSON.parse(text) as Grow<number>\n";

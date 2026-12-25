@@ -996,8 +996,8 @@ impl FunctionEmitter<'_> {
                         } else {
                             field_place(field.name, &field_name)?
                         };
-                        let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), stored)?;
+                        let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
                         return Ok(format!(
                             "if {present} {{ smelt_object_entries.push(({source_name:?}.to_owned(), match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }}",
                             present = crate::presence_storage::is_present_expr(&storage).delimited(),
