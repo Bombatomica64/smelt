@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 1, 2, 3, 4 ]
+        shard: [ 1, 2, 3, 4, 5, 6, 7, 8 ]
     env:
       SMELT_REQUIRE_SANDBOX: "1"
     steps:
@@ -66,5 +66,5 @@ jobs:
         with:
           lane: tests
       - uses: ./.github/actions/setup-test-tools
-      - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/4 --no-fail-fast
-# round 7
+      - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/8 --no-fail-fast
+# round 8
