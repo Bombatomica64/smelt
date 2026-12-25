@@ -17,20 +17,23 @@ class Tag {
 const all: Labeled[] = [Holder, new Tag(), { label: "plain" }, Below];
 
 function kindOf(seen: Labeled): string {
+  const label = seen.label;
   switch (typeof seen) {
     case "function":
-      return "class " + seen.label;
+      return "class " + label;
     case "object":
-      return "object " + seen.label;
+      return "object " + label;
     default:
       return "other";
   }
 }
 
+// TypeScript leaves no type to an interface tested for "function", so the label is read first.
 for (const seen of all) {
+  const label = seen.label;
   console.log(typeof seen, typeof seen === "function", typeof seen === "object", typeof seen !== "function");
   if (typeof seen === "function") {
-    console.log("class", seen.label);
+    console.log("class", label);
   } else {
     console.log("value", seen.label);
   }
@@ -40,10 +43,10 @@ for (const seen of all) {
   if (typeof mixed === "object") {
     console.log("object arm", mixed.label);
   } else if (typeof mixed !== "string") {
-    console.log("class arm", mixed.label);
+    console.log("class arm", label);
   }
   if (typeof mixed !== "object") {
-    console.log("no object", typeof mixed === "string" ? mixed : mixed.label);
+    console.log("no object", typeof mixed === "string" ? mixed : label);
   }
 }
 

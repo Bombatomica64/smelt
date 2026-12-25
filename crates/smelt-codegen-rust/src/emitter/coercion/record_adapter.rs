@@ -196,6 +196,14 @@ impl FunctionEmitter<'_> {
             return Ok(Some(adapter));
         }
         let Some(adapted_fields) = self.structural_record_adapter_fields(source, target) else {
+            // The fields do not pair up (`Cat` has no `age`, which `Named` leaves
+            // optional), but the object behind the view can still be a `Cat`.
+            if let Some(downcast) = self.structural_view_downcast_expr(source, target)? {
+                return Ok(Some(RustExpr::atom(format!(
+                    "{{ let smelt_struct_value = {value_text}; {downcast}.expect(\"a narrowed value is an instance of its narrowed class\") }}",
+                    value_text = value_text.cloned_value().tight()
+                ))));
+            }
             return Ok(self.sibling_cast_expr(source, target));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {

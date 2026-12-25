@@ -6253,9 +6253,8 @@ fn static_accessors_through_any() -> TestResult {
 #[test]
 fn typeof_of_a_class_seen_through_an_interface() -> TestResult {
     let program = verified_program("typeof_of_a_class_seen_through_an_interface", &[])?;
-    // Where no class can be behind the interface, its type answers.
     ensure(
-        program.contains("JsString::from(\"object\"), true"),
-        "`typeof` of an interface no class fits is a literal",
+        program.contains("LabeledSmeltView::HolderSmeltStaticSide(_)"),
+        format!("`typeof` asks which case the view holds:\n{program}"),
     )
 }

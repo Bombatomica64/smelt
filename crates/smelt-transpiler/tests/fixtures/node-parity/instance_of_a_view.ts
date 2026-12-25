@@ -45,3 +45,13 @@ for (const m of [has, lacks]) {
 }
 function first(list: Named[]): Cat | undefined { const found = list.find((n) => n instanceof Cat); return found instanceof Cat ? found : undefined; }
 console.log(first(all)?.lives, first([lit]));
+
+// A class without the property the interface leaves optional.
+class Dog { name = "dog"; tricks = 3; }
+function tricks(n: Named | null): number { return n instanceof Dog ? n.tricks : 0; }
+function firstTricks(list: Named[]): number {
+  if (list[0] instanceof Dog) { list[0].tricks += 1; return list[0].tricks; }
+  return -1;
+}
+const dog = new Dog();
+console.log(tricks(dog), tricks(null), tricks({ name: "own" }), firstTricks([dog]), dog.tricks, firstTricks([{ name: "own" }]));
