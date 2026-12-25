@@ -190,6 +190,13 @@ impl ModuleBuilder<'_> {
             self.declare_item(name_text, Item::Function(function_item))
         };
         self.items.insert(name_text.to_owned(), item);
+        // `const f = function named() {}`: `f.name` is `"named"`.
+        if function.is_expression()
+            && let Some(id) = &function.id
+        {
+            let own = self.intern_source_name(id.name.as_str());
+            self.ctx.krate.function_js_names.push((item, own));
+        }
         if let Some(rest) = rest {
             self.functions.set_rest(name_text.to_owned(), rest);
             self.publish_export(|ctx| &mut ctx.function_rests, name_text.to_owned(), rest);
