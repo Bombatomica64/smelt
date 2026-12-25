@@ -184,9 +184,10 @@ pub(crate) fn param_inspector_name(index: usize) -> String {
 /// What inspecting a view target needs beyond its own fields (see
 /// [`struct_impl_text`]).
 pub(crate) struct ViewInspect {
-    /// The Rust type names of the other records whose cell the handle can
-    /// hold and that are inspectable themselves, tried in order.
-    pub records: Vec<String>,
+    /// The other records whose cell the handle can hold and that are inspectable
+    /// themselves, tried in order: the condition that `self` is one and its handle
+    /// (`crate::structural_views::cases::picked`).
+    pub records: Vec<(String, String)>,
     /// The record's Rust type name, when the handle may hold a cell this impl
     /// cannot name (`StructuralViews::holds_unnamed_cells`): such an object is
     /// drawn from its erased form.
@@ -286,7 +287,7 @@ pub(crate) fn struct_impl_text(
     instance: &InspectedInstance,
     fields: &[InspectField],
     identity: Option<&str>,
-    live: bool,
+    live: Option<&str>,
     json_extras: bool,
     view: Option<&ViewInspect>,
     generics: Option<&InspectGenerics>,
@@ -302,16 +303,13 @@ pub(crate) fn struct_impl_text(
         instance.as_subclass_text(generics),
         instance.conversions
     );
-    if live {
-        text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
+    if let Some(cell) = live {
+        text.push_str(&format!("        if smelt_live_is_open(&{cell}) {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"));
     }
     if let Some(found) = view {
-        if !found.records.is_empty() || found.other_cells.is_some() {
-            text.push_str("        let smelt_view_any = self.0.clone().smelt_any();\n");
-        }
-        for record in &found.records {
+        for (condition, record) in &found.records {
             text.push_str(&format!(
-                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{record}Inner>>() {{ return SmeltInspect::smelt_inspect(&{record}(smelt_cell), ctx, depth); }}\n"
+                "        if {condition} {{ return SmeltInspect::smelt_inspect(&{record}, ctx, depth); }}\n"
             ));
         }
         if let Some(own) = &found.other_cells {
@@ -319,7 +317,7 @@ pub(crate) fn struct_impl_text(
                 format!("<{}>", spelled.listed.join(", "))
             });
             text.push_str(&format!(
-                "        if smelt_view_any.downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
+                "        if self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
         for (index, getter) in found.getters.iter().enumerate() {
@@ -544,7 +542,7 @@ mod tests {
                 },
             ],
             None,
-            false,
+            None,
             false,
             None,
             None,
@@ -573,7 +571,7 @@ mod tests {
                 accessor: false,
             }],
             Some("cell_id(&self.0)"),
-            false,
+            None,
             false,
             None,
             None,
@@ -609,7 +607,7 @@ mod tests {
                 accessor: false,
             }],
             None,
-            false,
+            None,
             false,
             None,
             Some(&InspectGenerics {

@@ -21,9 +21,10 @@
 //!
 //! # The handle
 //!
-//! Such code runs on the instance and not on its cell, so the accessors of the
-//! property take the shared handle (`fn size(self: Rc<Self>)`) in every type that
-//! implements the view's trait, and answer an owned value
+//! Such code runs on the instance and not on its cell. The case of an enum has the
+//! instance's `Rc` ([`super::cases`]). A trait is implemented by the cell, so there the
+//! accessors of the property take the shared handle (`fn size(self: Rc<Self>)`) in every
+//! type that implements it, and answer an owned value
 //! ([`super::StructuralViews::computes_field`]). The other properties of the same
 //! target are lent as before, and a target no class answers so has no accessor of
 //! this kind at all.
@@ -269,7 +270,7 @@ impl Property<'_> {
         let class = context.names().type_name(self.class)?.as_str();
         // What the object holds is read of its cell, which the handle does not show.
         let holds = self.code == Code::Accessor;
-        let handle = self.form.cell(true).handle;
+        let (handle, this, lent) = self.form.object();
         let own = if holds {
             format!("let smelt_struct_value = {handle};")
         } else {
@@ -310,14 +311,12 @@ impl Property<'_> {
         let kept = changed.as_deref().unwrap_or("drop(smelt_value);");
         let mut methods = Vec::from([
             Method::new(
-                format!(
-                    "fn {get}(self: ::std::rc::Rc<Self>) -> SmeltFieldRead<'static, {answered}>"
-                ),
+                format!("fn {get}({this}) -> SmeltFieldRead<{lent}, {answered}>"),
                 format!("{own} SmeltFieldRead::Owned({present})"),
             ),
             Method::new(
                 format!(
-                    "fn {get_mut}(self: ::std::rc::Rc<Self>{}) -> SmeltFieldWrite<'static, {answered}>",
+                    "fn {get_mut}({this}{}) -> SmeltFieldWrite<{lent}, {answered}>",
                     super::cell_param(leaves)
                 ),
                 format!(
@@ -330,7 +329,7 @@ impl Property<'_> {
                 self.class,
                 self.target,
                 self.field,
-                (call, &format!("{class}({handle})")),
+                (call, &format!("{class}({})", self.form.handle())),
             )?);
         }
         if self.accessors.assigned {
@@ -346,7 +345,7 @@ impl Property<'_> {
             let body = assignment(false)?.unwrap_or_else(refused);
             let value = scoped_type_text(mir, context, self.field.ty, &HashSet::new())?;
             methods.push(Method::new(
-                format!("fn {set}(self: ::std::rc::Rc<Self>, smelt_value: {value})"),
+                format!("fn {set}({this}, smelt_value: {value})"),
                 format!("{own} {body}"),
             ));
         }

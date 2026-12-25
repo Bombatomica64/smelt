@@ -6,6 +6,7 @@
 use super::function_name::signature_length;
 use super::*;
 use crate::rust::RustExpr;
+use crate::structural_views::cases;
 use smelt_hir::Absence;
 
 impl FunctionEmitter<'_> {
@@ -1008,7 +1009,17 @@ impl FunctionEmitter<'_> {
         if cells.is_empty() {
             return Ok(None);
         }
+        let handle = "smelt_struct_value";
         let mut text = "None".to_owned();
+        if views.is_closed(from) {
+            for cell in cells.iter().rev() {
+                let (found, _) = cases::picked(self.context, (from, *cell), handle)?;
+                let held =
+                    cases::held_text(self.context, *cell, to, "::std::rc::Rc::clone(smelt_cell)")?;
+                text = format!("if {found} {{ Some({target_type}({held})) }} else {{ {text} }}");
+            }
+            return Ok(Some(format!("{{ {text} }}")));
+        }
         for cell in cells.iter().rev() {
             let cell_type = self.type_rust_name(*cell)?;
             // The cell of `target` itself is at its type arguments.
@@ -1019,11 +1030,12 @@ impl FunctionEmitter<'_> {
                 .and_then(|start| handle.get(start..))
                 .unwrap_or_default();
             text = format!(
-                "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}(smelt_cell)), Err(_) => {text} }}"
+                "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                cases::held_text(self.context, *cell, to, "smelt_cell")?
             );
         }
         Ok(Some(format!(
-            "{{ let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); {text} }}"
+            "{{ let smelt_view_any = {handle}.0.clone().smelt_any(); {text} }}"
         )))
     }
 }

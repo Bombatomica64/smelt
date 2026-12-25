@@ -944,10 +944,10 @@ impl StrayField<'_> {
     fn assign(&self, cell: &ViewedCell, value: &str) -> String {
         let present = presented(value.to_owned(), self.source_keyed);
         format!(
-            "smelt_stray_clear({}, {}); ::std::cell::RefCell::borrow_mut({}).{} = {present};",
+            "smelt_stray_clear({}, {}); {}.{} = {present};",
             address(cell.place),
             key_text(self.crossing.mir, self.name),
-            cell.lent,
+            cell.borrows.1,
             self.stored
         )
     }
@@ -989,8 +989,8 @@ impl StrayField<'_> {
         let kept = self.crossing.taken(self.held, ERASED)?;
         let removed = if self.source_keyed {
             format!(
-                "smelt_stray_clear({own}, {key}); ::std::cell::RefCell::borrow_mut({}).{} = {};",
-                cell.lent,
+                "smelt_stray_clear({own}, {key}); {}.{} = {};",
+                cell.borrows.1,
                 self.stored,
                 presence_storage::ABSENT
             )

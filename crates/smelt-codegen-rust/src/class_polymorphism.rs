@@ -613,7 +613,7 @@ pub(crate) fn class_layout(
                 mir,
                 context,
                 (trait_class, class.name),
-                "self",
+                "::std::cell::RefCell::try_borrow(self)",
             ),
             fields_impl,
         });

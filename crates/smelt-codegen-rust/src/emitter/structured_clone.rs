@@ -188,9 +188,9 @@ fn record_impl_text(
         .collect();
     let view_target = context.structural_views().is_target(symbol);
     if view_target {
-        text.push_str("        let smelt_any = self.0.clone().smelt_any();\n");
         for concrete in &record.viewed {
-            let cell = context.names().type_name(*concrete)?.as_str().to_owned();
+            let (found, own) =
+                crate::structural_views::cases::picked(context, (symbol, *concrete), "self")?;
             let seen = crate::structural_views::upcast_handle_expr(
                 context,
                 *concrete,
@@ -199,11 +199,11 @@ fn record_impl_text(
                 "smelt_copy",
             )?;
             text.push_str(&format!(
-                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_any).downcast::<::std::cell::RefCell<{cell}Inner>>() {{ let smelt_copy = {cell}(smelt_cell).smelt_clone_in(memo)?; return Ok({seen}); }}\n"
+                "        if {found} {{ let smelt_copy = {own}.smelt_clone_in(memo)?; return Ok({seen}); }}\n"
             ));
         }
         text.push_str(&format!(
-            "        let smelt_own = smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>().expect(\"a view holds one of its records\");\n"
+            "        let smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner>>().expect(\"a view holds one of its records\");\n"
         ));
     }
     let (source, copied) = if view_target {

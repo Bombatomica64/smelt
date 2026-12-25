@@ -1400,8 +1400,8 @@ pub(crate) struct AccessorNames {
     /// `fn <call>(self: Rc<Self>, ..)`, of a method some class answers
     /// ([`StructuralViews::calls_field`]).
     pub(crate) call: Option<String>,
-    /// Whether the two accessors take the shared handle
-    /// ([`StructuralViews::computes_field`]).
+    /// Whether the accessors take the shared handle: those of a trait object do for a
+    /// property some class computes ([`StructuralViews::computes_field`]).
     pub(crate) computed: bool,
     /// Whether the trait has the assignment ([`StructuralViews::assigns_field`]).
     pub(crate) assigned: bool,
@@ -1494,7 +1494,8 @@ pub(crate) fn accessor_names(
                     AccessorNames {
                         get_mut: format!("{prefix}{bare}_mut"),
                         set: format!("{prefix}{bare}_set"),
-                        computed: views.computes_field(target, field.name),
+                        computed: views.computes_field(target, field.name)
+                            && !views.is_closed(target),
                         assigned: views.assigns_field(target, field.name),
                         call: (views.calls_field(target, field.name)
                             && called_function(mir, field.ty).is_some())
@@ -1899,9 +1900,14 @@ fn assignment_text(
     } else {
         ""
     };
+    let receiver = if accessors.computed {
+        "self: ::std::rc::Rc<Self>"
+    } else {
+        "&self"
+    };
     Ok(Some(Method::new(
         format!(
-            "fn {}(self: ::std::rc::Rc<Self>, smelt_value: {})",
+            "fn {}({receiver}, smelt_value: {})",
             accessors.set,
             scoped_type_text(mir, context, field.ty, &HashSet::new())?
         ),
@@ -1994,7 +2000,7 @@ fn record_methods(
         // stores this property under the same Rust field.
         let stored = context.names().field_text(mir, field.name);
         let slot = ViewedSlot {
-            cell: cell.lent,
+            cell: &cell,
             stored: &stored,
             source_keyed: crate::presence_storage::is_presence_field(mir, concrete, field.name),
             target_keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
@@ -2129,17 +2135,17 @@ fn record_methods(
             methods.push(stray.store_method(&accessors.get_mut, &order, &kept_cell)?);
         }
     }
-    let (cell, taken) = (form.cell(false).lent, form.cell(true).handle);
+    let (cell, taken) = (form.cell(false), form.handle());
     methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
     methods.push(Method::new(
         DEBUG_METHOD.to_owned(),
-        format!("::std::fmt::Debug::fmt(&*::std::cell::RefCell::borrow({cell}), formatter)"),
+        format!("::std::fmt::Debug::fmt(&*{}, formatter)", cell.borrows.0),
     ));
     methods.extend(crate::emitter::weak_receiver::closure_check_impl(
         mir,
         context,
         (target, concrete),
-        cell,
+        cell.try_borrow,
     ));
     if erases {
         // The object erases as the record it was built as: that record's own
@@ -2236,13 +2242,16 @@ fn static_side_methods(
             ),
         ));
     }
-    let taken = form.cell(true).handle;
+    let taken = form.handle();
     methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
     methods.push(Method::new(
         DEBUG_METHOD.to_owned(),
         format!(
             "::std::fmt::Debug::fmt({}, formatter)",
-            form.cell(false).lent
+            match form {
+                Form::Trait(_) => "self",
+                Form::Case(_) => "smelt_viewed",
+            }
         ),
     ));
     if erases {
@@ -2282,8 +2291,8 @@ pub(crate) fn wrapped(context: &crate::emitter::EmitContext, target: Symbol, era
 /// Where a property is stored in a source's record, and whether it and the
 /// target keep its presence (`crate::presence_storage`).
 struct ViewedSlot<'text> {
-    /// The cell, borrowed.
-    cell: &'text str,
+    /// The cell.
+    cell: &'text cases::ViewedCell,
     /// The Rust field.
     stored: &'text str,
     /// Whether the source stores its presence.
@@ -2313,20 +2322,19 @@ impl ViewedSlot<'_> {
         };
         (
             format!(
-                "::std::cell::Ref::map(::std::cell::RefCell::borrow({cell}), |smelt_inner| {shared})"
+                "::std::cell::Ref::map({}, |smelt_inner| {shared})",
+                cell.borrows.0
             ),
             format!(
-                "::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut({cell}), |smelt_inner| {mutable})"
+                "::std::cell::RefMut::map({}, |smelt_inner| {mutable})",
+                cell.borrows.1
             ),
         )
     }
 
     /// The property as the target sees it, its value converted by `widen`.
     fn seen(&self, widen: &Convert<'_>) -> Result<String, crate::EmitError> {
-        let held = format!(
-            "::std::cell::RefCell::borrow({}).{}",
-            self.cell, self.stored
-        );
+        let held = format!("{}.{}", self.cell.borrows.0, self.stored);
         Ok(match (self.source_keyed, self.target_keyed) {
             (true, true) => crate::presence_storage::mapped_text(
                 &format!("{held}.clone()"),
@@ -2353,10 +2361,7 @@ impl ViewedSlot<'_> {
             (false, true) => narrow("smelt_value.into_value()")?,
             (true | false, false) => narrow("smelt_value")?,
         };
-        let stored = format!(
-            "::std::cell::RefCell::borrow_mut({}).{}",
-            self.cell, self.stored
-        );
+        let stored = format!("{}.{}", self.cell.borrows.1, self.stored);
         let place = if self.source_keyed && !self.target_keyed {
             format!("*{stored}.value_mut()")
         } else {

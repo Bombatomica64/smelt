@@ -21,8 +21,8 @@
 //! type for each list of type arguments, and a view of one stays a trait object
 //! ([`super::view_trait_declaration`]).
 //!
-//! Both have the same methods. An accessor that lends takes `&self`; one that hands the
-//! object on takes the view itself, which for a trait object is `self: Rc<Self>`.
+//! Both have the same methods. A method that hands the object on takes the view itself,
+//! which for a trait object is `self: Rc<Self>`.
 
 use std::fmt::Write as _;
 
@@ -192,12 +192,12 @@ pub(crate) fn shared_method_bodies(counts: bool) -> Vec<Method> {
 
 /// How the body of a view's method names the cell of the record it is for.
 pub(crate) struct ViewedCell {
-    /// A reference to it, which may be one to its `Rc`.
-    pub(crate) lent: &'static str,
-    /// A reference to the cell itself.
+    /// A reference to the cell.
     pub(crate) place: &'static str,
-    /// The `Rc`, in a method that takes the handle.
-    pub(crate) handle: &'static str,
+    /// The cell borrowed, and borrowed to be written.
+    pub(crate) borrows: (&'static str, &'static str),
+    /// The attempt to borrow it.
+    pub(crate) try_borrow: &'static str,
     /// What comes before the name of another method of the view, called for the cell.
     path: String,
     /// The receiver among that call's arguments, when it is one.
@@ -206,29 +206,42 @@ pub(crate) struct ViewedCell {
 
 impl ViewedCell {
     /// The cell in the `impl` of the trait `view`. A method `taken` has the handle.
-    pub(crate) fn of_trait(view: &str, taken: bool) -> Self {
-        let place = if taken { "&*self" } else { "self" };
+    fn of_trait(view: &str, taken: bool) -> Self {
+        let (place, borrows, receiver) = if taken {
+            (
+                "&*self",
+                (
+                    "::std::cell::RefCell::borrow(&*self)",
+                    "::std::cell::RefCell::borrow_mut(&*self)",
+                ),
+                "&*self, ",
+            )
+        } else {
+            (
+                "self",
+                (
+                    "::std::cell::RefCell::borrow(self)",
+                    "::std::cell::RefCell::borrow_mut(self)",
+                ),
+                "self, ",
+            )
+        };
         Self {
-            lent: place,
             place,
-            handle: "self",
+            borrows,
+            try_borrow: "::std::cell::RefCell::try_borrow(self)",
             path: format!("{view}::"),
-            receiver: if taken { "&*self, " } else { "self, " },
+            receiver,
         }
     }
 
-    /// The cell in the arm of the case `name`.
-    pub(crate) fn of_case(name: &str, taken: bool) -> Self {
-        let (lent, place) = if taken {
-            ("&smelt_viewed", "&*smelt_viewed")
-        } else {
-            (CELL, "&**smelt_viewed")
-        };
+    /// The cell in the arm of the case `name`, whose method lends.
+    fn of_case(name: &str) -> Self {
         Self {
-            lent,
-            place,
-            handle: CELL,
-            path: format!("Self::{name}(::std::rc::Rc::clone({lent}))."),
+            place: "&**smelt_viewed",
+            borrows: ("smelt_viewed.borrow()", "smelt_viewed.borrow_mut()"),
+            try_borrow: "smelt_viewed.try_borrow()",
+            path: format!("Self::{name}(::std::rc::Rc::clone(smelt_viewed))."),
             receiver: "",
         }
     }
@@ -250,11 +263,29 @@ pub(crate) enum Form<'text> {
 }
 
 impl Form<'_> {
-    /// How a method names the cell; `taken` when it takes the handle.
+    /// How a method names the cell; `taken` when a trait's method takes the handle.
     pub(crate) fn cell(self, taken: bool) -> ViewedCell {
         match self {
             Self::Trait(view) => ViewedCell::of_trait(view, taken),
-            Self::Case(name) => ViewedCell::of_case(name, taken),
+            Self::Case(name) => ViewedCell::of_case(name),
+        }
+    }
+
+    /// The `Rc` in a method that takes the handle.
+    pub(crate) const fn handle(self) -> &'static str {
+        match self {
+            Self::Trait(_) => "self",
+            Self::Case(_) => CELL,
+        }
+    }
+
+    /// The `Rc` in an accessor of a property the object answers by code, the receiver
+    /// of that accessor and how long what it answers may live. A trait object hands on
+    /// its handle only from a method that takes it.
+    pub(crate) const fn object(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Trait(_) => ("self", SHARED_SELF, "'static"),
+            Self::Case(_) => ("::std::rc::Rc::clone(smelt_viewed)", "&self", "'_"),
         }
     }
 }
@@ -291,6 +322,36 @@ pub(crate) fn new_cell(
 /// The case `name` of the enum of the view `target`, holding `cell`.
 pub(crate) fn case_text(target: &str, name: &str, cell: &str) -> String {
     format!("{}::{name}({cell})", super::view_trait_name(target))
+}
+
+/// The condition of an `if` that finds the object behind `handle`, a view as the record
+/// `seen`, to be one of the record `record`, and the handle of `record` on it.
+pub(crate) fn picked(
+    context: &EmitContext,
+    (seen, record): (Symbol, Symbol),
+    handle: &str,
+) -> Result<(String, String), EmitError> {
+    let name = context.names().type_name(record)?.as_str();
+    let (found, cell) = if context.structural_views().is_closed(seen) {
+        let case = case_text(
+            context.names().type_name(seen)?.as_str(),
+            name,
+            "smelt_cell",
+        );
+        (
+            format!("let {case} = &{handle}.0"),
+            "::std::rc::Rc::clone(smelt_cell)",
+        )
+    } else {
+        (
+            format!(
+                "let Ok(smelt_cell) = {handle}.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner>>()"
+            ),
+            "smelt_cell",
+        )
+    };
+    let own = held_text(context, record, record, cell)?;
+    Ok((found, format!("{name}({own})")))
 }
 
 /// What the handle `handle` of the record `record` holds, as an `Rc` whose address is

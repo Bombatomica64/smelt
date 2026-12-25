@@ -472,7 +472,7 @@ fn inspected_identity(context: &EmitContext, symbol: Symbol) -> String {
                 crate::function_identity::FUNCTION_IDENTITY_FIELD
             )
         } else {
-            address.to_owned()
+            address
         }
     }
 }
@@ -585,7 +585,11 @@ pub(crate) fn emit_console_inspect_support(
                             emitter.inspectable_in(ty, None, &records, &mut HashSet::new())
                         });
                 if inspectable {
-                    implementors.push(context.names().type_name(*implementor)?.as_str().to_owned());
+                    implementors.push(crate::structural_views::cases::picked(
+                        context,
+                        (*symbol, *implementor),
+                        "self",
+                    )?);
                 }
             }
             let accessors =
@@ -672,9 +676,11 @@ pub(crate) fn emit_console_inspect_support(
                 .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol)
+            (context.is_live_record(*symbol)
                 || context.is_live_class(*symbol)
-                || context.strays().stores_any(*symbol),
+                || context.strays().stores_any(*symbol))
+            .then(|| crate::structural_views::cases::shared_cell(context, *symbol, "self"))
+            .as_deref(),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),

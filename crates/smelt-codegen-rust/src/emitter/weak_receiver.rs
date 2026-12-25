@@ -983,23 +983,18 @@ pub(crate) fn closure_check_declaration(
     })
 }
 
-/// [`SHARED_CLOSURES`] as `cell`, the cell of `record`, answers it in the trait of `owner`,
+/// [`SHARED_CLOSURES`] as the cell of `record`, which `borrowed` tries to borrow, answers it in the trait of `owner`,
 /// when that one declares it.
 pub(crate) fn closure_check_impl(
     mir: &Mir,
     context: &super::EmitContext,
     (owner, record): (Symbol, Symbol),
-    cell: &str,
+    borrowed: &str,
 ) -> Option<Method> {
     if !holds_others_closures(mir, context, owner) {
         return None;
     }
-    let shared = shared_closures_text(
-        mir,
-        context,
-        record,
-        &format!("::std::cell::RefCell::try_borrow({cell})"),
-    )?;
+    let shared = shared_closures_text(mir, context, record, borrowed)?;
     Some(Method::new(
         format!("fn {SHARED_CLOSURES}(&self) -> bool"),
         shared,
