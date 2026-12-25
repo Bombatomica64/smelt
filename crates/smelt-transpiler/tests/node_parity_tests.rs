@@ -6218,6 +6218,14 @@ fn structured_clone_of_a_hierarchy() -> TestResult {
     )
 }
 
+/// A function above the class it tests for, in the same module or in one of an import
+/// cycle, narrows to it as a function below the class does.
+#[test]
+fn instance_of_a_later_class() -> TestResult {
+    verified_program("instance_of_a_later_class", &["cat.ts"])?;
+    Ok(())
+}
+
 /// `structuredClone` of an untyped value answers plain objects: no class, method or
 /// symbol key stays, a getter's answer is stored, an error keeps its standard name, a
 /// shared object and a cycle stay one, a function or a symbol throws.

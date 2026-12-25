@@ -421,16 +421,12 @@ impl ModuleBuilder<'_> {
         if let Some(ty) = self.builtin_class_field_type(name, field) {
             return Ok(Some(ty));
         }
-        if let Some((base, base_args)) = class_item
-            .and_then(|class| class.base.map(|base| (base, class.base_args)))
-            // Symbol-keyed, not name-keyed: the source spelling of a
-            // class renamed for a cross-module collision is shared with
-            // the class that displaced it, so a by-name fallback made an
-            // imported base resolve back to the importing module's own
-            // subclass and the chain walk below never terminated.
-            .or_else(|| self.classes.base_of_symbol(name).cloned())
-            .or_else(|| self.types.class_base_ahead(name).cloned())
-        {
+        // Symbol-keyed, not name-keyed: the source spelling of a class renamed
+        // for a cross-module collision is shared with the class that displaced
+        // it, so a by-name fallback made an imported base resolve back to the
+        // importing module's own subclass and the chain walk below never
+        // terminated.
+        if let Some((base, base_args)) = self.declared_base(name) {
             let base_args: Vec<_> = base_args
                 .into_iter()
                 .map(|arg| self.substitute_type_params(arg, &class_substitutions))

@@ -595,6 +595,11 @@ pub struct HirCtx {
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// The names of the instance members each class declaration spells, recorded
+    /// before any class lowers. A name is here even when its type is not known
+    /// yet (`lives = count()`), so this also tells which names are classes.
+    pub(crate) declared_class_members:
+        HashMap<smelt_hir::Symbol, std::collections::HashSet<smelt_hir::Symbol>>,
     /// What a method's `this is T` or `asserts this is T` proves of its receiver:
     /// `T`, by class, method and whether it asserts.
     pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
@@ -924,6 +929,7 @@ impl HirCtx {
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             class_bases: HashMap::new(),
+            declared_class_members: HashMap::new(),
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),

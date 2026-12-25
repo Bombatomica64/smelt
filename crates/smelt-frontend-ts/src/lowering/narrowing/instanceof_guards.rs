@@ -103,21 +103,58 @@ impl ModuleBuilder<'_> {
         held: smelt_hir::TypeId,
         class_name: &str,
     ) -> Option<smelt_hir::TypeId> {
-        let item = self.classes.item(class_name)?;
-        let Some(smelt_hir::Item::Class(target)) =
-            self.ctx.krate.items.get(usize::try_from(item.0).ok()?)
-        else {
-            return None;
-        };
-        if !target.type_params.is_empty() {
+        let name = self.tested_class(class_name)?;
+        let instance = self.ctx.krate.types.intern(Type::Class {
+            name,
+            args: Vec::new(),
+        });
+        self.is_narrower_class(held, instance).then_some(instance)
+    }
+
+    /// The non-generic class the name `class_name` stands for, whether it is
+    /// lowered already or declared further down or in a module that lowers later.
+    fn tested_class(&mut self, class_name: &str) -> Option<smelt_hir::Symbol> {
+        if let Some(item) = self.classes.item(class_name) {
+            let smelt_hir::Item::Class(target) =
+                self.ctx.krate.items.get(usize::try_from(item.0).ok()?)?
+            else {
+                return None;
+            };
+            return target.type_params.is_empty().then_some(target.name);
+        }
+        if self.scope.lookup(class_name).is_some() {
             return None;
         }
-        let instance = Type::Class {
-            name: target.name,
-            args: Vec::new(),
-        };
-        let instance = self.ctx.krate.types.intern(instance);
-        self.is_narrower_class(held, instance).then_some(instance)
+        let name = self.resolve_type_reference_symbol(class_name);
+        let generic = self
+            .ctx
+            .class_type_params
+            .get(&name)
+            .is_some_and(|params| !params.is_empty());
+        (!generic && self.is_declared_class(name)).then_some(name)
+    }
+
+    /// Whether `name` is a class the program declares, lowered yet or not.
+    fn is_declared_class(&self, name: smelt_hir::Symbol) -> bool {
+        self.find_class(name).is_some() || self.ctx.declared_class_members.contains_key(&name)
+    }
+
+    /// Whether the class `class`, or one it extends, spells the instance member
+    /// `member`, whose type may not be known yet.
+    fn class_spells_member(&self, class: smelt_hir::Symbol, member: smelt_hir::Symbol) -> bool {
+        let mut next = Some(class);
+        // A chain is finite, but a malformed one must not loop.
+        for _ in 0..64_u32 {
+            let Some(name) = next else {
+                return false;
+            };
+            let spelled = self.ctx.declared_class_members.get(&name);
+            if spelled.is_some_and(|members| members.contains(&member)) {
+                return true;
+            }
+            next = self.declared_base(name).map(|(base, _)| base);
+        }
+        false
     }
 
     /// Whether `instance` is a class whose instances a value of the record type
@@ -134,10 +171,10 @@ impl ModuleBuilder<'_> {
         else {
             return false;
         };
-        if wide == class || self.find_class(class).is_none() {
+        if wide == class || !self.is_declared_class(class) {
             return false;
         }
-        if self.find_class(wide).is_some() {
+        if self.is_declared_class(wide) {
             return self.is_class_below(instance, wide);
         }
         self.has_required_members(instance, wide)
@@ -183,10 +220,11 @@ impl ModuleBuilder<'_> {
         }
         let records = self.ctx.krate.erasures.len();
         let has_all = required.into_iter().all(|member| {
-            matches!(
-                self.declared_class_member_type(instance, class, &[], member),
-                Ok(Some(_))
-            )
+            self.class_spells_member(class, member)
+                || matches!(
+                    self.declared_class_member_type(instance, class, &[], member),
+                    Ok(Some(_))
+                )
         });
         self.ctx.krate.erasures.truncate(records);
         has_all

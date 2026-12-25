@@ -31,6 +31,7 @@ impl ModuleBuilder<'_> {
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
+            self.record_declared_members(name, class);
             if let Some(fields) = self.predeclared_class_fields(name, class)
                 && !fields.is_empty()
             {
@@ -168,6 +169,7 @@ impl ModuleBuilder<'_> {
     /// Record the members `annotated` of `class`, the fields its initializers
     /// type, and its base, under `name`.
     fn declare_class_ahead(&mut self, name: Symbol, class: &Class<'_>, annotated: Vec<Field>) {
+        self.record_declared_members(name, class);
         let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
         else {
             return;
@@ -193,6 +195,37 @@ impl ModuleBuilder<'_> {
         if fields.len() > known {
             self.types.set_alias_fields(name, fields);
         }
+    }
+
+    /// Record that `name` is a class, and the instance members it spells.
+    fn record_declared_members(&mut self, name: Symbol, class: &Class<'_>) {
+        if class.declare {
+            return;
+        }
+        let mut members = HashSet::new();
+        for element in &class.body.body {
+            let key = match element {
+                ClassElement::MethodDefinition(method)
+                    if !method.r#static && method.kind != MethodDefinitionKind::Constructor =>
+                {
+                    &method.key
+                }
+                ClassElement::PropertyDefinition(property) if !property.r#static => &property.key,
+                _ => continue,
+            };
+            if !matches!(key, PropertyKey::PrivateIdentifier(_))
+                && self.is_resolvable_property_key(key)
+                && let Ok(member) = self.property_key_symbol(key)
+            {
+                members.insert(member);
+            }
+        }
+        for param in parameter_properties(&class.body.body) {
+            if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                members.insert(self.intern_source_name(binding.name.as_str()));
+            }
+        }
+        self.ctx.declared_class_members.insert(name, members);
     }
 
     /// The own fields among `elements` that have an initializer and no
