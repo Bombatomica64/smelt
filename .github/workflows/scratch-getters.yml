@@ -1,0 +1,26 @@
+name: Scratch getter reads
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-getters.yml' ]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [ '-p smelt-mir', '-p smelt-codegen-rust --lib', '-p smelt-transpiler --test node_parity_tests -- getter accessor order operand class interface record try throw this' ]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/getter-reads
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: ./.github/actions/setup-test-tools
+      - run: cargo test ${{ matrix.what }}
+# round 1
