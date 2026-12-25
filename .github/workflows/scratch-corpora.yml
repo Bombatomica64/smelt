@@ -20,7 +20,7 @@ jobs:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: scratch/instance-views
+          ref: scratch/getter-reads
           path: code
       - run: |
           cp -a code/. . && rm -rf code
