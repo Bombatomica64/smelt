@@ -1003,9 +1003,11 @@ impl FunctionEmitter<'_> {
             .types
             .all()
             .iter()
-            .filter_map(|ty| match ty {
-                Type::Class { name, args } if *name == cell => Some(args),
-                _ => None,
+            .filter_map(|ty| {
+                let Type::Class { name, args } = ty else {
+                    return None;
+                };
+                (*name == cell).then_some(args)
             })
             .filter(|args| {
                 !args.iter().any(|arg| {

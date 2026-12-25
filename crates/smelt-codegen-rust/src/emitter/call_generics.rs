@@ -763,9 +763,9 @@ impl FunctionEmitter<'_> {
             let planned = crate::bound_traits::constraint_bound(self.mir, param.constraint)
                 .and_then(|bound| self.context.bound_traits.trait_for(bound));
             match (planned, bindings.get(param.name)) {
-                (Some(planned), Some(TypeParamBinding::Concrete(ty))) => {
+                (Some(bound_trait), Some(TypeParamBinding::Concrete(ty))) => {
                     matches!(self.mir.types.get(ty), Some(Type::Class { .. }))
-                        && !planned.implemented_by(self.mir, ty)
+                        && !bound_trait.implemented_by(self.mir, ty)
                 }
                 _ => false,
             }

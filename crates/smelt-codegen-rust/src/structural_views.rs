@@ -1046,11 +1046,11 @@ fn for_each_record_flow(mir: &Mir, mut flow: impl FnMut(TypeId, TypeId)) {
 fn for_each_generic_closure_flow(mir: &Mir, flow: &mut impl FnMut(TypeId, TypeId)) {
     use smelt_mir::{Operand, Place, Rvalue, Statement};
     for body in mir.bodies() {
-        let type_of = |operand: &Operand| match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                body.local_decl(*local).map(|decl| decl.ty)
-            }
-            _ => None,
+        let type_of = |operand: &Operand| {
+            let Some(Place::Local(local)) = operand.place() else {
+                return None;
+            };
+            body.local_decl(*local).map(|decl| decl.ty)
         };
         for statement in body.blocks.iter().flat_map(|block| &block.statements) {
             let Statement::Assign {
@@ -1940,8 +1940,8 @@ pub(crate) fn view_impl_text(
                     let fit = format!(
                         "{{ let smelt_whole = smelt_held.clone(); match {back} {{ Some(smelt_own) => Ok(smelt_own), None => Err({other}) }} }}"
                     );
-                    let other = crate::stray_storage::OtherValue::NotHeld { order: &order };
-                    stray.written(&accessors.get_mut, "smelt_held", &fit, &other)
+                    let not_held = crate::stray_storage::OtherValue::NotHeld { order: &order };
+                    stray.written(&accessors.get_mut, "smelt_held", &fit, &not_held)
                 } else {
                     slot.kept(&|value| {
                         Ok(format!(
@@ -2424,12 +2424,13 @@ fn restored_value_text(
                 let Some((first, others)) = found.split_first() else {
                     continue;
                 };
-                let others: String = others
+                let rest = others
                     .iter()
                     .map(|other| format!(".or_else(|| {other})"))
-                    .collect();
+                    .collect::<Vec<_>>()
+                    .concat();
                 arms.push(format!(
-                    "{}::M{seen_index}(smelt_arm) => {first}{others}, ",
+                    "{}::M{seen_index}(smelt_arm) => {first}{rest}, ",
                     context.union_name(mir, wanted)
                 ));
             }
