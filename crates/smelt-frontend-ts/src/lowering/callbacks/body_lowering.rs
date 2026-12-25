@@ -1430,14 +1430,9 @@ impl ModuleBuilder<'_> {
         if self.speculation_declared_items(mark) {
             return None;
         }
-        // A return naming an enclosing type parameter is declined as for a
-        // declaration (`without_type_params`): `call: async (...p: Params) =>
-        // new Promise<Result>(..)` in a generic function's object literal is
-        // substituted at each call while the emitted function may not carry
-        // `Result` (remeda's funnel batch test: E0277).
         let records_before = self.ctx.krate.erasures.len();
         let answer = self.checker_function_return_type(arrow.span.start, arrow.span.end);
-        let Some(mut return_ty) = self.without_type_params(answer, records_before) else {
+        let Some(mut return_ty) = answer else {
             self.ctx.krate.erasures.truncate(records_before);
             return None;
         };
@@ -1461,9 +1456,7 @@ impl ModuleBuilder<'_> {
     /// nothing; either way the closure takes its own return (the checker's,
     /// see [`Self::arrow_function_expression_with_hint`]), as a sync body
     /// does. A parameter of an enclosing generic (`Promise<T>` inside
-    /// `outer<T>`) is in scope and stays: the checker's answer naming it would
-    /// be declined (`without_type_params`), so dropping the hint would erase
-    /// what the signature carries.
+    /// `outer<T>`) is in scope and stays.
     pub(in crate::lowering) fn closure_contextual_return(
         &self,
         contextual: Option<&FunctionType>,

@@ -437,16 +437,12 @@ impl ModuleBuilder<'_> {
         // `Generator<string, void, unknown>` types them instead of the
         // callee's bare `T`. The enclosing declaration's own `T` (es-toolkit's
         // `over<T>` returning `function (...args) { .. }` at `T[]`) is a real
-        // type here and keeps the hint. A checker answer that itself names a
-        // type parameter is declined (`without_type_params`), keeping the hint.
+        // type here and keeps the hint.
         let body_answered_return = match (&function.return_type, &hint_function) {
             (None, Some((_, function_ty)))
                 if self.type_mentions_out_of_scope_type_param(function_ty.return_ty) =>
             {
-                let records_before = self.ctx.krate.erasures.len();
-                let answer =
-                    self.checker_function_return_type(function.span.start, function.span.end);
-                self.without_type_params(answer, records_before)
+                self.checker_function_return_type(function.span.start, function.span.end)
             }
             _ => None,
         };

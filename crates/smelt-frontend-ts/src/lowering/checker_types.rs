@@ -564,11 +564,12 @@ impl ModuleBuilder<'_> {
     /// the method's key), tried in that order.
     ///
     /// Generators keep their own carrier inference (`inferred_generator_type`)
-    /// and get `None`, as does a return naming a type parameter
-    /// ([`Self::without_type_params`]) and any answer
-    /// `checker_function_return_type` declines: the checker's `any` (a recursive function is `any` until
+    /// and get `None`, as does any answer `checker_function_return_type`
+    /// declines: the checker's `any` (a recursive function is `any` until
     /// annotated, and `tsc` itself rejects that under `noImplicitAny`),
     /// `unknown`, a generic signature, or a type that does not re-spell here.
+    /// A return naming a type parameter of the class or the function is taken
+    /// like any other: each call substitutes it, as it does an annotated one.
     pub(in crate::lowering) fn checker_declaration_return_type(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -581,37 +582,10 @@ impl ModuleBuilder<'_> {
             Some((function.span.start, function.span.end)),
             name.map(|span| (span.start, span.end)),
         ];
-        let records_before = self.ctx.krate.erasures.len();
-        let found = spans
+        spans
             .into_iter()
             .flatten()
-            .find_map(|(start, end)| self.checker_function_return_type(start, end));
-        self.without_type_params(found, records_before)
-    }
-
-    /// `ty`, unless it mentions a type parameter; then `None`, dropping the
-    /// erasure records made since `records_before`.
-    ///
-    /// A declaration's inferred return that names its class's or its own
-    /// type parameters (`Record<string, Matcher<T>>`) would be substituted
-    /// at each call by the class instantiation, and a call on a generic
-    /// class expression substituted it differently from the emitted method
-    /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken. The type
-    /// parameters of the class inside its own `this` type do not count: a call
-    /// puts the receiver's type in its place.
-    pub(in crate::lowering) fn without_type_params(
-        &mut self,
-        ty: Option<TypeId>,
-        records_before: usize,
-    ) -> Option<TypeId> {
-        match ty {
-            Some(ty) if self.mentions_type_param_beside_this(ty) => {
-                self.ctx.krate.erasures.truncate(records_before);
-                None
-            }
-            other => other,
-        }
+            .find_map(|(start, end)| self.checker_function_return_type(start, end))
     }
 
     /// The return an unannotated class METHOD takes from the checker: the
@@ -642,7 +616,7 @@ impl ModuleBuilder<'_> {
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);
                 }
-                self.without_type_params(lowered, records_before)
+                lowered
             }
             // One rule, read three ways off the checker's inferred result: a
             // generator's `Generator<Y, R, N>` (`checker_method_generator_type`),

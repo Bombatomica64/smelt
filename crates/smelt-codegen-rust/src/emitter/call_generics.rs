@@ -1455,11 +1455,16 @@ impl FunctionEmitter<'_> {
             return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
         }
         // `T | null` at `T = string | undefined` is a type the program may not
-        // spell anywhere.
-        Ok(crate::generic_bindings::substituted_type_id_interning(
+        // spell anywhere. A union the bindings change stays as declared, and
+        // converts where it sits; what is around it is the receiver's.
+        Ok(crate::generic_bindings::substituted_around_unions(
             self.mir,
             function.return_ty,
             &bindings,
+            &|ty| {
+                matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+                    && self.type_mentions_any(ty, &class_params)
+            },
         ))
     }
 

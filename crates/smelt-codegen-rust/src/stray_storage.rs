@@ -639,7 +639,20 @@ pub(crate) fn replaced_arm(
 /// `smelt_stray`, what an object keeps for its property `smelt_key`, at the type
 /// `wanted` a copy of the object holds its values at. `take` makes a `wanted` of
 /// the erased `smelt_present`; a value `wanted` does not have throws.
+///
+/// A function has no conversion of its own for the runtime to ask
+/// (`smelt_stray_fits`), so a type that holds one is told by its tag.
 pub(crate) fn carried_text(mir: &Mir, wanted: TypeId, take: &str) -> String {
+    if crate::classes::type_holds_function(mir, wanted, crate::classes::NominalStorage::Opaque) {
+        // A function with properties of its own crosses as an object.
+        let call = smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
+        let refusal = admitted_text(mir, "smelt_stray", wanted).map_or_else(String::new, |test| {
+            format!(
+                "if !({test} || matches!(&smelt_stray, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({call:?}))) {{ smelt_stray_refuse(&smelt_key.to_string_lossy(), Some(&smelt_stray)) }} "
+            )
+        });
+        return format!("{{ {refusal}let smelt_present = smelt_stray; {take} }}");
+    }
     format!(
         "smelt_stray_seen(&smelt_key.to_string_lossy(), smelt_stray, {}, {}, |smelt_present| {take})",
         admits(mir, wanted, Absence::Null),
