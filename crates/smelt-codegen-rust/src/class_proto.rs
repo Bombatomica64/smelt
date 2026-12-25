@@ -148,6 +148,23 @@ pub(crate) fn method_is_proto_eligible(
     !spelling.starts_with(SETTER_PREFIX) && call_crosses_erasure(mir, context, owner, function)
 }
 
+/// Whether a call of the method `function` on a view of an instance of one of the
+/// `widened` classes ([`crate::class_widening`]) may run as an erased call. The
+/// method is one of the class's own or one it inherits.
+pub(crate) fn method_may_run_on_a_view(
+    mir: &Mir,
+    widened: &HashSet<smelt_hir::Symbol>,
+    function: &MirFunction,
+) -> bool {
+    let HirOrigin::ClassMethod { class, .. } = function.origin else {
+        return false;
+    };
+    return_type_is_erasable(mir, function.return_ty)
+        && widened
+            .iter()
+            .any(|name| crate::classes::is_self_or_ancestor(mir, class, *name))
+}
+
 /// Whether an erased call can run the method `function` on an instance of
 /// `owner`: its result has an erased form and each of its parameters is
 /// rebuilt from the call's arguments.
