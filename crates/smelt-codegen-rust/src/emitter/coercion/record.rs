@@ -640,6 +640,13 @@ pub(crate) fn accessor_conversions(
         .filter(|field| accessor_prelude::is_accessor_field(mir, record, field.name))
         .map(|field| {
             let conversions = accessor_prelude::AccessorConversions {
+                value_ty: FunctionEmitter::rust_type_with_scoped_type_params(
+                    mir,
+                    context,
+                    field.ty,
+                    &TypeSubstitution::lexical(scoped_type_params),
+                )?
+                .to_string(),
                 erase: erased_accessor_value(mir, context, scoped_type_params, record, field),
                 recover: recovered_accessor_value(mir, context, scoped_type_params, field)?,
             };

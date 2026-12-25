@@ -179,6 +179,8 @@ pub(crate) fn may_have_setter(mir: &Mir, field: Symbol) -> bool {
 /// The conversions between the values of an accessor field and erased ones,
 /// each an expression over `smelt_value`.
 pub(crate) struct AccessorConversions {
+    /// The Rust type of the field's values.
+    pub(crate) value_ty: String,
     /// The erased form of a value of the field.
     pub(crate) erase: RustExpr,
     /// The field's value of an erased one.
@@ -211,7 +213,8 @@ pub(crate) fn of_object_expr(
     conversions: &AccessorConversions,
 ) -> RustExpr {
     RustExpr::atom(format!(
-        "{ACCESSOR_TYPE}::of_object({object}, {key:?}, |smelt_value| {recover}, |smelt_value| {erase})",
+        "{ACCESSOR_TYPE}::<{value_ty}>::of_object({object}, {key:?}, |smelt_value| {recover}, |smelt_value| {erase})",
+        value_ty = conversions.value_ty,
         object = object.delimited(),
         recover = conversions.recover.delimited(),
         erase = conversions.erase.delimited()

@@ -101,6 +101,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let conversions = crate::accessor_prelude::AccessorConversions {
+            value_ty: self.rendered_type(field.ty)?.to_string(),
             erase: self.erased_accessor_value(record, field)?,
             recover: self.extract_rendered(&RustExpr::path("smelt_value"), field.ty, scope)?,
         };
