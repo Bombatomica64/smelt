@@ -28,6 +28,7 @@ impl ModuleBuilder<'_> {
         };
         if stores_before_its_end {
             self.forget_stored(std::slice::from_ref(stmt));
+            self.doubt_after_calls(std::slice::from_ref(stmt));
         }
         let lowered = self.statement_shape_in_block(stmt, body, block);
         // An `if`, a `while` and a `try` do this themselves, before they add what their
@@ -1055,7 +1056,7 @@ impl ModuleBuilder<'_> {
         );
         // The rest of the block runs only where the test held.
         let facts = self.narrowing_facts(&assert_stmt.test, body);
-        self.scope.narrowed.extend(facts.then_facts);
+        self.scope.narrowed.prove(&facts.then_facts);
         Ok(())
     }
 

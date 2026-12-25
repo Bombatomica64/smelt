@@ -79,7 +79,7 @@ struct Handlers {
     /// The block that runs the clause of its class.
     catch_body: Option<smelt_hir::BlockId>,
     /// What holds at the end of each clause that goes on, if one does.
-    end: Option<HashMap<NarrowKey, TypeId>>,
+    end: Option<Facts>,
 }
 
 impl ModuleBuilder<'_> {
@@ -930,8 +930,10 @@ impl ModuleBuilder<'_> {
             outer,
             HirStmt::TryCatch { body: try_block, catch_binding, catch_body, finally_body: None },
         );
-        let proved = body_end.unwrap_or_default().into_iter().collect::<Vec<_>>();
-        let (else_block, else_end) = self.branch(&proved, &try_stmt.orelse, body)?;
+        let enclosing = std::mem::replace(&mut self.scope.narrowed, body_end.unwrap_or_default());
+        let completed_branch = self.branch(&[], &try_stmt.orelse, body);
+        self.scope.narrowed = enclosing;
+        let (else_block, else_end) = completed_branch?;
         self.after_try(try_stmt, else_end, end);
         let completed_read = body.push_expr(HirExpr { kind: ExprKind::Local(completed), ty: bool_ty, span });
         body.push_stmt_to_block(
@@ -950,7 +952,7 @@ impl ModuleBuilder<'_> {
     /// Set the facts that hold after `guarded`: those at the end of what it
     /// guards and of every handler that goes on, but for what its `finally`
     /// stores.
-    fn after_try(&mut self, guarded: &StmtTry, completed: Option<HashMap<NarrowKey, TypeId>>, handled: Option<HashMap<NarrowKey, TypeId>>) {
+    fn after_try(&mut self, guarded: &StmtTry, completed: Option<Facts>, handled: Option<Facts>) {
         if let Some(after) = Self::join_branches(completed, handled) {
             self.scope.narrowed = after;
         }

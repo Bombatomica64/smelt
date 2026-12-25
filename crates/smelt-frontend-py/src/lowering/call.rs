@@ -187,7 +187,7 @@ impl ModuleBuilder<'_> {
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
-                    let tested = self.scope.narrowed.get(&NarrowKey::Tested(local)).copied();
+                    let tested = self.scope.narrowed.get(NarrowKey::Tested(local));
                     return Some(tested.or_else(|| self.readable_narrowing(local, body)).unwrap_or_else(|| Self::local_ty(body, local)));
                 }
                 let item = match self.module_variables.get(name.id.as_str()) {

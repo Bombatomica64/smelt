@@ -579,10 +579,8 @@ impl ModuleBuilder<'_> {
         let span = self.span(aug.range);
         let held = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
         // One proved present is changed as what it holds.
-        let current = match self.scope.narrowed.get(&NarrowKey::Global(item)) {
-            Some(&present) => body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: held }, ty: present, span }),
-            None => held,
-        };
+        let key = NarrowKey::Global(item);
+        let current = self.scope.narrowed.get(key).map_or(held, |present| self.present_read(held, (key, present), span, body));
         if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
             let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
             body.push_stmt_to_block(block, HirStmt::Expr(set));

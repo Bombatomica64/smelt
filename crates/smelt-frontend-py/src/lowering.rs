@@ -180,6 +180,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// operand of an operator, a receiver, the argument of a builtin that
     /// reads one type (see [`NarrowKey::Tested`]).
     operand_names: HashSet<TextRange>,
+    /// How each value read is used, by the place it is written at
+    /// (`lowering/narrowing.rs`, `present_read`).
+    none_uses: HashMap<Span, NoneUse>,
     /// Module-level definitions (functions, classes) whose lowering failed.
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
@@ -281,10 +284,12 @@ struct FnScope {
     own_names: HashSet<String>,
     /// The facts that held at the end of the block lowered last, for the
     /// statements after an `if` to join (`ModuleBuilder::join_branches`).
-    block_end: HashMap<NarrowKey, TypeId>,
+    block_end: Facts,
     /// The narrowed type of each local (or field of a local) an enclosing
     /// `isinstance` or `is None` test proved.
-    narrowed: HashMap<NarrowKey, TypeId>,
+    narrowed: Facts,
+    /// How many calls that may run the program's own code were lowered here.
+    program_calls: usize,
     /// The generator function being lowered, if it is one
     /// (`lowering/generators.rs`).
     generator: Option<GeneratorScope>,
@@ -308,7 +313,7 @@ struct EnclosingLoop {
     /// when the loop was not left by a `break`.
     broke: Option<smelt_hir::LocalId>,
     /// What holds at every one of them; `None` before the first.
-    facts: Option<HashMap<NarrowKey, TypeId>>,
+    facts: Option<Facts>,
 }
 
 /// An unannotated `name = lambda ...` whose parameter types only its calls
@@ -516,6 +521,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_namespaces,
             import_aliases: HashMap::new(),
             operand_names: HashSet::new(),
+            none_uses: HashMap::new(),
             failed_definitions: HashSet::new(),
             enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),

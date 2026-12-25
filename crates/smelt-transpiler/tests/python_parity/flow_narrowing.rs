@@ -59,3 +59,21 @@ fn a_store_through_a_narrowed_attribute_is_kept() -> TestResult {
 fn attributes_of_module_variables() -> TestResult {
     verified_program("narrowed_attributes_of_module_variables").map(drop)
 }
+
+/// Behaviour, against `CPython`: an attribute or a module variable that a call
+/// set to `None` again raises where it is used, and an `except` catches it.
+/// Types: a function whose reads no call precedes returns its value alone.
+#[test]
+fn a_call_may_take_a_fact_back() -> TestResult {
+    verified_program("reset_by_a_call")?;
+    let program = verified_program("reset_attributes_in_methods")?;
+    assert!(
+        program.contains("fn compute(&self) -> SmeltPyInt {"),
+        "{program}"
+    );
+    assert!(
+        program.contains("fn twice(&self) -> Result<SmeltPyInt, "),
+        "{program}"
+    );
+    Ok(())
+}
