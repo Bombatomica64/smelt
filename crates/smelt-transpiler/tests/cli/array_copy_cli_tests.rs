@@ -500,8 +500,8 @@ fn erased_seams_keep_shared_storage() -> TestResult {
         "`retained` hands its array to a callee that keeps it, so it stays erased",
     )?;
     ensure(
-        all.contains("fn grown_through_result(") && !all.contains("fn grown_through_result<"),
-        "`grownThroughResult` pushes through the array a callee handed back, so it stays erased",
+        all.contains("fn grown_through_result<T: ") && all.contains("let mut back: SmeltList<T>;"),
+        "`grownThroughResult` hands its array and its rest to one `T`, and pushes a `T`",
     )?;
     ensure(
         all.contains("fn share(") && !all.contains("fn share<"),

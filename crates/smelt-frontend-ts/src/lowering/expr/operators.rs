@@ -123,8 +123,8 @@ impl ModuleBuilder<'_> {
         let (mut lhs, mut rhs) = (lhs, rhs);
         if op == BinOp::Add {
             // `"x" + m.get(k)!` writes the word of an absent value.
-            let is_string = |this: &Self, operand, body: &Body| {
-                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+            let is_string = |this: &Self, operand, within: &Body| {
+                this.ctx.krate.types.get(Self::expr_ty(within, operand)) == Some(&Type::String)
             };
             if is_string(self, lhs, body) {
                 rhs = self.absence_kept(rhs, body);

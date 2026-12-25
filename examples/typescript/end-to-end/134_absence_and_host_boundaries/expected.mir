@@ -39,14 +39,14 @@ fn starts_with_slash (FuncId(1)) -> Bool
 
 async fn digest_length (FuncId(2)) -> Float
   locals
-    %0 param data: String | Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer
-    %1 user source: Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer
+    %0 param data: String | Uint8Array | ArrayBuffer | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView
+    %1 user source: Uint8Array | ArrayBuffer | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView
     %2 user buffer: ArrayBuffer
     %3 temp: Bool
     %4 temp: TextEncoder
     %5 temp: String
     %6 temp: Uint8Array
-    %7 temp: Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer
+    %7 temp: Uint8Array | ArrayBuffer | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView
     %8 temp: Future<ArrayBuffer>
     %9 temp: ArrayBuffer
     %10 temp: Uint8Array
@@ -55,12 +55,12 @@ async fn digest_length (FuncId(2)) -> Float
     switch move %3 ? bb1 : bb2
   bb1:
     %4 = text_encoder_new
-    %5 = unknown_cast move %0 as t1
+    %5 = unknown_cast move %0 as t0
     %6 = text_encoder_encode move %4 move %5
     %1 = move %6
     goto bb3
   bb2:
-    %1 = unknown_cast move %0 as t41
+    %1 = unknown_cast move %0 as t40
     goto bb3
   bb3:
     %8 = crypto_digest "SHA-256", move %1
@@ -276,8 +276,8 @@ async fn main (FuncId(6)) -> None throws
     %44 = move %3?.[1.0]
     %45 = call @console_log(move %41, move %43, move %44) -> bb11
   bb11:
-    %46 = external_new38("a/b", "")
-    %47 = call @console_log(copy %46.field29) -> bb12
+    %46 = external_new39("a/b", "")
+    %47 = call @console_log(copy %46.field30) -> bb12
   bb12:
     %48 = call fn5() -> bb13
   bb13:

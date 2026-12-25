@@ -2036,7 +2036,8 @@ fn build_types_cycle_early_reads_of_a_pending_class() -> TestResult {
         )?;
     }
     ensure(
-        generated.contains("c.__smelt_get_text().clone().__smelt_call"),
+        generated.contains(": TextRespond;")
+            && generated.contains("= c.__smelt_get_text().clone();"),
         "the callable-interface getter must be read, then called",
     )?;
     let (project, manifest) = multi_module_project("cycle-early-reads", true, CYCLE_EARLY_FILES)?;

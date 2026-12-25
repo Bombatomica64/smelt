@@ -1,0 +1,36 @@
+and 0 a
+or -1 a
+class and false 
+class or true c
+ternary 5 b
+ternary test 4 a,c
+coalesce 3 
+coalesce read 3 a.next,c
+chain false 
+nested 4 c,b
+and 5 a,b
+or 4 a,b
+class and true c
+class or true 
+ternary -1 a
+ternary test 4 a,c
+coalesce 3 b
+coalesce read 3 a.next,c
+chain true b.next,b.next,b
+nested -3 a
+argument kept 1 
+argument taken 4 d
+default unused 2 
+default used 4 e
+while 3 w,w,w,w
+for 5 f,f
+do 8 g,g,g
+while or 0 w
+assign kept 5 
+assign taken -2 w
+assign logical 0 f
+return 0 
+call 9 h,h.run,h
+try fail failed 
+try got 7 i,i.items
+default 2 f.items

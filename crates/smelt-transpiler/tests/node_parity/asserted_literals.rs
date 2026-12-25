@@ -44,7 +44,7 @@ fn asserted_literal_members() -> TestResult {
         ensure_eq(
             &declared_fields(&program, name)?.as_str(),
             &fields,
-            &format!("the fields of `{name}`"),
+            format!("the fields of `{name}`"),
         )?;
     }
     Ok(())
@@ -88,7 +88,7 @@ fn asserted_literal_flow() -> TestResult {
         ensure_eq(
             &declared_fields(&program, name)?.as_str(),
             &fields,
-            &format!("the fields of `{name}`"),
+            format!("the fields of `{name}`"),
         )?;
     }
     Ok(())

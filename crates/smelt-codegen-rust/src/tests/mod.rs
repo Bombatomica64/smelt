@@ -209,7 +209,25 @@ export function byArgumentType(): ((...args: any[]) => any) & { placeholder: unk
 ";
 
 fn source_for(ts: &str) -> String {
+    source_in(HirCtx::new(), ts)
+}
+
+/// [`source_for`] after the pass over the declarations that the transpiler runs
+/// first, which types the getters of a class for its own bodies.
+fn predeclared_source_for(ts: &str) -> String {
     let mut ctx = HirCtx::new();
+    let declared = smelt_frontend_ts::predeclare_type_declarations_with_path(
+        ts,
+        FileId(0),
+        "<memory>",
+        &mut ctx,
+    );
+    assert!(declared.is_ok(), "predeclaration failed: {declared:?}");
+    source_in(ctx, ts)
+}
+
+/// Lowers TypeScript `ts` in `ctx`, optimizes it and emits its Rust source.
+fn source_in(mut ctx: HirCtx, ts: &str) -> String {
     if let Err(errors) = to_hir(ts, FileId(0), &mut ctx) {
         panic!("HIR lowering failed: {errors:?}");
     }

@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/168_bun_int32_slots/input.ts (ModuleId(0))
   body BodyId(6)
   items
-    class Cursor fields [Public line: i32, Public column: i32] constructor Some(ItemId(5)) methods [] implements []
+    class Cursor fields [Public line: i32, Public column: i32] constructor Some(ItemId(6)) methods [] implements []
     fn advance owner Module
     interface Pixel fields [Public x: i32, Public y: i32, Public alpha?: Optional<i32>] methods []
     fn mix owner Module
@@ -184,8 +184,8 @@ interned types
   t8 = fn(i32, i32) -> i32
   t9 = fn(Float) -> i32
   t10 = fn(String, String) -> i32
-  t11 = None
-  t12 = Optional<i32>
+  t11 = Optional<i32>
+  t12 = None
   t13 = Bool
   t14 = fn(Cursor, i32) -> i32
   t15 = Optional<Float>

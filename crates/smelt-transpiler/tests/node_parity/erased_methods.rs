@@ -71,3 +71,27 @@ fn erased_method_functions() -> TestResult {
 fn erased_calls_beside_functions() -> TestResult {
     verified_program("erased_calls_beside_functions", &[]).map(drop)
 }
+
+/// date-fns' parser: an object of a generic class goes out erased in the answer of
+/// a method called through a view of its class, and comes back at another type
+/// argument inside a record. It is still the same object, whose methods run; it was
+/// rebuilt from its fields, and a method no erased call can run threw.
+#[test]
+fn erased_generic_subclass_methods() -> TestResult {
+    verified_program("erased_generic_subclass_methods", &[]).map(drop)
+}
+
+/// hono's escaped strings: a list and a dictionary of callbacks that no method
+/// takes, read off an erased value beside a method called through one. They were
+/// read as if they could be such a method's argument, which did not compile.
+#[test]
+fn erased_callback_list() -> TestResult {
+    verified_program("erased_callback_list", &[]).map(drop)
+}
+
+/// An untyped argument whose interface holds lists and dictionaries of functions
+/// in its fields: the method and the caller write to the same ones.
+#[test]
+fn adopted_interface_containers() -> TestResult {
+    verified_program("adopted_interface_containers", &[]).map(drop)
+}

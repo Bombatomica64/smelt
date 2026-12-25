@@ -1155,7 +1155,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     let presence =
                         crate::presence_storage::is_presence_field(mir, class, field.name);
-                    let read = if presence {
+                    let stored = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else if is_accessor(field) {
                         // An accessor field runs its getter now (`crate::accessor_prelude`).
@@ -1163,23 +1163,23 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     } else {
                         RustExpr::path(place).cloned_value()
                     };
-                    let read = if runs_getter {
+                    let answered = if runs_getter {
                         RustExpr::atom(format!(
                             "{{ let smelt_read = {}; smelt_read }}",
-                            read.delimited()
+                            stored.delimited()
                         ))
                     } else {
-                        read
+                        stored
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
                     let read = match slot_reads.get(&field.name) {
                         Some(adapted) => RustExpr::atom(format!(
                             "{{ let smelt_slot = {read}; {adapted} }}",
-                            read = read.delimited(),
+                            read = answered.delimited(),
                             adapted = adapted.delimited()
                         )),
-                        None => read,
+                        None => answered,
                     };
                     let value = emitter::record_coercion::erased_function_field_expr(
                         mir,

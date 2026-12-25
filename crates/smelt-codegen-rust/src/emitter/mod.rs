@@ -466,6 +466,11 @@ pub(crate) struct EmitContext {
     polymorphic_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
+    /// Their types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    viewed_handles: HashSet<TypeId>,
+    /// The locals that hold only objects their function built, of those types.
+    built_handles: HashSet<(FuncId, LocalId)>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -717,6 +722,8 @@ impl EmitContext {
         let type_param_elision = crate::generic_elision::compute(mir);
         let widened_classes =
             crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
+        let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);
         // Every declared item's Rust name, decided once by identity; see
         // `crate::names`. Declarations and references both read it.
         let mut names = crate::names::RustNames::plan(mir, none_ty, &reference_classes)?;
@@ -833,6 +840,8 @@ impl EmitContext {
                 .collect(),
             polymorphic_classes,
             widened_classes,
+            viewed_handles,
+            built_handles,
             structural_views,
             strays,
             cycle_plan,
@@ -1146,6 +1155,18 @@ impl EmitContext {
     /// The widened generic classes ([`crate::class_widening`]).
     pub(crate) fn widened_classes(&self) -> &HashSet<Symbol> {
         &self.widened_classes
+    }
+
+    /// The widened class types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    pub(crate) const fn viewed_handles(&self) -> &HashSet<TypeId> {
+        &self.viewed_handles
+    }
+
+    /// Whether `local` of `function` only ever holds an object the function built
+    /// ([`crate::viewed_handles::built_handles`]).
+    pub(crate) fn is_built_handle(&self, function: FuncId, local: LocalId) -> bool {
+        self.built_handles.contains(&(function, local))
     }
 
     /// Whether the class named `symbol` is widened ([`crate::class_widening`]).

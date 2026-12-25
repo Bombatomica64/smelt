@@ -45,7 +45,7 @@ pub(crate) const ABSENT: &str = "SmeltPresence::Absent";
 /// instance owns its declared fields, holding `undefined`, and another record
 /// lacks the key.
 pub(crate) fn unwritten(mir: &Mir, owner: Option<Symbol>) -> &'static str {
-    if owner.is_some_and(|owner| crate::classes::find_class(mir, owner).is_some()) {
+    if owner.is_some_and(|name| crate::classes::find_class(mir, name).is_some()) {
         "SmeltPresence::Present(None)"
     } else {
         ABSENT

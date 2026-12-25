@@ -1,0 +1,23 @@
+callback 100 1
+and 0 1
+chosen empty 1
+field 100 1
+method 2 1
+optional 100 1
+optional missing 100 0
+named none 1
+nullish 0 1
+finished 101 2
+outside 100 1
+callback 5 1
+and 7 1
+chosen word 1
+field 5 1
+method 2 1
+optional 5 1
+optional missing 100 0
+named n 1
+nullish 100 0
+finished 10 2
+outside 5 1
+throws -1 1

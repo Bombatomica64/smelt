@@ -75,14 +75,14 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = match accessors {
+        let instances = match accessors {
             Cow::Borrowed(program) => destination_instances::settled(program),
             Cow::Owned(mut copy) => {
                 settle_destination_instances(&mut copy);
                 Cow::Owned(copy)
             }
         };
-        let settled = Self::with_kept_reads(settled);
+        let settled = Self::with_kept_reads(instances);
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });

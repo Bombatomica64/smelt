@@ -728,8 +728,8 @@ pub struct HirCtx {
     /// rejects as two classes of one name; ts-pattern's
     /// `class A` in a test callback and at the top of another test file).
     pub top_level_type_names: HashSet<String>,
-    /// Every member name a class, interface or object type of a lowered module
-    /// declares, the cheap first question of "does the receiver own this call".
+    /// Every member name a class, interface, object type or object literal of a
+    /// lowered module declares, the cheap first question of "does the receiver own this call".
     pub declared_member_names: HashSet<String>,
     /// The member names some module of the crate answers with a getter. Every
     /// module's are known before any is lowered, so a read through an interface

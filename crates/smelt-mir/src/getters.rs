@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
+use smelt_hir::{ExprKind, Literal, Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 use crate::{Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator};
 
@@ -321,6 +321,20 @@ impl Getters {
         false
     }
 
+    /// Whether a read of the declared property `member` of a value of type
+    /// `receiver` can run a getter: of an instance, of a record, of a type
+    /// parameter bounded by one, or of a union with one among its arms.
+    pub(crate) fn declared_read_may_run(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        member: Symbol,
+    ) -> bool {
+        named_arms(types, receiver)
+            .into_iter()
+            .any(|owner| self.members.contains(&(owner, member)))
+    }
+
     /// Whether `member` of a class instance or a record of type `receiver` can be
     /// an accessor property.
     pub(crate) fn member_may_be_accessor(
@@ -369,9 +383,36 @@ fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
     names
 }
 
+/// Whether `krate` writes a getter: a class or an object literal declares one, or
+/// a property descriptor is installed. Where it writes none, a read of an erased
+/// record is only a read.
+pub(crate) fn declares_getters(krate: &smelt_hir::Crate) -> bool {
+    krate.items.iter().any(|item| {
+        matches!(item, smelt_hir::Item::Class(class)
+            if class.descriptors.iter().any(|member| member.getter.is_some()))
+    }) || writes_stored_getters(krate)
+}
+
+/// Whether an object literal of `krate` declares a getter, or a property
+/// descriptor is installed: a record can then store one. A class's getters stay
+/// with its instances.
+pub(crate) fn writes_stored_getters(krate: &smelt_hir::Crate) -> bool {
+    krate
+        .bodies
+        .iter()
+        .flat_map(|body| &body.exprs)
+        .any(|expr| {
+            matches!(&expr.kind, ExprKind::DefineProperties { .. })
+                || matches!(&expr.kind, ExprKind::Literal(Literal::String(text))
+                if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)
+        })
+}
+
 /// Whether an erased record of `mir` can hold a getter: an object literal or a
 /// class of the program declares one, or the program installs property
 /// descriptors. Where this is false, a read of an erased record is only a read.
+///
+/// [`declares_getters`] is the same question before lowering.
 pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
     if mir.classes.iter().any(|class| {
         class

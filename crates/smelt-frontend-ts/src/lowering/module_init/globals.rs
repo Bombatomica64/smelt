@@ -1,7 +1,7 @@
 //! Module globals: the type of each top-level binding a function body may read,
 //! inferred from its annotation or initializer before bodies are lowered.
 
-use super::super::{ConstCollection, ModuleBuilder};
+use super::super::{ConstCollection, InitializerLowering, ModuleBuilder};
 use crate::SmeltError;
 use crate::lowering::state::const_registry::ConstRegexp;
 use oxc::ast::ast::{
@@ -277,9 +277,12 @@ impl ModuleBuilder<'_> {
     /// checker has no name for): what such a read answers has its recorded type,
     /// and nothing lowered here is kept.
     fn type_before_slots(&mut self, init: &Expression<'_>) -> Option<smelt_hir::TypeId> {
-        let outer = std::mem::replace(&mut self.probing_initializer_type, true);
+        let outer = std::mem::replace(
+            &mut self.initializer_lowering,
+            InitializerLowering::TypeOnly,
+        );
         let ty = self.infer_module_global_initializer_type(init).ok();
-        self.probing_initializer_type = outer;
+        self.initializer_lowering = outer;
         ty.filter(|found| self.ctx.krate.types.get(*found) != Some(&Type::Unknown))
     }
 

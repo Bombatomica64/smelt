@@ -161,10 +161,6 @@ fn method_parameters(mir: &Mir) -> impl Iterator<Item = TypeId> {
 }
 
 /// Add the adoptable records a value of type `ty` holds, at any depth.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the types that hold another value are looked into"
-)]
 fn records_held(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>, records: &mut HashSet<Symbol>) {
     if !seen.insert(ty) {
         return;

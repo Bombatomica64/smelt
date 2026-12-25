@@ -680,7 +680,7 @@ impl SmeltObject {
     fn smelt_adopt_dictionary<V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return dictionary; }
         if self.store.is_live() || self.store.origin().is_some() || self.store.borrow().has_internal_keys() { smelt_refuse_copied_argument(); return dictionary; }
-        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.clone().smelt_shared_erasure()));
+        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.smelt_shared_erasure()));
         if !whole { smelt_refuse_copied_argument(); return dictionary; }
         let object = SmeltLiveDict { record: dictionary.clone(), erase: ::std::rc::Rc::new(|value: &V| value.clone().smelt_shared_erasure()) };
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(object)));

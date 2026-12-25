@@ -32,7 +32,7 @@ fn new (FuncId(2)) -> ListRouter<T>
     %1 temp: List<T>
   bb0:
     %0 = struct0 {}
-    %0.field24 = "list"
+    %0.field23 = "list"
     %1 = []
     %0.field7 = move %1
     return move %0

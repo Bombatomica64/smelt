@@ -256,15 +256,15 @@ impl FunctionEmitter<'_> {
         function: &Operand,
         slot: TypeId,
     ) -> Result<String, EmitError> {
-        let function = self.value_at_type(function, slot)?;
-        let (define, function) = match half {
-            AccessorHalf::Get => ("define_getter", function),
-            AccessorHalf::Set => ("define_setter", self.setter_by_value(&function, slot)?),
+        let typed = self.value_at_type(function, slot)?;
+        let (define, stored) = match half {
+            AccessorHalf::Get => ("define_getter", typed),
+            AccessorHalf::Set => ("define_setter", self.setter_by_value(&typed, slot)?),
         };
         Ok(format!(
-            "    {target}.{define}({function});\n",
+            "    {target}.{define}({stored});\n",
             target = self.assignment_place_target(place)?.text().tight(),
-            function = function.delimited()
+            stored = stored.delimited()
         ))
     }
 

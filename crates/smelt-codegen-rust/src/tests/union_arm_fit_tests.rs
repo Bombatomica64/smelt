@@ -84,21 +84,24 @@ type From = Bare | Text | To;";
         "`Bare` is the same object: {text}"
     );
 
-    let text = conversion(&format!(
+    let parsed = conversion(&format!(
         "{declarations}\nexport function parsed(text: string): Bare {{ return JSON.parse(text); }}"
     ));
-    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
+    assert_eq!(excluded(&parsed), 1, "only `Text` is excluded: {parsed}");
     assert!(
-        text.contains("=> To(value.0.clone())"),
-        "a parsed `Bare` is the same object: {text}"
+        parsed.contains("=> To(value.0.clone())"),
+        "a parsed `Bare` is the same object: {parsed}"
     );
 
-    let text = conversion(&format!(
+    let hidden = conversion(&format!(
         "interface Own {{ id: number; name: number }}\n{declarations}\n\
          export function hide(own: Own): Bare {{ return own; }}"
     ));
-    assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
-    assert!(text.contains("name: None"), "`Bare` has no name: {text}");
+    assert_eq!(excluded(&hidden), 1, "only `Text` is excluded: {hidden}");
+    assert!(
+        hidden.contains("name: None"),
+        "`Bare` has no name: {hidden}"
+    );
 }
 
 /// A value that lacks a required field is no value of the arm at all.

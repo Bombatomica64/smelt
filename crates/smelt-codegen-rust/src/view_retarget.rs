@@ -356,7 +356,7 @@ fn stray_methods(
             format!("({codec}.take)(smelt_present)")
         }
     };
-    let current = |replaced: &str| {
+    let reading = |replaced: &str| {
         format!(
             "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
             stray_storage::seen_text(mir, field.name, field.ty, &taken, keyed)
@@ -366,13 +366,13 @@ fn stray_methods(
         .strip_prefix(presence_storage::PRESENCE_TYPE)
         .and_then(|rest| rest.strip_prefix('<')?.strip_suffix('>'))
         .unwrap_or(field_type);
-    let replaced = current(&stray_storage::replaced_arm(
+    let replaced = reading(&stray_storage::replaced_arm(
         mir,
         (field.ty, present),
         "Default::default()",
         keyed,
     ));
-    let current = current("");
+    let current = reading("");
     let erased = |value: &str| match kind {
         Access::OptionalParam(absence) => format!(
             "match {value} {{ Some(smelt_present) => ({codec}.erase)(smelt_present), None => {} }}",

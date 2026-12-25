@@ -568,6 +568,7 @@ impl<'a> Visit<'a> for SourceFacts {
     }
 
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        self.record_member(&property.key);
         if property.kind == PropertyKind::Get {
             self.record_getter(&property.key);
         }

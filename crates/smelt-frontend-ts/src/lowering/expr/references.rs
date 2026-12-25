@@ -5,7 +5,9 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::{HostGlobal, ValueBinding};
-use crate::lowering::{ConstCollectionItem, ConstCollectionValue, ModuleBuilder, ambient_globals};
+use crate::lowering::{
+    ConstCollectionItem, ConstCollectionValue, InitializerLowering, ModuleBuilder, ambient_globals,
+};
 use crate::{SmeltError, camel_to_snake};
 use oxc::ast::ast::{Expression, Statement};
 use oxc::span::GetSpan;
@@ -2434,7 +2436,7 @@ impl ModuleBuilder<'_> {
             && !self.ambient_value_declarations.contains(name)
             && self.imports.import_source(name).is_none()
         {
-            if self.probing_initializer_type {
+            if self.initializer_lowering == InitializerLowering::TypeOnly {
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::UnmodeledImport,
                     ty,

@@ -1,15 +1,15 @@
 module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_spreads/input.ts (ModuleId(0))
   body BodyId(31)
   items
-    class Shape fields [Public name: fn() -> String, Public sides: fn() -> Float] constructor Some(ItemId(9)) methods [ItemId(6), ItemId(7), ItemId(8)] implements []
-    class Square fields [] constructor Some(ItemId(13)) methods [ItemId(11), ItemId(12)] implements []
-    class Tile fields [] constructor Some(ItemId(15)) methods [] implements []
-    class Counter fields [Public items: List<Float>, Public accept: fn(Float) -> Bool] constructor Some(ItemId(19)) methods [ItemId(17), ItemId(18)] implements []
-    class Plain fields [] constructor Some(ItemId(21)) methods [] implements []
+    class Shape fields [Public name: fn() -> String, Public sides: fn() -> Float] constructor Some(ItemId(10)) methods [ItemId(7), ItemId(8), ItemId(9)] implements []
+    class Square fields [] constructor Some(ItemId(14)) methods [ItemId(12), ItemId(13)] implements []
+    class Tile fields [] constructor Some(ItemId(16)) methods [] implements []
+    class Counter fields [Public items: List<Float>, Public accept: fn(Float) -> Bool] constructor Some(ItemId(20)) methods [ItemId(18), ItemId(19)] implements []
+    class Plain fields [] constructor Some(ItemId(22)) methods [] implements []
     interface Parsed<T> fields [Public value: T] methods []
-    class Parser fields [Public validate: fn(T) -> Bool, Public parse: fn(String) -> Parsed<T>, Public fallback: fn() -> T] constructor Some(ItemId(25)) methods [ItemId(23), ItemId(24)] implements []
-    class YearParser fields [Public validate: fn(Float) -> Bool] constructor Some(ItemId(30)) methods [ItemId(27), ItemId(28), ItemId(29)] implements []
-    class StrictYear fields [] constructor Some(ItemId(33)) methods [ItemId(32)] implements []
+    class Parser fields [Public validate: fn(T) -> Bool, Public parse: fn(String) -> Parsed<T>, Public fallback: fn() -> T] constructor Some(ItemId(26)) methods [ItemId(24), ItemId(25)] implements []
+    class YearParser fields [Public validate: fn(Float) -> Bool] constructor Some(ItemId(31)) methods [ItemId(28), ItemId(29), ItemId(30)] implements []
+    class StrictYear fields [] constructor Some(ItemId(34)) methods [ItemId(33)] implements []
     interface Pair<T> fields [Public left: T, Public right: T, Public swap: fn() -> Pair<T>] methods [Public swap() -> Pair<T>]
     fn make_pair<T> owner Module
     fn apply owner Module
@@ -218,38 +218,36 @@ interned types
   t23 = T
   t24 = Plain
   t25 = Parser<Float>
-  t26 = Unknown
+  t26 = Pair<Float>
   t27 = Options
-  t28 = Dict<String, Bool>
-  t29 = Dict<String, Unknown>
-  t30 = Optional<Unknown>
-  t31 = T
-  t32 = Pair<T>
-  t33 = fn(T, T) -> Pair<T>
-  t34 = fn(fn(List<String>) -> String) -> String
-  t35 = Optional<String>
-  t36 = PartialOptions
-  t37 = fn(PartialOptions) -> Options
-  t38 = Pair<Float>
-  t39 = fn(T, T) -> Pair<T>
-  t40 = fn(PartialOptions) -> Options
-  t41 = Shape
-  t42 = None
-  t43 = Square
-  t44 = Tile
-  t45 = Counter
-  t46 = Parser<T>
-  t47 = YearParser
-  t48 = StrictYear
-  t49 = Pair<T>
-  t50 = fn() -> Pair<T>
-  t51 = fn() -> Pair<T>
-  t52 = fn() -> Pair<T>
-  t53 = Lists
-  t54 = Int
-  t55 = fn(List<String>, Int, List<List<String>>) -> String
-  t56 = List<Unknown>
-  t57 = fn(String) -> Float
-  t58 = fn() -> Pair<Float>
-  t59 = fn() -> Pair<Float>
-  t60 = fn(fn(List<String>) -> String) -> String
+  t28 = Unknown
+  t29 = Optional<Unknown>
+  t30 = T
+  t31 = Pair<T>
+  t32 = fn(T, T) -> Pair<T>
+  t33 = fn(fn(List<String>) -> String) -> String
+  t34 = Optional<String>
+  t35 = PartialOptions
+  t36 = fn(PartialOptions) -> Options
+  t37 = Pair<T>
+  t38 = fn() -> Pair<T>
+  t39 = Shape
+  t40 = None
+  t41 = Square
+  t42 = Tile
+  t43 = Counter
+  t44 = Parser<T>
+  t45 = YearParser
+  t46 = StrictYear
+  t47 = fn() -> Pair<T>
+  t48 = fn() -> Pair<T>
+  t49 = fn(T, T) -> Pair<T>
+  t50 = Lists
+  t51 = Int
+  t52 = fn(List<String>, Int, List<List<String>>) -> String
+  t53 = List<Unknown>
+  t54 = fn(String) -> Float
+  t55 = fn() -> Pair<Float>
+  t56 = fn() -> Pair<Float>
+  t57 = fn(fn(List<String>) -> String) -> String
+  t58 = fn(PartialOptions) -> Options
