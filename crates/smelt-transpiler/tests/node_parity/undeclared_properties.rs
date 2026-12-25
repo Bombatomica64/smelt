@@ -75,3 +75,11 @@ fn a_class_seen_with_a_property_more_lacks_it() -> TestResult {
         format!("`tag` is an optional string:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an object literal seen at a type with an optional
+/// property more is one object under both names: a write through either is read
+/// through the other, and so is the property only one of them declares.
+#[test]
+fn a_literal_seen_with_a_property_more_is_one_object() -> TestResult {
+    verified_program("literal_seen_with_property_more", &[]).map(drop)
+}
