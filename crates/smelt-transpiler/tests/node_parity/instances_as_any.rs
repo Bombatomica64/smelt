@@ -59,3 +59,10 @@ fn instance_containers_through_any() -> TestResult {
 fn dictionary_through_any() -> TestResult {
     verified_program("dictionary_through_any", &[]).map(drop)
 }
+
+/// An instance taken out of an untyped object at its class type is the instance
+/// the object holds: a method's write to a list and to a number both land there.
+#[test]
+fn typed_handle_on_untyped_instance() -> TestResult {
+    verified_program("typed_handle_on_untyped_instance", &[]).map(drop)
+}
