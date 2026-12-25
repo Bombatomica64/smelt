@@ -199,17 +199,28 @@ fn elements_read_from_erased(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<HashSet<TypeId>, EmitError> {
+    let Some(host) = mir.functions.first() else {
+        return Ok(HashSet::new());
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let erased = |ty: TypeId| emitter.renders_erased(present(mir, ty)).unwrap_or(false);
+    let mut elements = elements_crossing_from(mir, &erased);
+    elements.retain(|element| !emitter.stores_erased_without_a_scope(*element));
+    Ok(elements)
+}
+
+/// The element types of the lists read out of a value of a type `erased` holds
+/// for ([`elements_read_from_erased`]).
+pub(crate) fn elements_crossing_from(
+    mir: &Mir,
+    erased: &impl Fn(TypeId) -> bool,
+) -> HashSet<TypeId> {
     let mut crossings = Crossings {
         mir,
         elements: HashSet::new(),
         seen: HashSet::new(),
     };
-    let Some(host) = mir.functions.first() else {
-        return Ok(crossings.elements);
-    };
-    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
-    let erased = |ty: TypeId| emitter.renders_erased(present(mir, ty)).unwrap_or(false);
-    crate::classify::for_each_erased_flow(mir, &erased, |source, slot| {
+    crate::classify::for_each_erased_flow(mir, erased, |source, slot| {
         match (source.is_none_or(erased), erased(slot)) {
             (true, false) => crossings.visit(slot, Crossing::In),
             (false, true) => {
@@ -220,10 +231,7 @@ fn elements_read_from_erased(
             _ => {}
         }
     });
-    crossings
-        .elements
-        .retain(|element| !emitter.stores_erased_without_a_scope(*element));
-    Ok(crossings.elements)
+    crossings.elements
 }
 
 /// Which way a value crosses the erased boundary.

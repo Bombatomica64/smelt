@@ -455,26 +455,39 @@ fn smelt_erased_link<T: Clone + 'static>(convert: impl Fn(SmeltUnknown) -> T + C
     //~ `undefined` is the hole of a `number[]` (`smelt_list_hole`).
     let read = move |value: SmeltUnknown| match (&smelt_number_hole() as &dyn ::std::any::Any).downcast_ref::<T>() { Some(hole) if matches!(value, SmeltUnknown::Undefined) => hole.clone(), _ => convert(value) };
     let adopt = { let erase = erase.clone(); move |typed: &mut [T], _: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize| smelt_list_adopt_slots(typed, erased, from, index, &erase) };
-    let keep = { let (read, erase) = (read.clone(), erase.clone()); move |taken: &mut [SmeltUnknown], before: &[SmeltUnknown], _: &::std::cell::RefCell<Vec<T>>, _: usize, _: usize| smelt_list_keep_slots(taken, before, &|value| smelt_list_slot_unknown(read(value), &erase)) };
+    let keep = { let (read, erase) = (read.clone(), erase.clone()); move |taken: &mut [SmeltUnknown], before: &[SmeltUnknown], typed: &::std::cell::RefCell<Vec<T>>, _: usize, _: usize| {
+        //~ A mirrored element replaces nothing.
+        if before.is_empty() { return; }
+        let erased = |index: usize| typed.try_borrow().ok()?.get(index).cloned().map(|value| smelt_list_slot_unknown(value, &erase));
+        smelt_list_keep_slots(taken, before, &erased, &|value| smelt_list_slot_unknown(read(value), &erase));
+    } };
     let widen = move |value| Ok(smelt_list_slot_unknown(value, &erase));
     ((::std::rc::Rc::new(move |value| Ok(read(value))), ::std::rc::Rc::new(adopt), |step| smelt_list_typed_step(step)), (::std::rc::Rc::new(widen), ::std::rc::Rc::new(keep), |step| step()))
 }
 
+/// The identity of an erased object or array.
+fn smelt_list_identity(value: &SmeltUnknown) -> Option<usize> { match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None } }
+
 /// Put back in `taken`, the typed side's elements erased, each value of
 /// `before` that typed code did not write: the object an element still is,
-/// wherever it moved to, and a value that only reads as the element
-/// (`through` is a value read at the typed element and erased again).
+/// wherever it moved to, and a value that only reads as the element.
+/// `erased` erases one typed element again, and `through` is a value read at
+/// the typed element and erased again.
+//~
+//~ An element that is a handle (a reference record, a list) has the same
+//~ identity each time it is erased, so it is the object of `before` it was read
+//~ from, whatever was written to it, or it is a new one.
 //~
 //~ A record stored by value has no identity of its own: each erasure of it is a
 //~ new object. Such an element is an object of `before` with its content that no
 //~ other element is: the one at its place, counted from either end, else the
 //~ first left. The same finds a value the element type cannot hold. Values
 //~ that read alike are the only ones it can confuse.
-fn smelt_list_keep_slots(taken: &mut [SmeltUnknown], before: &[SmeltUnknown], through: &dyn Fn(SmeltUnknown) -> SmeltUnknown) {
-    let identity = |value: &SmeltUnknown| match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None };
-    let objects = before.iter().enumerate().filter_map(|(index, value)| Some((identity(value)?, index))).collect::<::std::collections::HashMap<_, _>>();
+fn smelt_list_keep_slots(taken: &mut [SmeltUnknown], before: &[SmeltUnknown], erased: &dyn Fn(usize) -> Option<SmeltUnknown>, through: &dyn Fn(SmeltUnknown) -> SmeltUnknown) {
     let read = before.iter().map(|value| through(value.clone())).collect::<Vec<_>>();
-    let all_read_as_themselves = before.iter().zip(&read).all(|(value, read)| identity(value).is_some() || smelt_live_same_content(value, read, 0));
+    let places_by_identity = |values: &[SmeltUnknown]| values.iter().enumerate().filter_map(|(index, value)| Some((smelt_list_identity(value)?, index))).collect::<::std::collections::HashMap<_, _>>();
+    let (objects, handles) = (places_by_identity(before), places_by_identity(&read));
+    let all_read_as_themselves = before.iter().zip(&read).all(|(value, read)| smelt_list_identity(value).is_some() || smelt_live_same_content(value, read, 0));
     let (length, mut left, mut moved) = (taken.len(), ::std::vec![true; before.len()], Vec::new());
     let mut keep = |slot: &mut SmeltUnknown, at: Option<usize>| {
         let Some(((value, reads), free)) = at.and_then(|at| before.get(at).zip(read.get(at)).zip(left.get_mut(at))) else { return false };
@@ -483,9 +496,12 @@ fn smelt_list_keep_slots(taken: &mut [SmeltUnknown], before: &[SmeltUnknown], th
         kept
     };
     for (index, slot) in taken.iter_mut().enumerate() {
-        let id = identity(slot);
+        let id = smelt_list_identity(slot);
         if id.is_none() && all_read_as_themselves { continue; }
+        if let Some(value) = id.and_then(|id| before.get(*handles.get(&id)?)) { *slot = value.clone(); continue; }
         if let Some(at) = id.and_then(|id| objects.get(&id)) { let _ = keep(slot, Some(*at)); continue; }
+        //~ A handle that was read from none of them is a new object.
+        if id.is_some() && erased(index).is_some_and(|again| smelt_list_identity(&again) == id) { continue; }
         let from_end = index.checked_add(before.len()).and_then(|end| end.checked_sub(length));
         if !keep(slot, Some(index)) && !keep(slot, from_end) { moved.push(slot); }
     }

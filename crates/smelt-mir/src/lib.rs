@@ -86,7 +86,8 @@ pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
-    analyze_list_escapes, rvalue_mints_fresh_list, rvalue_stored_operands,
+    analyze_list_escapes, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
+    rvalue_stored_operands,
 };
 pub use lower::{LowerError, PENDING_THROWN_LOCAL, lower_hir};
 pub use traversal::{Body, BodyOwner, Edge, MirBody, MirBodyMut, Read, ReadMut};

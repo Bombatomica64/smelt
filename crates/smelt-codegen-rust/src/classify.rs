@@ -29,6 +29,8 @@
 //!   `crate::record_identity`), or
 //! - its instances key a `Map`/`WeakMap` or are members of a `Set`/`WeakSet`,
 //!   which find them by identity (see [`identity_keyed_classes`]), or
+//! - it is an element of a list typed code writes and an erased value holds
+//!   (see `crate::rewritten_elements`), or
 //! - its integrity level is set, tested or guarded (`Object.freeze(o)`),
 //!   which the runtime keys by identity (see [`collect_integrity_triggers`]), or
 //! - its instances are installed as a callee's `this` in a program that writes
@@ -116,6 +118,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
+    references.extend(crate::rewritten_elements::rewritten_records(mir));
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
     collect_compared_instance_triggers(mir, &compared, &mut references);
