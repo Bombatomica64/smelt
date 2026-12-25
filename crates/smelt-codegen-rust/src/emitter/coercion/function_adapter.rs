@@ -1624,13 +1624,13 @@ impl FunctionEmitter<'_> {
             .chain(body.view_bindings())
             .collect::<Vec<_>>()
             .join(" ");
-        let closure = if !prelude.is_empty() {
+        let closure = if prelude.is_empty() {
+            format!("move |{}| {closure_tail}", arg_decls.join(", "))
+        } else {
             format!(
                 "{{ {prelude} move |{}| {closure_tail} }}",
                 arg_decls.join(", ")
             )
-        } else {
-            format!("move |{}| {closure_tail}", arg_decls.join(", "))
         };
         if borrowed {
             return Ok(Some(RustExpr::loose(format!("&mut {closure}"))));
@@ -1960,17 +1960,17 @@ impl FunctionEmitter<'_> {
             } else {
                 RustExpr::path(format!("smelt_arg{index}"))
             };
-            let arg_text =
+            let converted =
                 self.forwarded_value(source, index, &source_text, (declared, source_param))?;
             let arg_text = if self.adapter_keeps_view(body, declared, source_param)? {
                 body.kept_views.borrow_mut().push(index);
                 RustExpr::atom(format!(
-                    "{{ let smelt_list = {arg_text}; {kept}.set(Some(smelt_list.clone())); smelt_list }}",
-                    arg_text = arg_text.delimited(),
+                    "{{ let smelt_list = {converted}; {kept}.set(Some(smelt_list.clone())); smelt_list }}",
+                    converted = converted.delimited(),
                     kept = AdapterBody::view_name(index)
                 ))
             } else {
-                arg_text
+                converted
             };
             // The converted value is a temporary, and Rust extends a borrowed
             // temporary's lifetime to the end of the statement, so `&(expr)` is
