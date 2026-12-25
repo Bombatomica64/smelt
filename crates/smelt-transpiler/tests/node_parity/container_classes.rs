@@ -60,3 +60,10 @@ fn a_generic_class_takes_a_callback_of_its_parameter() -> TestResult {
 fn an_object_joins_the_set_it_holds() -> TestResult {
     verify_node_parity("sets_of_objects")
 }
+
+/// The same instances walked, called and tested with `instanceof` as `any`, and
+/// listeners kept in a `Set` of callbacks.
+#[test]
+fn a_container_class_is_used_untyped() -> TestResult {
+    verify_node_parity("container_classes_as_any")
+}

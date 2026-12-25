@@ -4328,9 +4328,7 @@ enum MergedKeys {
 
 /// The value `function` answers, when its body is one `return`.
 fn sole_answer<'ast>(function: &'ast Function<'ast>) -> Option<&'ast Expression<'ast>> {
-    let [oxc::ast::ast::Statement::ReturnStatement(only)] =
-        function.body.as_deref()?.statements.as_slice()
-    else {
+    let [Statement::ReturnStatement(only)] = function.body.as_deref()?.statements.as_slice() else {
         return None;
     };
     only.argument.as_ref()
