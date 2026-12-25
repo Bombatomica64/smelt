@@ -2432,11 +2432,7 @@ fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, sprea
     let Some(place) = argument.place() else {
         return true;
     };
-    if let Place::Index { base, .. } = place
-        && crate::place_types::local_ty(mir, locals, *base)
-            .and_then(|ty| mir.types.get(ty))
-            .is_some_and(|ty| ty.is_text() || is_typed_array(mir, ty))
-    {
+    if is_host_scalar(mir, locals, place) {
         return true;
     }
     place_ty_at_arguments(mir, locals, place).is_some_and(|ty| {
@@ -2446,6 +2442,32 @@ fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, sprea
         };
         crate::emitter::is_format_scalar(&mir.types, read)
     })
+}
+
+/// Whether `place` is a character of a text, an element of a typed array or a property
+/// of a `RegExp`: primitives whose type no record of the program declares.
+fn is_host_scalar(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
+    if let Place::Index { base, .. } = place {
+        return crate::place_types::local_ty(mir, locals, *base)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(|ty| ty.is_text() || is_typed_array(mir, ty));
+    }
+    let (Place::Field { field, .. }
+    | Place::Global {
+        projection: smelt_mir::GlobalProjection::Field(field),
+        ..
+    }) = place
+    else {
+        return false;
+    };
+    let owner = crate::place_types::owner_ty(mir, locals, place).and_then(|ty| mir.types.get(ty));
+    matches!(owner, Some(Type::Class { name, .. })
+        if stdlib_class_of_class_symbol(mir, *name)
+            == Some(StdlibClass::RegExp))
+        && mir
+            .symbols
+            .get(*field)
+            .is_some_and(|name| smelt_stdlib::regexp_member(name).is_some())
 }
 
 /// Whether `ty` is a typed array, whose elements are numbers.

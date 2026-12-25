@@ -90,7 +90,7 @@ export function f(n: number): void {
         ("`${name}!`", "`${name}%`"),
         ("text = next(text);", "text = next('%s');"),
         ("text += '.'", "text += '%'"),
-        ("let state = 'idle'", "export let state = 'id%le'"),
+        ("let state = 'idle'", "let state = '%'"),
     ] {
         assert!(plain.contains(from), "{from}");
         assert!(!is_printed(&plain.replace(from, to)), "{to}");
@@ -102,6 +102,10 @@ fn a_function_another_module_can_call_is_given_any_text() {
     let private = "function log(name: string): void { console.log(name, 1); }\nlog('a');\n";
     assert!(is_printed(private));
     assert!(!is_printed(&format!("export {private}")));
+    // An argument left out is `undefined`.
+    assert!(is_printed(
+        "function log(name?: string): void { console.log(name, 1); }\nlog();\n"
+    ));
     // As a value it is called with whatever its caller has.
     assert!(!is_printed(&format!(
         "{private}export function all(names: string[]): void {{ names.forEach(log); }}\n"

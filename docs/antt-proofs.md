@@ -397,6 +397,17 @@ In `Seen` (2026-12-24):
 | the pair a held record needs, not looked at | `stays` | 0: the reads find it |
 | no step from a pair to the ones its properties need, which is sound | none | 1 |
 
+In `Plain` (2026-12-25):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a text from elsewhere, a literal, or any variable counts as free | `free_sound`, all three | 6; 3; 4 |
+| only the first half of a join is looked at | `free_sound` | 2 |
+| a part of any text counts as free | `free_sound` | 2 |
+| the set is not checked at the end | `plain_sound` | 0: enough rounds ran |
+| only the first definition of a variable takes it out, which the check at the end makes sound | none | 2 |
+| one round, which the check at the end makes sound | none | 1: `given_two_away_from_another`, added for it |
+
 In `Shrink` and `Store` (2026-12-24):
 
 | Planted | Refused at | Cases |

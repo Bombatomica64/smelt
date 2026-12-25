@@ -206,7 +206,8 @@ fn define_by_terminator(
     }
 }
 
-/// A call of `function` with `args` gives its parameters their values.
+/// A call of `function` with `args` gives its parameters their values. One the call
+/// leaves out is `undefined`.
 fn pass_arguments(
     reader: &Reader<'_>,
     function: FuncId,
@@ -219,7 +220,7 @@ fn pass_arguments(
     for (position, param) in callee.params.iter().enumerate() {
         let made = args
             .get(position)
-            .map_or(Made::Anything, |arg| reader.operand(arg));
+            .map_or(Made::PLAIN, |arg| reader.operand(arg));
         found.add(Slot::Local(BodyOwner::Function(function), *param), made);
     }
 }

@@ -15,6 +15,7 @@
     {"name": "two_that_take_each_other", "definitions": [["x", {"text": "a"}], ["x", "y"], ["y", {"text": "b"}], ["y", "x"]], "asked": "x", "answer": "printed"},
     {"name": "two_that_take_each_other_and_given", "definitions": [["x", {"text": "a"}], ["x", "y"], ["y", "x"], ["y", null]], "asked": "x", "answer": "formatted"},
     {"name": "three_away", "definitions": [["x", "y"], ["y", "z"], ["z", "w"], ["w", null]], "asked": "x", "answer": "formatted"},
-    {"name": "flows_the_other_way", "definitions": [["x", {"text": "a"}], ["y", "x"], ["y", null]], "asked": "x", "answer": "printed"}
+    {"name": "flows_the_other_way", "definitions": [["x", {"text": "a"}], ["y", "x"], ["y", null]], "asked": "x", "answer": "printed"},
+    {"name": "given_two_away_from_another", "definitions": [["x", {"text": "a"}], ["y", "z"], ["z", null]], "asked": "x", "answer": "printed"}
   ]
 }
