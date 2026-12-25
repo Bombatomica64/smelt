@@ -363,6 +363,28 @@ fn crate_has_method(ctx: &HirCtx, name: &str) -> bool {
     )
 }
 
+/// Whether any body calls the function item named `name` directly, as
+/// `super.name(..)` calls the base's method.
+fn crate_calls_item(ctx: &HirCtx, name: &str) -> bool {
+    ctx.krate.bodies.iter().any(|body| {
+        body.exprs.iter().any(|expr| {
+            let ExprKind::Call { callee, .. } = &expr.kind else {
+                return false;
+            };
+            let called = usize::try_from(callee.0)
+                .ok()
+                .and_then(|at| body.exprs.get(at));
+            let Some(ExprKind::Item(item, _)) = called.map(|found| &found.kind) else {
+                return false;
+            };
+            let item = usize::try_from(item.0)
+                .ok()
+                .and_then(|at| ctx.krate.items.get(at));
+            matches!(item, Some(Item::Function(function)) if symbol_is(ctx, function.name, name))
+        })
+    })
+}
+
 /// Whether any body constructs the class named `name`.
 fn crate_has_new(ctx: &HirCtx, name: &str) -> bool {
     crate_has_expr(

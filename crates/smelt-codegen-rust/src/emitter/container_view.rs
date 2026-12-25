@@ -171,9 +171,13 @@ impl FunctionEmitter<'_> {
             class
                 .methods
                 .iter()
-                .filter_map(|id| match self.mir.function(*id)?.origin {
-                    HirOrigin::ClassMethod { method, .. } => Some(method),
-                    _ => None,
+                .filter_map(|id| {
+                    let origin = &self.mir.function(*id)?.origin;
+                    if let HirOrigin::ClassMethod { method, .. } = origin {
+                        Some(*method)
+                    } else {
+                        None
+                    }
                 })
                 .collect()
         };

@@ -7,18 +7,23 @@
 //! `class Defaults<K, V> extends Registry<K, V>`, a field `held: Registry<K, V>`,
 //! a function that holds a `Registry<K, V>`.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
+)]
+
 use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 use smelt_mir::{Mir, MirClass, MirInterface};
 
 use crate::generic_bindings::type_param_occurs;
 
 /// Whether an instance of `class` keys a map by its type parameter `name`.
-pub fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
+pub(crate) fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
     KeySearch::new(mir).class(class, name)
 }
 
 /// Whether a value of `interface` keys a map by its type parameter `name`.
-pub fn interface_type_param_used_as_map_key(
+pub(crate) fn interface_type_param_used_as_map_key(
     mir: &Mir,
     interface: &MirInterface,
     name: Symbol,
@@ -29,7 +34,7 @@ pub fn interface_type_param_used_as_map_key(
 /// Whether a value of type `ty` keys a map by the type parameter `name`: in
 /// the key of a map anywhere in `ty`, or as the argument of a class or
 /// interface that keys a map by that parameter of its own.
-pub fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
+pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     KeySearch::new(mir).ty(ty, name)
 }
 

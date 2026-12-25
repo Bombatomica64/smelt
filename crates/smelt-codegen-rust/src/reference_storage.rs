@@ -977,10 +977,9 @@ fn emit_reference_inner_fields(
 /// Writes how an instance compares and hashes as a member of a `Set`: by the
 /// object it is.
 ///
-/// The trait's own methods erase the whole instance to learn its identity,
-/// which reads the cell an insertion into one of its fields
-/// (`this.links.add(this)`) is writing. A widened class keeps them: the object
-/// is its view's. So does a class compared by contents.
+/// The trait's own methods answer the same through an erased object built for
+/// each instance compared. A widened class keeps them: the object is its
+/// view's. So does a class compared by contents.
 fn write_member_identity(
     writer: &mut CodeWriter,
     mir: &Mir,
@@ -997,7 +996,7 @@ fn write_member_identity(
     let own = crate::function_identity::reference_object_id(context, class, "self");
     let others = crate::function_identity::reference_object_id(context, class, "other");
     writer.line(format!(
-        "fn smelt_same_member(&self, other: &Self) -> bool {{ let (own, others) = ({own}, {others}); own == others }}"
+        "fn smelt_same_member(&self, other: &Self) -> bool {{ let (smelt_own, smelt_other) = ({own}, {others}); smelt_own == smelt_other }}"
     ));
     writer.line(format!(
         "fn smelt_member_hash_key(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}"

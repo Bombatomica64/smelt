@@ -3284,7 +3284,10 @@ declare function createRelation(name: string, metadata: Metadata): void;
         "get(this: Metadata, key: String) -> Meta"
     );
     ensure_exprs!(&ctx, DictAssign);
-    ensure!(crate_has_method(&ctx, "get"), "no call of method `get`");
+    ensure!(
+        crate_calls_item(&ctx, "get"),
+        "`super.get(..)` does not call the base's `get`"
+    );
     ensure!(crate_has_field(&ctx, "uid"), "no read of field `uid`");
     Ok(())
 }

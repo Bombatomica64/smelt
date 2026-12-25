@@ -510,11 +510,12 @@ fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, identity:
 // @smelt:else
 //= fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
 // @smelt:end
-// @smelt:if inspect_styles & container_classes
+// @smelt:if inspect_styles
+// @smelt:if container_classes
     if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { smelt_convert_object(ctx, identity, instance.properties) } else { format!("[object {}]", if instance.tag.is_empty() { instance.constructor.to_owned() } else { instance.tag.to_string_lossy() }) }; }
+// @smelt:else
+//=     if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {kind}]") }; }
 // @smelt:end
-// @smelt:if inspect_styles & !container_classes
-    if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {kind}]") }; }
 // @smelt:end
     if let Some(circular) = ctx.circular_text(identity) {
         return circular;

@@ -812,14 +812,15 @@ impl FunctionEmitter<'_> {
         let receiver_text = self.operand_expr(receiver)?;
         // The slot is called as its declaration spells it: `&K` for a bare type
         // parameter, whatever `K` is at this receiver.
-        let slot = match receiver {
-            Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)) => {
-                Some(Operand::Copy(Place::Field {
-                    base: *base,
-                    field: method,
-                }))
-            }
-            _ => None,
+        let slot = if let Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)) =
+            receiver
+        {
+            Some(Operand::Copy(Place::Field {
+                base: *base,
+                field: method,
+            }))
+        } else {
+            None
         };
         let declared_params = slot
             .as_ref()
