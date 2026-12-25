@@ -362,15 +362,6 @@ impl FunctionEmitter<'_> {
                 .is_some_and(|ty| self.is_reference_class_type(*ty))
     }
 
-    /// Whether `ty` is a record an erased object that contains itself may be
-    /// converted to (`crate::self_holding`).
-    pub(super) fn is_self_holding_record_type(&self, ty: TypeId) -> bool {
-        matches!(
-            self.mir.types.get(ty),
-            Some(Type::Class { name, .. }) if self.context.is_self_holding_record(*name)
-        )
-    }
-
     /// Returns whether a type is a reference class (handle newtype).
     ///
     /// Reference classes carry shared mutable identity through

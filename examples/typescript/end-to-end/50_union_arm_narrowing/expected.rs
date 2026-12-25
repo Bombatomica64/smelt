@@ -4510,6 +4510,24 @@ fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let rec
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
 
+/// The object a record of type `expected` with the properties `members` is
+/// converted from: `value` itself, or for a string, number, array, function or
+/// other non-object the members JavaScript reads off it (`"abc".length`).
+/// Those of a function or an array keep its identity. `null` and `undefined`
+/// have no members and throw.
+fn smelt_record_source(expected: &str, value: &SmeltUnknown, members: &[&str]) -> SmeltObject {
+    let id = match value {
+        SmeltUnknown::Object(object) => return object.clone(),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, value),
+        SmeltUnknown::Array(array) => array.id(),
+        SmeltUnknown::Function(function) => smelt_function_identity_of(::std::rc::Rc::as_ptr(function).cast::<()>() as usize),
+        _ => smelt_next_object_id(),
+    };
+    SmeltObject::with_id(id, members.iter().filter_map(|member| {
+        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(value, *member) };
+        (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
+    }).collect::<Vec<_>>())
+}
 /// Read a property off an erased JavaScript array (`arr.k` / `arr[k]`).
 fn smelt_get_array_field(values: &SmeltArray, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     if field == "length" { return SmeltUnknown::Number(values.len() as f64); }
@@ -6367,16 +6385,14 @@ impl SmeltFromUnknown for Doc {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
+         {
+            let object = smelt_record_source("Doc", &value, &["name"]);
             if let Some(smelt_field) = smelt_erased_member(&object, "name") {
                 result.name = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
                 smelt_throw_missing_record_field("string", "Doc", "name");
             }
-        }
-        else {
-            smelt_throw_not_a_record("Doc", &value);
         }
         result
     }
