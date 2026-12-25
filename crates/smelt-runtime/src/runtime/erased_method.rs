@@ -648,7 +648,7 @@ fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
 }
 impl SmeltArray {
     /// `list`, just converted from this array, which becomes a view of it.
-    fn smelt_adopt_list<T: SmeltSharedErasure + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
+    fn smelt_adopt_list<T: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return list; }
         //~ Every handle on the array holds the cell. A list of erased values that
         //~ shares its elements (`const all: unknown[] = rows`) does not, and would
@@ -667,7 +667,7 @@ impl SmeltArray {
 }
 impl SmeltObject {
     /// `dictionary`, just converted from this object, which becomes a view of it.
-    fn smelt_adopt_dictionary<V: SmeltSharedErasure + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    fn smelt_adopt_dictionary<V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return dictionary; }
         if self.store.is_live() || self.store.origin().is_some() || self.store.borrow().has_internal_keys() { smelt_refuse_copied_argument(); return dictionary; }
         let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.clone().smelt_shared_erasure()));
