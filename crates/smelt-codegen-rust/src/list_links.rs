@@ -55,8 +55,9 @@
 //! typed code writes that slot. [`elements_read_from_erased`] says which
 //! programs read one.
 //!
-//! A list that is only compared (`expect(chunk(xs, 2)).toEqual(..)`) is copied:
-//! no write can happen before it is gone (`smelt_mir::lists_only_compared`).
+//! A list that is only compared (`expect(chunk(xs, 2)).toEqual(..)`) is copied,
+//! and so are the lists of a dictionary that is: no write can happen before it
+//! is gone (`smelt_mir::lists_only_compared`).
 //!
 //! # Functions as elements
 //!

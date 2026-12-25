@@ -147,10 +147,10 @@ pub(in crate::emitter) fn is_container_of_functions(
 
 impl FunctionEmitter<'_> {
     /// Render, until the guard is dropped, the conversion of a value to the
-    /// type `ty` of the local the current statement defines. A list that is
-    /// only compared ([`smelt_mir::lists_only_compared`]) copies its elements,
-    /// at every depth: nothing can write it or the array it was read from
-    /// before the comparison, unless a value inside it outlives the list
+    /// type `ty` of the local the current statement defines. A list or a
+    /// dictionary that is only compared ([`smelt_mir::lists_only_compared`]) copies its
+    /// lists, at every depth: nothing can write them or the arrays they were
+    /// read from before the comparison, unless a value inside outlives them
     /// (`crate::list_links::converts_in_place`).
     pub(super) fn converts_for(&self, ty: TypeId) -> ConversionGuard<'_> {
         let copies = self.context.demand().has(Need::ListLinks)
