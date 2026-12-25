@@ -400,7 +400,7 @@ impl FunctionEmitter<'_> {
                 function_ty.return_ty,
                 &self.render_scope(),
             )?;
-            let return_ty = if function_ty.may_throw {
+            let return_ty = if slot_is_fallible {
                 format!(
                     "Result<{}, {ERROR_BOX}>",
                     self.rendered_type(function_ty.return_ty)?
@@ -408,7 +408,7 @@ impl FunctionEmitter<'_> {
             } else {
                 self.rendered_type(function_ty.return_ty)?.into_string()
             };
-            let wrapped_body = if function_ty.may_throw {
+            let wrapped_body = if self.function_value_call_is_fallible(&function_ty) {
                 format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
             } else {
                 body.into_string()
@@ -579,9 +579,9 @@ impl FunctionEmitter<'_> {
             self.storage_field_function(source, method)
                 .is_some_and(|stored| self.function_value_call_is_fallible(stored))
         } else {
-            // An async method answers a throw as a rejected promise.
-            source_function.can_throw && !source_function.is_generator && !source_function.is_async
+            self.call_is_throwing(source_function)
         };
+        let slot_is_fallible = self.function_value_call_is_fallible(&function_ty);
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
@@ -589,7 +589,7 @@ impl FunctionEmitter<'_> {
         };
         // An error leaves through the slot's `Result`, or as the panic a `try`
         // around the slot's call catches.
-        let adjusted_call = if source_can_throw && function_ty.may_throw {
+        let adjusted_call = if source_can_throw && slot_is_fallible {
             call.postfix("?")
         } else if source_can_throw {
             call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
@@ -636,7 +636,7 @@ impl FunctionEmitter<'_> {
                 &scope,
             )?
         };
-        let return_ty = if function_ty.may_throw {
+        let return_ty = if self.function_value_call_is_fallible(&function_ty) {
             format!(
                 "Result<{}, {ERROR_BOX}>",
                 self.rendered_type(function_ty.return_ty)?
@@ -644,7 +644,7 @@ impl FunctionEmitter<'_> {
         } else {
             self.rendered_type(function_ty.return_ty)?.into_string()
         };
-        let wrapped_body = if function_ty.may_throw {
+        let wrapped_body = if slot_is_fallible {
             format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
         } else {
             body.into_string()
