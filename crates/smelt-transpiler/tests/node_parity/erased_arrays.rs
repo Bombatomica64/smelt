@@ -1,7 +1,7 @@
 //! An array read from an erased object at an element type is the same array.
 
-use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_node_parity};
 
 /// Behaviour, against Node: `const l: number[] = o.xs` names the array `o.xs`
 /// is. Every write (`push`, `pop`, `shift`, `unshift`, `splice`, an index, a
@@ -46,4 +46,28 @@ fn a_list_read_once_shows_the_writes_before_the_read() -> TestResult {
 #[test]
 fn a_tuple_of_an_erased_array_is_the_same_array() -> TestResult {
     verify_node_parity("erased_array_tuples")
+}
+
+/// Behaviour, against Node: the list a library function hands its callback for
+/// every element is one array on both sides. What the function, a callback or
+/// an earlier turn wrote is read by the next callback, also where two lists take
+/// turns, where a callback calls the function again, keeps the list, throws or
+/// answers a promise, and for a list of functions.
+///
+/// Cost, on the same source: the adapter of a callback lent to one call keeps
+/// the list it converted, so its elements are converted once per call and not
+/// once per element.
+#[test]
+fn a_list_handed_to_every_callback_is_one_array() -> TestResult {
+    let program = verified_program("list_handed_to_every_callback", &[])?;
+    for expected in [
+        "let smelt_kept_list2 = ::std::cell::Cell::new(None);",
+        "smelt_kept_list2.set(Some(smelt_list.clone()))",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
 }
