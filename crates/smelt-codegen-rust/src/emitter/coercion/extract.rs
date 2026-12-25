@@ -606,10 +606,14 @@ pub(in crate::emitter) enum ContainerAdoption {
 /// callback invocation) turned an O(n) operation into O(n^2).
 ///
 /// When `item_text` is `Some(..)` the elements genuinely have to be converted,
-/// so that arm still rebuilds — but it keeps `values.id`, exactly as before.
+/// so the typed list has a buffer of its own, linked to the array's
+/// (`crate::list_links`): a write through either is one write. Only an element
+/// no link carries is copied, keeping `values.id`.
 /// Every non-array arm builds a list that did not exist in the source program,
 /// so it mints a fresh identity through `SmeltList::new`.
 ///
+/// `link` is how an erased array becomes the typed list's other view
+/// (`FunctionEmitter::erased_array_link`); without one it is copied.
 /// `adoption` says what the array becomes while the untyped container it is, or
 /// is in, is converted as the argument of a method. `placed` converts, for a
 /// list that stores a tuple, the element at `smelt_index` of an array
@@ -618,10 +622,36 @@ pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
+    link: Option<&ErasedArrayLink>,
     adoption: ContainerAdoption,
     placed: Option<&str>,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, (adoption, placed))
+    erased_to_bounded_list_expr(text, item_text, char_text, None, link, (adoption, placed))
+}
+
+/// What linking an erased array to a typed list takes beside the item
+/// conversion (`smelt_typed_array_list`).
+pub(in crate::emitter) struct ErasedArrayLink {
+    /// The erasure of one element, an expression of `smelt_value`.
+    pub(in crate::emitter) erase: RustExpr,
+}
+
+impl ErasedArrayLink {
+    /// The erased array `array` (an array, or a list of erased elements) at the
+    /// typed element, each item converted by `item`, an expression of
+    /// `smelt_value`, or by `placed`, one of `smelt_index` too.
+    pub(in crate::emitter) fn list_expr(
+        &self,
+        array: &str,
+        item: &str,
+        placed: Option<&str>,
+    ) -> String {
+        let (index, converted) = placed.map_or(("_", item), |at_index| ("smelt_index", at_index));
+        format!(
+            "smelt_typed_array_list({array}, move |{index}, smelt_value| {{ {converted} }}, |smelt_value| {erase})",
+            erase = self.erase.delimited()
+        )
+    }
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -636,6 +666,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     item_text: Option<&str>,
     char_text: &RustExpr,
     limit: Option<usize>,
+    link: Option<&ErasedArrayLink>,
     (adoption, placed): (ContainerAdoption, Option<&str>),
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
@@ -653,6 +684,10 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     let array_arm = match item_text {
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
+        // The same array at another element type: the two are linked.
+        Some(item) if let Some(array_link) = link => {
+            array_link.list_expr("smelt_values", item, placed)
+        }
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
         Some(item) => {

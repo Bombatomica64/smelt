@@ -4,6 +4,7 @@ pub mod Calls
 pub mod Captures
 pub mod Cases
 pub mod Closure
+pub mod Compared
 pub mod Complete
 pub mod Copies
 pub mod Cycle

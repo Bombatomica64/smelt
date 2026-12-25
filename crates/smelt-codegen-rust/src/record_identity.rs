@@ -67,6 +67,39 @@ struct Compared {
     erased: Vec<(usize, LocalId)>,
 }
 
+/// The record types a set of types may hold, and its type parameters.
+#[derive(Default)]
+pub(crate) struct IdentityTypes {
+    /// The record types.
+    pub(crate) records: HashSet<Symbol>,
+    /// The type parameters, standing for what their uses bind them to.
+    params: HashSet<Symbol>,
+}
+
+impl IdentityTypes {
+    /// Add the records a value of type `ty` may be.
+    pub(crate) fn collect(&mut self, mir: &Mir, ty: TypeId) {
+        let mut found = Compared::default();
+        collect_records(mir, ty, 0, &mut found);
+        self.records.extend(found.records);
+        self.params.extend(found.params);
+    }
+
+    /// Add what the type parameters are bound to.
+    pub(crate) fn follow_type_parameters(&mut self, mir: &Mir) {
+        if self.params.is_empty() {
+            return;
+        }
+        let mut found = Compared {
+            params: std::mem::take(&mut self.params),
+            ..Compared::default()
+        };
+        follow_type_parameters(mir, &held_types(mir), &mut found);
+        self.records.extend(found.records);
+        self.params = found.params;
+    }
+}
+
 /// The record types whose instances some body compares by identity.
 pub(crate) fn identity_compared_records(mir: &Mir) -> HashSet<Symbol> {
     let mut compared = Compared::default();
@@ -274,7 +307,7 @@ fn follow_erased_locals(mir: &Mir, compared: &mut Compared) {
 }
 
 /// Whether a value of type `ty` is held erased.
-fn is_erased(mir: &Mir, ty: TypeId) -> bool {
+pub(crate) fn is_erased(mir: &Mir, ty: TypeId) -> bool {
     matches!(mir.types.get(strip_optionals(mir, ty)), Some(Type::Unknown))
 }
 
@@ -391,7 +424,7 @@ pub(crate) fn operand_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: no other type is a container of one element type"
 )]
-fn element_type(mir: &Mir, container: TypeId) -> Option<TypeId> {
+pub(crate) fn element_type(mir: &Mir, container: TypeId) -> Option<TypeId> {
     match mir.types.get(strip_optionals(mir, container))? {
         Type::List(item) | Type::Set(item) => Some(*item),
         Type::Dict(_, value) | Type::JsMap(_, value) => Some(*value),

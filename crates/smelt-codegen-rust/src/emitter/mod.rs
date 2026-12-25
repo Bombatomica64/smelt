@@ -2539,6 +2539,12 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).
     element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// The list temporaries of this body that are only compared
+    /// ([`smelt_mir::lists_only_compared`]); computed on first use.
+    compared_lists: ::std::cell::OnceCell<HashSet<LocalId>>,
+    /// Whether the conversion being rendered makes one of them, whose elements
+    /// are copied rather than linked; see [`Self::converts_for`].
+    copies_elements: std::cell::Cell<bool>,
     /// Single-use primitive fields read from narrowed concrete unions.
     union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.
