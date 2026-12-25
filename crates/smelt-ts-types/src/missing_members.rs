@@ -239,7 +239,7 @@ impl MissingMembers {
 }
 
 /// Runs `visit` on `root` and every node under it.
-fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
+pub(crate) fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
     let mut work = vec![root];
     while let Some(node) = work.pop() {
         node.for_each_child(&mut |child| {
@@ -251,7 +251,7 @@ fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
 }
 
 /// Whether `node` is `value as T` or `<T>value`.
-fn is_assertion(node: P<Node>) -> bool {
+pub(crate) fn is_assertion(node: P<Node>) -> bool {
     matches!(
         node.kind(),
         Kind::AsExpression | Kind::TypeAssertionExpression
@@ -260,7 +260,7 @@ fn is_assertion(node: P<Node>) -> bool {
 
 /// Whether `node` is an expression whose value was made elsewhere. A literal is
 /// checked against its place where it is written, and a wrapper is its operand.
-fn holds_a_value(node: P<Node>) -> bool {
+pub(crate) fn holds_a_value(node: P<Node>) -> bool {
     matches!(
         node.kind(),
         Kind::Identifier
@@ -286,7 +286,7 @@ fn is_value_place(parent: P<Node>) -> bool {
 }
 
 /// The arms of `ty`, or `ty` itself when it is no union.
-fn arms(ty: P<Type>) -> Vec<P<Type>> {
+pub(crate) fn arms(ty: P<Type>) -> Vec<P<Type>> {
     if ty.flags().intersects(TypeFlags::Union) {
         ty.types().to_vec()
     } else {
@@ -295,13 +295,13 @@ fn arms(ty: P<Type>) -> Vec<P<Type>> {
 }
 
 /// Whether `ty` has members: an object type or an intersection of some.
-fn is_object(ty: P<Type>) -> bool {
+pub(crate) fn is_object(ty: P<Type>) -> bool {
     ty.flags()
         .intersects(TypeFlags::Object | TypeFlags::Intersection)
 }
 
 /// The type arguments of `ty`, when it is an instance of a generic type.
-fn type_arguments(converter: &mut Converter<'_>, ty: P<Type>) -> Vec<P<Type>> {
+pub(crate) fn type_arguments(converter: &mut Converter<'_>, ty: P<Type>) -> Vec<P<Type>> {
     if ty.flags().intersects(TypeFlags::Object)
         && ty.object_flags().intersects(ObjectFlags::Reference)
     {

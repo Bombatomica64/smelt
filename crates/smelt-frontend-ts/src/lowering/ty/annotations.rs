@@ -302,6 +302,9 @@ impl ModuleBuilder<'_> {
                 self.ts_type_to_hir(&parenthesized.type_annotation)
             }
             TSType::TSTupleType(tuple) => {
+                if let Some(list_ty) = self.shared_tuple_list_type(tuple)? {
+                    return Ok(list_ty);
+                }
                 if let Some(rest_ty) = self.homogeneous_tuple_rest_type(tuple)? {
                     return Ok(rest_ty);
                 }

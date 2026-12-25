@@ -835,15 +835,9 @@ impl FunctionEmitter<'_> {
                 }
                 return Ok(RustExpr::path("true"));
             }
-            // JavaScript `delete list[i]` punches a hole while preserving
-            // length. Smelt lists are dense `Vec<T>` with no hole
-            // representation, so the delete lowers to a successful no-op —
-            // the same explicit deferral style as no-op list `length` growth.
-            // Subsequent reads observe the retained element instead of a hole.
-            if matches!(
-                self.mir.types.get(dict_ty),
-                Some(Type::List(_) | Type::Tuple(_))
-            ) {
+            // `delete tuple[i]` keeps the element: only a tuple held as a list
+            // (`Rvalue::ListVacate`) has a value for an emptied slot.
+            if matches!(self.mir.types.get(dict_ty), Some(Type::Tuple(_))) {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
                     return Err(EmitError::new("dict remove destination must be bool"));
                 }

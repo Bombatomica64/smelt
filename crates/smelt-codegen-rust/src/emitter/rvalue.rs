@@ -916,6 +916,7 @@ impl FunctionEmitter<'_> {
                 length,
                 length_checked,
             } => self.list_resize_expr(list, length, *length_checked),
+            Rvalue::ListVacate { list, index } => self.list_vacate_expr(list, index),
             Rvalue::ListFill {
                 list,
                 value: fill_value,

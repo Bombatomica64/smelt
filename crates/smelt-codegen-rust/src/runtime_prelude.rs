@@ -477,6 +477,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,
+        "boxed_primitives" => Need::BoxedPrimitives,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,

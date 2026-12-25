@@ -9,6 +9,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::expr::array_literals::SpreadPiece;
 use crate::lowering::{ModuleBuilder, RestParam};
 use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{BinOp, Body, Expr, ExprKind, FunctionType, Literal, Span, Stmt, Type};
 
 /// One argument of a call, after spreads have been interpreted.
@@ -128,6 +129,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(spread.span.start, spread.span.end);
         let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
+        let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(resolved).cloned() else {
@@ -511,6 +513,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(spread.span.start, spread.span.end);
         let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
+        let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let (tuple_ty, optional) = match self.ctx.krate.types.get(resolved).cloned() {

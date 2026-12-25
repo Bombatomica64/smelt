@@ -147,6 +147,15 @@ impl<'checker> Converter<'checker> {
         self.table
     }
 
+    /// Marks the converted tuple types of `shared`.
+    pub(crate) fn mark_shared(&mut self, shared: &HashSet<P<Type>>) {
+        for ty in shared {
+            if let Some(&id) = self.seen.get(ty) {
+                self.table.mark_shared(id);
+            }
+        }
+    }
+
     /// Marks, in every converted object type, the properties one of `members`
     /// declares: a value can lack those. A property a mapped type takes over
     /// (`Pick<Options, "tags">`) keeps the declaration it is made from.
@@ -422,6 +431,7 @@ impl<'checker> Converter<'checker> {
         TsTypeKind::Tuple {
             elements,
             readonly: tuple.is_readonly(),
+            shared: false,
         }
     }
 

@@ -11,7 +11,8 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Argument, Expression, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ClosureExpr, ErasureReason, Expr, ExprKind, FunctionType, Literal, Span, Stmt, Type,
+    Body, ClosureExpr, ErasureReason, Expr, ExprKind, FunctionType, Literal, PrimitiveCastOp, Span,
+    Stmt, Type,
 };
 
 /// The constructed value of a `new Proxy`, naming the runtime operation (`smelt_construct_like`).
@@ -565,7 +566,24 @@ impl ModuleBuilder<'_> {
             .intern(Type::Dict(string_ty, unknown_ty));
         let span = self.span(new_expr.span.start, new_expr.span.end);
         let value = if let Some(argument) = new_expr.arguments.first() {
-            self.argument(argument, body)?
+            let given = self.argument(argument, body)?;
+            // The object holds what the conversion of the same name answers.
+            let (op, held) = match &default_value {
+                Literal::Bool(_) => (PrimitiveCastOp::ToBool, Type::Bool),
+                Literal::String(_) => (PrimitiveCastOp::ToString, Type::String),
+                _ => (PrimitiveCastOp::ToJsNumber, Type::Float),
+            };
+            let held_ty = self.ctx.krate.types.intern(held);
+            let given_ty = Self::expr_ty(body, given);
+            if given_ty == held_ty || !self.primitive_cast_accepts_operand(op, given_ty) {
+                given
+            } else {
+                body.push_expr(Expr {
+                    kind: ExprKind::PrimitiveCast { op, operand: given },
+                    ty: held_ty,
+                    span,
+                })
+            }
         } else {
             let default_ty = self.ctx.krate.types.intern(match &default_value {
                 Literal::Bool(_) => Type::Bool,

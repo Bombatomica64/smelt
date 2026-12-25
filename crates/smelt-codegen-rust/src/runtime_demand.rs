@@ -121,6 +121,9 @@ declare_needs! {
     /// `ToPrimitive` through an object's own members: the program declares a
     /// `toString`, a `valueOf` or a `[Symbol.toPrimitive]` somewhere.
     ObjectToPrimitive,
+    /// A `String`, `Number` or `Boolean` object, which converts to the
+    /// primitive it holds: the program constructs one, or boxes a value.
+    BoxedPrimitives,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -727,6 +730,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ByteArray, Need::DataView],
     ),
     (Need::BigInt, &[Need::Unknown]),
+    (Need::BoxedPrimitives, &[Need::Unknown]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -1438,6 +1442,11 @@ impl RuntimeDemand {
             }
             Operand::Const(value) => value,
         };
+        if let Constant::String(key) = value
+            && smelt_stdlib::host_object::is_boxed_primitive_marker(key)
+        {
+            self.add(Need::BoxedPrimitives);
+        }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::BigInt(_) => self.add(Need::BigInt),
