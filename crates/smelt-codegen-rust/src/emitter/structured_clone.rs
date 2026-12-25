@@ -24,9 +24,11 @@
 //! # Scope
 //!
 //! A type the rule cannot copy faithfully is refused at the call with a
-//! blocker naming it, rather than aliased: a generic record, a class with a
-//! base or a subclass (their layout nests), a class with virtual method
-//! slots, and any type below one. A structural-view target
+//! blocker naming it, rather than aliased: a generic record, a class that extends
+//! one the program does not declare, a class with virtual method slots or related
+//! to one, and any type below one. An instance held as a base class is copied as
+//! the class it was built as: each class of such a hierarchy has a function that
+//! copies its cell, and the memo knows the cell. A structural-view target
 //! (`crate::structural_views`) is copied as the record its object was built as,
 //! so each of those must be copyable. A live record
 //! (`emitter::live_view`) copies its declared fields: a property one of its
@@ -58,11 +60,24 @@ pub(crate) struct CloneRecord {
     /// Where the record keeps a typed JSON decode's undeclared properties
     /// (`crate::json_extras`), which the copy owns too.
     json_extras: Option<crate::json_extras::ExtrasStorage>,
+    /// Whether the handle holds a trait object over the cells of a class hierarchy.
+    polymorphic: bool,
+    /// For a class of a polymorphic hierarchy, the classes whose cells its handle may
+    /// hold.
+    cells: Vec<Symbol>,
     /// For a structural-view target, the other records its handle may hold.
     viewed: Vec<Symbol>,
     /// Whether a view may leave a property holding a value its field cannot
     /// (`crate::stray_storage`), which the copy holds too.
     strays: bool,
+}
+
+impl CloneRecord {
+    /// Whether this is a class of a polymorphic hierarchy whose handle holds its own
+    /// cell and no other.
+    const fn is_leaf_cell(&self) -> bool {
+        !self.polymorphic && !self.cells.is_empty()
+    }
 }
 
 /// The records whose struct layout the per-program impl can copy (module
@@ -82,9 +97,7 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
             crate::names::TypeDecl::Class(class) => (
                 crate::classes::effective_class_fields(mir, class),
                 class.type_params.is_empty()
-                    && class.base.is_none()
-                    && !mir.classes.iter().any(|other| other.base == Some(symbol))
-                    && crate::classes::own_virtual_slot_names(mir, class).is_empty()
+                    && has_copyable_relatives(mir, context, symbol)
                     && !mir.symbols.get(symbol).is_some_and(|source| {
                         smelt_stdlib::typescript_stdlib_class(source)
                             .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
@@ -100,6 +113,8 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
                 rust_name: planned.as_str().to_owned(),
                 fields,
                 reference: context.is_reference_class(symbol),
+                polymorphic: context.is_polymorphic_class(symbol),
+                cells: hierarchy_cells(mir, context, symbol),
                 json_extras: crate::json_extras::storage(mir, context, symbol),
                 viewed: context.structural_views().implementors(symbol).to_vec(),
                 strays: context.strays().stores_any(symbol),
@@ -107,6 +122,51 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
         );
     }
     records
+}
+
+/// Whether the classes related to `class` leave its instances a layout this module
+/// copies: each is declared by the program with at most one base, and none has type
+/// parameters, a virtual method slot or a converting view.
+fn has_copyable_relatives(mir: &Mir, context: &EmitContext, class: Symbol) -> bool {
+    let bases = mir.class_mro(class);
+    let is_related =
+        |other: Symbol| bases.contains(&other) || mir.class_mro(other).contains(&class);
+    let bases_declared = bases.iter().all(|base| {
+        crate::classes::find_class(mir, *base)
+            .is_some_and(|found| found.base.is_none_or(|further| mir.has_class(further)))
+    });
+    bases_declared
+        && mir
+            .classes
+            .iter()
+            .filter(|other| is_related(other.name))
+            .all(|other| {
+                other.type_params.is_empty()
+                    && other.extra_bases.is_empty()
+                    && crate::classes::own_virtual_slot_names(mir, other).is_empty()
+                    && !(context.is_polymorphic_class(other.name)
+                        && context.structural_views().is_target(other.name))
+            })
+}
+
+/// The classes whose cells a handle of `class` may hold, when it is one of a
+/// polymorphic hierarchy (`crate::class_polymorphism`).
+fn hierarchy_cells(mir: &Mir, context: &EmitContext, class: Symbol) -> Vec<Symbol> {
+    if context.is_polymorphic_class(class) {
+        mir.classes
+            .iter()
+            .map(|other| other.name)
+            .filter(|other| mir.class_mro(*other).contains(&class))
+            .collect()
+    } else if mir
+        .class_mro(class)
+        .iter()
+        .any(|base| context.is_polymorphic_class(*base))
+    {
+        vec![class]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The per-program `SmeltStructuredClone` impls: one per copyable record
@@ -162,6 +222,57 @@ pub(crate) fn emit_structured_clone_support(
     Ok(text)
 }
 
+/// `impl SmeltStructuredClone` for a class of a polymorphic hierarchy, and the
+/// function that copies a cell of it, which the handles of its bases call too.
+fn hierarchy_impl_text(
+    mir: &Mir,
+    context: &EmitContext,
+    record: &CloneRecord,
+) -> Result<String, EmitError> {
+    let name = &record.rust_name;
+    let cell = format!("::std::rc::Rc<::std::cell::RefCell<{name}Inner>>");
+    let mut text = format!(
+        "/// The copy `structuredClone` makes of an instance of `{name}`.\n#[allow(non_snake_case)]\nfn {}(smelt_own: &{cell}, memo: &mut SmeltCloneMemo) -> Result<{cell}, SmeltDataCloneError> {{\n    let smelt_key = ::std::rc::Rc::as_ptr(smelt_own) as *const () as usize;\n    if let Some(smelt_done) = memo.get::<{cell}>(smelt_key) {{ return Ok(smelt_done); }}\n    let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n    memo.insert(smelt_key, &smelt_cell);\n",
+        cell_clone_fn(name)
+    );
+    for field in &record.fields {
+        let field = context.names().field(mir, field.name);
+        text.push_str(&format!(
+            "    let smelt_field = smelt_own.borrow().{field}.smelt_clone_in(memo)?; smelt_cell.borrow_mut().{field} = smelt_field;\n"
+        ));
+    }
+    if record.strays {
+        text.push_str("    let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = smelt_cell.clone(); smelt_stray_clone(smelt_key, &smelt_kept);\n");
+    }
+    text.push_str(&format!(
+        "    Ok(smelt_cell)\n}}\nimpl SmeltStructuredClone for {name} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
+    ));
+    if record.is_leaf_cell() {
+        text.push_str(&format!(
+            "        Ok({name}({}(&self.0, memo)?))\n    }}\n}}\n",
+            cell_clone_fn(name)
+        ));
+        return Ok(text);
+    }
+    text.push_str("        let smelt_held = self.0.clone().smelt_any();\n");
+    for held in &record.cells {
+        let held = context.names().type_name(*held)?;
+        text.push_str(&format!(
+            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<::std::cell::RefCell<{held}Inner>>() {{ return Ok({name}({}(&smelt_cell, memo)?)); }}\n",
+            cell_clone_fn(held.as_str())
+        ));
+    }
+    text.push_str(
+        "        unreachable!(\"an instance is one of the classes of its hierarchy\")\n    }\n}\n",
+    );
+    Ok(text)
+}
+
+/// The name of the function that copies a cell of the class `name`.
+fn cell_clone_fn(name: &str) -> String {
+    format!("smelt_clone_{name}_cell")
+}
+
 /// `impl SmeltStructuredClone` for one record struct.
 ///
 /// A value struct is copied whole (`Clone`) and each data field replaced by
@@ -178,6 +289,9 @@ fn record_impl_text(
     record: &CloneRecord,
 ) -> Result<String, EmitError> {
     let name = &record.rust_name;
+    if !record.cells.is_empty() {
+        return hierarchy_impl_text(mir, context, record);
+    }
     let mut text = format!(
         "impl SmeltStructuredClone for {name} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
     );
@@ -398,7 +512,7 @@ impl FunctionEmitter<'_> {
                     return Ok(true);
                 }
                 let mut held: Vec<TypeId> = record.fields.iter().map(|field| field.ty).collect();
-                for concrete in &record.viewed {
+                for concrete in record.viewed.iter().chain(&record.cells) {
                     held.push(self.type_id(Type::Class {
                         name: *concrete,
                         args: Vec::new(),
