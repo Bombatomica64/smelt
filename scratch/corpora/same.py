@@ -24,5 +24,8 @@ print('ERASED', lib, [sum(erased(json.loads(t)) for p, t in o.items() if str(p).
 rust = [[t for p, t in o.items() if str(p).endswith('.rs')] for o in out]
 print('LINES', lib, [sum(t.count(b'\n') for t in o) for o in rust])
 print('FORMATTERS', lib, [sum(b'fn smelt_console_format' in t for t in o) for o in rust], 'CALLS', [sum(t.count(b'smelt_console_format(false') + t.count(b'smelt_console_format(true') for t in o) for o in rust])
+import re
+def views(kind): return [sum(len(re.findall(rb'^' + kind + rb' \w+SmeltView\b', t, re.M)) for t in o) for o in rust]
+print('VIEWS', lib, 'enum', views(b'enum'), 'trait', views(b'trait'))
 print('RESULT', lib, len(out[0]), 'files', {k: len(v) for k, v in found.items()})
 sys.exit(any(found.values()))
