@@ -312,7 +312,7 @@ A change of what is counted, not a corrected expectation: no type changed.
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |
 | `typedness-baseline-es-toolkit.json` | es-toolkit build sidecar | blocking |
-| `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and the Python parity fixtures, except the four that need definition-time specialization (`functools_basics`, `module_entry_and_definition_output`, `sweep_semantics`, `writes_through_module_globals`; in-process lowering does not run the host-Python guest) | blocking |
+| `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and every Python parity fixture, with their definition-time code run as a build runs it | blocking |
 | `typedness-baseline-remeda.json` | remeda build sidecar | blocking |
 | `typedness-baseline-hono.json` | hono build sidecar | blocking |
 

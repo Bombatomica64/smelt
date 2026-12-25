@@ -248,7 +248,28 @@ impl ManifestLowering {
     ///
     /// Only the target module is reported as lowered, so printed HIR stays on the
     /// requested file, while the crate carries every dependency it references.
+    /// No code runs: a definition only the host could make is reported as
+    /// `specialization-required`.
     pub(crate) fn for_file(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve_file(file, |_| Ok(PreparedSpecialization::none()))
+    }
+
+    /// [`Self::for_file`], with definition-time code run as a build runs it, so
+    /// the crate is the one `smelt build` emits.
+    pub(crate) fn for_program(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve_file(file, |sources| {
+            crate::specialization::prepare_file(Path::new(file), sources)
+        })
+    }
+
+    /// Resolves `file` and its local imports, with `specialize` deciding what
+    /// definition-time code materializes to.
+    fn resolve_file(
+        file: &str,
+        specialize: impl FnOnce(
+            &[&ManifestSource],
+        ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = PathBuf::from(file);
         let root = read_manifest_source(target.clone())?;
         let mut closure = dependency_closure(vec![root], &[], Path::new("."), &[], None)?;
@@ -256,6 +277,7 @@ impl ManifestLowering {
         let sources = in_dependency_order(closure);
         let focus = sources.iter().position(|source| source.path == target);
         let ordered = sources.iter().collect::<Vec<_>>();
+        let specialization = specialize(&ordered)?;
         let module_names = manifest_module_names(&ordered, |source| {
             if source.path == target {
                 ENTRY_MODULE_NAME.to_owned()
@@ -270,7 +292,7 @@ impl ManifestLowering {
             sources,
             file_ids,
             module_names,
-            specialization: PreparedSpecialization::none(),
+            specialization,
             outside_crate: HashSet::new(),
             project_dir: PathBuf::from("."),
             focus,

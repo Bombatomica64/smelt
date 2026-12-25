@@ -305,6 +305,18 @@ declare_needs! {
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
     IntBools,
+    /// `==` of a Python value of no static type runs a class's own `__eq__`.
+    PyObjectEq,
+    /// A Python value of no static type is a dict key or a set member, and
+    /// hashes as the object it holds does.
+    PyObjectHash,
+    /// A Python value of no static type may be an `IntEnum` member, which is
+    /// also an `int` (`crate::int_enums`).
+    PyIntEnum,
+    /// Python's `hash()` of a number, a `str` and a tuple.
+    PyHash,
+    /// `hash()` of a value of no static type.
+    PyHashValue,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
@@ -331,6 +343,8 @@ declare_needs! {
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
+    /// Python's `json.dumps`, whose trait a union of the program implements.
+    PyJsonDumps,
     /// Python's typed `json.loads` (`py_json.rs`).
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
@@ -620,6 +634,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
+    (Need::PyHash, &[Need::PyInt]),
+    (Need::PyIntEnum, &[Need::PyInt]),
+    (
+        Need::PyHashValue,
+        &[Need::PyHash, Need::PyValue, Need::PyObjectHash],
+    ),
+    (
+        Need::PyObjectHash,
+        &[Need::PyInt, Need::PyException, Need::PanicRoute],
+    ),
     (
         Need::PyStrMethods,
         &[Need::PyException, Need::PyStrPositions],
@@ -1286,6 +1310,9 @@ impl RuntimeDemand {
                 demand.add(Need::StringToNumber);
             }
         }
+        if crate::int_enums::has_int_enum(mir) {
+            demand.add(Need::PyIntEnum);
+        }
         if !crate::object_text::object_text_classes(mir).is_empty() {
             demand.add(Need::PyRepr);
         }
@@ -1297,6 +1324,16 @@ impl RuntimeDemand {
                 if matches!(protocol, smelt_mir::MirClassProtocol::PyException { .. }) {
                     demand.add(Need::PyException);
                     demand.add(Need::PyRepr);
+                }
+                if matches!(protocol, smelt_mir::MirClassProtocol::Eq { .. }) {
+                    demand.add(Need::PyObjectEq);
+                }
+                if let smelt_mir::MirClassProtocol::Eq { method, .. } = protocol
+                    && mir
+                        .function(*method)
+                        .is_some_and(|function| function.can_throw)
+                {
+                    demand.add(Need::PanicRoute);
                 }
                 if let smelt_mir::MirClassProtocol::Str { method }
                 | smelt_mir::MirClassProtocol::Repr { method } = protocol
@@ -1311,6 +1348,13 @@ impl RuntimeDemand {
                     }
                 }
             }
+        }
+        if crate::class_keys::hashes_dynamic_values(mir) {
+            demand.add(Need::PyObjectHash);
+        }
+        if crate::class_keys::hashing_can_raise(mir) {
+            demand.add(Need::PyException);
+            demand.add(Need::PanicRoute);
         }
         for closure in &mir.closures {
             demand.scan_body_in(
@@ -2700,12 +2744,13 @@ fn python_sort_follows_cpython(
 }
 
 /// Whether Python's `<` orders values of type `ty` only partially: a `float`
-/// (every comparison with a NaN is false), or a tuple holding one.
+/// (every comparison with a NaN is false), an `IntEnum`, whose members have no
+/// Rust `Ord`, or a tuple holding one.
 pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
     if let Some(Type::Tuple(items)) = types.get(ty) {
         items.iter().any(|item| py_order_is_partial(types, *item))
     } else {
-        matches!(types.get(ty), Some(Type::Float))
+        matches!(types.get(ty), Some(Type::Float | Type::Class { .. }))
     }
 }
 

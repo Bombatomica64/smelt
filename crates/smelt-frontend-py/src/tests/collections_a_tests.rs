@@ -498,7 +498,7 @@ result: None = values.reverse()
 }
 
 #[test]
-fn del_dict_key_lowers_to_dict_remove_key() -> TestResult {
+fn del_dict_key_raises_for_a_missing_key() -> TestResult {
     let source = py!(r#"
 def drop(scores: dict[str, int]) -> None:
     del scores["a"]
@@ -520,8 +520,8 @@ def drop(scores: dict[str, int]) -> None:
         drop_body
             .exprs
             .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::DictRemoveKey { .. })),
-        "expected `del dict[key]` to lower to DictRemoveKey",
+            .any(|expr| matches!(expr.kind, ExprKind::DictPop { default: None, .. })),
+        "expected `del dict[key]` to remove the entry as `dict.pop(key)` does",
     )
 }
 
@@ -658,26 +658,6 @@ def combine(values: list[int], a: int, b: int, c: int, d: int, e: int, f: int) -
         ensure(
             render()? == first,
             "capture order changed between lowerings",
-        )?;
-    }
-    Ok(())
-}
-
-/// A set item or dict key literal mixing item types is refused before codegen:
-/// the union enum has no `Hash`/`Eq`, and `CPython` equates `1` with `1.0`.
-/// A list or dict value mixing types is typed as the union instead
-/// (`list_literal_mixed_types` parity fixture).
-#[test]
-fn mixed_hashed_literals_reject() -> TestResult {
-    for source in [
-        py!(r#"items = {1, "a"}"#),
-        py!(r#"table = {1: "a", "b": "c"}"#),
-    ] {
-        let mut ctx = HirCtx::new();
-        let errors = lower_errors(source, &mut ctx)?;
-        ensure(
-            first_error(&errors)?.message.contains("must have one type"),
-            "expected a mixed hashed literal diagnostic",
         )?;
     }
     Ok(())

@@ -1,0 +1,6 @@
+descriptor '__hash__' requires a 'int' object but received a 'A'
+descriptor '__hash__' requires a 'str' object but received a 'B'
+descriptor '__hash__' requires a 'int' object but received a 'D'
+no key
+no member
+1 True False

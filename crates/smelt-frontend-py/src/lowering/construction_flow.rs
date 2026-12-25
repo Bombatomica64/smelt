@@ -325,6 +325,9 @@ impl<'a> FunctionFlow<'a, '_> {
         }
         if let Some((owner, accessor)) = self.construction.function(0, |function| function.name.as_str() == member && is_property_accessor(function, is_store)) {
             self.call_function(owner, accessor);
+        } else if is_store && self.construction.function(0, |function| function.name.as_str() == member && is_property_accessor(function, false)).is_some() {
+            // The class of the instance has a property without a setter.
+            self.ask_instance();
         } else if !is_store
             && let Some((owner, method)) = self.construction.function(0, |function| function.name.as_str() == member)
         {

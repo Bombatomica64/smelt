@@ -9,6 +9,11 @@ fn visible_items(ctx: &HirCtx) -> HashMap<String, ItemId> {
         let Some(name) = item_name(&ctx.krate, item) else {
             continue;
         };
+        // What another module calls `len` is this one's only by an import.
+        let is_class = matches!(item, Item::Class(_));
+        if !is_class && ruff_python_stdlib::builtins::is_python_builtin(name, ruff_python_ast::PythonVersion::default().minor, false) {
+            continue;
+        }
         items.insert(name.to_owned(), item_id);
     }
     items

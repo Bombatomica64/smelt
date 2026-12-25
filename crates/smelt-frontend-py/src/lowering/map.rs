@@ -103,6 +103,28 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// `len(operand)`, of the member it holds where that is a union.
+    fn len_of(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(count) = self.named_tuple_len(operand, span, body) {
+            return Ok(count);
+        }
+        if let Some(value) = self.py_collection_len(operand, span, body) {
+            let ty = self.intern_type(Type::PyInt);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        }
+        let operand_ty = Self::expr_ty(body, operand);
+        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
+            return self.union_member_dispatch(operand, span, body, |this, member, inner| this.len_of(member, span, inner));
+        }
+        if !self.supports_stdlib_len(operand_ty) {
+            return Err(SmeltError::unsupported(
+                span,
+                "len() is only supported for list, dict, set, tuple, and str values",
+            ));
+        }
+        Ok(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body))
+    }
+
     /// Lower supported `asyncio.*` calls into shared async runtime operations.
     fn asyncio_call_expression(
         &mut self,
@@ -304,6 +326,9 @@ impl ModuleBuilder<'_> {
         }
 
         if let Some(&item_id) = self.items.get(name) {
+            if let Some(expr) = self.narrowed_global_read(name, span, body) {
+                return Ok(expr);
+            }
             if let Some(expr) = self.const_item_expression(item_id, body, span)? {
                 return Ok(expr);
             }
@@ -351,31 +376,6 @@ impl ModuleBuilder<'_> {
             "__name__" => Some(self.module_name()),
             _ => None,
         }
-    }
-
-    /// Lower `EnumClass.MEMBER` and `module.EnumClass.MEMBER` for targeted `IntEnum`s.
-    fn enum_member_expression(
-        &mut self,
-        attr: &ruff_python_ast::ExprAttribute,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((class_name, member_name)) = self.enum_member_path(attr) else {
-            return Ok(None);
-        };
-        let Some(value) = self
-            .enum_members
-            .get(class_name)
-            .and_then(|members| members.get(member_name))
-            .copied()
-        else {
-            return Ok(None);
-        };
-        let ty = self.intern_type(Type::PyInt);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Literal(Literal::Int(value)),
-            ty,
-            span: self.span(attr.range),
-        })))
     }
 
     /// `await asyncio.gather(..)` answers a `list` of the results; when every

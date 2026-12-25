@@ -548,9 +548,13 @@ also_ok: int = codes.ALSO_OK
             _ => None,
         })
         .ok_or("expected codes class")?;
-    let base = class.base.ok_or("expected IntEnum base metadata")?;
-    ensure_eq(&symbol(&ctx, base)?, &"IntEnum", "base class")?;
-    Ok(())
+    ensure(
+        class
+            .protocols
+            .iter()
+            .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
+        "expected the members to be numbers",
+    )
 }
 
 #[test]
@@ -620,13 +624,17 @@ class codes(IntEnum):
             _ => None,
         })
         .ok_or("expected codes class")?;
-    ensure_eq(&codes.fields.len(), &2, "__new__-assigned field count")?;
+    ensure_eq(
+        &codes.fields.len(),
+        &3,
+        "the name and the __new__-assigned fields",
+    )?;
     ensure(
         codes.fields.iter().any(|field| {
-            symbol(&ctx, field.name).ok() == Some("_value_")
+            symbol(&ctx, field.name).ok() == Some("value")
                 && matches!(ctx.krate.types.get(field.ty), Some(Type::PyInt))
         }),
-        "expected _value_ to retain the int parameter type",
+        "expected the value to retain the int parameter type",
     )?;
     ensure(
         codes.fields.iter().any(|field| {

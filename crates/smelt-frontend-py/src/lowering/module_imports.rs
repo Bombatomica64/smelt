@@ -176,6 +176,10 @@ impl ModuleBuilder<'_> {
         let Some((name, call)) = Self::constructed_constant_shape(assign) else {
             return Ok(false);
         };
+        // A name bound again is a variable (`declare_module_variables`).
+        if self.module_rebound.contains(name) {
+            return Ok(false);
+        }
         let Some(constructor) = stdlib_dispatch::constructed_constant_constructor(call) else {
             return Ok(false);
         };

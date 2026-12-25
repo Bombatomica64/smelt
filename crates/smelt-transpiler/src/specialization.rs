@@ -80,52 +80,82 @@ impl PreparedSpecialization {
     }
 }
 
-/// Detects candidates and resolves each language batch through cache or sandbox.
+/// Detects the candidates of a manifest's sources and resolves each language
+/// batch through cache or sandbox.
 pub(crate) fn prepare(
     config: &Config,
     manifest_path: &Path,
     sources: &[&ManifestSource],
 ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
-    let inputs = detection_inputs(sources);
-    let detections = detect_specialization_modules(&inputs);
-    if detections.is_empty() {
-        return Ok(PreparedSpecialization {
-            python: Batch::NotNeeded,
-            typescript: Batch::NotNeeded,
-        });
-    }
-
     // `exclusion_base` rather than a bare `parent().canonicalize()?`: the
     // parent of a manifest named with no directory component is `""`, which
     // canonicalizes to an error and failed the whole pass.
     let manifest_dir = exclusion_base(manifest_path.parent().unwrap_or_else(|| Path::new(".")));
     let output_dir = resolve_manifest_path(&manifest_dir, config.output_target());
-    let cache =
-        SpecializationArtifactStore::new(manifest_dir.join(".smelt").join("specialization-cache"));
-    let package =
-        SpecializationArtifactStore::new(output_dir.join(".smelt").join("specialization"));
-    let candidate_paths = detections
+    let artifacts = manifest_dir.join(".smelt");
+    prepare_in(
+        &Host {
+            cache: SpecializationArtifactStore::new(artifacts.join("specialization-cache")),
+            package: SpecializationArtifactStore::new(
+                output_dir.join(".smelt").join("specialization"),
+            ),
+            artifacts,
+            project_root: manifest_dir,
+            fallback: oci_fallback(config),
+        },
+        sources,
+    )
+}
+
+/// [`prepare`] for a program named by its entry alone: its project is the
+/// entry's directory, and nothing of the run stays on disk.
+pub(crate) fn prepare_file(
+    entry: &Path,
+    sources: &[&ManifestSource],
+) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
+    let mut project_root = exclusion_base(entry.parent().unwrap_or_else(|| Path::new(".")));
+    while sources
+        .iter()
+        .any(|source| !source.canonical.starts_with(&project_root))
+        && project_root.pop()
+    {}
+    let scratch = tempfile::tempdir()?;
+    // A sandbox binds this directory by its own path, not through a link.
+    let artifacts = scratch.path().canonicalize()?;
+    prepare_in(
+        &Host {
+            cache: SpecializationArtifactStore::new(artifacts.join("specialization-cache")),
+            package: SpecializationArtifactStore::new(artifacts.join("specialization")),
+            artifacts,
+            project_root,
+            fallback: None,
+        },
+        sources,
+    )
+}
+
+/// Detects the candidates among `sources` and resolves each language batch in
+/// `host`.
+fn prepare_in(
+    host: &Host,
+    sources: &[&ManifestSource],
+) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
+    let candidate_paths = detect_specialization_modules(&detection_inputs(sources))
         .into_iter()
         .map(|detection| (detection.path, detection.language))
         .collect::<BTreeSet<_>>();
     refuse_cross_language_candidates(sources, &candidate_paths)?;
-
-    let host = Host {
-        project_root: &manifest_dir,
-        fallback: oci_fallback(config),
-    };
     let python_sources = candidates_for(HostLanguage::Python, sources, &candidate_paths);
     let typescript_sources = candidates_for(HostLanguage::TypeScript, sources, &candidate_paths);
-
     let python = if python_sources.is_empty() {
         Batch::NotNeeded
     } else {
-        prepare_python(&host, &cache, &package, sources, &python_sources)?
+        prepare_python(host, sources, &python_sources)?
     };
     let typescript = if typescript_sources.is_empty() {
         Batch::NotNeeded
     } else {
-        prepare_typescript(&host, &cache, &package, sources, &typescript_sources)?
+        prepare_typescript(host, sources, &typescript_sources)?
     };
     Ok(PreparedSpecialization { python, typescript })
 }
@@ -207,15 +237,21 @@ fn candidates_for<'source>(
         .collect()
 }
 
-/// Where a batch runs: the project, and the container to fall back to.
-struct Host<'project> {
+/// Where a batch runs, and where its results are kept.
+struct Host {
     /// The project directory.
-    project_root: &'project Path,
+    project_root: PathBuf,
+    /// Where the files made for the guest are written.
+    artifacts: PathBuf,
+    /// The project's cache.
+    cache: SpecializationArtifactStore,
+    /// The results published with the emitted package.
+    package: SpecializationArtifactStore,
     /// `[specialization.oci-fallback]`, when configured.
     fallback: Option<OciSandboxBackend>,
 }
 
-impl Host<'_> {
+impl Host {
     /// The sandbox backend batches run in (see `smelt_specialize::platform_backend`).
     fn backend(&self) -> Box<dyn SandboxBackend> {
         platform_backend(self.fallback.clone())
@@ -238,13 +274,11 @@ fn oci_fallback(config: &Config) -> Option<OciSandboxBackend> {
 
 /// Resolves one Python batch from cache or a sandboxed `CPython` process.
 fn prepare_python(
-    host: &Host<'_>,
-    cache: &SpecializationArtifactStore,
-    package: &SpecializationArtifactStore,
+    host: &Host,
     graph: &[&ManifestSource],
     candidates: &[&ManifestSource],
 ) -> Result<Batch, Box<dyn std::error::Error>> {
-    let project_root = host.project_root;
+    let project_root = host.project_root.as_path();
     let python = find_executable("python3")?;
     let runtime_version = command_version(&python, &["--version"])?;
     let policy = sandbox_policy(host, &python, false);
@@ -257,15 +291,19 @@ fn prepare_python(
         &policy,
         &project,
     ))?;
-    if let Some(manifest) = load_cached(cache, package, HostLanguage::Python, &key)? {
+    if let Some(manifest) = load_cached(&host.cache, &host.package, HostLanguage::Python, &key)? {
         return Ok(Batch::Cached(manifest));
     }
 
+    let import_paths = python_import_roots(graph);
     let modules = candidates
         .iter()
         .map(|source| {
             Ok(PythonModule {
-                name: python_module_name(project_root, &source.path)?,
+                name: python_module_name(
+                    import_root(&import_paths, project_root, source),
+                    &source.path,
+                )?,
                 path: source.canonical.clone(),
             })
         })
@@ -275,24 +313,46 @@ fn prepare_python(
             smelt_version: env!("CARGO_PKG_VERSION").to_owned(),
             python_executable: python,
             project_root: project_root.to_path_buf(),
-            import_paths: Vec::new(),
+            import_paths,
             modules,
             hashes,
             sandbox_policy: policy,
         })?;
-    persist_artifact(cache, package, &key, &manifest)?;
+    persist_artifact(&host.cache, &host.package, &key, &manifest)?;
     Ok(Batch::Fresh(manifest))
+}
+
+/// The directories the project's Python files import from, those that hold
+/// others first.
+fn python_import_roots(graph: &[&ManifestSource]) -> Vec<PathBuf> {
+    graph
+        .iter()
+        .filter_map(|source| source.python_import_root().map(Path::to_path_buf))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// The directory `source` is a module of: the first of `roots` that holds it,
+/// or the project's.
+fn import_root<'path>(
+    roots: &'path [PathBuf],
+    project_root: &'path Path,
+    source: &ManifestSource,
+) -> &'path Path {
+    roots
+        .iter()
+        .find(|root| source.canonical.starts_with(root))
+        .map_or(project_root, PathBuf::as_path)
 }
 
 /// Resolves one TypeScript batch from cache or canonical tsc + sandboxed Node.
 fn prepare_typescript(
-    host: &Host<'_>,
-    cache: &SpecializationArtifactStore,
-    package: &SpecializationArtifactStore,
+    host: &Host,
     graph: &[&ManifestSource],
     candidates: &[&ManifestSource],
 ) -> Result<Batch, Box<dyn std::error::Error>> {
-    let project_root = host.project_root;
+    let project_root = host.project_root.as_path();
     let node = find_executable("node")?;
     let tsc = find_executable("tsc")?;
     let node_version = command_version(&node, &["--version"])?;
@@ -301,9 +361,7 @@ fn prepare_typescript(
         .to_owned();
     let host_runtime_version =
         format!("{node_version}; TypeScript {typescript_version}; decorators 2023-11");
-    let artifact_root = project_root
-        .join(".smelt")
-        .join("typescript-specialization");
+    let artifact_root = host.artifacts.join("typescript-specialization");
     let mut policy = sandbox_policy(host, &node, true);
     policy
         .read_only_roots
@@ -319,7 +377,8 @@ fn prepare_typescript(
         &policy,
         &project,
     ))?;
-    if let Some(manifest) = load_cached(cache, package, HostLanguage::TypeScript, &key)? {
+    if let Some(manifest) = load_cached(&host.cache, &host.package, HostLanguage::TypeScript, &key)?
+    {
         return Ok(Batch::Cached(manifest));
     }
 
@@ -351,7 +410,7 @@ fn prepare_typescript(
         hashes,
         sandbox_policy: policy,
     })?;
-    persist_artifact(cache, package, &key, &manifest)?;
+    persist_artifact(&host.cache, &host.package, &key, &manifest)?;
     Ok(Batch::Fresh(manifest))
 }
 
@@ -517,12 +576,8 @@ fn interpreter_read_only_root(executable: &Path) -> Option<PathBuf> {
 }
 
 /// Builds the default fail-closed policy for one host batch.
-fn sandbox_policy(
-    host: &Host<'_>,
-    interpreter: &Path,
-    threaded_runtime: bool,
-) -> SandboxPolicyRecord {
-    let project_root = host.project_root;
+fn sandbox_policy(host: &Host, interpreter: &Path, threaded_runtime: bool) -> SandboxPolicyRecord {
+    let project_root = host.project_root.as_path();
     let backend = host.backend();
     let interpreter_root = interpreter_read_only_root(interpreter);
     let mut read_only_roots = [

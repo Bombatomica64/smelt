@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
                 "json.loads() requires an annotated destination type",
             ));
         };
-        if !self.is_json_serializable_type(ty) {
+        if !self.is_json_serializable_type(ty) || self.holds_write_only_json(ty) {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),
                 "json.loads() destination type must be JSON-compatible",

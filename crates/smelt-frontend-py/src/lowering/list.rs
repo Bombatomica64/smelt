@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
             (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
-            (None, _) => expected,
+            (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
         };
         match (constructor, call.arguments.args.as_ref()) {
             ("list", []) => {
@@ -273,8 +273,14 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(value, span, body) {
             return listed;
         }
-        let Some(Type::Set(item_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned() else {
-            return value;
+        let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            Some(&Type::Set(item)) => item,
+            // Iterating a dict gives its keys.
+            Some(&Type::Dict(key, _)) => {
+                let ty = self.intern_type(Type::List(key));
+                return body.push_expr(HirExpr { kind: ExprKind::DictProjection { op: DictProjectionOp::Keys, dict: value }, ty, span });
+            }
+            _ => return value,
         };
         let ty = self.intern_type(Type::List(item_ty));
         body.push_expr(HirExpr {

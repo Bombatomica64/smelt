@@ -119,7 +119,10 @@ impl ModuleBuilder<'_> {
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        let mut values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        for value in &mut values {
+            *value = self.held(*value, body);
+        }
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
@@ -184,7 +187,7 @@ impl ModuleBuilder<'_> {
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
-                    let tested = self.scope.narrowed.get(&NarrowKey::Tested(local)).copied();
+                    let tested = self.scope.narrowed.get(NarrowKey::Tested(local));
                     return Some(tested.or_else(|| self.readable_narrowing(local, body)).unwrap_or_else(|| Self::local_ty(body, local)));
                 }
                 let item = match self.module_variables.get(name.id.as_str()) {
@@ -234,7 +237,9 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.range());
         let (target, return_ty, receiver) = self.super_target(method, span, body)?;
         let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true, receiver: None }, body)?;
-        self.super_alias_call((receiver, span), (method, args), return_ty, body)
+        let own_class = Self::expr_ty(body, receiver);
+        let answer = self.super_alias_call((receiver, span), (method, args), return_ty, body)?;
+        Ok(self.super_at_own_class(answer, own_class, method, body))
     }
 
     /// Lower `super().name` read as a value where the class after the
@@ -248,7 +253,9 @@ impl ModuleBuilder<'_> {
         let span = self.span(attr.range());
         let getter = Self::super_getter_name(attr.attr.as_str());
         let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
-        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
+        let own_class = Self::expr_ty(body, receiver);
+        let answer = self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)?;
+        Ok(self.super_at_own_class(answer, own_class, attr.attr.as_str(), body))
     }
 
     /// The method a property `name` read through `super()` calls.
@@ -373,9 +380,6 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.urlparse_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
-        if let Some(expr) = self.int_new_call_expression(call, body)? {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.class_static_method_call_expression(call, body, type_hint)? {
@@ -667,6 +671,7 @@ impl ModuleBuilder<'_> {
                 // `print(x)` writes `str(x)`: a class instance's own text, or the
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
+                    *arg = self.held(*arg, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
@@ -692,21 +697,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let operand = self.expression(operand_expr, body)?;
-                if let Some(count) = self.named_tuple_len(operand, span, body) {
-                    return Ok(Some(count));
-                }
-                if let Some(len) = self.py_collection_len(operand, span, body) {
-                    let ty = self.intern_type(Type::PyInt);
-                    return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: len }, ty, span })));
-                }
-                let operand_ty = Self::expr_ty(body, operand);
-                if !self.supports_stdlib_len(operand_ty) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "len() is only supported for list, dict, set, tuple, and str values",
-                    ));
-                }
-                return Ok(Some(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body)));
+                return self.len_of(operand, span, body).map(Some);
             }
         }
         Ok(None)
@@ -1483,6 +1474,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's
@@ -1527,7 +1519,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
             let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
-            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) {
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) || self.is_member_at_number(supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }
@@ -1733,9 +1725,14 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let receiver = self.expression(&attr.value, body)?;
-        let receiver_ty = Self::expr_ty(body, receiver);
+        // `type(x).method()` calls the method of the class of `x` that `x` does.
         let method = attr.attr.as_str();
+        let subject = self.class_subject(&attr.value);
+        let receiver = self.expression(subject.unwrap_or(&attr.value), body)?;
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if subject.is_some() && !self.class_method_dispatch(receiver_ty, method).is_some_and(|dispatch| dispatch.receiver_free) {
+            return Ok(None);
+        }
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
@@ -1758,13 +1755,16 @@ impl ModuleBuilder<'_> {
         };
         let callee = MemberCallee { item: Some(dispatch.item), label: &format!("method '{method}'"), is_bound: true, receiver: Some(receiver_ty) };
         let (args, solution) = self.bound_member_args(call, callee, body)?;
-        let answer = self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args }, body)?;
+        let asked = ProtocolMethodCall { receiver, method: method.to_owned(), args };
+        // `cls` is the class itself.
+        let is_instance = !matches!(attr.value.as_ref(), Expr::Name(name) if name.id.as_str() == "cls");
+        let answer = if is_instance { self.call_through_instance(asked, body)? } else { self.protocol_method_expr(asked, body)? };
         // What the arguments say of the method's own type parameters.
         let result = self.instantiate(Self::expr_ty(body, answer), &solution);
         if let Some(expr) = usize::try_from(answer.0).ok().and_then(|index| body.exprs.get_mut(index)) {
             expr.ty = result;
         }
-        Ok(Some(answer))
+        Ok(Some(self.at_own_class(answer, receiver_ty, method, body)))
     }
 
     /// The signature of `method` on a protocol-typed receiver, when the
@@ -1922,7 +1922,11 @@ impl ModuleBuilder<'_> {
             if self.exception_classes.contains_key(&class_name) {
                 return self.user_exception_new(&class_name, Some(call), span, body).map(Some);
             }
-            return self.construction(call, class_sym, Some(Self::local_ty(body, local)), body).map(Some);
+            let class_ty = Self::local_ty(body, local);
+            if let Some(message) = self.construction_mismatch(call, class_sym) {
+                return self.raise_after_arguments(call, &message, class_ty, body).map(Some);
+            }
+            return self.construction(call, class_sym, Some(class_ty), body).map(Some);
         }
         Ok(None)
     }
@@ -2082,6 +2086,9 @@ impl ModuleBuilder<'_> {
                 item,
                 receiver_free: true,
             });
+        }
+        if let Some(item) = self.inherited_class_function(*name, method) {
+            return Some(ClassMethodDispatch { item, receiver_free: true });
         }
         // Instance methods dispatch through the receiver.
         let item = self

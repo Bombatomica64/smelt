@@ -276,13 +276,34 @@ pub enum PyNumericOp {
     /// to a negative power is a `ZeroDivisionError`, a result past `f64`'s
     /// range an `OverflowError`.
     FloatPow,
+    /// `hash(n)` of an `int`: `[n]`, `n` modulo `2^61 - 1`.
+    HashInt,
+    /// `hash(x)` of a `float`: `[x]`, the hash of the `int` equal to it.
+    HashFloat,
+    /// `hash(text)`: `[text]`.
+    HashText,
+    /// `hash(items)` of a tuple: the hashes of its items.
+    HashTuple,
+    /// `hash(value)` of a value of no static type: `[value]`. One that cannot be
+    /// hashed raises, as a `__hash__` may, through the panic route a dict's own
+    /// hashing takes.
+    HashValue,
 }
 
 impl PyNumericOp {
     /// Whether the operation can raise, so its call needs an unwind edge.
     #[must_use]
     pub const fn can_raise(self) -> bool {
-        !matches!(self, Self::RoundFloat | Self::RoundInt)
+        !matches!(
+            self,
+            Self::RoundFloat
+                | Self::RoundInt
+                | Self::HashInt
+                | Self::HashFloat
+                | Self::HashText
+                | Self::HashTuple
+                | Self::HashValue
+        )
     }
 
     /// The Python spelling of the operation, for dumps and diagnostics.
@@ -311,6 +332,11 @@ impl PyNumericOp {
             Self::RoundInt => "round_int",
             Self::Chr => "chr",
             Self::Ord => "ord",
+            Self::HashInt => "hash_int",
+            Self::HashFloat => "hash_float",
+            Self::HashText => "hash_text",
+            Self::HashTuple => "hash_tuple",
+            Self::HashValue => "hash_value",
         }
     }
 }

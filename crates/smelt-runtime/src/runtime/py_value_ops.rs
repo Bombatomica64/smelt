@@ -24,7 +24,7 @@ impl SmeltPyNumber {
             SmeltPyValue::Bool(flag) => Some(Self::Int(SmeltPyInt::from(*flag))),
             SmeltPyValue::Int(int) => Some(Self::Int(int.clone())),
             SmeltPyValue::Float(float) => Some(Self::Float(*float)),
-            _ => None,
+            _ => smelt_py_member_number(value).map(Self::Int),
         }
     }
     fn to_float(&self) -> Result<f64, Box<dyn ::std::error::Error>> {

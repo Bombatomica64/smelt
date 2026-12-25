@@ -69,6 +69,18 @@ fn a_compared_class_without_an_equality_has_an_identity() {
     }
 }
 
+/// `in` takes an object for equal to itself before it asks its `__eq__`, so
+/// the class needs an identity too.
+#[test]
+fn a_searched_class_with_an_equality_has_an_identity() {
+    for body in [
+        "def f(a: Own, b: list[Own]) -> bool:\n    return a in b",
+        "def f(a: Own, b: list[Own]) -> int:\n    return b.index(a)",
+    ] {
+        assert_eq!(identity_equal_in(body), ["Own"], "{body}");
+    }
+}
+
 /// An `Any` and a value of a type parameter may be an instance of any class.
 #[test]
 fn a_comparison_of_unknown_values_reaches_every_class() {
@@ -76,12 +88,16 @@ fn a_comparison_of_unknown_values_reaches_every_class() {
         "def f(a: Any, b: Any) -> bool:\n    return a == b",
         "def f(a: T, b: T) -> bool:\n    return a == b",
     ] {
-        assert_eq!(identity_equal_in(body), ["Other", "Plain"], "{body}");
+        assert_eq!(
+            identity_equal_in(body),
+            ["Below", "Other", "Own", "Plain"],
+            "{body}"
+        );
     }
 }
 
-/// Nothing is lifted where no instances are compared, nor a class with an
-/// `__eq__` in its family.
+/// Nothing is lifted where no instances are compared, nor where `==` only calls
+/// the class's `__eq__`.
 #[test]
 fn an_uncompared_class_stays_a_value() {
     for body in [
