@@ -2406,26 +2406,21 @@ struct AdapterSource {
     output_may_throw: bool,
 }
 
-/// Renders an async callback adapter: an inner async call whose settled output is
-/// re-typed for the adapter's own return type.
+/// Renders the promise of an adapted async call: `rendered_call`, the inner call,
+/// as a promise of the adapter's own output type.
 ///
-/// The inner call is emitted *outside* the returned future's body, on purpose.
-/// Calling a JavaScript async function starts it — the promise it hands back is
-/// already running — and Smelt models that with `SmeltFuture::from_future_primed`,
-/// whose eager first poll runs the body up to its first suspension. That only
-/// happens if the call itself happens. Emitting the call *inside* a lazy
-/// `from_future` body defers it until the adapter's own future is polled, so a
-/// batch of adapted callbacks (`Promise.all(array.map(cb))`, where every element
-/// goes through an arity/type adapter) starts one at a time as the combinator
-/// awaits them and the source's concurrency silently disappears. Hoisting the
-/// call keeps the start eager and defers only the output conversion.
+/// Calling a JavaScript async function starts it, and the promise it hands back
+/// is the one the caller gets. So the call itself is emitted where the adapter is
+/// called (a batch of adapted callbacks, `Promise.all(array.map(cb))`, starts as
+/// one), and its promise is seen at the other type (`smelt_seen_as`), which
+/// settles in the same turn.
 ///
-/// `rendered_call` is the inner call expression; `awaited_text` converts the binding
-/// `smelt_async_output` to the adapter's output type.
+/// `awaited_text` converts the binding `smelt_async_output` to the adapter's
+/// output type.
 fn async_adapter_future_expr(call_text: &RustExpr, awaited_text: &RustExpr) -> RustExpr {
-    RustExpr::atom(format!(
-        "{{ let smelt_async_source = {call_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_async_output = smelt_async_source.await?; Ok::<_, {ERROR_BOX}>({awaited_text}) }})) }}",
-        call_text = call_text.delimited(),
+    RustExpr::chain(format!(
+        "{call_text}.smelt_seen_as(move |smelt_async_output| Ok::<_, {ERROR_BOX}>({awaited_text}))",
+        call_text = call_text.tight(),
         awaited_text = awaited_text.delimited()
     ))
 }

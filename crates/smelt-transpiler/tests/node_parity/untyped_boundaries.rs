@@ -126,3 +126,10 @@ fn optional_abstract_methods() -> TestResult {
 fn enumerable_values_and_entries() -> TestResult {
     verified_program("enumerable_values_and_entries", &[]).map(drop)
 }
+
+/// An async function held at a wider result type settles its promise in the
+/// same turn as the function itself.
+#[test]
+fn async_function_at_wider_promise() -> TestResult {
+    verified_program("async_function_at_wider_promise", &[]).map(drop)
+}
