@@ -135,9 +135,13 @@ fn a_record_seen_at_a_wider_property_type_is_the_same_object() -> TestResult {
     has(&rust, " kept: Loose", what)?;
     has(&rust, " m: Maybe", what)?;
     has(&rust, "struct Loose(LooseSmeltView)", what)?;
-    has(&rust, "enum LooseSmeltView {", what)?;
-    has(&rust, "enum OpenSmeltView {", what)?;
-    has(&rust, "enum MaybeSmeltView {", what)?;
+    for view in ["Loose", "Open", "Maybe"] {
+        let cases = rust
+            .split_once(&format!("enum {view}SmeltView {{"))
+            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .map_or("", |(cases, _)| cases);
+        has(cases, "Rc<::std::cell::RefCell<Box_Inner>>", what)?;
+    }
     // The wide property is answered through converting guards at the slot's
     // own type; `Box` keeps `n: f64`.
     has(&rust, "fn n(&self) -> SmeltFieldRead<'_, SmeltUnion", what)?;
