@@ -16,7 +16,7 @@ use crate::verified_program;
 #[test]
 fn an_untyped_object_seen_with_a_property_more_is_one_object() -> TestResult {
     let program = verified_program("untyped_object_seen_with_more", &[])?;
-    for use_ in 1..=9_i32 {
+    for use_ in 1_i32..=9_i32 {
         ensure(
             program.contains(&format!("struct Bare{use_}Inner {{\n    a: f64,\n}}")),
             format!("`Bare{use_}` stores what it declares"),
