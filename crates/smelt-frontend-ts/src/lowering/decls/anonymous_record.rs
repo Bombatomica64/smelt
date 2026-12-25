@@ -112,7 +112,7 @@ impl ModuleBuilder<'_> {
                 let annotation = prop.type_annotation.as_ref()?;
                 Some(self.field_decode_facts(
                     field.name,
-                    prop.optional,
+                    self.member_is_optional(prop),
                     &annotation.type_annotation,
                 ))
             })

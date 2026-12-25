@@ -1176,3 +1176,133 @@ const { [/*l*/NAME]: size, [/*m*/either]: other } = shape;
     assert_eq!(key("/*o*/", "shape[\"toString\"]")?, None, "inherited");
     Ok(())
 }
+
+/// The members of `source`, each named once with a `m_` prefix, that a value
+/// can lack although its type requires it, in the order they are declared.
+fn missing(source: &str) -> Result<Vec<String>, String> {
+    let facts = facts(source)?;
+    let mut declared: Vec<(usize, &str)> = Vec::new();
+    for (start, _) in source.match_indices("m_") {
+        let name = source[start..]
+            .split(|character: char| !character.is_alphanumeric() && character != '_')
+            .next()
+            .unwrap_or_default();
+        if !declared.iter().any(|(_, known)| *known == name) {
+            declared.push((start, name));
+        }
+    }
+    Ok(declared
+        .into_iter()
+        .filter(|(start, _)| {
+            // A quoted name starts at its quote.
+            let quoted = source[..*start].ends_with('\'');
+            u32::try_from(*start - usize::from(quoted))
+                .is_ok_and(|start| facts.member_may_be_missing(FILE, start))
+        })
+        .map(|(_, name)| name.to_owned())
+        .collect())
+}
+
+/// Only the required members an asserted literal leaves out can be missing, in
+/// every form a literal takes in the asserted value.
+#[test]
+fn members_an_asserted_literal_leaves_out_can_be_missing() -> Result<(), String> {
+    let source = r"
+interface Inner { m_innerKept: number; m_innerLeft: number }
+interface Item { m_itemKept: number; m_itemLeft: number }
+interface Late {
+  m_name: string; m_tags: string[]; m_loose?: number;
+  m_inner: Inner; m_items: Item[]; ['m_quoted']: number;
+}
+interface Untouched { m_untouched: string }
+type Chosen = { m_chosen: number } | { m_other: string; m_otherLeft: string }
+declare function take(late: Late | null): void
+declare function choose(chosen: Chosen): void
+take({ m_name: 'n', m_inner: { m_innerKept: 1 }, m_items: [{ m_itemKept: 1 }] } as Late)
+choose({ m_other: 'o' } as Chosen)
+function inline(): object {
+  const value = { m_a: 1 } as { m_a: number; m_b: number }
+  return [value].map((held) => held)
+}
+const whole: Untouched = { m_untouched: '' } as Untouched
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_innerLeft",
+            "m_itemLeft",
+            "m_tags",
+            "m_quoted",
+            "m_otherLeft",
+            "m_b"
+        ]
+    );
+    Ok(())
+}
+
+/// A literal filled in before it is used as a whole lacks nothing, one only
+/// looked at never becomes its type, and a type parameter declares no member.
+#[test]
+fn a_completed_or_only_inspected_literal_lacks_nothing() -> Result<(), String> {
+    let source = r"
+interface Filled { m_first: string; m_second: number }
+interface Early { m_early: string; m_after: number }
+interface Seen { m_seen: string }
+interface Whole<T> { m_whole: T }
+function fill(): Filled {
+  const filled = {} as Filled
+  filled.m_first = 'f'
+  filled.m_second = 2
+  return filled
+}
+declare function use(early: Early): void
+function early(): void {
+  const value = {} as Early
+  value.m_early = 'e'
+  use(value)
+  value.m_after = 1
+}
+function look(): boolean {
+  const seen = {} as Seen
+  return 'm_seen' in seen
+}
+interface Sent { m_sent: string }
+declare function send(value: unknown): void
+const sent = {} as Sent
+send(sent)
+function make<T extends Whole<number>>(): T { return {} as T }
+make<Whole<number>>()
+";
+    assert_eq!(missing(source)?, ["m_after"]);
+    Ok(())
+}
+
+/// What a value lacks goes with it to the other types it is used at.
+#[test]
+fn a_missing_member_follows_the_value_to_other_types() -> Result<(), String> {
+    let source = r"
+interface Apart { m_apart: number }
+interface Half { m_half: number; m_shared: number }
+interface Shares { m_shared: number }
+declare function apart(value: Apart): void
+declare function share(value: Shares): void
+declare function wrap(value: () => { m_shared: number }): void
+const half = { m_half: 1 } as Half
+share(half)
+wrap(() => half)
+apart({ m_apart: 1 })
+";
+    let facts = facts(source)?;
+    let at = |text: &str, inside: &str| -> Result<bool, String> {
+        let line = source.find(text).ok_or("no such declaration")?;
+        let offset = source[line..].find(inside).ok_or("no such member")?;
+        let start = u32::try_from(line + offset).map_err(|error| error.to_string())?;
+        Ok(facts.member_may_be_missing(FILE, start))
+    };
+    assert!(at("interface Half", "m_shared")?);
+    assert!(at("interface Shares", "m_shared")?);
+    assert!(at("function wrap", "m_shared")?);
+    assert!(!at("interface Half", "m_half")?);
+    assert!(!at("interface Apart", "m_apart")?);
+    Ok(())
+}

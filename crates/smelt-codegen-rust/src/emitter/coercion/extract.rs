@@ -650,12 +650,17 @@ impl SharedItemConversion {
 /// so that arm still rebuilds — but it keeps `values.id`, exactly as before.
 /// Every non-array arm builds a list that did not exist in the source program,
 /// so it mints a fresh identity through `SmeltList::new`.
+///
+/// `adopts` says that the program calls methods with untyped containers
+/// (`Need::ArgumentAliases`): the array then becomes a view of the list built
+/// from it while such an argument is converted (`smelt_adopt_list`).
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
+    adopts: bool,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None)
+    erased_to_bounded_list_expr(text, item_text, char_text, None, adopts)
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -670,6 +675,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     item_text: Option<&str>,
     char_text: &RustExpr,
     limit: Option<usize>,
+    adopts: bool,
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
     // it reads), so take an owned copy rather than deep-copying it a second time.
@@ -690,6 +696,9 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
+        Some(item) if adopts => format!(
+            "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_source = smelt_values.clone(); let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_source.smelt_adopt_list(smelt_list) }} }}"
+        ),
         Some(item) => format!(
             "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
         ),

@@ -1488,7 +1488,9 @@ impl ModuleBuilder<'_> {
                     } else {
                         string_literal(&property.name)
                     };
-                    let optional = if property.optional { "?" } else { "" };
+                    let can_be_absent =
+                        property.optional || facts.member_may_be_missing(path, property.key);
+                    let optional = if can_be_absent { "?" } else { "" };
                     Some(format!("{key}{optional}: {ty};"))
                 })
                 .collect::<Option<Vec<_>>>()?
@@ -1593,7 +1595,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .zip(&target_fields)
             .all(|(property, field)| {
-                if property.optional
+                if property.can_be_absent()
                     || field.optional
                     || self.ctx.krate.symbols.source(field.name) != Some(property.name.as_str())
                 {
@@ -2761,7 +2763,7 @@ impl Respeller<'_, '_> {
                     Some(primitive) => primitive.to_owned(),
                     None => self.property_type(property, &key, depth)?,
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2881,7 +2883,7 @@ impl Respeller<'_, '_> {
             .map(|property| {
                 let key = Self::property_key(property)?;
                 let ty = self.property_type(property, &key, depth)?;
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2988,7 +2990,7 @@ impl Respeller<'_, '_> {
                         .collect::<Vec<_>>()
                         .join(" | ")
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;

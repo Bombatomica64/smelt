@@ -394,6 +394,9 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// The untyped containers handed to a method by an erased call become
+    /// views of the typed ones (`crate::class_proto::adoption`).
+    ArgumentAliases,
     /// A list converted to a slot whose elements are the same objects at
     /// another record type (a `{ a: number }[]` at `Record<string, number>[]`),
     /// linked to it rather than copied (`into_linked_list`,
@@ -651,6 +654,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::ListLinks,
         &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
+    ),
+    // An untyped container becomes a live view of the typed one.
+    (
+        Need::ArgumentAliases,
+        &[
+            Need::Unknown,
+            Need::LiveArrays,
+            Need::LiveContainers,
+            Need::LiveDicts,
+        ],
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),

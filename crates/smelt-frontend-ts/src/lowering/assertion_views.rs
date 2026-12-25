@@ -76,6 +76,7 @@ use oxc::ast::ast::{
     TSInterfaceDeclaration, TSSignature, TSType, TSTypeAliasDeclaration, TSTypeName,
     VariableDeclarationKind, VariableDeclarator,
 };
+use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
 
@@ -103,17 +104,26 @@ struct DeclaredMembers {
 
 impl RequiredMembers {
     /// The declarations at the top level of `program`, exported or not.
-    pub(in crate::lowering) fn collect(program: &Program<'_>) -> Self {
+    pub(in crate::lowering) fn collect(
+        program: &Program<'_>,
+        can_be_missing: &dyn Fn(u32) -> bool,
+    ) -> Self {
         let mut members = Self::default();
         for statement in &program.body {
             match statement {
-                Statement::TSInterfaceDeclaration(interface) => members.add_interface(interface),
-                Statement::TSTypeAliasDeclaration(alias) => members.add_alias(alias),
+                Statement::TSInterfaceDeclaration(interface) => {
+                    members.add_interface(interface, can_be_missing);
+                }
+                Statement::TSTypeAliasDeclaration(alias) => {
+                    members.add_alias(alias, can_be_missing);
+                }
                 Statement::ExportDeclaration(export) => match &export.declaration {
                     Declaration::TSInterfaceDeclaration(interface) => {
-                        members.add_interface(interface);
+                        members.add_interface(interface, can_be_missing);
                     }
-                    Declaration::TSTypeAliasDeclaration(alias) => members.add_alias(alias),
+                    Declaration::TSTypeAliasDeclaration(alias) => {
+                        members.add_alias(alias, can_be_missing);
+                    }
                     _ => {}
                 },
                 _ => {}
@@ -123,14 +133,18 @@ impl RequiredMembers {
     }
 
     /// Declarations of one interface merge.
-    fn add_interface(&mut self, interface: &TSInterfaceDeclaration<'_>) {
+    fn add_interface(
+        &mut self,
+        interface: &TSInterfaceDeclaration<'_>,
+        can_be_missing: &dyn Fn(u32) -> bool,
+    ) {
         let declared = self
             .declared
             .entry(interface.id.name.to_string())
             .or_default();
         declared
             .required
-            .extend(required_names(&interface.body.body));
+            .extend(required_names(&interface.body.body, can_be_missing));
         declared.parents.extend(interface.extends.iter().filter_map(
             |parent| match &parent.type_name {
                 TSTypeName::IdentifierReference(name) => Some(name.name.to_string()),
@@ -140,13 +154,17 @@ impl RequiredMembers {
     }
 
     /// An alias of an object type requires what that type writes.
-    fn add_alias(&mut self, alias: &TSTypeAliasDeclaration<'_>) {
+    fn add_alias(
+        &mut self,
+        alias: &TSTypeAliasDeclaration<'_>,
+        can_be_missing: &dyn Fn(u32) -> bool,
+    ) {
         if let TSType::TSTypeLiteral(literal) = &alias.type_annotation {
             self.declared
                 .entry(alias.id.name.to_string())
                 .or_default()
                 .required
-                .extend(required_names(&literal.members));
+                .extend(required_names(&literal.members, can_be_missing));
         }
     }
 
@@ -167,12 +185,18 @@ impl RequiredMembers {
     }
 }
 
-/// The names of the members among `members` that are not optional.
-fn required_names(members: &[TSSignature<'_>]) -> Vec<String> {
+/// The names of the members among `members` that are not optional, nor among
+/// those a value can lack, which `can_be_missing` says by where the name starts.
+fn required_names(
+    members: &[TSSignature<'_>],
+    can_be_missing: &dyn Fn(u32) -> bool,
+) -> Vec<String> {
     members
         .iter()
         .filter_map(|member| match member {
-            TSSignature::TSPropertySignature(property) if !property.optional => {
+            TSSignature::TSPropertySignature(property)
+                if !property.optional && !can_be_missing(property.key.span().start) =>
+            {
                 property.key.static_name()
             }
             TSSignature::TSMethodSignature(method) if !method.optional => method.key.static_name(),

@@ -13,7 +13,7 @@
 
 pub mod model;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 
@@ -92,6 +92,9 @@ pub struct TsTypeFacts {
     /// The parameters an unchecked absent value reaches (see
     /// [`Self::unchecked_absences`]).
     unchecked_parameters: ParameterAbsences,
+    /// The members a value can lack although its type requires them (see
+    /// [`Self::member_may_be_missing`]).
+    missing_members: HashSet<(String, u32)>,
 }
 
 /// By file path and the start of the parameter's name (or pattern), the absent
@@ -197,6 +200,7 @@ impl TsTypeFacts {
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
             unchecked_parameters: HashMap::new(),
+            missing_members: HashSet::new(),
         }
     }
 
@@ -251,6 +255,22 @@ impl TsTypeFacts {
             .get(&(path.to_owned(), start))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Adds the members a value can lack (see [`Self::member_may_be_missing`]).
+    #[must_use]
+    pub fn with_missing_members(mut self, members: HashSet<(String, u32)>) -> Self {
+        self.missing_members = members;
+        self
+    }
+
+    /// Whether an object used at its declaring type can lack the member whose
+    /// name starts at `start` in `path`, which that type requires: an object
+    /// literal that leaves it out was asserted to the type (`{} as Options`),
+    /// or to one whose values are used at this one.
+    #[must_use]
+    pub fn member_may_be_missing(&self, path: &str, start: u32) -> bool {
+        !self.missing_members.is_empty() && self.missing_members.contains(&(path.to_owned(), start))
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).

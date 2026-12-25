@@ -1225,11 +1225,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     // A field stored with its presence, or as an accessor, drops its key exactly
                     // when the record lacks it.
                     if field.visibility.is_own_property()
-                        && declared.is_some_and(|interface| {
-                            crate::presence_storage::is_presence_field(mir, interface.name, field.name)
-                                || is_accessor(field)
-                                    && crate::accessor_prelude::holds_undefined(mir, field.ty)
-                        })
+                        && (crate::presence_storage::is_presence_field(mir, class, field.name)
+                            || declared.is_some()
+                                && is_accessor(field)
+                                && crate::accessor_prelude::holds_undefined(mir, field.ty))
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         // A view target reads its cell through its accessors.

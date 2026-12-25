@@ -45,6 +45,9 @@ pub(crate) struct RepresentationPlan {
     /// whether the runtime carries [`Need::ListLinks`], and which function
     /// types convert both ways for it.
     list_links: SettledLinks,
+    /// Whether the erased adapter of some method adopts the untyped containers
+    /// it is given (`crate::class_proto::adoption`).
+    adopts_arguments: bool,
     /// The runtime the trials rendered against; see [`Self::carrier`].
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
@@ -113,6 +116,7 @@ impl RepresentationPlan {
             );
             decided_calls = linked;
         }
+        let adopts_arguments = crate::class_proto::program_adopts_arguments(mir, &context);
         let calls = Rc::new(decided_calls);
         context.call_decisions = Some(Rc::clone(&calls));
         context.absences = Rc::new(AbsencePolicies::decide(mir, &context)?);
@@ -126,6 +130,7 @@ impl RepresentationPlan {
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             list_links,
+            adopts_arguments,
             carrier,
             body_analyses: context.body_analyses,
         })
@@ -215,6 +220,9 @@ impl PlannedContext {
         context.body_analyses = Rc::clone(&plan.body_analyses);
         if plan.list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
+        }
+        if plan.adopts_arguments {
+            context.demand = context.demand.with_need(Need::ArgumentAliases);
         }
         context
             .linked_functions

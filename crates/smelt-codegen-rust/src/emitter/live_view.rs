@@ -63,7 +63,7 @@
 //!   values reaches a slot that could observe one.
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::Mir;
+use smelt_mir::{Mir, Operand, Place, Rvalue, Statement};
 
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::rust::RustExpr;
@@ -174,7 +174,43 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
         found |= typed_dict(source) && erased_slot(slot);
     });
-    found
+    found || hands_to_erased_calls(mir, typed_dict)
+}
+
+/// Whether the program hands a value of a type `wanted` picks to a call of an
+/// erased value (`service.merge(records)` with an `any` service), which
+/// declares no parameter for the value to flow into.
+pub(crate) fn hands_to_erased_calls(mir: &Mir, wanted: impl Fn(TypeId) -> bool) -> bool {
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    functions.chain(closures).any(|(locals, blocks)| {
+        let read = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                crate::classify::declared_local_type(locals, *local)
+            }
+            _ => None,
+        };
+        blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| {
+                let Statement::Assign {
+                    value: Rvalue::ClosureCall { callee, args },
+                    ..
+                } = statement
+                else {
+                    return false;
+                };
+                read(callee).is_some_and(|ty| mir.types.get(ty) == Some(&Type::Unknown))
+                    && args.iter().filter_map(read).any(&wanted)
+            })
+    })
 }
 
 /// Whether the program converts an erased value to a typed JavaScript

@@ -1038,8 +1038,9 @@ impl ModuleBuilder<'_> {
             })));
         }
         // A missing entry of a record whose values are never `null` is
-        // `undefined`, which is never `=== null`; the storage's one absent case
-        // cannot tell the two apart. (A `T | null` value has two.)
+        // `undefined`, which is never `=== null`, and so is a member an
+        // asserted literal left out; the storage's one absent case cannot tell
+        // the two apart. (A `T | null` value has two.)
         if is_strict
             && !is_undefined_comparison
             && matches!(
@@ -1049,7 +1050,8 @@ impl ModuleBuilder<'_> {
                 ),
                 (_, true, false)
             )
-            && self.record_read_may_miss(body, value)
+            && (self.record_read_may_miss(body, value)
+                || self.lacks_a_declared_property(body, value))
         {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(

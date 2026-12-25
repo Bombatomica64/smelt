@@ -1,0 +1,32 @@
+read 1
+push 1
+same true
+same erased true
+caller write 2
+bump undefined
+bumped 12 bumped
+echo true
+keep row 12
+kept true
+keep null null
+maybe none
+maybe r some 12
+call 8
+call literal 5
+sum 3
+sub 12
+move 100
+all 2
+rows 2 50
+dict a,added
+dict after a,added
+map 2
+map after 2
+set 1
+pair 15
+each 6
+rest 15
+date 5
+big 5
+either xrow12
+plain object 31
