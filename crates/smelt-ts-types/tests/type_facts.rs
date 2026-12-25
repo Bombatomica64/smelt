@@ -1490,7 +1490,8 @@ fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
 /// `writes` writes into one.
 fn case_program(case: &serde_json::Value) -> String {
     let mut program = String::new();
-    for (name, ty) in case["places"].as_object().into_iter().flatten() {
+    let places = &case["places"];
+    for (name, ty) in places.as_object().into_iter().flatten() {
         let spelled = case_type(ty);
         let _ = writeln!(
             program,
@@ -1498,14 +1499,19 @@ fn case_program(case: &serde_json::Value) -> String {
         );
     }
     for flow in case["flows"].as_array().into_iter().flatten() {
-        let source = flow[0].as_str().unwrap_or_default();
-        let target = flow[1].as_str().unwrap_or_default();
+        let end = |at: usize| flow.get(at).and_then(|place| place.as_str());
+        let source = end(0).unwrap_or_default();
+        let target = end(1).unwrap_or_default();
         let (name, steps) = target.split_once('[').unwrap_or((target, ""));
         let path: Vec<usize> = steps
             .split(['[', ']'])
             .filter_map(|index| index.parse().ok())
             .collect();
-        let value = wrapped(source, &path, &case["places"][name]);
+        let value = wrapped(
+            source,
+            &path,
+            places.get(name).unwrap_or(&serde_json::Value::Null),
+        );
         let _ = writeln!(program, "{name} = {value}");
     }
     for place in case["writes"].as_array().into_iter().flatten() {
@@ -1523,7 +1529,8 @@ fn a_tuple_is_shared_as_its_proof_says() -> Result<(), String> {
     let cases: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut answers = BTreeSet::new();
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().into_iter().flatten() {
+    let listed = cases.get("cases").and_then(serde_json::Value::as_array);
+    for case in listed.into_iter().flatten() {
         let program = case_program(case);
         let asked = case["ask"].as_str().unwrap_or_default();
         let is_shared = shared(&facts(&program)?, &program)
