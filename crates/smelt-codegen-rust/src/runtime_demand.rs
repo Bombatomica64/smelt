@@ -1861,15 +1861,11 @@ impl RuntimeDemand {
                     && *read != ConsoleArgs::Printed
                 {
                     self.add(Need::ConsoleFormat);
-                    // A place without a type is read off an untyped value.
-                    if args.iter().any(|arg| {
-                        crate::place_types::operand_ty(mir, locals, arg)
-                            .map(|ty| match (read, mir.types.get(ty)) {
-                                (ConsoleArgs::Spread, Some(Type::List(item))) => *item,
-                                _ => ty,
-                            })
-                            .is_none_or(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
-                    }) {
+                    let spread = *read == ConsoleArgs::Spread;
+                    if args
+                        .iter()
+                        .any(|arg| !is_scalar_argument(mir, locals, arg, spread))
+                    {
                         self.add(Need::InspectStyles);
                     }
                 }
@@ -2013,7 +2009,7 @@ impl RuntimeDemand {
             let is = |wanted: fn(&smelt_hir::TypeInterner, smelt_hir::TypeId) -> bool| {
                 ty.is_some_and(|found| wanted(&mir.types, found))
             };
-            if !is(crate::emitter::is_format_scalar) {
+            if !is_scalar_argument(mir, locals, argument, false) {
                 self.add(Need::InspectStyles);
             }
             if !is(crate::emitter::is_format_object)
@@ -2413,6 +2409,29 @@ fn class_method_read_as_value(mir: &Mir, locals: &[LocalDecl], place: &Place) ->
             .and_then(|base_name| crate::classes::find_class(mir, base_name));
     }
     false
+}
+
+/// Whether a format directive reads `argument` as a primitive: a literal, a character
+/// of a text, or a place of such a type, or a list of them with `spread`. A place
+/// whose type is not known is read off an untyped value, which can be an object.
+fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, spread: bool) -> bool {
+    let Some(place) = argument.place() else {
+        return true;
+    };
+    if let Place::Index { base, .. } = place
+        && crate::place_types::local_ty(mir, locals, *base)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(Type::is_text)
+    {
+        return true;
+    }
+    crate::place_types::place_ty(mir, locals, place).is_some_and(|ty| {
+        let read = match mir.types.get(ty) {
+            Some(Type::List(item)) if spread => *item,
+            _ => ty,
+        };
+        crate::emitter::is_format_scalar(&mir.types, read)
+    })
 }
 
 /// Whether `value`, assigned to `dest`, is a Python sort the emitter writes
