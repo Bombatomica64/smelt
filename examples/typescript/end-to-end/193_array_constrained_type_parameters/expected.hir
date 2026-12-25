@@ -19,7 +19,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #4: Float = 4.0
     #5: List<Float> = [#0, #1, #2, #3, #4]
     #6: fn(Float) -> Bool = closure BodyId(2) captures 0 -> Bool
-    #7: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 2147483648>
+    #7: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 24>
     #8: List<Float> = call #7(#5, #6)
     #9: List<Float> = %0
     #10: String = ","
@@ -36,7 +36,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #21: String = "ccc"
     #22: List<String> = [#19, #20, #21]
     #23: fn(String, Float) -> Bool = closure BodyId(3) captures 0 -> Bool
-    #24: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 2147483649>
+    #24: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 30>
     #25: List<String> = call #24(#22, #23)
     #26: List<String> = %1
     #27: fn(String, Int, List<String>) -> String = closure BodyId(4) captures 0 -> String
@@ -70,7 +70,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #55: String = "x"
     #56: String = "y"
     #57: List<String> = [#55, #56]
-    #58: fn(List<T>) -> Optional<T> = @9(first_item)<#13 = type 2147483650>
+    #58: fn(List<T>) -> Optional<T> = @9(first_item)<#13 = type 33>
     #59: Optional<String> = call #58(#57)
     #60: Optional<String> = %4
     #61: None = undefined
@@ -119,14 +119,21 @@ interned types
   t21 = List<Float>
   t22 = fn(Float, Float, List<Float>) -> Bool
   t23 = fn(Float) -> Bool
-  t24 = fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T>
-  t25 = List<String>
-  t26 = fn(String, Float, List<String>) -> Bool
-  t27 = fn(String, Float) -> Bool
-  t28 = Optional<String>
-  t29 = fn(List<T>) -> Optional<T>
-  t30 = Int
-  t31 = (Int, T)
-  t32 = Generator<(Int, T), None, None>
-  t33 = List<(Int, T)>
-  t34 = fn(String, Int, List<String>) -> String
+  t24 = (Float, Float, Float, Float, Float)
+  t25 = List<(Float, Float, Float, Float, Float)>
+  t26 = fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T>
+  t27 = List<String>
+  t28 = fn(String, Float, List<String>) -> Bool
+  t29 = fn(String, Float) -> Bool
+  t30 = (String, String, String)
+  t31 = List<(String, String, String)>
+  t32 = List<List<Float>>
+  t33 = (String, String)
+  t34 = List<(String, String)>
+  t35 = Optional<String>
+  t36 = fn(List<T>) -> Optional<T>
+  t37 = Int
+  t38 = (Int, T)
+  t39 = Generator<(Int, T), None, None>
+  t40 = List<(Int, T)>
+  t41 = fn(String, Int, List<String>) -> String

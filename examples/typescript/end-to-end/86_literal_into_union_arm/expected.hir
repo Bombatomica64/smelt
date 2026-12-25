@@ -102,7 +102,8 @@ interned types
   t16 = Int
   t17 = Unknown
   t18 = fn((String, Float), Int, List<(String, Float)>) -> String
-  t19 = fn(Float | List<(String, Float)>) -> String
-  t20 = None
-  t21 = fn(String | List<(Float, Float)>) -> String
-  t22 = fn(List<Float | String>) -> String
+  t19 = None
+  t20 = Optional<Float | String>
+  t21 = fn(Float | List<(String, Float)>) -> String
+  t22 = fn(String | List<(Float, Float)>) -> String
+  t23 = fn(List<Float | String>) -> String

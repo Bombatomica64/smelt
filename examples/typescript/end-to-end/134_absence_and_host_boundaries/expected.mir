@@ -33,7 +33,7 @@ fn starts_with_slash (FuncId(1)) -> Bool
     %1 temp: String
     %2 temp: Bool
   bb0:
-    %1 = copy %0[0.0]
+    %1 = copy %0[0.0]!req
     %2 = copy %1[0.0] == "/"
     return move %2
 
@@ -193,35 +193,37 @@ async fn main (FuncId(6)) -> None throws
     %39 temp: List<String | File>
     %40 temp: Float
     %41 temp: Float
-    %42 temp: String
-    %43 temp: None
-    %44 temp: RegExp
+    %42 temp: Optional<String | File>
+    %43 temp: String
+    %44 temp: Optional<String | File>
     %45 temp: None
-    %46 temp: Future<None>
+    %46 temp: RegExp
     %47 temp: None
-    %48 temp: List<Float>
-    %49 temp: Uint8Array
+    %48 temp: Future<None>
+    %49 temp: None
     %50 temp: List<Float>
-    %51 temp: String
+    %51 temp: Uint8Array
     %52 temp: List<Float>
-    %53 temp: Float
-    %54 temp: None
-    %55 temp: List<Float>
-    %56 temp: fn(Float, Int, List<Float>) -> String
-    %57 temp: List<String>
-    %58 temp: String
-    %59 temp: None
-    %60 temp: List<String>
-    %61 temp: List<String>
-    %62 temp: List<List<String>>
-    %63 temp: Optional<List<String>>
-    %64 temp: Bool
-    %65 temp: String
-    %66 temp: List<String>
+    %53 temp: String
+    %54 temp: List<Float>
+    %55 temp: Float
+    %56 temp: None
+    %57 temp: List<Float>
+    %58 temp: fn(Float, Int, List<Float>) -> String
+    %59 temp: List<String>
+    %60 temp: String
+    %61 temp: None
+    %62 temp: List<String>
+    %63 temp: List<String>
+    %64 temp: List<List<String>>
+    %65 temp: Optional<List<String>>
+    %66 temp: Bool
     %67 temp: String
-    %68 temp: None
-    %69 temp: Future<None>
+    %68 temp: List<String>
+    %69 temp: String
     %70 temp: None
+    %71 temp: Future<None>
+    %72 temp: None
   bb0:
     %7 = ["a"]
     %8 = call fn0(move %7) -> bb1
@@ -269,47 +271,49 @@ async fn main (FuncId(6)) -> None throws
     %40 = call fn3(copy %3, "b") -> bb10
   bb10:
     %41 = len copy %3
-    %42 = typeof copy %3[1.0]
-    %43 = call @console_log(move %41, move %42, copy %3[1.0]) -> bb11
+    %42 = copy %3?.[1.0]
+    %43 = typeof move %42
+    %44 = move %3?.[1.0]
+    %45 = call @console_log(move %41, move %43, move %44) -> bb11
   bb11:
-    %44 = external_new38("a/b", "")
-    %45 = call @console_log(copy %44.field29) -> bb12
+    %46 = external_new38("a/b", "")
+    %47 = call @console_log(copy %46.field29) -> bb12
   bb12:
-    %46 = call fn5() -> bb13
+    %48 = call fn5() -> bb13
   bb13:
-    %47 = async_spawn_local(move %46)
-    %48 = [1.0, 171.0, 255.0]
-    %4 = typed_array_new Uint8Array move %48
-    %50 = byte_array_elements copy %4
-    %51 = string_join move %50, "-"
-    %52 = byte_array_elements move %4
-    %53 = list_find move %52, 171.0
-    %54 = call @console_log(move %51, move %53) -> bb14
+    %49 = async_spawn_local(move %48)
+    %50 = [1.0, 171.0, 255.0]
+    %4 = typed_array_new Uint8Array move %50
+    %52 = byte_array_elements copy %4
+    %53 = string_join move %52, "-"
+    %54 = byte_array_elements move %4
+    %55 = list_find move %54, 171.0
+    %56 = call @console_log(move %53, move %55) -> bb14
   bb14:
-    %55 = [10.0, 255.0]
-    %56 = closure ClosureId(0) []
-    %57 = list_map move %55, move %56
-    %58 = string_join move %57, ","
-    %59 = call @console_log(move %58) -> bb15
+    %57 = [10.0, 255.0]
+    %58 = closure ClosureId(0) []
+    %59 = list_map move %57, move %58
+    %60 = string_join move %59, ","
+    %61 = call @console_log(move %60) -> bb15
   bb15:
-    %60 = ["a", "b"]
-    %61 = ["c"]
-    %5 = [move %60, move %61]
+    %62 = ["a", "b"]
+    %63 = ["c"]
+    %5 = [move %62, move %63]
     %6 = list_shift move %5
-    %64 = copy %6 != none
-    switch move %64 ? bb16 : bb17
+    %66 = copy %6 != none
+    switch move %66 ? bb16 : bb17
   bb16:
-    %66 = move %6
-    %65 = string_join move %66, ","
+    %68 = move %6
+    %67 = string_join move %68, ","
     goto bb18
   bb17:
-    %65 = "none"
+    %67 = "none"
     goto bb18
   bb18:
-    %68 = call @console_log(move %65) -> bb19
+    %70 = call @console_log(move %67) -> bb19
   bb19:
-    %69 = async_exit_drain()
-    %70 = await move %69
+    %71 = async_exit_drain()
+    %72 = await move %71
     return undefined
 
 closure ClosureId(0) -> String

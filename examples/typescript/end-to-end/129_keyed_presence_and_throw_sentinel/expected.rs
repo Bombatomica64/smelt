@@ -966,6 +966,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -6321,7 +6322,7 @@ impl TrieNode {
     next = Some(_smelt_tmp_23);
     } else {
     }
-    node = next.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
+    node = next.unwrap_or_else(|| smelt_throw_absent("next is undefined where a value is required"));
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     continue;
     }
@@ -6358,59 +6359,43 @@ impl Router {
     return this;
     }
     fn _insert_path(&self, method: JsString, path: JsString) -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_4: Option<TrieNode>;
-    let _smelt_tmp_5: bool;
-    let mut _smelt_tmp_6: Option<()>;
-    let _smelt_tmp_7: TrieNode;
-    let _smelt_tmp_8: SmeltList<JsString>;
-    let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
-    let _smelt_tmp_12: bool;
-    _smelt_tmp_4 = self.0.borrow().tries.clone().get(&method);
-    _smelt_tmp_5 = !(_smelt_tmp_4.is_none());
-    if _smelt_tmp_5 {
-    _smelt_tmp_7 = _smelt_tmp_4.expect("optional value was absent after narrowing");
-    _smelt_tmp_8 = Into::<SmeltList<_>>::into({ let smelt_haystack = path.clone(); let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
-    _smelt_tmp_9 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    let smelt_optional_link: Option<TrieNode>;
+    let _smelt_tmp_6: bool;
+    let _smelt_tmp_7: bool;
+    let _smelt_tmp_8: TrieNode;
+    let _smelt_tmp_9: SmeltList<JsString>;
+    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
+    let _smelt_tmp_12: Option<()>;
+    let _smelt_tmp_13: bool;
+    smelt_optional_link = self.0.borrow().tries.clone().get(&method);
+    _smelt_tmp_6 = smelt_optional_link.is_none();
+    _smelt_tmp_7 = !(_smelt_tmp_6);
+    if _smelt_tmp_7 {
+    _smelt_tmp_8 = smelt_optional_link.expect("optional value was absent after narrowing");
+    _smelt_tmp_9 = Into::<SmeltList<_>>::into({ let smelt_haystack = path.clone(); let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    _smelt_tmp_10 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     });
-    let e;
-    'smelt_catch_3: {
-    'smelt_try_3: {
-    let _smelt_tmp_10: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_8; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => __smelt_value,
-        Err(__smelt_panic) => {
-            e = smelt_panic_error_value(&*__smelt_panic);
-            break 'smelt_try_3;
-        }
-    };
-    let _smelt_tmp_11: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| _smelt_tmp_7.insert(_smelt_tmp_10))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => __smelt_value,
-        Ok(Err(__smelt_error)) => {
-            e = smelt_thrown_value(&*__smelt_error);
-            break 'smelt_try_3;
+    }); let smelt_array = _smelt_tmp_9; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => {
+            let _smelt_tmp_11: SmeltList<JsString> = __smelt_value;
+    _smelt_tmp_12 = Some(_smelt_tmp_8.insert(_smelt_tmp_11)?);
         }
         Err(__smelt_panic) => {
-            e = smelt_panic_error_value(&*__smelt_panic);
-            break 'smelt_try_3;
-        }
-    };
-    _smelt_tmp_6 = None::<()>;
-    break 'smelt_catch_3;
-    }
-    _smelt_tmp_12 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
-    if _smelt_tmp_12 {
-    let _smelt_tmp_13: UnsupportedPathError = UnsupportedPathError::new(Some(path));
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_13; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
+            let e = smelt_panic_error_value(&*__smelt_panic);
+    _smelt_tmp_13 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
+    if _smelt_tmp_13 {
+    let _smelt_tmp_14: UnsupportedPathError = UnsupportedPathError::new(Some(path));
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_14; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
     } else {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(e));
     }
+        }
     }
-    } else {
-    _smelt_tmp_6 = None::<()>;
     }
     return Ok(());
     }
