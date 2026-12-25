@@ -99,14 +99,6 @@ impl ModuleBuilder<'_> {
             .is_some_and(|declared| self.ctx.changing_bindings.contains(&declared))
     }
 
-    /// Known gap, for a const ITEM only: a value whose SOURCE annotation holds
-    /// an erased part (`export const falsey: unknown[]`, recorded in
-    /// `HirCtx::source_erased_consts`) keeps being rebuilt per read.
-    /// Its slot's initializer would be one more erased binding than the inline
-    /// reads it replaces, which the typedness ratchet forbids; such a value is
-    /// therefore not yet `===` to itself across reads. A folded object
-    /// constant keeps its slot whatever its metadata type (date-fns' locales).
-    ///
     /// Whether `ty` holds `unknown` anywhere in its element, entry, field-less
     /// tuple or function signature types (`unknown[]`, `Record<string,
     /// unknown>`). Bounded so a recursive type terminates.
