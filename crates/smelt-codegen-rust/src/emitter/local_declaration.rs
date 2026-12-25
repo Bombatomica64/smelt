@@ -12,7 +12,11 @@ impl FunctionEmitter<'_> {
     /// those bindings to function scope preserves MIR's function-local storage
     /// without perturbing straight-line entry-block declarations.
     pub(super) fn predeclared_locals(&self) -> HashSet<LocalId> {
-        self.predeclared_locals.clone()
+        self.predeclared_locals
+            .iter()
+            .copied()
+            .filter(|local| !self.is_named_field(*local))
+            .collect()
     }
 
     /// Whether a local's emitted Rust type is `&'static str` rather than `String`.

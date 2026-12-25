@@ -2259,7 +2259,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("array join operand must be a list"));
         };
         let separator_text = self.string_like_operand_expr(separator, "string join")?;
-        let items_text = list_read_expr(&self.operand_expr(items)?);
+        let items_text = list_read_expr(&self.operand_borrow_expr(items)?);
         if self.mir.types.get(*item_ty).is_some_and(Type::is_text) {
             if self.indexes_utf16() {
                 return Ok(RustExpr::chain(format!(

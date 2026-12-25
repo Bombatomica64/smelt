@@ -843,7 +843,7 @@ fn main() {
     _smelt_tmp_9 = JsString::join(words.borrow().iter(), &JsString::from("+"));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_8), _smelt_tmp_9)); };
     _smelt_tmp_11 = port + 1.0;
-    _smelt_tmp_12 = JsString::join(tags.clone().borrow().iter(), &JsString::from(","));
+    _smelt_tmp_12 = JsString::join(tags.borrow().iter(), &JsString::from(","));
     _smelt_tmp_13 = tags.len() as f64;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_11), _smelt_tmp_12, smelt_console_number(_smelt_tmp_13))); };
     _smelt_tmp_15 = got * 2.0;

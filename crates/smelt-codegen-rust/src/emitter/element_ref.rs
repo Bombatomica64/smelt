@@ -246,6 +246,11 @@ impl FunctionEmitter<'_> {
         self.element_views().contains_key(&local)
     }
 
+    /// Whether some local is bound as a view of an element of `list`.
+    pub(super) fn views_an_element_of(&self, list: LocalId) -> bool {
+        self.element_views().values().any(|viewed| *viewed == list)
+    }
+
     /// Whether reading `place` reads through an element view binding: the
     /// view itself or a projection off it. Such a place is behind the guard,
     /// so a move out of it copies.

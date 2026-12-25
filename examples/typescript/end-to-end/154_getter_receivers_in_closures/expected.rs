@@ -5760,7 +5760,7 @@ impl Context {
     let __smelt_logical_value_1: Request;
     let _smelt_tmp_2: f64 = self.0.borrow().reads.clone() + 1.0;
     self.0.borrow_mut().reads = _smelt_tmp_2;
-    let _smelt_tmp_3: bool = self.0.borrow()._req.clone().is_none();
+    let _smelt_tmp_3: bool = self.0.borrow()._req.is_none();
     if _smelt_tmp_3 {
     let _smelt_tmp_4: Request = Request::new(self.0.borrow()._raw.clone());
     __smelt_logical_value_1 = _smelt_tmp_4;

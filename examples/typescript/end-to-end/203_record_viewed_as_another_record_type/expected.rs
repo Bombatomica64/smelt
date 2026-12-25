@@ -7123,7 +7123,7 @@ fn main() {
     let _ = main__10();
     draft = Draft(::std::rc::Rc::new(::std::cell::RefCell::new(DraftInner { x: 1.0, label: JsString::from("d"), note: Some(JsString::from("hi")) })));
     let _smelt_tmp_7: bool = drop_note(Annotated(draft.clone().0.clone()));
-    _smelt_tmp_8 = draft.0.borrow().note.clone().is_none();
+    _smelt_tmp_8 = draft.0.borrow().note.is_none();
     _smelt_tmp_9 = JsString::from(smelt_json_text(&draft.clone()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9)); };
     annotated = Annotated(draft.clone().0.clone());
@@ -7250,7 +7250,6 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_37: bool;
     let _smelt_tmp_39: JsString;
     let _smelt_tmp_42: JsString;
-    let mut _smelt_tmp_44: SmeltList<JsString>;
     let _smelt_tmp_45: f64;
     let _smelt_tmp_46: f64;
     let _smelt_tmp_47: Marker;
@@ -7310,10 +7309,9 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
     let _smelt_tmp_41: Marker = tag(Marker(point.clone().0.clone()), JsString::from("second"));
     marker = _smelt_tmp_41;
-    _smelt_tmp_42 = JsString::join(point.0.borrow().tags.clone().borrow().iter(), &JsString::from(","));
+    _smelt_tmp_42 = JsString::join(point.0.borrow().tags.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), _smelt_tmp_42)); };
-    _smelt_tmp_44 = point.0.borrow().tags.clone();
-    _smelt_tmp_45 = { let smelt_push_item = JsString::from("third"); _smelt_tmp_44.borrow_mut().push(smelt_push_item); _smelt_tmp_44.len() as f64 };
+    _smelt_tmp_45 = { let smelt_push_item = JsString::from("third"); point.0.borrow().tags.borrow_mut().push(smelt_push_item); point.0.borrow().tags.len() as f64 };
     _smelt_tmp_46 = (*marker.0.tags()).clone().len() as f64;
     _smelt_tmp_47 = Marker(point.clone().0.clone());
     _smelt_tmp_48 = (::std::rc::Rc::as_ptr(&(marker.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_47).0) as *const () as usize);

@@ -297,12 +297,12 @@ impl FunctionEmitter<'_> {
             // dynamic property semantics; `null` is a value only a store puts
             // there, and the two differ under `===`.
             return Ok(RustExpr::postfix_on(
-                &self.operand_expr(dict)?,
+                &self.operand_borrow_expr(dict)?,
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "{}.get({}).unwrap_or(SmeltUnknown::Undefined)",
-                        self.operand_expr(dict)?.tight(),
+                        self.operand_borrow_expr(dict)?.tight(),
                         key_text.delimited()
                     ),
                 ),

@@ -6029,7 +6029,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<T> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<T>) -> bool {
@@ -6080,7 +6080,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<T>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<T>>) -> bool {
@@ -6099,7 +6099,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_1: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6141,7 +6141,7 @@ impl Leaf {
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<JsString>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<JsString>>) -> bool {
@@ -6160,7 +6160,7 @@ impl Leaf {
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_1: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6196,7 +6196,7 @@ impl Nums {
     let _smelt_tmp_4: f64 = { let smelt_push_item = value; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<f64> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<f64>) -> bool {

@@ -2452,4 +2452,4 @@ fn lift_target(body: &BodyFacts<'_>, target: LocalTarget) -> Target {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

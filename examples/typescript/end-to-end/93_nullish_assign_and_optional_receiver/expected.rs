@@ -1654,11 +1654,11 @@ impl Bag {
     let _smelt_tmp_9: bool;
     let _smelt_tmp_11: SmeltHeaders;
     let _smelt_tmp_12: ();
-    let _smelt_tmp_6: bool = !(self.0.borrow().current.clone().is_none());
+    let _smelt_tmp_6: bool = !(self.0.borrow().current.is_none());
     if _smelt_tmp_6 {
     headers = self.0.borrow().current.clone();
     } else {
-    _smelt_tmp_9 = self.0.borrow().prepared.clone().is_none();
+    _smelt_tmp_9 = self.0.borrow().prepared.is_none();
     if _smelt_tmp_9 {
     __smelt_logical_value_4 = SmeltHeaders::new();
     self.0.borrow_mut().prepared = Some(__smelt_logical_value_4.clone());
@@ -1678,7 +1678,7 @@ impl Bag {
     let mut _smelt_tmp_6: JsString;
     let _smelt_tmp_7: SmeltHeaders;
     let _smelt_tmp_8: Option<JsString>;
-    let _smelt_tmp_3: bool = !(self.0.borrow().current.clone().is_none());
+    let _smelt_tmp_3: bool = !(self.0.borrow().current.is_none());
     let headers: Option<SmeltHeaders> = if _smelt_tmp_3 { self.0.borrow().current.clone() } else { self.0.borrow().prepared.clone() };
     _smelt_tmp_5 = !(headers.is_none());
     if _smelt_tmp_5 {
@@ -1693,7 +1693,7 @@ impl Bag {
     fn append_to(&self, name: JsString, value: JsString) -> () {
     let _smelt_tmp_4: SmeltHeaders;
     let _smelt_tmp_5: ();
-    let _smelt_tmp_3: bool = !(self.0.borrow().prepared.clone().is_none());
+    let _smelt_tmp_3: bool = !(self.0.borrow().prepared.is_none());
     if _smelt_tmp_3 {
     _smelt_tmp_4 = self.0.borrow().prepared.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_5 = _smelt_tmp_4.append(&name, &value);

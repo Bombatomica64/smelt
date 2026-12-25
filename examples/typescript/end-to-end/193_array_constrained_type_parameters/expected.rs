@@ -5476,7 +5476,7 @@ fn main() {
     });
     let _smelt_tmp_7: SmeltList<f64> = drop_while(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) });
     numbers = _smelt_tmp_7;
-    _smelt_tmp_8 = JsString::join(numbers.clone().borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_8 = JsString::join(numbers.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     _smelt_tmp_9 = numbers.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_8, smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("bb"), JsString::from("ccc")]; smelt_list_items });
