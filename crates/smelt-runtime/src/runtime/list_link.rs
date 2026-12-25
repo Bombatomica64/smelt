@@ -421,7 +421,7 @@ impl<S: SmeltFromUnknown + Clone + 'static> SmeltList<S> {
         let own: ::std::rc::Rc<dyn ::std::any::Any> = self.storage();
         match own.downcast() {
             Ok(same) => SmeltList::with_storage(self.id(), same),
-            Err(_) => self.linked_view(::std::rc::Rc::new(move |value| smelt_list_cross(&erase(&value), erase_view)), ::std::rc::Rc::new(move |value| smelt_list_cross(&erase_view(&value), erase)), ::std::rc::Rc::new(|_, _, _, _| {}), |step| smelt_list_typed_step(step)),
+            Err(_) => self.linked_view(move |value| smelt_list_cross(&erase(&value), erase_view), move |value| smelt_list_cross(&erase_view(&value), erase), ::std::rc::Rc::new(|_, _, _, _, _| {}), |step| smelt_list_typed_step(step)),
         }
     }
 }
