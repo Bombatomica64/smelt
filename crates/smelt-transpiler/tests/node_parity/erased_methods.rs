@@ -40,3 +40,15 @@ fn erased_method_containers() -> TestResult {
 fn erased_method_views() -> TestResult {
     verified_program("erased_method_views", &[]).map(drop)
 }
+
+/// Calls whose callee is a property read of the erased value itself, on an
+/// instance and on a class: they hand their containers to the method as calls in
+/// a closure do.
+#[test]
+fn erased_method_direct_calls() -> TestResult {
+    let program = verified_program("erased_method_direct_calls", &[])?;
+    ensure(
+        !program.contains("smelt_unbridged_member(\""),
+        "a method of the program has no erased adapter",
+    )
+}
