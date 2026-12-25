@@ -146,7 +146,7 @@ fn a_wider_dictionary_shares_its_entries() {
         ("number | null", true),
         // It reads as an entry that is not there.
         ("number | undefined", false),
-        // Neither has the values of the other.
+        // Neither has the values of the other, and nothing is narrower.
         ("string | boolean", false),
         ("number", false),
     ] {

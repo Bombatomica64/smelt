@@ -51,8 +51,9 @@ use crate::{
 /// Its implicit type parameters and argument lists (`implicit_generics`) are
 /// decided, its class getter slots are stored as accessors
 /// (`class_getter_slots`), its generic calls' results have their
-/// destination's type (`destination_instances`), and a record seen as one that
-/// stores a property's presence stores it too (`structural_views`).
+/// destination's type (`destination_instances`), the type that stores a record
+/// read at several is in the type table (`record_storage`), and a record seen as
+/// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
     mir: Cow<'mir, Mir>,
@@ -82,7 +83,7 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = Self::with_kept_reads(instances);
+        let settled = crate::record_storage::settled(Self::with_kept_reads(instances));
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });

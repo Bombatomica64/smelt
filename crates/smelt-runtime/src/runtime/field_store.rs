@@ -519,8 +519,12 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ borrowed was refreshed by that borrower and is left as it is.
     #[inline]
     fn sync(&self) {
-        /*@if record_views*/if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell); } /*@end*/
-        /*@if live_views*/if self.live.borrow().is_some() { self.sync_live(); } /*@end*/
+// @smelt:if record_views
+        if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell); }
+// @smelt:end
+// @smelt:if live_views
+        if self.live.borrow().is_some() { self.sync_live(); }
+// @smelt:end
     }
     //~ The keys of a live view: its record's data keys (`smelt_live_keys`,
     //~ which reads no value when the record cannot lack one) followed by the
@@ -529,8 +533,12 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ cached values are left as they are: every read of a value asks the
     //~ record (`live_get`) or refreshes first (`sync`).
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
-        /*@if record_views*/if let Some(seen) = self.seen.get() { return Some(seen.seen_keys()); } /*@end*/
-        /*@if live_views*/if let Some(keys) = self.record_keys() { return Some(keys); } /*@end*/
+// @smelt:if record_views
+        if let Some(seen) = self.seen.get() { return Some(seen.seen_keys()); }
+// @smelt:end
+// @smelt:if live_views
+        if let Some(keys) = self.record_keys() { return Some(keys); }
+// @smelt:end
         None
     }
 // @smelt:end
@@ -587,33 +595,53 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Read a key of a view: `Store` when this store is not one, or the key
     //~ is the runtime's own.
     fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
-        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return SmeltLiveRead::Record(seen.seen_get(name)); } /*@end*/
-        /*@if live_views*/if self.live.borrow().is_some() { return self.record_get(key); } /*@end*/
+// @smelt:if record_views
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return SmeltLiveRead::Record(seen.seen_get(name)); }
+// @smelt:end
+// @smelt:if live_views
+        if self.live.borrow().is_some() { return self.record_get(key); }
+// @smelt:end
         SmeltLiveRead::Store
     }
     //~ Whether a view has the key `key`; `None` as for `live_get`.
     fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
-        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return Some(seen.seen_has(name)); } /*@end*/
-        /*@if live_views*/if let Some(found) = self.record_has(key) { return Some(found); } /*@end*/
+// @smelt:if record_views
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return Some(seen.seen_has(name)); }
+// @smelt:end
+// @smelt:if live_views
+        if let Some(found) = self.record_has(key) { return Some(found); }
+// @smelt:end
         None
     }
     //~ Write a key of a view where the value is stored. `None` when the write
     //~ is this store's alone, else whether this store keeps the value too.
     fn live_set(&self, key: &K, value: &V) -> Option<bool> {
-        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_set(name, value); return Some(false); } /*@end*/
-        /*@if live_views*/if let Some(kept) = self.record_set(key, value) { return Some(kept); } /*@end*/
+// @smelt:if record_views
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_set(name, value); return Some(false); }
+// @smelt:end
+// @smelt:if live_views
+        if let Some(kept) = self.record_set(key, value) { return Some(kept); }
+// @smelt:end
         None
     }
     //~ Delete a key of a view; `false` when the key is this store's alone.
     fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
-        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_remove(name); return true; } /*@end*/
-        /*@if live_views*/if self.record_remove(key) { return true; } /*@end*/
+// @smelt:if record_views
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_remove(name); return true; }
+// @smelt:end
+// @smelt:if live_views
+        if self.record_remove(key) { return true; }
+// @smelt:end
         false
     }
     //~ Refresh the one entry `key`, which is about to be updated in place.
     fn sync_entry(&self, key: &K) where K: Clone {
-        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell); } /*@end*/
-        /*@if accessor_dicts*/if self.runs_getters() { return self.sync_at(key); } /*@end*/
+// @smelt:if record_views
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell); }
+// @smelt:end
+// @smelt:if accessor_dicts
+        if self.runs_getters() { return self.sync_at(key); }
+// @smelt:end
         self.sync();
     }
 }

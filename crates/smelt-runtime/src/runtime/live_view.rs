@@ -407,16 +407,20 @@ impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: se
 // @smelt:if record_views
 impl<V> SmeltLiveDict<V> {
     //~ The storage's object, once the dictionary is a view of a record of
-    //~ another value type (`SmeltRecord::smelt_widened`).
+    //~ another value type (`SmeltRecord::smelt_stored`).
     fn storage(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.record.store.seen.get()?.seen_object()?.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) }
+    //~ That object to look at, also when it cannot be written through.
+    fn shown(&self) -> Option<SmeltObject> { self.record.store.seen.get()?.seen_shown() }
 }
 // @smelt:end
 
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
-    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_field_get(key); } /*@end*/self.record.get(key.units()).map(|value| (self.erase)(&value)) }
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { /*@if record_views*/if let Some(object) = self.shown() { return object.get(&key.to_js_string()); } /*@end*/self.record.get(key.units()).map(|value| (self.erase)(&value)) }
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_field_set(key, value); } /*@end*/
+// @smelt:if record_views
+        if let Some(object) = self.storage() { return object.smelt_field_set(key, value); }
+// @smelt:end
         //~ The value fits when the dictionary's own erasure of its
         //~ conversion is of the written value's kind: a number stays a
         //~ number, an absent value stays absent.
@@ -426,7 +430,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
         Ok(())
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
-    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_dynamic_entries(); } /*@end*/Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { /*@if record_views*/if let Some(object) = self.shown() { return Some(object.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect()); } /*@end*/Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
     //~ A symbol key is stored under its `__smelt_symbol` spelling
     //~ (`smelt_symbol_property_key`); every other `__smelt` key is a marker.
     fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }

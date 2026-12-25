@@ -105,3 +105,22 @@ fn records_widened_typed() -> TestResult {
 fn widened_record_frozen() -> TestResult {
     verified_program("widened_record_frozen", &[]).map(drop)
 }
+
+/// A record read at types of which none has the values of the others is still
+/// one object: the storage has the values of all of them.
+#[test]
+fn record_incomparable_types() -> TestResult {
+    verified_program("record_incomparable_types", &[]).map(drop)
+}
+
+/// The same in a program without a value of no static type.
+#[test]
+fn record_incomparable_typed() -> TestResult {
+    verified_program("record_incomparable_typed", &[]).map(drop)
+}
+
+/// A function among those values does not stop the record from being shown.
+#[test]
+fn record_storage_with_functions() -> TestResult {
+    verified_program("record_storage_with_functions", &[]).map(drop)
+}

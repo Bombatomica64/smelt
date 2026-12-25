@@ -65,6 +65,8 @@ pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Record types that can be names of one object.
+pub mod record_storage;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 /// Properties that may hold a value their declared type does not have.
