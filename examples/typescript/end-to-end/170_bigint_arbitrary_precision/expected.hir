@@ -341,7 +341,7 @@ module examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts (M
     #322: BigInt = %2
     #323: Float = primitive_cast_js_number #322
     #324: String = "number"
-    #325: String = block BlockId(1)
+    #325: String = block BlockId(24)
     #326: None = @24(console_log)
     #327: None = call #326(#315, #317, #321, #325)
     #328: String = "generic:"

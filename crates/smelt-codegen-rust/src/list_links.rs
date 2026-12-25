@@ -370,7 +370,8 @@ pub(crate) struct SettledLinks {
     /// The function types inside the linked elements, and inside what is kept
     /// beside an object (`crate::stray_storage`), and inside the containers a
     /// call of an erased value may hand a method
-    /// (`class_proto::method_containers`). A function's erasure records the
+    /// (`class_proto::method_containers`), and inside the containers a live
+    /// object holds (`emitter::live_view`). A function's erasure records the
     /// typed callable it wraps, so each converts back to the same `Rc`; the
     /// program gives them the inbound conversion the link's runtime asks of an
     /// element (`emitter::emit_linked_function_impls`).
@@ -399,6 +400,16 @@ pub(crate) fn settle(
     {
         for ty in crate::class_proto::method_containers(mir) {
             collect_function_types(mir, ty, &mut settled.functions);
+        }
+    }
+    // A list, dictionary, map or set of functions a live object holds is the
+    // same container through its erased view (`emitter::live_view`).
+    for held in crate::emitter::live_view::live_field_types(mir, context) {
+        if matches!(
+            mir.types.get(present(mir, held)),
+            Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
+        ) {
+            collect_function_types(mir, held, &mut settled.functions);
         }
     }
     settled

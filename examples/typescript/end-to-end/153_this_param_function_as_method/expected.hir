@@ -134,52 +134,54 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #113: SmeltRecord24754b52e541c7b2 = {#111: #112}
     #114: fn(String) -> String = bind_this #110, #113
     #115: fn(String) -> String = closure BodyId(17) captures 1 -> String
-    #116: fn(String) -> String = %3
-    #117: String = "bob"
-    #118: String = closure_call #116(#117)
-    #119: None = @26(console_log)
-    #120: None = call #119(#118)
-    #121: fn(String) -> String = closure BodyId(18) captures 0 -> String
-    #122: String = "prefix"
-    #123: String = "yo "
-    #124: SmeltRecord24754b52e541c7b2 = {#122: #123}
-    #125: fn(String) -> String = bind_this #121, #124
-    #126: String = "amy"
-    #127: fn() -> String = closure BodyId(19) captures 2 -> String
-    #128: fn() -> String = %6
-    #129: String = closure_call #128()
-    #130: None = @27(console_log)
-    #131: None = call #130(#129)
-    #132: String = "get"
-    #133: String = "post"
-    #134: List<String> = [#132, #133]
-    #135: App = new App()
-    #136: App = %8
-    #137: fn(String) -> Float = #136.get
+    #116: fn(String) -> String = block BlockId(19)
+    #117: fn(String) -> String = %3
+    #118: String = "bob"
+    #119: String = closure_call #117(#118)
+    #120: None = @26(console_log)
+    #121: None = call #120(#119)
+    #122: fn(String) -> String = closure BodyId(18) captures 0 -> String
+    #123: String = "prefix"
+    #124: String = "yo "
+    #125: SmeltRecord24754b52e541c7b2 = {#123: #124}
+    #126: fn(String) -> String = bind_this #122, #125
+    #127: String = "amy"
+    #128: fn() -> String = closure BodyId(19) captures 2 -> String
+    #129: fn() -> String = block BlockId(21)
+    #130: fn() -> String = %6
+    #131: String = closure_call #130()
+    #132: None = @27(console_log)
+    #133: None = call #132(#131)
+    #134: String = "get"
+    #135: String = "post"
+    #136: List<String> = [#134, #135]
+    #137: App = new App()
     #138: App = %8
-    #139: String = "/a"
-    #140: fn(String) -> Float = bind_this #137, #136
-    #141: Float = closure_call #140(#139)
-    #142: App = %8
-    #143: fn(String) -> Float = #142.post
+    #139: fn(String) -> Float = #138.get
+    #140: App = %8
+    #141: String = "/a"
+    #142: fn(String) -> Float = bind_this #139, #138
+    #143: Float = closure_call #142(#141)
     #144: App = %8
-    #145: String = "/b"
-    #146: fn(String) -> Float = bind_this #143, #142
-    #147: Float = closure_call #146(#145)
-    #148: App = %8
-    #149: fn(String) -> Float = #148.get
+    #145: fn(String) -> Float = #144.post
+    #146: App = %8
+    #147: String = "/b"
+    #148: fn(String) -> Float = bind_this #145, #144
+    #149: Float = closure_call #148(#147)
     #150: App = %8
-    #151: String = "/c"
-    #152: fn(String) -> Float = bind_this #149, #148
-    #153: Float = closure_call #152(#151)
-    #154: None = @28(console_log)
-    #155: None = call #154(#141, #147, #153)
-    #156: App = %8
-    #157: fn() -> String = #156.routes
+    #151: fn(String) -> Float = #150.get
+    #152: App = %8
+    #153: String = "/c"
+    #154: fn(String) -> Float = bind_this #151, #150
+    #155: Float = closure_call #154(#153)
+    #156: None = @28(console_log)
+    #157: None = call #156(#143, #149, #155)
     #158: App = %8
-    #159: String = #158.routes()
-    #160: None = @29(console_log)
-    #161: None = call #160(#159)
+    #159: fn() -> String = #158.routes
+    #160: App = %8
+    #161: String = #160.routes()
+    #162: None = @29(console_log)
+    #163: None = call #162(#161)
   stmts
     s0: let %0: TableRouter = #0
     s1: #7
@@ -196,16 +198,16 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     s12: #105
     s13: #109
     s14: let %2: fn(String) -> String = #114
-    s15: let %3: fn(String) -> String = #115
-    s16: #120
-    s17: let %4: fn(String) -> String = #125
-    s18: let %5: String = #126
-    s19: let %6: fn() -> String = #127
-    s20: #131
-    s21: let %7: List<String> = #134
-    s22: let %8: App = #135
-    s23: #155
-    s24: #161
+    s15: let %3: fn(String) -> String = #116
+    s16: #121
+    s17: let %4: fn(String) -> String = #126
+    s18: let %5: String = #127
+    s19: let %6: fn() -> String = #129
+    s20: #133
+    s21: let %7: List<String> = #136
+    s22: let %8: App = #137
+    s23: #157
+    s24: #163
 
 interned types
   t0 = None

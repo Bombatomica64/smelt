@@ -1,0 +1,14 @@
+40
+50 true
+true 60 {"child":{"child":null,"y":60},"x":1,"y":40} {"child":{"child":null,"y":60},"x":1,"y":40} child,x,y
+null null {"child":null,"x":1,"y":40}
+9 7 {"inner":{"a":7,"b":2},"n":9}
+5 {"inner":{"a":5},"n":9}
+41 31 {"child":{"child":null,"x":31,"y":4},"x":1,"y":41}
+true true
+true n {"id":1,"left":{"id":2,"note":"n"}}
+9 [ 'id', 'note' ]
+3 4
+1 2 3 undefined
+kg [ 'unit' ] {"unit":"kg"} true
+5 m6 m6

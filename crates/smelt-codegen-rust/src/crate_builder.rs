@@ -63,8 +63,8 @@ pub fn emit_source_with_allocator(
 /// `Some(source)` keeps the function in the crate root; returning `None` lets the
 /// caller store it elsewhere, such as in source-shaped sibling modules.
 ///
-/// A program whose generic items would be its only reason to carry the erased
-/// runtime is first emitted without it (`GenericsCarrier::Speculative`). The
+/// A program whose generic items or converting views would be its only reason to
+/// carry the erased runtime is first emitted without it (`GenericsCarrier::Speculative`). The
 /// result is kept when it names no part of the carrier and no runtime symbol it
 /// does not define; otherwise, or when that emission fails, the program is
 /// emitted again with the carrier demanded. Both emissions read `program`'s one
@@ -409,6 +409,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 out.push_str(&proto_entries);
             }
             if needs_unknown
+                && !context.is_live_class(class.name)
                 && let Some(own_methods) =
                     class_proto::class_own_methods_method(mir, context, class)?
             {

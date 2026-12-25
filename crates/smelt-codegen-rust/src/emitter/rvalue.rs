@@ -922,6 +922,7 @@ impl FunctionEmitter<'_> {
                 length,
                 length_checked,
             } => self.list_resize_expr(list, length, *length_checked),
+            Rvalue::ListVacate { list, index } => self.list_vacate_expr(list, index),
             Rvalue::ListFill {
                 list,
                 value: fill_value,
@@ -969,7 +970,7 @@ impl FunctionEmitter<'_> {
                     ),
                     *count,
                     None,
-                    coercion::ContainerAdoption::None,
+                    (coercion::ContainerAdoption::None, None),
                 );
                 // Taken in place into an erased local, the items are an erased
                 // array (same identity as the list just built).

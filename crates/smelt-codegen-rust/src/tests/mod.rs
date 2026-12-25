@@ -377,4 +377,5 @@ mod union_arm_fit_tests;
 mod union_callback_arm_lift_tests;
 mod union_element_read_tests;
 mod union_type_param_scope_tests;
+mod viewed_handle_tests;
 mod weak_receiver_tests;

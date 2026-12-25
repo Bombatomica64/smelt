@@ -32,6 +32,8 @@ const REVIEWED: &[(&str, &str)] = &[
     ("console_inspect_prelude.rs", "&*{read}.value()"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
+    // An `Rc` of a record's cell, the receiver of a computed property's accessor.
+    ("structural_views.rs", "&*self"),
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.
     ("function_adapter.rs", "&*{}"),
     ("proto_argument.rs", "&*({value})"),

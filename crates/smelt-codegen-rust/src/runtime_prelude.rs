@@ -217,23 +217,29 @@ pub(crate) struct ProgramFacts {
     /// An erased object that contains itself may be converted to some record
     /// (`crate::self_holding`).
     pub(crate) self_holding_records: bool,
+    /// A record may stand in for an object of another type
+    /// (`crate::stray_storage::records`).
+    pub(crate) stand_ins: bool,
 }
 
 impl ProgramFacts {
     /// The facts of the program `context` emits.
     pub(crate) fn of(context: &EmitContext) -> Self {
+        // An accessor may answer a stand-in, which is not lent either.
+        let stand_ins = context.strays().any_stands_in();
+        let converted_views = context.structural_views().has_converted_fields() || stand_ins;
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             live_records: context.has_live_records(),
-            widened_classes: !context.widened_classes().is_empty()
-                || context.structural_views().has_converted_fields(),
-            converted_views: context.structural_views().has_converted_fields(),
+            widened_classes: !context.widened_classes().is_empty() || converted_views,
+            converted_views,
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),
             erased_cycles: context.cycle_plan().erased_cycles(),
             self_holding_records: context.has_self_holding_records(),
+            stand_ins,
         }
     }
 }
@@ -289,6 +295,18 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        // What a live view shows inside itself is live too, where the program
+        // erases a container or adopts one as an argument of an erased call.
+        "nested_containers" => Some(
+            demand.has(Need::NestedContainers)
+                && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
+                && demand.has(Need::Unknown),
+        ),
+        // The items of a wide tuple, one by one.
+        "tuple_positions" => Some(
+            flag_for(demand, facts, "py_tuple_keys") == Some(true)
+                || flag_for(demand, facts, "nested_containers") == Some(true),
+        ),
         // An `Option` method that reads its payload by value clones it.
         "optional_clones" => Some(
             demand.has(Need::JsonTyped)
@@ -322,6 +340,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         ),
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
+        "stand_ins" => Some(facts.stand_ins),
         "reads_this" => Some(facts.reads_this),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
@@ -477,6 +496,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,
+        "boxed_primitives" => Need::BoxedPrimitives,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,
@@ -504,6 +524,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "presence" => Need::Presence,
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
+        "accessor_dicts" => Need::AccessorDicts,
+        "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,

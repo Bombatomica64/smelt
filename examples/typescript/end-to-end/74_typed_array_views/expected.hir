@@ -396,7 +396,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     s33: #205
     s34: let %10: List<Float> = #206
     s35: #211
-    s36: for %11 in #208 BlockId(1)
+    s36: for %11 in #208 BlockId(24)
     s37: #216
     s38: #222
     s39: #228

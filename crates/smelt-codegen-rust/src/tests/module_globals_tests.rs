@@ -113,12 +113,11 @@ export function greet(): string {
 }
 
 #[test]
-fn delete_on_list_receiver_emits_noop_true() {
-    // JavaScript `delete list[i]` punches a hole; Smelt lists are dense
-    // `Vec<T>` with no hole representation, so the delete lowers to a
-    // successful no-op (`true`) — the explicit-deferral style shared with
-    // no-op list `length` growth. Regression for the es-toolkit compat
-    // `unset(list, index)` specialization.
+fn delete_on_list_receiver_empties_the_slot() {
+    // JavaScript `delete list[i]` makes a hole and keeps the length: the slot
+    // takes the missing element of a `number[]`, an index that names no slot
+    // changes nothing, and the expression is `true` either way. Regression for
+    // the es-toolkit compat `unset(list, index)` specialization.
     let source = source_for(
         r"
 export function unsetIndex(values: number[], index: number): boolean {
@@ -128,11 +127,9 @@ export function unsetIndex(values: number[], index: number): boolean {
 ",
     );
     assert!(
-        source.contains("fn unset_index"),
-        "expected the function to emit, got:\n{source}"
-    );
-    assert!(
-        source.contains("bool = true"),
-        "expected the delete to emit a successful no-op `true`, got:\n{source}"
+        source.contains(
+            "{ let smelt_index: f64 = index; let smelt_slot = smelt_index as usize; if smelt_index >= 0.0 && smelt_index.fract() == 0.0 && smelt_slot < values.len() { let smelt_hole = smelt_number_hole(); values.borrow_mut()[smelt_slot] = smelt_hole; } true }"
+        ),
+        "expected the delete to empty the slot, got:\n{source}"
     );
 }

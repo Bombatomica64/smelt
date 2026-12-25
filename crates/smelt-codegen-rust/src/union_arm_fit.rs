@@ -219,7 +219,7 @@ impl Properties {
 
 /// Whether instances of the class `name` answer `member` without storing it as
 /// a field: a method or an accessor, its own or inherited.
-fn class_answers(mir: &Mir, name: Symbol, member: Symbol) -> bool {
+pub(crate) fn class_answers(mir: &Mir, name: Symbol, member: Symbol) -> bool {
     let levels = || {
         mir.class_mro(name)
             .into_iter()

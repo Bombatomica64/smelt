@@ -670,15 +670,18 @@ pub(in crate::emitter) enum ContainerAdoption {
 /// `link` is how an erased array becomes the typed list's other view
 /// (`FunctionEmitter::erased_array_link`); without one it is copied.
 /// `adoption` says what the array becomes while the untyped container it is, or
-/// is in, is converted as the argument of a method.
+/// is in, is converted as the argument of a method. `placed` converts, for a
+/// list that stores a tuple, the element at `smelt_index` of an array
+/// ([`FunctionEmitter::placed_items`]).
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
     link: Option<&ErasedArrayLink>,
     adoption: ContainerAdoption,
+    placed: Option<&str>,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, link, adoption)
+    erased_to_bounded_list_expr(text, item_text, char_text, None, link, (adoption, placed))
 }
 
 /// What linking an erased array to a typed list takes beside the item
@@ -690,10 +693,17 @@ pub(in crate::emitter) struct ErasedArrayLink {
 
 impl ErasedArrayLink {
     /// The erased array `array` (an array, or a list of erased elements) at the
-    /// typed element, each item converted by `item`, an expression of `smelt_value`.
-    pub(in crate::emitter) fn list_expr(&self, array: &str, item: &str) -> String {
+    /// typed element, each item converted by `item`, an expression of
+    /// `smelt_value`, or by `placed`, one of `smelt_index` too.
+    pub(in crate::emitter) fn list_expr(
+        &self,
+        array: &str,
+        item: &str,
+        placed: Option<&str>,
+    ) -> String {
+        let (index, converted) = placed.map_or(("_", item), |at_index| ("smelt_index", at_index));
         format!(
-            "smelt_typed_array_list({array}, move |smelt_value| {{ {item} }}, |smelt_value| {erase})",
+            "smelt_typed_array_list({array}, move |{index}, smelt_value| {{ {converted} }}, |smelt_value| {erase})",
             erase = self.erase.delimited()
         )
     }
@@ -712,7 +722,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     char_text: &RustExpr,
     limit: Option<usize>,
     link: Option<&ErasedArrayLink>,
-    adoption: ContainerAdoption,
+    (adoption, placed): (ContainerAdoption, Option<&str>),
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
     // it reads), so take an owned copy rather than deep-copying it a second time.
@@ -732,7 +742,9 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
         // The same array at another element type: the two are linked.
-        Some(item) if let Some(array_link) = link => array_link.list_expr("smelt_values", item),
+        Some(item) if let Some(array_link) = link => {
+            array_link.list_expr("smelt_values", item, placed)
+        }
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
         Some(item) => {
@@ -742,8 +754,12 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
                 ContainerAdoption::View => (SOURCE, "smelt_source.smelt_adopt_list(smelt_list)"),
                 ContainerAdoption::Refused => ("", "smelt_refuse_copied_argument(); smelt_list"),
             };
+            let items = placed.map_or_else(
+                || format!("map(|smelt_value| {item})"),
+                |at_index| format!("enumerate().map(|(smelt_index, smelt_value)| {at_index})"),
+            );
             format!(
-                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ {source}let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); {built} }} }}"
+                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ {source}let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().{items}.collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); {built} }} }}"
             )
         }
     };
@@ -1069,7 +1085,7 @@ impl FunctionEmitter<'_> {
     /// Extraction at an integer.
     pub(super) fn extract_int(&self, smelt_owned_text: &RustExpr) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {smelt_owned_text} {{ SmeltUnknown::Number(smelt_value) => smelt_value as i64, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value as i64, _ => 0_i64 }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value) as i64, SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1_i64 }} else {{ 0_i64 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Integer), smelt_owned_text = smelt_owned_text.delimited()
+            "match {smelt_owned_text} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value as i64, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value as i64, _ => 0_i64 }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value) as i64, SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1_i64 }} else {{ 0_i64 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Integer), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Integer), smelt_owned_text = smelt_owned_text.delimited()
         ))))
     }
 

@@ -63,6 +63,9 @@ pub(crate) fn emit_linked_function_impls(
             if !erased.insert(target.clone()) {
                 continue;
             }
+            if crate::runtime_demand::can_hold_a_container(mir, ty) {
+                context.note_emitted_need(Need::SharedContainers);
+            }
             let value = match container_erasure(mir, ty) {
                 Some(composed) => composed,
                 None => host_emitter.erase_rendered(&RustExpr::path("self"), ty)?,
@@ -218,9 +221,18 @@ impl FunctionEmitter<'_> {
         if self.stores_erased_without_a_scope(target_item) || item.as_str() == "smelt_value" {
             return Ok(Some(list.clone()));
         }
-        Ok(self
-            .erased_array_link(target_item, scope)?
-            .map(|link| RustExpr::atom(link.list_expr(list.delimited(), item.as_str()))))
+        let Some(link) = self.erased_array_link(target_item, scope)? else {
+            return Ok(None);
+        };
+        let placed = match self.type_id(Type::List(target_item)) {
+            Ok(target) => self.placed_items(target, target_item, item.as_str(), scope)?,
+            Err(_) => None,
+        };
+        Ok(Some(RustExpr::atom(link.list_expr(
+            list.delimited(),
+            item.as_str(),
+            placed.as_deref(),
+        ))))
     }
 
     /// The list `list` of `source_item`s at a list slot of `target_item`s,

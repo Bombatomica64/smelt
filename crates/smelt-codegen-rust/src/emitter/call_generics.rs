@@ -208,7 +208,15 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
             return None;
         }
-        self.state_the_callers_generics(ordered, instance, &mut bindings);
+        let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
+            return None;
+        };
+        let spelled = self.current_function_type_params();
+        for (name, arg) in ordered.iter().zip(args) {
+            if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
+                bindings.state(*name, *arg);
+            }
+        }
         bindings
             .all_concrete()
             .then(|| {
@@ -217,26 +225,6 @@ impl FunctionEmitter<'_> {
                 )
             })
             .flatten()
-    }
-
-    /// Bind each of the class parameters `ordered` to which `instance` gives a
-    /// type the caller spells with its own Rust generics: `box: Shelf<A>` in
-    /// `pass<A>` is a `Shelf<A>` in Rust, not an erased one.
-    fn state_the_callers_generics(
-        &self,
-        ordered: &[Symbol],
-        instance: TypeId,
-        bindings: &mut CalleeTypeParamBindings,
-    ) {
-        let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
-            return;
-        };
-        let spelled = self.current_function_type_params();
-        for (name, arg) in ordered.iter().zip(args) {
-            if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
-                bindings.state(*name, *arg);
-            }
-        }
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -1504,8 +1492,13 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let mut bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
-        self.state_the_callers_generics(&ordered, receiver_ty, &mut bindings);
+        let bindings = crate::generic_bindings::bind_class_type_params_in_scope(
+            self.mir,
+            &ordered,
+            receiver_ty,
+            &self.current_function_type_params(),
+            self,
+        );
         Ok(bindings.all_concrete().then_some(bindings))
     }
 

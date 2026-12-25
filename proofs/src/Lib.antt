@@ -15,12 +15,16 @@ pub mod Fact
 pub mod Flow
 pub mod Forget
 pub mod Halve
+pub mod Handles
 pub mod Int32
 pub mod Integers
 pub mod Interval
+pub mod Keys
 pub mod Point
+pub mod Seen
 pub mod Shrink
 pub mod Store
 pub mod Sum
 pub mod Table
+pub mod Tuples
 pub mod View
