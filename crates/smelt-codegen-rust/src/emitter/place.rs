@@ -1828,7 +1828,7 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            let read =
+            let stored_read =
                 if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
                     crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
                         .tight()
@@ -1840,13 +1840,13 @@ impl FunctionEmitter<'_> {
             let read = match self.redeclared_field_storage(*inner, field) {
                 Some(stored) => self
                     .rendered_at_type(
-                        &RustExpr::path(read),
+                        &RustExpr::path(stored_read),
                         stored,
                         field_ty,
                         &self.render_scope(),
                     )?
                     .into_string(),
-                None => read,
+                None => stored_read,
             };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))

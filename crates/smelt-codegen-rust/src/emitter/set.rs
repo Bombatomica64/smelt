@@ -386,30 +386,35 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("a union is iterated into a list"));
         };
+        let drained = "SmeltList::new(smelt_items.iter().collect::<Vec<_>>())";
         let holds = |arm: TypeId| {
-            match self.mir.types.get(arm)? {
-            Type::List(held) => (held == item).then_some("smelt_items"),
-            Type::Set(held) => (held == item)
-                .then_some("SmeltList::new(smelt_items.iter().collect::<Vec<_>>())"),
-            Type::JsMap(key, entry) => matches!(self.mir.types.get(*item), Some(Type::Tuple(pair)) if pair.as_slice() == [*key, *entry])
-                .then_some("SmeltList::new(smelt_items.iter().collect::<Vec<_>>())"),
-            Type::String => (*item == arm)
-                .then_some("SmeltList::new(smelt_items.code_point_strings().into_iter().collect::<Vec<_>>())"),
-            _ => None,
-        }
+            let arm_type = self.mir.types.get(arm)?;
+            if let Type::List(held) = arm_type {
+                return (held == item).then_some("smelt_items");
+            }
+            if let Type::Set(held) = arm_type {
+                return (held == item).then_some(drained);
+            }
+            if let Type::JsMap(key, entry) = arm_type {
+                return matches!(self.mir.types.get(*item), Some(Type::Tuple(pair)) if pair.as_slice() == [*key, *entry])
+                    .then_some(drained);
+            }
+            (matches!(arm_type, Type::String) && *item == arm).then_some(
+                "SmeltList::new(smelt_items.code_point_strings().into_iter().collect::<Vec<_>>())",
+            )
         };
-        let arms = self.concrete_union_members(union).and_then(|members| {
+        let held_items = self.concrete_union_members(union).and_then(|members| {
             members
                 .iter()
                 .enumerate()
                 .map(|(index, arm)| Some((index, holds(*arm)?)))
                 .collect::<Option<Vec<_>>>()
         });
-        let Some(arms) = arms else {
+        let Some(item_arms) = held_items else {
             return self.extract_rendered(&self.erase(value)?, dest_ty, &self.render_scope());
         };
         let name = self.union_name(union);
-        let arms = arms
+        let arms = item_arms
             .iter()
             .map(|(index, items)| format!("{name}::M{index}(smelt_items) => {items}"))
             .collect::<Vec<_>>()

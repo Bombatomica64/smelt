@@ -692,7 +692,7 @@ impl SmeltObject {
             }) }
             _ => false,
         });
-        let held = self.contains_key(SMELT_LIVE_HOOK) && !matches!(smelt_live_container_call(self, "sole", Vec::new()), Some(SmeltUnknown::Bool(true)));
+        let held = self.contains_key(SMELT_LIVE_HOOK) && smelt_live_container_parked::<bool>(self, "sole") != Some(true);
         if held || !whole { smelt_refuse_copied_argument(); return; }
         if let Some(hook) = typed.get(SMELT_LIVE_HOOK) { self.insert(SMELT_LIVE_HOOK, hook); }
     }

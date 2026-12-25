@@ -154,7 +154,7 @@ fn class_value_builders(mir: &Mir, context: &EmitContext) -> Result<Vec<String>,
         else {
             continue;
         };
-        let value = crate::emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
+        let value = emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
         rows.push(format!("        ({tag:?}, || {value}),"));
     }
     Ok(rows)

@@ -80,7 +80,10 @@ fn smelt_live_container_refresh(object: &SmeltObject) { let Some(hook) = smelt_l
 fn smelt_live_container_call(object: &SmeltObject, op: &str, args: Vec<SmeltUnknown>) -> Option<SmeltUnknown> { let hook = smelt_live_hook(object)?; let mut call = Vec::with_capacity(args.len() + 1); call.push(SmeltUnknown::String(op.into())); call.extend(args); hook(call).ok() }
 
 /// The typed container `object` is a live view of, when it is a `T`: the same handle, not a copy.
-fn smelt_live_container_take<T: 'static>(object: &SmeltObject) -> Option<T> { smelt_live_container_call(object, "handoff", Vec::new())?; SMELT_LIVE_HANDOFF.with(|slot| slot.borrow_mut().take()).and_then(|parked| parked.downcast::<T>().ok()).map(|parked| *parked) }
+fn smelt_live_container_take<T: 'static>(object: &SmeltObject) -> Option<T> { smelt_live_container_parked(object, "handoff") }
+
+/// What the live hook of `object` parks for the operation `op`, when it is a `T`.
+fn smelt_live_container_parked<T: 'static>(object: &SmeltObject, op: &str) -> Option<T> { smelt_live_container_call(object, op, Vec::new())?; SMELT_LIVE_HANDOFF.with(|slot| slot.borrow_mut().take()).and_then(|parked| parked.downcast::<T>().ok()).map(|parked| *parked) }
 
 impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltJsMap<K, V> {
     //~ Erase this map to a LIVE view: the `__smelt_map` marker object, plus the
@@ -105,7 +108,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
                 "handoff" => smelt_live_park(map),
-                /*@if argument_aliases*/"sole" => SmeltUnknown::Bool(::std::rc::Rc::strong_count(&map.store) == 2),/*@end*/
+                /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&map.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
@@ -131,7 +134,7 @@ impl<T: SmeltJsMember + SmeltFromUnknown + 'static> SmeltJsSet<T> {
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
                 "handoff" => smelt_live_park(set),
-                /*@if argument_aliases*/"sole" => SmeltUnknown::Bool(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
+                /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
@@ -158,7 +161,7 @@ impl<T: IntoSmeltUnknown + SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::ha
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
                 "handoff" => smelt_live_park(set),
-                /*@if argument_aliases*/"sole" => SmeltUnknown::Bool(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
+                /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
