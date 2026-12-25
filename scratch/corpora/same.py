@@ -21,6 +21,8 @@ def erased(node):
     if isinstance(node, dict): return (node.get('erased') if isinstance(node.get('erased'), int) else 0) + sum(erased(v) for v in node.values())
     return sum(erased(v) for v in node) if isinstance(node, list) else 0
 print('ERASED', lib, [sum(erased(json.loads(t)) for p, t in o.items() if str(p).endswith('smelt-typedness.json')) for o in out])
-print('LINES', lib, [sum(t.count(b'\n') for t in o.values()) for o in out])
+rust = [[t for p, t in o.items() if str(p).endswith('.rs')] for o in out]
+print('LINES', lib, [sum(t.count(b'\n') for t in o) for o in rust])
+print('FORMATTERS', lib, [sum(b'fn smelt_console_format' in t for t in o) for o in rust], 'CALLS', [sum(t.count(b'smelt_console_format(false') + t.count(b'smelt_console_format(true') for t in o) for o in rust])
 print('RESULT', lib, len(out[0]), 'files', {k: len(v) for k, v in found.items()})
 sys.exit(any(found.values()))

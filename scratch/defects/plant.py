@@ -2,7 +2,24 @@
 import re, sys
 R = 'crates/smelt-codegen-rust/src/'
 V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
+P = 'crates/smelt-mir/src/opt/plain_text/definitions.rs'
 DEFECTS = {
+ # what a closure writes is not a definition of the variable outside
+ 'capture-out': (P, 'found.add(outside, Made::Of(vec![inside]));', ''),
+ # an exported function is thought to be called by the program alone
+ 'exported': (P, '&& mir.private_functions.contains(&function.id)', '&& (mir.private_functions.contains(&function.id) || true)'),
+ # what a call passes is not a definition of the parameter
+ 'arguments': (P, 'found.add(Slot::Local(BodyOwner::Function(function), *param), made);', 'drop(made); found.add(Slot::Local(BodyOwner::Function(function), *param), Made::PLAIN);'),
+ # a write of a module's variable
+ 'global-set': (P, 'found.add(Slot::Global(*global), reader.operand(given));', 'let _ = (found, global, given, reader);'),
+ # the compatibility forms make no percent sign
+ 'nfkc': (P, 'StringNormalizeForm::Nfc | StringNormalizeForm::Nfd', '_'),
+ # the separator of a join
+ 'separator': (P, 'self.items(items).with(self.operand(separator))', '{ let _ = separator; self.items(items) }'),
+ # a list that others hold
+ 'lists': (P, 'return self.items(items).with', 'return Made::PLAIN.with'),
+ # a caught error
+ 'caught': (P, 'found.add(reader.slot(thrown), Made::Anything);', 'found.add(reader.slot(thrown), Made::PLAIN);'),
  # below a property a type is compared more strictly than at the top, as in main
  'methods-only': (N, '.filter(shares_state)?', '.filter(|found| shares_state(found) && found.fields.iter().any(|field| field.held.is_some()))?'),
  # the pairs that do not stand are judged one after another

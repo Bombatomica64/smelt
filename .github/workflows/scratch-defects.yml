@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ methods-only ]
+        name: [ capture-out, exported, arguments, global-set, nfkc, separator, lists, caught ]
     steps:
       - uses: actions/checkout@v6
         with:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: fix/nested-view-through-another
+          ref: scratch/console-formats
           path: code
       - run: cp -a code/. . && python3 tools/scratch/defects/plant.py ${{ matrix.name }}
       - uses: ./.github/actions/setup-rust
@@ -31,7 +31,7 @@ jobs:
       - run: |
           rm -rf code
           export RUSTFLAGS="$RUSTFLAGS -A warnings"
-          cargo build -p smelt-codegen-rust 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
-          cargo test -p smelt-codegen-rust --lib 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
-          cargo test -p smelt-transpiler --test node_parity_tests -- nested_views 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo build -p smelt-mir 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
+          cargo test -p smelt-mir --lib plain_text 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo test -p smelt-transpiler --test node_parity_tests -- console_first_text 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           if grep -q FAILED out.txt; then echo "RESULT ${{ matrix.name }} FOUND"; else echo "RESULT ${{ matrix.name }} MISSED"; exit 1; fi

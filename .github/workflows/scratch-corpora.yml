@@ -20,7 +20,7 @@ jobs:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: fix/nested-view-through-another
+          ref: scratch/console-formats
           path: code
       - run: |
           cp -a code/. . && rm -rf code
