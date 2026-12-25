@@ -29,11 +29,15 @@ pub(crate) fn emit_linked_function_impls(
     } else {
         ""
     };
+    output.push_str(&context.stored_shapes().impls_text(kind));
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
     let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
+        if context.stored_shapes().serve(mir, context, *function)? {
+            continue;
+        }
         let target = host_emitter
             .rust_type(*function, false, &TypeSubstitution::erased())?
             .into_string();
@@ -54,7 +58,9 @@ pub(crate) fn emit_linked_function_impls(
             let Ok(ty) = u32::try_from(index).map(TypeId) else {
                 continue;
             };
-            if !linked.contains(&ty) && !is_container_of_functions(mir, ty, linked) {
+            if !linked.contains(&ty) && !is_container_of_functions(mir, ty, linked)
+                || context.stored_shapes().serve(mir, context, ty)?
+            {
                 continue;
             }
             let target = host_emitter

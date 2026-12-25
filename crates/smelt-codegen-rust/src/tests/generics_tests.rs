@@ -500,7 +500,7 @@ export function zipLike<T, R>(
         "the guarded callee must reach the runtime call without its Option: {body}"
     );
     assert!(
-        body.contains("match smelt_value.clone() { SmeltUnknown::Function"),
+        body.contains("match smelt_source_value.clone() { SmeltUnknown::Function"),
         "{body}"
     );
 }

@@ -100,6 +100,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltFunctionIdentityState"),
     Entry::Item("SMELT_OWN_METHOD_IDENTITIES"),
     Entry::Item("smelt_named_function"),
+    Entry::Item("smelt_typed_callable"),
     Entry::Item("smelt_with_host_origin"),
     Entry::Item("impl_Clone_for_SmeltRecord_K_V"),
     Entry::Item("impl_serde_Serialize_for_SmeltRecord_K_V"),

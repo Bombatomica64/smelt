@@ -3668,6 +3668,7 @@ macro_rules! op_group_custom {
                 /// Call arguments.
                 args: many @CALLED,
             }
+                side_effect(true)
                 => (format!("{receiver}?.{method}{type_args}({})", args.join(", ")));
             /// Return an optional value's content or a fallback operand.
             OptionalCoalesce {

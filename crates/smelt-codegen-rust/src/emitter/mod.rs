@@ -474,6 +474,12 @@ pub(crate) struct EmitContext {
     viewed_handles: HashSet<TypeId>,
     /// The locals that hold only objects their function built, of those types.
     built_handles: HashSet<(FuncId, LocalId)>,
+    /// The function types a generic class stores or answers
+    /// ([`crate::stored_callables`]).
+    stored_callables: crate::stored_callables::StoredCallables,
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]); empty until the plan is made.
+    stored_shapes: std::rc::Rc<crate::stored_shapes::StoredShapes>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -764,7 +770,7 @@ impl EmitContext {
             }
         }
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
-        let owned_callback_params = compute_owned_callback_params(mir, &demand)?;
+        let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
         crate::stray_storage::trace(mir, &structural_views, &strays);
@@ -795,6 +801,8 @@ impl EmitContext {
             demand.has(Need::Unknown),
         );
 
+        let stored_callables =
+            crate::stored_callables::StoredCallables::of(mir, &owned_callback_params);
         let mut context = Self {
             none_ty,
             bound_traits,
@@ -845,6 +853,8 @@ impl EmitContext {
             widened_classes,
             viewed_handles,
             built_handles,
+            stored_callables,
+            stored_shapes: std::rc::Rc::default(),
             structural_views,
             strays,
             cycle_plan,
@@ -1177,6 +1187,18 @@ impl EmitContext {
     /// ([`crate::viewed_handles`]).
     pub(crate) const fn viewed_handles(&self) -> &HashSet<TypeId> {
         &self.viewed_handles
+    }
+
+    /// The function types a generic class stores or answers
+    /// ([`crate::stored_callables`]).
+    pub(crate) const fn stored_callables(&self) -> &crate::stored_callables::StoredCallables {
+        &self.stored_callables
+    }
+
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]).
+    pub(crate) fn stored_shapes(&self) -> &crate::stored_shapes::StoredShapes {
+        &self.stored_shapes
     }
 
     /// Whether `local` of `function` only ever holds an object the function built
@@ -1519,6 +1541,7 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 fn compute_owned_callback_params(
     mir: &Mir,
     demand: &RuntimeDemand,
+    widened: &HashSet<Symbol>,
 ) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
     let bound_targets_are_read =
@@ -1536,6 +1559,10 @@ fn compute_owned_callback_params(
         } else {
             HashSet::new()
         };
+        // Called on a view, the method hands its callback to the object's own
+        // method through the erased adapter, which holds it.
+        let forwards = demand.has(Need::Unknown)
+            && crate::class_proto::method_may_run_on_a_view(mir, widened, function);
         for param in &function.params {
             let local = function
                 .locals
@@ -1548,6 +1575,7 @@ fn compute_owned_callback_params(
             // the call: a callback (an `Iterable<T>`'s thunk among them) is
             // held, not borrowed.
             if function.is_generator
+                || forwards
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
                 || callback_param_reads_own_property(function, *param)

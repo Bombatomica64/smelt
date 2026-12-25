@@ -45,6 +45,7 @@ mod function_keys;
 mod function_lengths;
 mod function_unions;
 mod generic_field_writes;
+mod generic_members;
 mod generic_union_arguments;
 mod generic_union_containers;
 mod generic_value_text;
