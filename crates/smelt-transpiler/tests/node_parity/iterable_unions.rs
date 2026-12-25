@@ -23,6 +23,13 @@ fn a_union_of_a_type_parameter_is_iterated() -> TestResult {
     verify_node_parity("iterated_unions_of_generic_classes")
 }
 
+/// `for (const x of set ?? [])` read the set by position and got `undefined`;
+/// the same loop over a set or a list, a map or a list, and a live set.
+#[test]
+fn a_set_or_a_list_is_iterated() -> TestResult {
+    verify_node_parity("loops_over_set_or_list")
+}
+
 /// `value as Iterator<number>` drives the iterator the erased value is, one
 /// step at a time.
 #[test]

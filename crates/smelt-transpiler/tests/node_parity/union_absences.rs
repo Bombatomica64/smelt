@@ -29,3 +29,10 @@ fn a_typeof_switch_narrows_a_nullable_union() -> TestResult {
 fn a_typeof_guard_narrows_a_nullable_union() -> TestResult {
     verify_node_parity("typeof_guards_of_nullable_unions")
 }
+
+/// A nullable union narrowed to fewer arms that may still be absent keeps each
+/// absence, and a list read out of it is the same list.
+#[test]
+fn a_narrowed_union_keeps_its_absences() -> TestResult {
+    verify_node_parity("narrowed_absences_of_unions")
+}
