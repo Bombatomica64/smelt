@@ -5,5 +5,5 @@ undefined false false
 end end true
 t t
 true 5 undefined
-8 new true
+8 9 new true
 none { name: 'a', inner: { at: { x: 6, y: 8, z: 5 } } }

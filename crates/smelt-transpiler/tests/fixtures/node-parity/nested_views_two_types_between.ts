@@ -32,8 +32,9 @@ console.log(start.name, second.name);
 const other: Core = { x: 5, y: 6, z: 7 };
 start.inner.at = other;
 console.log(end.inner.at === other as Last, third.inner.at.x, end.inner.at.note);
-third.inner = { at: { x: 8, note: "new" } };
-console.log(start.inner.at.x, end.inner.at.note, end.inner === third.inner);
+const whole = { x: 8, y: 9, z: 10, note: "new" };
+third.inner = { at: whole };
+console.log(start.inner.at.x, start.inner.at.y, end.inner.at.note, end.inner === third.inner);
 
 // Read through functions, one for each type between.
 function last(end: End): string { return end.inner.at.note ?? "none"; }
