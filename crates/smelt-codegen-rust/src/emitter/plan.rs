@@ -105,7 +105,12 @@ impl RepresentationPlan {
         // signatures and the generic functions decided above
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
-        let list_links = list_links::settle(mir, &context, &decided_calls)?;
+        let mut list_links = list_links::settle(mir, &context, &decided_calls)?;
+        if crate::class_proto::program_adopts_arguments(mir, &context) {
+            list_links
+                .functions
+                .extend(crate::class_proto::adopted_functions(mir));
+        }
         if list_links.links || !list_links.functions.is_empty() {
             if list_links.links {
                 context.demand = context.demand.with_need(Need::ListLinks);

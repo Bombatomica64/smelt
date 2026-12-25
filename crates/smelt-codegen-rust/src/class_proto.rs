@@ -341,6 +341,73 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
         })
 }
 
+/// The function types held by the lists and dictionaries inside the parameters
+/// of class methods, in a program that adopts arguments.
+///
+/// A container of functions is a view of the typed one only when each function
+/// converts both ways (`crate::list_links`, "Functions as elements").
+pub(crate) fn adopted_functions(mir: &Mir) -> HashSet<TypeId> {
+    let mut functions = HashSet::new();
+    let mut seen = HashSet::new();
+    for function in &mir.functions {
+        if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
+            for param in &function.params {
+                if let Some(local) = local_decl(function, *param) {
+                    collect_contained_functions(mir, local.ty, &mut seen, &mut functions);
+                }
+            }
+        }
+    }
+    functions.retain(|function| crate::list_links::links_source(mir, *function));
+    functions
+}
+
+/// Collect the function types that are items of the containers a value of type
+/// `ty` holds, the fields of its interfaces included.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the types that hold another value are looked into"
+)]
+fn collect_contained_functions(
+    mir: &Mir,
+    ty: TypeId,
+    seen: &mut HashSet<TypeId>,
+    functions: &mut HashSet<TypeId>,
+) {
+    if !seen.insert(ty) {
+        return;
+    }
+    match mir.types.get(ty) {
+        Some(Type::List(item) | Type::Dict(_, item)) => {
+            let present = match mir.types.get(*item) {
+                Some(Type::Optional(present, _)) => *present,
+                _ => *item,
+            };
+            if matches!(mir.types.get(present), Some(Type::Function(_))) {
+                functions.insert(present);
+            }
+            collect_contained_functions(mir, present, seen, functions);
+        }
+        Some(Type::Optional(item, _)) => collect_contained_functions(mir, *item, seen, functions),
+        Some(Type::Tuple(items) | Type::Union(items)) => {
+            for item in items {
+                collect_contained_functions(mir, *item, seen, functions);
+            }
+        }
+        Some(Type::Class { name, .. }) => {
+            if let Some(interface) = mir.interface_named(*name) {
+                for field in crate::classes::effective_interface_fields(mir, interface) {
+                    collect_contained_functions(mir, field.ty, seen, functions);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Whether a value of type `ty` holds a container an erased one is copied into.
 ///
 /// A list or dictionary of erased values shares the erased store and is not

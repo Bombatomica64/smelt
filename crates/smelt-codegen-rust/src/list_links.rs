@@ -247,7 +247,8 @@ pub(crate) struct SettledLinks {
     /// Whether some list at an erased-element slot is linked.
     pub(crate) links: bool,
     /// The function types inside the linked elements, and inside what is kept
-    /// beside an object (`crate::stray_storage`). A function's erasure
+    /// beside an object (`crate::stray_storage`) or in a list a method's argument
+    /// is adopted as (`crate::class_proto::adopted_functions`). A function's erasure
     /// records the typed callable it wraps, so each converts back to the same
     /// `Rc`; the program gives them the inbound conversion the link's runtime
     /// asks of an element (`emitter::emit_linked_function_impls`).
