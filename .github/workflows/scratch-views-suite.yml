@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/instance-views
+          ref: scratch/views-on-train3
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -32,3 +32,4 @@ jobs:
       - uses: ./.github/actions/setup-test-tools
       - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/8 --no-fail-fast
 # round 3
+# on train3, 1

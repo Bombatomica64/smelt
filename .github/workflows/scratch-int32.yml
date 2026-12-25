@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: h, ref: scratch/instance-views }
+          - { who: h, ref: scratch/views-on-train3 }
     steps:
       - uses: actions/checkout@v6
         with:
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/instance-views
+          ref: scratch/views-on-train3
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/instance-views
+          ref: scratch/views-on-train3
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-lint
@@ -103,3 +103,4 @@ jobs:
             ${{ runner.temp }}/report.json
             ${{ runner.temp }}/work/cargo.txt
 # train2 main, final 1
+# on train3, 1
