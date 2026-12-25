@@ -418,8 +418,8 @@ declare_needs! {
     /// An erased record that can store a getter as one of its properties
     /// (`smelt_mir::getters::stores_getters`): a read of a property calls it.
     StoredGetters,
-    /// Such a record read as a typed dictionary, which is a live view of it
-    /// (`SmeltAccessorObject`).
+    /// Such a record, or a `Proxy`, read as a typed dictionary, which is a live
+    /// view of it (`SmeltAccessorObject`).
     AccessorDicts,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
@@ -1239,9 +1239,12 @@ impl RuntimeDemand {
         }
         if smelt_mir::getters::stores_getters(mir) {
             demand.add(Need::StoredGetters);
-            if crate::emitter::live_view::program_reads_stored_getters_typed(mir) {
-                demand.add(Need::AccessorDicts);
-            }
+        }
+        // A proxy answers a read by its trap, as a getter does.
+        if (demand.has(Need::StoredGetters) || smelt_mir::getters::makes_proxies(mir))
+            && crate::emitter::live_view::program_reads_stored_getters_typed(mir)
+        {
+            demand.add(Need::AccessorDicts);
         }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
