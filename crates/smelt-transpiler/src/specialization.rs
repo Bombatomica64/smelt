@@ -295,11 +295,15 @@ fn prepare_python(
         return Ok(Batch::Cached(manifest));
     }
 
+    let import_paths = python_import_roots(graph);
     let modules = candidates
         .iter()
         .map(|source| {
             Ok(PythonModule {
-                name: python_module_name(project_root, &source.path)?,
+                name: python_module_name(
+                    import_root(&import_paths, project_root, source),
+                    &source.path,
+                )?,
                 path: source.canonical.clone(),
             })
         })
@@ -309,13 +313,37 @@ fn prepare_python(
             smelt_version: env!("CARGO_PKG_VERSION").to_owned(),
             python_executable: python,
             project_root: project_root.to_path_buf(),
-            import_paths: Vec::new(),
+            import_paths,
             modules,
             hashes,
             sandbox_policy: policy,
         })?;
     persist_artifact(&host.cache, &host.package, &key, &manifest)?;
     Ok(Batch::Fresh(manifest))
+}
+
+/// The directories the project's Python files import from, those that hold
+/// others first.
+fn python_import_roots(graph: &[&ManifestSource]) -> Vec<PathBuf> {
+    graph
+        .iter()
+        .filter_map(|source| source.python_import_root().map(Path::to_path_buf))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// The directory `source` is a module of: the first of `roots` that holds it,
+/// or the project's.
+fn import_root<'path>(
+    roots: &'path [PathBuf],
+    project_root: &'path Path,
+    source: &ManifestSource,
+) -> &'path Path {
+    roots
+        .iter()
+        .find(|root| source.canonical.starts_with(root))
+        .map_or(project_root, PathBuf::as_path)
 }
 
 /// Resolves one TypeScript batch from cache or canonical tsc + sandboxed Node.
