@@ -437,9 +437,10 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
 //~ `number[]`): the typed side reads what `convert` makes of it, as a single
 //~ read `o.xs[0] as number` does, and the array keeps the value itself until
 //~ typed code writes that slot (`smelt_list_keep_slots`).
-fn smelt_typed_array_list<T: Clone + 'static>(array: &SmeltArray, convert: impl Fn(SmeltUnknown) -> T + Clone + 'static, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> SmeltList<T> {
+fn smelt_typed_array_list<T: Clone + 'static>(array: impl Into<SmeltArray>, convert: impl Fn(SmeltUnknown) -> T + Clone + 'static, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> SmeltList<T> {
+    let array: SmeltArray = array.into();
     if let Some(live) = array.live_typed::<T>() { return live; }
-    if let Some(shared) = smelt_shared_list::<T>(array) { return shared; }
+    if let Some(shared) = smelt_shared_list::<T>(&array) { return shared; }
     array.widen_view();
     let (typed, erased) = smelt_erased_link(convert, erase);
     let list = match SmeltList::<SmeltUnknown>::with_storage(array.id(), array.storage()).try_linked_view(typed, erased) { Ok(list) => list, Err(error) => smelt_list_throw(error) };

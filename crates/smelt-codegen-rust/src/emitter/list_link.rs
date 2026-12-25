@@ -90,19 +90,14 @@ impl FunctionEmitter<'_> {
         if !self.list_items_are_erased(source, &self.render_scope()) {
             return Ok(None);
         }
-        // Erased at both types: the list itself.
-        if self.stores_erased_without_a_scope(target_item) {
+        // Erased at both types, in every scope or at this instantiation of a
+        // type parameter (its items convert to themselves): the list itself.
+        if self.stores_erased_without_a_scope(target_item) || item.as_str() == "smelt_value" {
             return Ok(Some(list.clone()));
         }
-        Ok(self.erased_array_link(target_item, scope)?.map(|link| {
-            RustExpr::atom(link.list_expr(
-                &format!(
-                    "&SmeltArray::from(Into::<SmeltList<SmeltUnknown>>::into({}))",
-                    list.delimited()
-                ),
-                item.as_str(),
-            ))
-        }))
+        Ok(self
+            .erased_array_link(target_item, scope)?
+            .map(|link| RustExpr::atom(link.list_expr(list.delimited(), item.as_str()))))
     }
 
     /// The list `list` of `source_item`s at a list slot of `target_item`s,

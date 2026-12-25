@@ -247,8 +247,11 @@ impl Crossing {
 
 /// The element types of the lists that cross into typed code.
 struct Crossings<'mir> {
+    /// The program whose types and records are walked.
     mir: &'mir Mir,
+    /// The element types found so far.
     elements: HashSet<TypeId>,
+    /// The types already walked, each once per way (a record may hold itself).
     seen: HashSet<(TypeId, Crossing)>,
 }
 

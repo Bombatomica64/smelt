@@ -672,11 +672,11 @@ pub(in crate::emitter) struct ErasedArrayLink {
 }
 
 impl ErasedArrayLink {
-    /// The erased array `array` (an expression of `&SmeltArray`) at the typed
-    /// element, each item converted by `item`, an expression of `smelt_value`.
+    /// The erased array `array` (an array, or a list of erased elements) at the
+    /// typed element, each item converted by `item`, an expression of `smelt_value`.
     pub(in crate::emitter) fn list_expr(&self, array: &str, item: &str) -> String {
         format!(
-            "smelt_typed_array_list({array}, move |smelt_value: SmeltUnknown| {{ {item} }}, |smelt_value| {erase})",
+            "smelt_typed_array_list({array}, move |smelt_value| {{ {item} }}, |smelt_value| {erase})",
             erase = self.erase.delimited()
         )
     }
@@ -714,7 +714,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
         // The same array at another element type: the two are linked.
-        Some(item) if let Some(array_link) = link => array_link.list_expr("&smelt_values", item),
+        Some(item) if let Some(array_link) = link => array_link.list_expr("smelt_values", item),
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
         Some(item) => format!(
