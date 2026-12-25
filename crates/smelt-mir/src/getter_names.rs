@@ -162,8 +162,8 @@ impl Spelled {
     /// Adds `name`; `None` is one the program computes.
     fn add(&mut self, name: Option<&str>) {
         match name {
-            Some(name) if !is_symbol_storage_key(name) => {
-                self.names.insert(name.to_owned());
+            Some(spelled) if !is_symbol_storage_key(spelled) => {
+                self.names.insert(spelled.to_owned());
             }
             _ => self.has_computed = true,
         }
@@ -211,7 +211,7 @@ impl Spelled {
             names: symbols
                 .filter(|(_, name, source)| {
                     self.names.contains(*source)
-                        || name.is_some_and(|name| self.names.contains(name))
+                        || name.is_some_and(|spelled| self.names.contains(spelled))
                 })
                 .map(|(symbol, ..)| symbol)
                 .collect(),

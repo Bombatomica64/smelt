@@ -538,7 +538,7 @@ struct LoweringTables<'hir> {
     /// See [`Mir::objects_convert_themselves`].
     objects_convert_themselves: bool,
     /// See [`element_absences`].
-    element_absences: &'hir HashMap<smelt_hir::TypeId, smelt_hir::TypeId>,
+    element_absences: &'hir HashMap<TypeId, TypeId>,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
     rebound_host_classes: &'hir HashSet<smelt_hir::Symbol>,
 }
@@ -551,7 +551,7 @@ struct LoweringTables<'hir> {
 fn element_absences(
     krate: &smelt_hir::Crate,
     types: &mut smelt_hir::TypeInterner,
-) -> HashMap<smelt_hir::TypeId, smelt_hir::TypeId> {
+) -> HashMap<TypeId, TypeId> {
     let mut absences = HashMap::new();
     for body in &krate.bodies {
         for expr in &body.exprs {
