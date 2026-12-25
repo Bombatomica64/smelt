@@ -279,10 +279,10 @@ impl ModuleBuilder<'_> {
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match self.iterated_list_at_slot(value, slot, body)? {
-            Some(list) => Ok(list),
-            None => self.protocol_value_at_slot(value, slot, body),
+        if let Some(list) = self.iterated_list_at_slot(value, slot, body)? {
+            return Ok(list);
         }
+        self.protocol_value_at_slot(value, slot, body)
     }
 
     /// The lowered arguments of a call, each at its parameter's slot of `slots`
