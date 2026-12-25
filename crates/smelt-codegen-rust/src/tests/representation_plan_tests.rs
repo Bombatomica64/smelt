@@ -1,5 +1,5 @@
-//! The final representation plan: one per program, the same for every
-//! consumer, whatever runtime the crate is emitted with.
+//! The final representation plan: one per program and runtime, the same for
+//! every consumer.
 
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
@@ -45,9 +45,8 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
 
 /// A program planned without the erased runtime and then emitted with it: the
 /// trials of `moved` convert nothing, but the `Bag<unknown>` its module builds
-/// does. The retry reads the
-/// same plan (`RepresentationPlan::decide` asserts, in debug builds, that the
-/// runtime could not have changed it).
+/// does. The retry
+/// decides again with the runtime it carries, and `moved` stays generic.
 #[test]
 fn an_emission_retried_with_the_carrier_keeps_the_plan() {
     let Some(mir) = lowered(RETRIED) else {

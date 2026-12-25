@@ -747,7 +747,7 @@ impl FunctionEmitter<'_> {
             let base_text =
                 self.extract_rendered(&RustExpr::path("smelt_optional_source"), base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_optional_source = {text}; match smelt_optional_source {{ SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), smelt_optional_source => Some(Some({base_text})) }} }}",
+                "match smelt_unknown_absences({text}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some({base_text})) }}",
                 text = text.delimited(),
                 base_text = base_text.delimited()
             ))));

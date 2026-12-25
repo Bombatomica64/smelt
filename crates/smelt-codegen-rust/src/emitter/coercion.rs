@@ -807,6 +807,9 @@ impl FunctionEmitter<'_> {
                     .postfix(self.carrier_format(self.carrier()?, format_args!("{method}"))))
             }
             Some(Type::Optional(inner, _)) => {
+                if let Some(erased) = self.erased_absences(&smelt_owned_text, ty)? {
+                    return Ok(erased);
+                }
                 let value_wrap =
                     self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
@@ -1446,9 +1449,68 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_erased_future = ({text}).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, {ERROR_BOX}>({extracted})) }}", text = text.delimited(), extracted = extracted.delimited()
                 ))))
             }
+            Some(&Type::Generator { .. }) => self.extract_generator(text, target, scope),
+            Some(&Type::GeneratorResult { yield_ty, return_ty }) => {
+                let (yielded, returned) = self.extract_step_values(yield_ty, return_ty, scope)?;
+                Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                    "smelt_erased_step(&({text}).into_smelt_unknown(), {yielded}, {returned})", text = text.delimited()
+                ))))
+            }
             other => Err(EmitError::new(format!(
                 "checked extraction from unknown expression `{text}` to {other:?} is not implemented yet", text = text.delimited()
             ))),
         }
+    }
+
+    /// The erased `text` read as the iterator `target`: its protocol methods are
+    /// called as the typed one is stepped, so nothing is read ahead.
+    fn extract_generator(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Generator {
+            yield_ty,
+            return_ty,
+            next_ty,
+            ..
+        }) = self.mir.types.get(target)
+        else {
+            return Err(EmitError::new("an iterator is extracted as a generator"));
+        };
+        let value = RustExpr::path("smelt_value");
+        let mut inward = Vec::new();
+        for ty in [next_ty, return_ty] {
+            inward.push(format!(
+                "|smelt_value| {}",
+                self.erase_rendered(&value, ty)?.delimited()
+            ));
+        }
+        let (yielded, returned) = self.extract_step_values(yield_ty, return_ty, scope)?;
+        Ok(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "<{target_text}>::from_erased(({text}).into_smelt_unknown(), {inward}, {yielded}, {returned})",
+                target_text = self.collected_container_type(target, scope)?,
+                text = text.delimited(),
+                inward = inward.join(", ")
+            ),
+        )))
+    }
+
+    /// The closures that read an erased step's `value` as what a typed step
+    /// yields and as what it completes with.
+    fn extract_step_values(
+        &self,
+        yield_ty: TypeId,
+        return_ty: TypeId,
+        scope: &RenderScope,
+    ) -> Result<(String, String), EmitError> {
+        let read = |ty| {
+            let value = self.extract_rendered(&RustExpr::path("smelt_value"), ty, scope)?;
+            Ok::<_, EmitError>(format!("|smelt_value: SmeltUnknown| {}", value.delimited()))
+        };
+        Ok((read(yield_ty)?, read(return_ty)?))
     }
 }

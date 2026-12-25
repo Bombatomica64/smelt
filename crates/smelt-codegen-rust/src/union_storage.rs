@@ -72,7 +72,9 @@ fn union_member_is_concrete(
             ..
         }) => {
             union_member_is_concrete(mir, *yield_ty, is_generic_arm)
-                && union_member_is_concrete(mir, *return_ty, is_generic_arm)
+                // One that returns nothing (`Iterator<T>`) completes with `()`.
+                && (matches!(mir.types.get(*return_ty), Some(Type::None(_)))
+                    || union_member_is_concrete(mir, *return_ty, is_generic_arm))
             // The caller-provided `.next(value)` type is not stored in the
             // generated wrapper, so a dynamic next-input boundary does not
             // make the generator value itself an erased runtime object.

@@ -1399,6 +1399,11 @@ impl FunctionEmitter<'_> {
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element}))"
                 ))
             }
+            Some(Type::Set(_)) => self.erased_marker_test(binder, "__smelt_set"),
+            Some(Type::JsMap(..)) => self.erased_marker_test(binder, "__smelt_map"),
+            Some(Type::Generator { .. }) => {
+                self.erased_marker_test(binder, "__smelt_method:__smelt_generator")
+            }
             Some(Type::Union(arms)) => {
                 let tests = arms
                     .iter()
@@ -1433,6 +1438,14 @@ impl FunctionEmitter<'_> {
                 format!("matches!(&{binder}, {pattern})")
             }
         }
+    }
+
+    /// The test whether the untyped value `binder` is the built-in object whose
+    /// erased form carries `marker`.
+    fn erased_marker_test(&self, binder: &str, marker: &str) -> String {
+        self.guard_format(format_args!(
+            "matches!(&{binder}, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({marker:?}))"
+        ))
     }
 
     /// `value`, held at the arm `member` of a union, as the array type `arm`
@@ -2179,6 +2192,21 @@ impl FunctionEmitter<'_> {
         let payload_check = |payload: &RustExpr| -> Result<String, EmitError> {
             if arms.contains(&payload_ty) {
                 return Ok("true".to_owned());
+            }
+            // A union stored erased (an arm is a type parameter of the class) is
+            // told by the shape of the value.
+            if let Some(Type::Union(_)) = self.mir.types.get(payload_ty)
+                && self.concrete_union_members(payload_ty).is_none()
+            {
+                let tests = arms
+                    .iter()
+                    .map(|arm| self.erased_shape_test(*arm, "smelt_held", 0))
+                    .collect::<Vec<_>>();
+                return Ok(format!(
+                    "{{ let smelt_held = &{}; {} }}",
+                    payload.tight(),
+                    tests.join(" || ")
+                ));
             }
             let members = self.concrete_union_members(payload_ty).ok_or_else(|| {
                 EmitError::new("a union arm test needs a concrete union or an optional")
