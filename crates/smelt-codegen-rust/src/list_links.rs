@@ -78,6 +78,7 @@ use smelt_mir::{LocalDecl, Mir};
 
 use crate::EmitError;
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
+use crate::runtime_demand::Need;
 
 use crate::rust::RustExpr;
 
@@ -247,7 +248,8 @@ pub(crate) struct SettledLinks {
     /// Whether some list at an erased-element slot is linked.
     pub(crate) links: bool,
     /// The function types inside the linked elements, and inside what is kept
-    /// beside an object (`crate::stray_storage`). A function's erasure
+    /// beside an object (`crate::stray_storage`), and inside the containers a
+    /// call of an erased value may hand a method. A function's erasure
     /// records the typed callable it wraps, so each converts back to the same
     /// `Rc`; the program gives them the inbound conversion the link's runtime
     /// asks of an element (`emitter::emit_linked_function_impls`).
@@ -270,6 +272,13 @@ pub(crate) fn settle(
     // is in scope.
     for ty in context.strays().kept_types(mir) {
         collect_function_types(mir, ty, &mut settled.functions);
+    }
+    if context.demand().has(Need::Unknown)
+        && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
+    {
+        for ty in crate::class_proto::method_containers(mir) {
+            collect_function_types(mir, ty, &mut settled.functions);
+        }
     }
     settled
         .functions

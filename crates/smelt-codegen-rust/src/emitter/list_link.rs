@@ -8,7 +8,11 @@ use crate::rust::RustExpr;
 /// (`crate::list_links`, "Functions as elements"): the extraction every other
 /// site inlines, once per callable type, so a tuple or a nested list of
 /// functions converts through the trait too. So are those a kept value holds
-/// (`crate::stray_storage`).
+/// (`crate::stray_storage`), and those of a container an erased call hands a
+/// method.
+///
+/// Where such a call makes an untyped container a view of the typed one
+/// (`Need::ArgumentAliases`), each also gets the erased form the view shows.
 pub(crate) fn emit_linked_function_impls(
     mir: &Mir,
     context: &EmitContext,
@@ -43,7 +47,82 @@ pub(crate) fn emit_linked_function_impls(
             extracted = extracted.delimited(),
         ));
     }
+    if context.demand().has(Need::ArgumentAliases) {
+        let linked = context.linked_functions();
+        let mut erased = HashSet::new();
+        for index in 0..mir.types.all().len() {
+            let Ok(ty) = u32::try_from(index).map(TypeId) else {
+                continue;
+            };
+            if !linked.contains(&ty) && !is_container_of_functions(mir, ty, linked) {
+                continue;
+            }
+            let target = host_emitter
+                .rust_type(ty, false, &TypeSubstitution::erased())?
+                .into_string();
+            if !erased.insert(target.clone()) {
+                continue;
+            }
+            let value = match container_erasure(mir, ty) {
+                Some(composed) => composed,
+                None => host_emitter.erase_rendered(&RustExpr::path("self"), ty)?,
+            };
+            output.push_str(&format!(
+                "impl SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{ {value} }}\n}}\n",
+                value = value.delimited(),
+            ));
+        }
+    }
     Ok(output)
+}
+
+/// The erased form of `self`, a container of type `ty`: a live view of it that
+/// shows what it holds in that value's own erased form. `None` for a function
+/// and a tuple, which the emitter writes whole.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the containers with a live view, and an optional one, are composed"
+)]
+fn container_erasure(mir: &Mir, ty: TypeId) -> Option<RustExpr> {
+    let shared = "SmeltSharedErasure::smelt_shared_erasure";
+    Some(RustExpr::chain(match mir.types.get(ty)? {
+        Type::List(_) | Type::Set(_) => format!("self.into_live_smelt_unknown_with({shared})"),
+        Type::JsMap(..) => format!("self.into_live_smelt_unknown_with({shared}, {shared})"),
+        Type::Dict(..) => {
+            "self.into_live_smelt_unknown_with(|value| value.clone().smelt_shared_erasure())"
+                .to_owned()
+        }
+        Type::Optional(_, absence) => format!(
+            "self.map_or(SmeltUnknown::{}, {shared})",
+            match absence {
+                smelt_hir::Absence::Undefined => "Undefined",
+                smelt_hir::Absence::Null => "Null",
+            }
+        ),
+        _ => return None,
+    }))
+}
+
+/// Whether `ty` is a container of functions of the set `linked`: like a function
+/// it has no `IntoSmeltUnknown`, and it converts from an erased value where they
+/// do. A record or a union has its own.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the containers the runtime converts by their parts are looked into"
+)]
+pub(in crate::emitter) fn is_container_of_functions(
+    mir: &Mir,
+    ty: TypeId,
+    linked: &HashSet<TypeId>,
+) -> bool {
+    let holds =
+        |part: TypeId| linked.contains(&part) || is_container_of_functions(mir, part, linked);
+    match mir.types.get(ty) {
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => holds(*item),
+        Some(Type::JsMap(key, value) | Type::Dict(key, value)) => holds(*key) || holds(*value),
+        Some(Type::Tuple(items)) => items.iter().any(|item| holds(*item)),
+        _ => false,
+    }
 }
 
 impl FunctionEmitter<'_> {

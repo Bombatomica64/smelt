@@ -626,6 +626,15 @@ fn smelt_adopt_containers(method: &'static str, argument: usize, copies: bool) -
 /// A container the typed one cannot stand for: the method would write a copy
 /// of it, so the call throws, unless `copies` says a copy does.
 fn smelt_refuse_copied_argument() { if let Some((method, argument, false)) = SMELT_ADOPTS.with(::std::cell::Cell::get) { smelt_throw_builtin_error("TypeError", format!("{method}: argument {argument} holds a value its type does not declare")) } }
+/// The erased form a container of values of this type shows, which is the value itself.
+//~
+//~ Asked of what a container holds, when an untyped container becomes a view of
+//~ the typed one. Every value with an `IntoSmeltUnknown` has it. A function has
+//~ none, since the erased form is written where the signature is known: the
+//~ program writes this one for each function type that converts back, and for
+//~ the containers of them (`emitter::emit_linked_function_impls`).
+pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
+impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
 /// Whether `typed`, the erased form of what `value` was converted to, says all `value` does.
 //~
 //~ A record, class instance or container that is a view already is the typed
@@ -639,7 +648,7 @@ fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
 }
 impl SmeltArray {
     /// `list`, just converted from this array, which becomes a view of it.
-    fn smelt_adopt_list<T: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
+    fn smelt_adopt_list<T: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return list; }
         //~ Every handle on the array holds the cell. A list of erased values that
         //~ shares its elements (`const all: unknown[] = rows`) does not, and would
@@ -647,7 +656,7 @@ impl SmeltArray {
         let handles = ::std::rc::Rc::strong_count(&self.values);
         let shared = SmeltList::<SmeltUnknown>::with_storage(self.id(), self.values.clone());
         if let Some(shared) = (&shared as &dyn ::std::any::Any).downcast_ref::<SmeltList<T>>() { return shared.clone(); }
-        let erase: fn(T) -> SmeltUnknown = T::smelt_into_shared_unknown;
+        let erase: fn(T) -> SmeltUnknown = T::smelt_shared_erasure;
         let Some(cell) = self.live.as_ref().filter(|cell| cell.borrow().is_none() && ::std::rc::Rc::strong_count(cell) == handles) else { smelt_refuse_copied_argument(); return list; };
         let whole = { let (values, items) = (self.values.borrow(), list.borrow()); values.len() == items.len() && values.iter().zip(items.iter()).all(|(value, item)| smelt_adopts_whole(value, &erase(item.clone()))) };
         if !whole { smelt_refuse_copied_argument(); return list; }
@@ -658,12 +667,12 @@ impl SmeltArray {
 }
 impl SmeltObject {
     /// `dictionary`, just converted from this object, which becomes a view of it.
-    fn smelt_adopt_dictionary<V: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    fn smelt_adopt_dictionary<V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return dictionary; }
         if self.store.is_live() || self.store.origin().is_some() || self.store.borrow().has_internal_keys() { smelt_refuse_copied_argument(); return dictionary; }
-        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.clone().smelt_into_shared_unknown()));
+        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.clone().smelt_shared_erasure()));
         if !whole { smelt_refuse_copied_argument(); return dictionary; }
-        let object = SmeltLiveDict { record: dictionary.clone(), erase: ::std::rc::Rc::new(|value: &V| value.clone().smelt_into_shared_unknown()) };
+        let object = SmeltLiveDict { record: dictionary.clone(), erase: ::std::rc::Rc::new(|value: &V| value.clone().smelt_shared_erasure()) };
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(object)));
         dictionary
     }
