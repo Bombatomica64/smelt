@@ -155,10 +155,13 @@ fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>
     }
 }
 
+/// A type for each property of a class or a record, by its owner and its name.
+type PropertyTypes = HashMap<(Symbol, Symbol), TypeId>;
+
 /// The declared type of each property of a class or a record of `mir`, a
 /// getter's answer included. A generic owner's are left out: its parameters are
 /// spelled in them.
-fn property_types(mir: &Mir) -> HashMap<(Symbol, Symbol), TypeId> {
+fn property_types(mir: &Mir) -> PropertyTypes {
     let records = mir
         .interfaces
         .iter()
@@ -209,6 +212,16 @@ impl Names<'_> {
     }
 }
 
+/// The write of a property that may have an accessor.
+struct AccessorWrite {
+    /// The local that holds the object.
+    receiver: LocalId,
+    /// The property.
+    field: Symbol,
+    /// The value.
+    value: Operand,
+}
+
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
     /// The types held erased.
@@ -218,7 +231,7 @@ struct GuardedBody<'a> {
     /// The properties an accessor may answer.
     getters: &'a Getters,
     /// The declared type of each property, by its owner.
-    property_types: &'a HashMap<(Symbol, Symbol), TypeId>,
+    property_types: &'a PropertyTypes,
     /// The source names of its members.
     names: Names<'a>,
     /// The program's types.
@@ -266,9 +279,8 @@ impl GuardedBody<'_> {
         Ok(())
     }
 
-    /// The write `statement` makes of a property that may have an accessor: the
-    /// local that holds the object, the property and the value.
-    fn accessor_write(&self, statement: &Statement) -> Option<(LocalId, Symbol, Operand)> {
+    /// The write `statement` makes of a property that may have an accessor.
+    fn accessor_write(&self, statement: &Statement) -> Option<AccessorWrite> {
         let Statement::AssignPlace {
             place: Place::Field { base, field },
             value: Rvalue::Use(value),
@@ -276,8 +288,11 @@ impl GuardedBody<'_> {
         else {
             return None;
         };
-        self.has_accessor(*base, *field)
-            .then(|| (*base, *field, value.clone()))
+        self.has_accessor(*base, *field).then(|| AccessorWrite {
+            receiver: *base,
+            field: *field,
+            value: value.clone(),
+        })
     }
 
     /// Makes the first statement of `block`, a write, depend on `plain`, whether
@@ -499,7 +514,11 @@ impl GuardedBody<'_> {
                 taken = self.check_write(receiver, key, span, &mut checks);
             }
             if taken.is_ok()
-                && let Some((receiver, field, value)) = self.accessor_write(&statement)
+                && let Some(AccessorWrite {
+                    receiver,
+                    field,
+                    value,
+                }) = self.accessor_write(&statement)
             {
                 let bool_ty = self.types.intern(Type::Bool);
                 let dest = push_temp(self.locals, bool_ty, span)?;

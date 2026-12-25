@@ -10,7 +10,7 @@ use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::support::source_spelling;
 use crate::lowering::{
     BindingPattern, Body, CaptureMode, ClosureCapture, Expr, ExprKind, FunctionType, HashSet,
-    Literal, LocalDecl, ModuleBuilder, Param, SmeltError, Span, Type,
+    InitializerLowering, Literal, LocalDecl, ModuleBuilder, Param, SmeltError, Span, Type,
 };
 use smelt_hir::ErasureReason;
 impl ModuleBuilder<'_> {
@@ -414,7 +414,7 @@ impl ModuleBuilder<'_> {
         {
             let name = id.name.as_str();
             // A probe keeps no item (`type_before_slots`).
-            if self.probing_initializer_type
+            if self.initializer_lowering == InitializerLowering::TypeOnly
                 || self.function_expression_captures_enclosing_scope(function, name)
             {
                 return self.self_named_closure(
