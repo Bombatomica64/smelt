@@ -598,15 +598,7 @@ impl ModuleBuilder<'_> {
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             this.bind_loop_item(&head, value_expr, body, loop_body)?;
-            if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
-                this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-                for nested_statement in &block_stmt.body {
-                    this.statement_in_block(nested_statement, body, loop_body)?;
-                }
-            } else {
-                this.statement_in_block(&for_stmt.body, body, loop_body)?;
-            }
-            Ok(())
+            this.statement_into_block(&for_stmt.body, body, loop_body)
         })?;
 
         // Condition: continue while the primed step has not completed.

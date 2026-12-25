@@ -583,7 +583,15 @@ impl FunctionEmitter<'_> {
         let closure_return_ty = mir
             .types
             .stored(return_override.unwrap_or(closure.return_ty));
-        let closure_is_async = matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
+        // The body of an `async function*` settles a `Result` at every step, so it
+        // can always fail, whatever its own statements do.
+        let async_generator = closure.is_generator
+            && matches!(
+                mir.types.get(closure.return_ty),
+                Some(Type::Generator { is_async: true, .. })
+            );
+        let closure_is_async = async_generator
+            || matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
             || closure.blocks.iter().any(|block| {
                 matches!(block.terminator, Some(Terminator::Await { .. }))
                     || block.statements.iter().any(|statement| {
@@ -607,7 +615,7 @@ impl FunctionEmitter<'_> {
             is_async: closure_is_async,
             is_generator: closure.is_generator,
             is_test: false,
-            can_throw: closure.can_throw,
+            can_throw: closure.can_throw || async_generator,
             is_module_body: false,
             params: closure.params.clone(),
             rest: closure.rest,

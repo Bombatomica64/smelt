@@ -1579,9 +1579,7 @@ impl FunctionEmitter<'_> {
         let scope = self.render_scope();
         let items_ty = self.type_id(Type::List(item))?;
         let Some(members) = self.concrete_union_members(union) else {
-            return Err(EmitError::new(
-                "`for...of` over a union whose members are stored untyped cannot read them live",
-            ));
+            return self.untyped_union_iterator_expr(value, union, item);
         };
         let positions = |accessor: &str, held: TypeId| {
             let converted =
@@ -1630,6 +1628,85 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::atom(format!(
             "match {} {{ {} }}",
+            self.operand_expr(value)?.cloned_value().delimited(),
+            arms.join(", ")
+        )))
+    }
+
+    /// [`Self::union_iterator_expr`] of a union stored untyped (`set ?? []`, whose
+    /// empty literal has no element type): the value says at run time which
+    /// member it holds.
+    ///
+    /// Its erased form is a live view of the collection, so the collection comes
+    /// back out of it. Where two members are both sets, or both maps, the view is
+    /// read by position instead, since it does not say which one it holds.
+    fn untyped_union_iterator_expr(
+        &self,
+        value: &Operand,
+        union: TypeId,
+        item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let unknown_ty = self.type_id(Type::Unknown)?;
+        let Some(Type::Union(members)) = self.mir.types.get(union) else {
+            return Err(EmitError::new("a union iterator reads a union"));
+        };
+        let erased_item = self
+            .rendered_at_type(&RustExpr::path("smelt_item"), unknown_ty, item, &scope)?
+            .into_string();
+        let mut arms = vec![format!(
+            "SmeltUnknown::Array(smelt_items) => smelt_live_iterator(move |smelt_at| smelt_items.get(smelt_at).map(|smelt_item| (smelt_at, {erased_item})))"
+        )];
+        if members
+            .iter()
+            .any(|member| self.mir.types.get(*member) == Some(&Type::String))
+        {
+            arms.push(format!(
+                "SmeltUnknown::String(smelt_text) => {{ let smelt_items = smelt_text.code_point_strings(); smelt_live_iterator(move |smelt_at| smelt_items.get(smelt_at).cloned().map(|smelt_item| {{ let smelt_item = SmeltUnknown::String(smelt_item); (smelt_at, {erased_item}) }})) }}"
+            ));
+        }
+        let only = |wanted: &dyn Fn(&Type) -> bool| {
+            let mut found = members
+                .iter()
+                .copied()
+                .filter(|member| self.mir.types.get(*member).is_some_and(wanted));
+            found.next().filter(|_| found.next().is_none())
+        };
+        let collections = [
+            (
+                "__smelt_set",
+                "smelt_member_at",
+                only(&|ty| matches!(ty, Type::Set(_))),
+            ),
+            (
+                "__smelt_map",
+                "smelt_entry_at",
+                only(&|ty| matches!(ty, Type::JsMap(..))),
+            ),
+        ];
+        for (marker, accessor, single) in collections {
+            let Some(member) = single else { continue };
+            let held = match self.mir.types.get(member) {
+                Some(Type::Set(held)) => *held,
+                Some(Type::JsMap(key, entry)) => self.type_id(Type::Tuple(vec![*key, *entry]))?,
+                _ => continue,
+            };
+            let collection = self.rendered_at_type(
+                &RustExpr::path("SmeltUnknown::Object(smelt_object)"),
+                unknown_ty,
+                member,
+                &scope,
+            )?;
+            let converted =
+                self.rendered_at_type(&RustExpr::path("smelt_item"), held, item, &scope)?;
+            arms.push(format!(
+                "SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({marker:?}) => {{ let smelt_items = {}; smelt_live_iterator(move |smelt_from| {{ let smelt_at = smelt_items.smelt_next_position(smelt_from); smelt_items.{accessor}(smelt_at).map(|smelt_item| (smelt_at, {})) }}) }}",
+                collection.delimited(),
+                converted.delimited()
+            ));
+        }
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {}, SmeltUnknown::Object(smelt_object) => smelt_live_iterator(move |smelt_at| smelt_object_items(&smelt_object, usize::MAX).into_iter().nth(smelt_at).map(|smelt_item| (smelt_at, {erased_item}))), _ => smelt_throw_not_iterable(\"value\") }}",
             self.operand_expr(value)?.cloned_value().delimited(),
             arms.join(", ")
         )))

@@ -64,6 +64,12 @@ fn iterables_spread_and_walked() -> TestResult {
     verified_program("iterables_spread_and_walked", &[]).map(drop)
 }
 
+/// Functions of the same name in sibling blocks, and one shadowing an outer.
+#[test]
+fn block_functions() -> TestResult {
+    verified_program("block_functions", &[]).map(drop)
+}
+
 /// `for..of` over a union of an array, a `Set` or a `Map` reads the member it
 /// holds at each step: the body may add to it, remove from it or leave.
 #[test]

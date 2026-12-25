@@ -737,14 +737,7 @@ impl ModuleBuilder<'_> {
             };
             let loop_body = body.push_block(this.statement_span(loop_statement));
             this.bind_loop_item(&head, value, body, loop_body)?;
-            if let Statement::BlockStatement(block_stmt) = loop_statement {
-                this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-                for nested_statement in &block_stmt.body {
-                    this.statement_in_block(nested_statement, body, loop_body)?;
-                }
-            } else {
-                this.statement_in_block(loop_statement, body, loop_body)?;
-            }
+            this.statement_into_block(loop_statement, body, loop_body)?;
             Ok((pat, loop_body))
         })
     }
@@ -1002,14 +995,7 @@ impl ModuleBuilder<'_> {
             span: self.span(binary.span.start, binary.span.end),
         });
         let loop_body = body.push_block(self.statement_span(&while_stmt.body));
-        if let Statement::BlockStatement(block_stmt) = &while_stmt.body {
-            self.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-            for statement in &block_stmt.body {
-                self.statement_in_block(statement, body, loop_body)?;
-            }
-        } else {
-            self.statement_in_block(&while_stmt.body, body, loop_body)?;
-        }
+        self.statement_into_block(&while_stmt.body, body, loop_body)?;
         let (update_target, update_value) = self.assignment_parts(assign, body)?;
         Ok(Some((cond, loop_body, update_target, update_value)))
     }

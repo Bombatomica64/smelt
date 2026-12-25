@@ -1,4 +1,22 @@
 // A `for...of` over a union of iterables reads the member it holds, so it sees what its body adds and removes.
+function generic<T>(s: Set<T> | T[], extra: T): number {
+  let n = 0;
+  for (const x of s) {
+    n += 1;
+    if (n === 1) {
+      if (Array.isArray(s)) {
+        s.push(extra);
+      } else {
+        s.add(extra);
+      }
+    }
+    if (x === extra) {
+      n += 10;
+    }
+  }
+  return n;
+}
+
 {
   function walk(s: Set<number> | number[]): void {
     let n = 0;
@@ -108,23 +126,6 @@
     return out;
   }
   console.log(text(new Set(["ab", "c"])), text("hi"));
-  function generic<T>(s: Set<T> | T[], extra: T): number {
-    let n = 0;
-    for (const x of s) {
-      n += 1;
-      if (n === 1) {
-        if (Array.isArray(s)) {
-          s.push(extra);
-        } else {
-          s.add(extra);
-        }
-      }
-      if (x === extra) {
-        n += 10;
-      }
-    }
-    return n;
-  }
   console.log(generic(new Set(["a"]), "z"), generic([1, 2], 3));
   class Bag {
     items: Set<number> | number[];
