@@ -153,14 +153,4 @@ impl<T: 'static> Drop for SmeltOpenRecord<T> {
 fn smelt_fill_lent_cell<I: 'static>(lent: ::std::rc::Rc<dyn ::std::any::Any>, cell: &::std::cell::RefCell<I>) {
     if let Ok(lent) = lent.downcast::<::std::cell::RefCell<I>>() { lent.swap(cell); }
 }
-
-// @smelt:if js_string
-/// The properties `members` of a function, as the record they are converted
-/// from, under the function's own identity.
-#[allow(dead_code)]
-fn smelt_function_as_members(function: &SmeltUnknown, members: impl IntoIterator<Item = (JsString, SmeltUnknown)>) -> SmeltRecord<JsString, SmeltUnknown> {
-    let id = if let SmeltUnknown::Function(function) = function { /*@if function_identity*/smelt_function_identity_of(/*@end*/::std::rc::Rc::as_ptr(function).cast::<()>() as usize/*@if function_identity*/)/*@end*/ } else { smelt_next_object_id() };
-    SmeltRecord::with_id_from_entries(id, members.into_iter().filter(|(_, value)| !matches!(value, SmeltUnknown::Undefined)))
-}
-// @smelt:end
 // @smelt:item-end

@@ -136,6 +136,9 @@ impl FunctionEmitter<'_> {
             return Ok(record);
         }
         let operand_expr = self.operand_expr(operand)?;
+        if self.builtin_value_at_record(source_ty, target) {
+            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
+        }
         if let Some(wrapped) = self.callable_interface_from_function_expr(
             Some(operand),
             &operand_expr,

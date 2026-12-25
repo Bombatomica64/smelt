@@ -1776,6 +1776,10 @@ impl FunctionEmitter<'_> {
         {
             return Ok(adapter);
         }
+        if self.builtin_value_at_record(source, target) {
+            let erased = self.erase_rendered(&value_text.cloned_value(), source)?;
+            return self.extract_rendered(&erased, target, scope);
+        }
         // Last resort, after every structural rule above has declined: a value
         // asked for at `string` is its STRING CONVERSION. That is what
         // JavaScript does wherever a string is expected, and it is the sibling
