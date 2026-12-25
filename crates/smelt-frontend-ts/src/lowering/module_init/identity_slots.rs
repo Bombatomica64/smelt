@@ -125,8 +125,8 @@ impl ModuleBuilder<'_> {
     /// slot, else the recreated literal.
     ///
     /// The literal remains for a collection registered without a declaring
-    /// site and, as for a const item, for one whose type holds an erased part
-    /// (see [`Self::type_holds_erasure`]).
+    /// site, and for one whose type holds an erased part: no reader of it can
+    /// tell two reads apart, or the binding would have a module slot.
     pub(in crate::lowering) fn const_collection_read(
         &mut self,
         name: &str,
