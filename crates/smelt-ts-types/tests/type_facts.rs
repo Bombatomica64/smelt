@@ -486,6 +486,7 @@ fn const_tuple_keeps_literal_elements() -> Result<(), String> {
     let TsTypeKind::Tuple {
         elements,
         readonly: true,
+        shared: false,
     } = &ty.kind
     else {
         return Err(format!("expected a readonly tuple, got {:?}", ty.kind));
