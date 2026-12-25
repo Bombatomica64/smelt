@@ -161,6 +161,10 @@ class Variables:
                 only_keys(step, ("int32",))
                 target, source = step["int32"]
                 moves.append(f"cuts {self.number(target)} {self.operand(source)}")
+            elif "middle" in step:
+                only_keys(step, ("middle",))
+                target, left, right = step["middle"]
+                moves.append(f"halves {self.number(target)} {self.operand(left)} {self.operand(right)}")
             else:
                 moves.append(f"steps ({self.step(step)})")
         return f"[ {', '.join(moves)} ]"
@@ -174,7 +178,7 @@ def leaves_different(step):
 
 def depends_on_the_point(step):
     """Whether what `step` says depends on what is known before it."""
-    return leaves_different(step) or "make" in step or "int32" in step
+    return leaves_different(step) or not {"make", "int32", "middle"}.isdisjoint(step)
 
 
 def render_zone(case):
@@ -440,7 +444,7 @@ from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
 from smelt.Default use field, storage
 use smelt.Default
-from smelt.Differ use apart, cuts, shrinks, steps, walked
+from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool

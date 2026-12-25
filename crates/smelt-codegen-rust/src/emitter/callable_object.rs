@@ -221,8 +221,10 @@ impl FunctionEmitter<'_> {
                 )
             }
             ErasedCallReceiver::Snapshot(slot) => format!(
-                "smelt_push_this({}.clone())",
-                self.receiver_snapshot_name(slot)?
+                "smelt_push_this({})",
+                RustExpr::path(self.receiver_snapshot_name(slot)?)
+                    .cloned_value()
+                    .delimited()
             ),
             // A generated callee with a concrete static type resets the
             // channel itself, at its frame's entry (`this_frame`), so its plain

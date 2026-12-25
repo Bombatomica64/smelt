@@ -649,10 +649,9 @@ impl FunctionEmitter<'_> {
                 "{place_expr}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<SmeltList<_>>()", place_expr = place_expr.cloned_value().tight()
             ))));
         }
-        Ok(place_expr.postfix(self.carrier_format(
-            self.carrier()?,
-            format_args!(".clone().into_smelt_unknown()"),
-        )))
+        Ok(place_expr
+            .cloned_value()
+            .postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()"))))
     }
 
     /// Returns whether a non-escaping capture must share outer storage.

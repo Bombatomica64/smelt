@@ -107,7 +107,7 @@ impl ModuleBuilder<'_> {
                 .collect::<Result<Vec<_>, _>>()?
         };
         let ty = self.form_data_op_result_type(op);
-        Ok(Some(body.push_expr(Expr {
+        let answered = body.push_expr(Expr {
             kind: ExprKind::FormDataOp {
                 op,
                 form: receiver,
@@ -115,7 +115,13 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(match op {
+            smelt_hir::FormDataOp::Keys
+            | smelt_hir::FormDataOp::Values
+            | smelt_hir::FormDataOp::Entries => self.snapshot_iterator(answered, body),
+            _ => answered,
+        }))
     }
 
     /// Return the modeled `FormData` class type.

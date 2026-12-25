@@ -109,9 +109,10 @@ declare_needs! {
     /// JavaScript `symbol` values and property-key records (`SmeltSymbol`,
     /// `SmeltPropKey`).
     Symbol,
-    /// The iterator-result enum a list's `next()` answers with.
+    /// The typed iterator a generator or a built-in iterator is held as, and
+    /// the step its `next()` answers with.
     IteratorResult,
-    /// Generator state machines.
+    /// Generator bodies, hand-written iterators and asynchronous generators.
     Generator,
     /// The timer queue and promise task queue.
     Timers,
@@ -275,6 +276,8 @@ declare_needs! {
     /// The steps of a loop over a Python `dict` or `set` that raise when it
     /// changed size (`smelt_py_next_position`).
     PyWalk,
+    /// A loop over a collection it does not write.
+    SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
@@ -624,12 +627,15 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::Unknown,
         ],
     ),
-    // These are emitted inside the carrier's block, or carry its values.
-    (Need::IteratorResult, &[Need::Unknown]),
+    // A step nobody can catch a throw of unwinds. The state machine itself is
+    // typed: only its erased views, compiled in with the carrier, name it.
+    (Need::IteratorResult, &[Need::PanicRoute]),
+    // A body throws the carrier's values.
     (
         Need::Generator,
         &[Need::Unknown, Need::IteratorResult, Need::DepGenawaiter],
     ),
+    // These are emitted inside the carrier's block, or carry its values.
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
@@ -1363,6 +1369,15 @@ impl RuntimeDemand {
                 {
                     self.add(Need::Unknown);
                 }
+                // An erased value may be a function, whose closure records its
+                // own `length` and `name`. A program that never reads one pays
+                // nothing.
+                if operand_reads_erased_field(mir, locals, operand, "length") {
+                    self.add(Need::FunctionLengths);
+                }
+                if operand_reads_erased_field(mir, locals, operand, "name") {
+                    self.add(Need::FunctionNames);
+                }
                 match place {
                     Place::Index { base, index, .. } => {
                         if indexes_a_bigint_view(mir, locals, *base) {
@@ -1617,7 +1632,11 @@ impl RuntimeDemand {
                         self.add(Need::FunctionIdentity);
                     }
                 }
-                Type::Generator { .. } => self.add(Need::Generator),
+                Type::Generator { is_async, .. } => self.add(if *is_async {
+                    Need::Generator
+                } else {
+                    Need::IteratorResult
+                }),
                 Type::Optional(inner, absence) => {
                     if *absence == smelt_hir::Absence::Null {
                         self.add(Need::NullCodec);
@@ -1847,10 +1866,8 @@ impl RuntimeDemand {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` or `name` read off a function value may reach it through an
-        // adapter built for another signature, so the closure records its own.
-        // An erased value may be a function too. A program that never reads one
-        // pays nothing.
+        // A `length` read off a function value may reach it through an adapter
+        // built for another signature, so the closure records its own.
         if let Rvalue::Len { operand } = value
             && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
@@ -1863,17 +1880,6 @@ impl RuntimeDemand {
             && mir.symbols.get(*class) == Some("Object")
         {
             self.add(Need::InstanceOfObject);
-        }
-        let (mut reads_length, mut reads_name) = (false, false);
-        value.reads(|operand| {
-            reads_length |= operand_reads_erased_field(mir, locals, operand, "length");
-            reads_name |= operand_reads_erased_field(mir, locals, operand, "name");
-        });
-        if reads_length {
-            self.add(Need::FunctionLengths);
-        }
-        if reads_name {
-            self.add(Need::FunctionNames);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list

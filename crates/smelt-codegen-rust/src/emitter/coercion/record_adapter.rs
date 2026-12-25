@@ -940,13 +940,26 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
-                let kept = crate::reference_origin::keeping_strays(
-                    self.mir,
-                    self.context,
-                    *name,
-                    &rebuild,
-                    "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
-                );
+                let self_holding = self.context.is_self_holding_record(*name);
+                let kept = if self_holding {
+                    let record_type = self.rendered_type(target)?;
+                    crate::reference_origin::OpenRecord {
+                        context: self.context,
+                        class: *name,
+                        record_type: record_type.as_str(),
+                        object: "smelt_record_map",
+                        adopts: self.context.is_live_record(*name),
+                    }
+                    .convert_expr(self.mir, &target_name, &inner)
+                } else {
+                    crate::reference_origin::keeping_strays(
+                        self.mir,
+                        self.context,
+                        *name,
+                        &rebuild,
+                        "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+                    )
+                };
                 // A polymorphic class also takes back an erased instance of
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {
@@ -990,7 +1003,7 @@ impl FunctionEmitter<'_> {
                     &RustExpr::path("smelt_record_map"),
                     &kept,
                     &subclass_origins,
-                    self.context.is_live_record(*name),
+                    self.context.is_live_record(*name) && !self_holding,
                 )
             } else if let Some(adopted) = self.typed_dict_adopting_rebuild(
                 &rebuild,

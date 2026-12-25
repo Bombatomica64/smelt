@@ -74,7 +74,7 @@ fn adjacent_products (FuncId(2)) -> Float
     switch move %5 ? bb2 : bb4
   bb2:
     %6 = copy %2 + 1
-    %7 = copy %0[copy %2]!inb * copy %0[copy %6]!inb
+    %7 = copy %0[copy %2]!inb * copy %0[move %6]!inb
     %1 = move %1 + move %7
     goto bb3
   bb3:

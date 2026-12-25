@@ -601,7 +601,7 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     _smelt_tmp_7 = (*smelt_capture_cleanups.borrow()).len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    cleanup = ((*smelt_capture_cleanups.borrow()).borrow()[_smelt_tmp_6].clone()).clone();
+    cleanup = (((*smelt_capture_cleanups.borrow()).borrow()[_smelt_tmp_6]).clone());
     _smelt_tmp_9 = (cleanup)();
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     }

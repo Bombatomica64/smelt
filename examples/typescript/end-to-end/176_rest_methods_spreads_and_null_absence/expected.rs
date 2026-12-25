@@ -4489,7 +4489,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6126,9 +6126,9 @@ impl SmeltFromUnknown for Bag {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Bag", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Bag", "items"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { smelt_result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Bag", "items"); }
+        smelt_result
     }
 }
 
@@ -6244,7 +6244,7 @@ fn main() {
     _smelt_tmp_33 = label.__smelt_call.clone();
     _smelt_tmp_34 = (_smelt_tmp_33)(named[0].clone(), named.get(1).cloned());
     _smelt_tmp_35 = bag.__smelt_get_label().clone().__smelt_call.clone();
-    _smelt_tmp_36 = (_smelt_tmp_35)(named.get(0).cloned().unwrap_or_else(|| JsString::new()), named.get(1).cloned());
+    _smelt_tmp_36 = (_smelt_tmp_35)(named[0].clone(), named.get(1).cloned());
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_30, _smelt_tmp_32, _smelt_tmp_34, _smelt_tmp_36)); };
     pending = None::<JsString>;
     _smelt_tmp_38 = Entry { key: JsString::from("a"), value: None::<JsString> };

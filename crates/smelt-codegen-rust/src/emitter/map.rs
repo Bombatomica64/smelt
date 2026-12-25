@@ -416,7 +416,7 @@ impl FunctionEmitter<'_> {
             || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
         {
             Ok(RustExpr::atom(format!(
-                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ {dict_text}.insert({key_text}, {default_text}.clone()); {default_text} }} }}",
+                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ let smelt_default = {default_text}; {dict_text}.insert({key_text}, smelt_default.clone()); smelt_default }} }}",
                 dict_text = dict_text.tight(),
                 key_text = key_text.delimited(),
                 default_text = default_text.delimited()
@@ -625,8 +625,8 @@ impl FunctionEmitter<'_> {
         {
             let key_text = self.operand_expr(key)?;
             let default = self.default_value(key_ty)?;
-            return Ok(key_text.postfix(format!(
-                ".clone().unwrap_or({default})",
+            return Ok(key_text.cloned_value().postfix(format!(
+                ".unwrap_or({default})",
                 default = default.delimited()
             )));
         }
@@ -1221,7 +1221,7 @@ impl FunctionEmitter<'_> {
         target_key: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if source_key == target_key {
-            return Ok(key.postfix(".clone()"));
+            return Ok(key.cloned_value());
         }
         if self.is_prop_key_record_key(target_key) {
             return Ok(RustExpr::chain(format!(
@@ -1438,45 +1438,105 @@ impl FunctionEmitter<'_> {
         collection: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let accessor = collection_accessor(op, set);
-        let collection_text = self.operand_expr(collection)?;
+        let collection_text = self.operand_expr(collection)?.cloned_value();
         let source = collection_text.delimited();
         Ok(RustExpr::chain(if checked {
             format!(
-                "{{ let smelt_source = {source}.clone(); let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+                "{{ let smelt_source = {source}; let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
             )
         } else {
             format!(
-                "smelt_live_iterator({{ let smelt_source = {source}.clone(); move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
+                "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
             )
         }))
     }
 
     /// Emit a live array iterator (`Rvalue::ListIterator`): a
     /// `smelt_live_iterator` generator reading the list's shared buffer by
-    /// position (`get_index`), so it sees elements pushed after it was made.
-    /// It yields the list's own element type (`SmeltGenerator<T, (), ()>`).
-    pub(super) fn list_iterator_expr(&self, list: &Operand) -> Result<RustExpr, EmitError> {
-        let list_text = self.operand_expr(list)?;
+    /// position, so it sees elements pushed after it was made. A step answers
+    /// what `op` names: the position, the element, or both.
+    pub(super) fn list_iterator_expr(
+        &self,
+        op: smelt_hir::ListProjectionOp,
+        list: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Generator { yield_ty, .. }) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new(
+                "array iterator destination must be an iterator",
+            ));
+        };
+        let list_expr = self.operand_expr(list)?;
+        // The array an erased receiver holds is read through its own handle,
+        // each element converted to the type the iterator yields.
+        let erased = !matches!(
+            self.mir.types.get(self.operand_ty(list)?),
+            Some(Type::List(_))
+        );
+        let element = if erased {
+            let element_ty = match (op, self.mir.types.get(*yield_ty)) {
+                (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {
+                    parts.last().copied().unwrap_or(*yield_ty)
+                }
+                _ => *yield_ty,
+            };
+            self.extract_rendered(
+                &RustExpr::path("smelt_item"),
+                element_ty,
+                &self.render_scope(),
+            )?
+        } else {
+            RustExpr::path("smelt_item")
+        };
+        let step = match op {
+            smelt_hir::ListProjectionOp::Keys => {
+                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+            }
+            smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
+                let read = if erased { "get" } else { "get_index" };
+                let element_text = element.delimited();
+                let item = if op == smelt_hir::ListProjectionOp::Entries {
+                    format!("(smelt_at as i64, {element_text})")
+                } else {
+                    element_text.to_owned()
+                };
+                format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
+            }
+        };
+        let source = if erased {
+            self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}",
+                    list_expr.cloned_value().delimited()
+                ),
+            )
+        } else {
+            list_expr.cloned_value().delimited().to_owned()
+        };
         Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {list}.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }})",
-            list = list_text.delimited()
+            "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
         )))
     }
 
     /// Emit `Rvalue::CollectionNext`: the first position at or after the start,
-    /// or after `after`, that holds an entry; `usize::MAX` when none does.
+    /// or after `after`, that holds an entry; `usize::MAX` when none does. An
+    /// `unwritten` walk steps over the slots of the storage.
     pub(super) fn collection_next_expr(
         &self,
         collection: &Operand,
         after: Option<&Operand>,
+        unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
         let from = match after {
             Some(position) => format!("{} + 1", self.operand_expr(position)?.delimited()),
             None => "0".to_owned(),
         };
-        Ok(self
-            .operand_borrow_expr(collection)?
-            .postfix(format!(".smelt_next_position({from})")))
+        Ok(self.operand_borrow_expr(collection)?.postfix(if unwritten {
+            format!(".smelt_next_slot({from})")
+        } else {
+            format!(".smelt_next_position({from})")
+        }))
     }
 
     /// Emit `Rvalue::CheckedCollectionNext`: [`Self::collection_next_expr`],
@@ -1489,7 +1549,7 @@ impl FunctionEmitter<'_> {
         size: &Operand,
         seen: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let next = self.collection_next_expr(collection, Some(after))?;
+        let next = self.collection_next_expr(collection, Some(after), false)?;
         let source = self.operand_borrow_expr(collection)?;
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
@@ -1511,8 +1571,13 @@ impl FunctionEmitter<'_> {
         set: bool,
         collection: &Operand,
         index: &Operand,
+        unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = collection_accessor(op, set);
+        let accessor = if unwritten {
+            slot_accessor(op, set)
+        } else {
+            collection_accessor(op, set)
+        };
         let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
@@ -2179,5 +2244,15 @@ fn collection_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static s
         (true, _) => "smelt_member_at",
         (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
         (false, _) => "smelt_key_at",
+    }
+}
+
+/// [`collection_accessor`] for a walk over the slots of the storage.
+fn slot_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static str {
+    match (set, op) {
+        (_, smelt_hir::DictProjectionOp::Entries) => "smelt_entry_in",
+        (true, _) => "smelt_member_in",
+        (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_in",
+        (false, _) => "smelt_key_in",
     }
 }

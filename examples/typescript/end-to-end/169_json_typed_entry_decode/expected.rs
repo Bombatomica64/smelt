@@ -4568,7 +4568,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -7304,11 +7304,11 @@ pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let request: SmeltRequest;
     let from_request: Square;
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
-    let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_0(&smelt_text) })) };
+    let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_0(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
     let _ = { smelt_console_log(format_args!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_1(&smelt_text) })) };
+    let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_1(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;
     let _smelt_tmp_10: f64 = area(Some(Some(SmeltUnion2::M1(from_request))));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };

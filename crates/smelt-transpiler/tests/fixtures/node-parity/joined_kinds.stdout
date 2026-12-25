@@ -1,0 +1,17 @@
+4 7
+{"column":1} {"column":4} 7 true
+{"column":0.5} {"column":4} 7
+{"column":1} {"column":4} 7
+{"column":1} "s" 7
+0 {"column":4} "x"
+{"column":4} 2 undefined
+{"column":4} null
+["q"] [1] "none"
+3 {"column":4} "z"
+6 {"column":4} 1 false
+{ x: 1 } { x: 2, tag: 'q' } none
+[ { x: 2, tag: 'q' } ] [] [ { x: 1 } ]
+s [ 1 ] string,string number
+false big 1 null
+{ a: 1, b: 2 } { a: 3 } { a: 9 }
+5 6

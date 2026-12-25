@@ -4495,7 +4495,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6263,10 +6263,10 @@ impl SmeltFromUnknown for Wrapper {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Wrapper", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { smelt_result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
+        smelt_result
     }
 }
 
@@ -6456,7 +6456,7 @@ use super::*;
 
 pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut p: JsString;
-    let mut __smelt_update_tmp: f64;
+    let mut __smelt_update_tmp: usize;
     let mut next: Option<JsString>;
     let mut _smelt_tmp_10: usize;
     let mut _smelt_tmp_11: bool;
@@ -6466,16 +6466,16 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_17: f64;
     let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let mut out: Vec<JsString> = Vec::new();
-    let mut i: f64 = 0.0;
+    let mut i: usize = 0;
     let mut _smelt_tmp_9: usize = 0;
     loop {
     _smelt_tmp_10 = parts.len();
     _smelt_tmp_11 = _smelt_tmp_9 < _smelt_tmp_10;
     if !(_smelt_tmp_11) { break; }
     p = parts[_smelt_tmp_9].clone();
-    __smelt_update_tmp = i + 1.0;
+    __smelt_update_tmp = i + 1;
     i = __smelt_update_tmp;
-    next = parts.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
+    next = parts.get(__smelt_update_tmp).cloned();
     _smelt_tmp_13 = next.is_none();
     if _smelt_tmp_13 {
     _smelt_tmp_15 = JsString::new() + &p;
@@ -6551,6 +6551,6 @@ pub(crate) fn buckets() -> JsString {
 pub(crate) fn matches(matcher: SmeltUnion15, part: JsString) -> bool {
     let mut _smelt_tmp_3: bool;
     let _smelt_tmp_2: bool = matches!(&matcher, SmeltUnion15::M0(smelt_held) if *smelt_held == true);
-    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.clone().into_smelt_unknown())).test(&part) };
+    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.into_smelt_unknown())).test(&part) };
     return _smelt_tmp_3;
 }

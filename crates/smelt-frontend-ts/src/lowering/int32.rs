@@ -2783,6 +2783,21 @@ impl ModuleBuilder<'_> {
                     keep.insert(ExprId(u32::try_from(index).unwrap_or(u32::MAX)));
                 }
             }
+            // What answers with one of its parts converts as a whole: its parts
+            // are not read here.
+            if int32_slot(&self.ctx.krate.types, expr.ty).is_some() {
+                match expr.kind {
+                    ExprKind::Conditional {
+                        then_expr,
+                        else_expr,
+                        ..
+                    } => keep.extend([then_expr, else_expr]),
+                    ExprKind::Block(block) => {
+                        keep.extend(body.blocks.get(block.0 as usize).and_then(|held| held.tail));
+                    }
+                    _ => {}
+                }
+            }
         }
         let count = body.exprs.len();
         for index in 0..count {

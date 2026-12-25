@@ -22,7 +22,8 @@ impl FunctionEmitter<'_> {
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))
-                    | (Some(Type::Float), Some(Type::Int))
+                    | (Some(Type::Float), Some(Type::Int | Type::FixedInt(_)))
+                    | (Some(Type::FixedInt(_)), Some(Type::Float))
                     | (
                         Some(Type::Int | Type::Float | Type::Bool),
                         Some(Type::PyInt)

@@ -4615,7 +4615,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6093,12 +6093,12 @@ impl SmeltFromUnknown for UnsupportedPathError {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("UnsupportedPathError", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { smelt_result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { smelt_result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { smelt_result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        smelt_result
     }
 }
 
@@ -6154,10 +6154,10 @@ impl SmeltFromUnknown for TrieNode {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("TrieNode", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "children") { let _smelt_conv_frame = smelt_conv_enter("TrieNode", "children"); result.0.borrow_mut().children = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, TrieNode>", "TrieNode", "children"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "terminal") { result.0.borrow_mut().terminal = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "children") { let _smelt_conv_frame = smelt_conv_enter("TrieNode", "children"); smelt_result.0.borrow_mut().children = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, TrieNode>", "TrieNode", "children"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "terminal") { smelt_result.0.borrow_mut().terminal = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"); }
+        smelt_result
     }
 }
 
@@ -6215,11 +6215,11 @@ impl SmeltFromUnknown for Router {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Router", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tries") { let _smelt_conv_frame = smelt_conv_enter("Router", "tries"); result.0.borrow_mut().tries = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, TrieNode>", "Router", "tries"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "routes") { result.0.borrow_mut().routes = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, Record<string, string[]>>", "Router", "routes"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "log") { result.0.borrow_mut().log = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Router", "log"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tries") { let _smelt_conv_frame = smelt_conv_enter("Router", "tries"); smelt_result.0.borrow_mut().tries = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, TrieNode>", "Router", "tries"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "routes") { smelt_result.0.borrow_mut().routes = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, Record<string, string[]>>", "Router", "routes"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "log") { smelt_result.0.borrow_mut().log = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Router", "log"); }
+        smelt_result
     }
 }
 
@@ -6317,7 +6317,7 @@ impl TrieNode {
     }
     _smelt_tmp_22 = node.0.borrow().children.clone();
     let _smelt_tmp_23: TrieNode = TrieNode::new();
-    _smelt_tmp_22.insert(token.clone(), _smelt_tmp_23.clone());
+    _smelt_tmp_22.insert(token, _smelt_tmp_23.clone());
     next = Some(_smelt_tmp_23);
     } else {
     }

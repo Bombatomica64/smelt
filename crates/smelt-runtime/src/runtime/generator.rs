@@ -91,6 +91,7 @@ impl<Y, R: Clone + Default, N> SmeltGenerator<Y, R, N> {
     fn is_started(&self) -> bool { self.started.get() }
 }
 impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, N> {
+    // @smelt:if unknown
     //~ A hand-written iterator object as the carrier: each command calls the
     //~ iterator's own protocol method, as JavaScript's consumers do.
     //~
@@ -120,6 +121,7 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
         };
         Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source }
     }
+    // @smelt:end
     //~ This generator seen at another generator type (a `Generator<number>`
     //~ handed to an `Iterator<number>` slot, whose resume type is `undefined`
     //~ rather than the erased one): the same state machine, each value sent in
@@ -145,10 +147,17 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
 //~ collection's positions outlive a deletion, so nothing is skipped. It is a
 //~ generator, so it has
 //~ `next()`, is consumed by `for...of`/spread/`Array.from`, and is its own
-//~ iterator, as JavaScript's is.
+//~ iterator, as JavaScript's is. Once it has answered that nothing is left it
+//~ stays finished, whatever is added later. It has no `return()`, so a loop left
+//~ early or a destructuring does not close it: a later one goes on from there.
 fn smelt_live_iterator<Y: 'static>(mut step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, (), ()> {
-    let mut from = 0_usize;
-    SmeltGenerator::new(move |_command| Ok(step(from).map_or(SmeltGeneratorResult::Complete(()), |(position, value)| { from = position.saturating_add(1); SmeltGeneratorResult::Yielded(value) })))
+    let mut next = Some(0_usize);
+    let resume = move |command| match command {
+        SmeltGeneratorCommand::Next(_) => { let found = next.and_then(&mut step); next = found.as_ref().map(|(position, _)| position.saturating_add(1)); Ok(found.map_or(SmeltGeneratorResult::Complete(()), |(_, value)| SmeltGeneratorResult::Yielded(value))) }
+        SmeltGeneratorCommand::Return(_) => Ok(SmeltGeneratorResult::Complete(())),
+        SmeltGeneratorCommand::Throw(error) => Err(error),
+    };
+    SmeltGenerator { latches: false, ..SmeltGenerator::new(resume) }
 }
 impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     //~ Drain the generator's remaining yields in order (`Array.from(gen)` / `[...gen]`).
@@ -163,9 +172,14 @@ impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     //~ not closed. A throw from the body or the close is returned.
     #[allow(dead_code)]
     fn try_take_yields(&self, count: usize) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while items.len() < count { match self.try_resume(SmeltGeneratorCommand::Next(None))? { SmeltGeneratorResult::Yielded(value) => items.push(value), SmeltGeneratorResult::Complete(_) => return Ok(items) } } self.try_resume(SmeltGeneratorCommand::Return(None))?; Ok(items) }
+    //~ At most `count` yields of a built-in iterator, which has no `return()`
+    //~ and so stays open.
+    #[allow(dead_code)]
+    fn take_yields(&self, count: usize) -> Vec<Y> { let mut items = Vec::new(); while items.len() < count && let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
     #[allow(dead_code)]
     fn try_collect_yields(&self) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.try_resume(SmeltGeneratorCommand::Next(None))? { items.push(value); } Ok(items) }
 }
+// @smelt:if unknown
 pub struct SmeltAsyncGenerator<Y, R, N> {
     resume: ::std::rc::Rc<dyn Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>>>,
     completed: ::std::rc::Rc<::std::cell::RefCell<Option<R>>>,
@@ -212,4 +226,5 @@ impl<Y: IntoSmeltUnknown + Clone + 'static, R: IntoSmeltUnknown + Clone + 'stati
     fn into_smelt_unknown(self) -> SmeltUnknown { let generator = self; let mut object: Vec<(String, SmeltUnknown)> = Vec::new(); object.push(("__smelt_generator".to_owned(), SmeltUnknown::Bool(true))); let next: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let future = generator.resume(SmeltGeneratorCommand::Next(None)); Ok(SmeltUnknown::Promise(SmeltPromise::from_future(Box::pin(async move { let mut step: Vec<(String, SmeltUnknown)> = Vec::new(); match future.await? { SmeltGeneratorResult::Yielded(value) => { step.push(("value".to_owned(), value.into_smelt_unknown())); step.push(("done".to_owned(), SmeltUnknown::Bool(false))); } SmeltGeneratorResult::Complete(value) => { step.push(("value".to_owned(), value.into_smelt_unknown())); step.push(("done".to_owned(), SmeltUnknown::Bool(true))); } } Ok(SmeltUnknown::Object(SmeltObject::new(step))) })))) }); object.push(("next".to_owned(), SmeltUnknown::Function(next.clone()))); let object = SmeltObject::new(object); let itself = object.downgrade(); object.insert("__smelt_symbol_async_iterator", SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(itself.upgrade().map_or(SmeltUnknown::Undefined, SmeltUnknown::Object))))); SmeltUnknown::Object(object) }
 }
 
+// @smelt:end
 // @smelt:item-end

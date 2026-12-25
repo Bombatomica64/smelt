@@ -236,8 +236,8 @@ impl FunctionEmitter<'_> {
         }
         if self.is_blob_class_type(value_ty)? {
             return Ok(RustExpr::chain(format!(
-                "smelt_form_data_file_value(({value_text}).clone(), {filename_text})",
-                value_text = value_text.delimited()
+                "smelt_form_data_file_value({value_text}, {filename_text})",
+                value_text = value_text.cloned_value().delimited()
             )));
         }
         if let Some(members) = self.concrete_union_members(value_ty) {
@@ -262,9 +262,9 @@ impl FunctionEmitter<'_> {
                 ));
             }
             return Ok(RustExpr::atom(format!(
-                "match ({value_text}).clone() {{ {} }}",
+                "match {value_text} {{ {} }}",
                 arms.join(", "),
-                value_text = value_text.delimited()
+                value_text = value_text.cloned_value().delimited()
             )));
         }
         Err(EmitError::new(

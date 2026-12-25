@@ -3,14 +3,14 @@ fn read_at (FuncId(0)) -> Optional<Float>
     %0 param xs: List<Float>
     %1 param i: Float
   bb0:
-    return copy %0[copy %1]
+    return copy %0[move %1]
 
 fn char_at (FuncId(1)) -> Optional<String>
   locals
     %0 param s: String
     %1 param i: Float
   bb0:
-    return copy %0[copy %1]
+    return copy %0[move %1]
 
 fn read_optional (FuncId(2)) -> Optional<Float>
   locals
@@ -197,7 +197,7 @@ fn main (FuncId(4)) -> None
     switch move %55 ? bb23 : bb25
   bb23:
     %7 = copy %2[copy %53]!inb
-    %8 = copy %0[copy %7]
+    %8 = copy %0[move %7]
     %56 = copy %8 != undefined
     switch move %56 ? bb26 : bb27
   bb24:

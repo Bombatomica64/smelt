@@ -247,24 +247,10 @@ impl SeededLowering {
             .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
             .collect();
         smelt_frontend_ts::analyze_program(&typescript_sources, &runs, &mut self.ts);
-        for (source, file_id) in sources.iter().zip(file_ids) {
-            if source.lang.is_typescript() {
-                let path = source.path.display().to_string();
-                smelt_frontend_ts::predeclare_type_declarations_with_facts(
-                    &source.source,
-                    *file_id,
-                    &path,
-                    &mut self.ts,
-                    ts_facts,
-                )
-                .map_err(|errors| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("{}:\n{errors:#?}", source.path.display()),
-                    )
-                })?;
-            }
-        }
+        smelt_frontend_ts::predeclare_program_types(&typescript_sources, &mut self.ts, ts_facts)
+            .map_err(|(path, errors)| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("{path}:\n{errors:#?}"))
+            })?;
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState {

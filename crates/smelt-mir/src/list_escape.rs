@@ -89,7 +89,7 @@
 //!   otherwise needs interprocedural analysis this pass does not do;
 //! * **call and `await` results** — the callee may have kept a handle;
 //! * **container reads** — a list read out of a field, index, `DictGet`,
-//!   `ListPop`/`ListShift`/`ListNext`, or a `find`-shaped search is by
+//!   `ListPop`/`ListShift`, or a `find`-shaped search is by
 //!   construction a handle on a buffer that also lives inside the container;
 //! * **copy destinations** — these are recorded as alias edges, so the *group*
 //!   survives, but a group merged with an unproven source escapes with it;
@@ -108,7 +108,7 @@
 //! [`Rvalue::ListClear`], [`Rvalue::ListSort`], [`Rvalue::ListPop`],
 //! [`Rvalue::ListShift`], [`Rvalue::ListRemove`], [`Rvalue::ListFill`],
 //! [`Rvalue::ListCopyWithin`], [`Rvalue::ListSplice`] with `mutate: true`,
-//! [`Rvalue::ListResize`], [`Rvalue::ListNext`] (it advances the iteration cursor), and
+//! [`Rvalue::ListResize`], and
 //! `AssignPlace { place: Place::Index { .. } }` (`arr[i] = v`).
 //!
 //! An immutable `Local` list is the cheapest possible win — it needs neither a

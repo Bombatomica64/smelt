@@ -166,6 +166,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // indirection it is; before the heritage closure, so a lifted class's
     // chain follows it.
     collect_by_value_cycle_triggers(mir, &mut references);
+    // Only a handle can be answered before its fields are converted.
+    references.extend(crate::self_holding::self_holding_records(mir));
     // A record built from a typed dictionary adopts it: the dictionary
     // becomes a live view of the record, which only a reference record has
     // (`crate::dict_adoption`).
@@ -1292,6 +1294,22 @@ pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<sm
     })
 }
 
+/// The properties of the record type named `record`, by their spelling in
+/// source: [`record_property`] for a literal, which asks for each of them.
+pub(crate) fn record_properties(mir: &Mir, record: Symbol) -> HashMap<&str, smelt_mir::MirField> {
+    let mut properties = HashMap::new();
+    for field in record_fields(mir, record) {
+        let spelled = mir
+            .names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name));
+        if let Some(spelled) = spelled {
+            properties.entry(spelled).or_insert(field);
+        }
+    }
+    properties
+}
+
 /// `ty` without its optional layers.
 pub(crate) fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
     while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
@@ -1398,9 +1416,13 @@ pub(crate) fn for_each_operand_flow(
                     value: Rvalue::Struct { class, fields },
                     ..
                 } => {
+                    let declared: HashMap<Symbol, smelt_hir::TypeId> = record_fields(mir, *class)
+                        .into_iter()
+                        .map(|slot| (slot.name, slot.ty))
+                        .collect();
                     for (field, operand) in fields {
-                        if let Some(slot) = record_field_type(mir, *class, *field) {
-                            hand(operand, slot, SlotOwner::Declaration);
+                        if let Some(slot) = declared.get(field) {
+                            hand(operand, *slot, SlotOwner::Declaration);
                         }
                     }
                 }
@@ -1413,11 +1435,12 @@ pub(crate) fn for_each_operand_flow(
                     if let Some(Type::Class { name, .. }) =
                         local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
                     {
+                        let declared = record_properties(mir, *name);
                         for (key, operand) in entries {
                             let Operand::Const(Constant::String(property)) = key else {
                                 continue;
                             };
-                            if let Some(slot) = record_property(mir, *name, property) {
+                            if let Some(slot) = declared.get(property.as_str()) {
                                 hand(operand, slot.ty, SlotOwner::Declaration);
                             }
                         }

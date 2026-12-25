@@ -5,7 +5,7 @@ fn describe (FuncId(0)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %2 = "[" + copy %0[copy %1]
+    %2 = "[" + copy %0[move %1]
     %3 = move %2 + "]"
     return move %3
 
@@ -91,10 +91,10 @@ async fn main (FuncId(1)) -> None throws
     %0[0.0]!inb = move %16
     %22 = call @console_log(copy %0[0.0]!inb) -> bb7
   bb7:
-    %3 = copy %0[0.0] + " and more"
+    %3 = copy %0[0.0]!inb + " and more"
     %24 = call @console_log(move %3) -> bb8
   bb8:
-    %25 = "prefix:" + copy %0[0.0]
+    %25 = "prefix:" + copy %0[0.0]!inb
     %26 = call @console_log(move %25) -> bb9
   bb9:
     %27 = async_resolve(0.0, "second")

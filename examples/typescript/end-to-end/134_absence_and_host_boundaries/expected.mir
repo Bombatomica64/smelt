@@ -19,7 +19,7 @@ fn make_record (FuncId(0)) -> Dict<String, String>
   bb2:
     %2 = copy %0[copy %4]!inb
     %7 = copy %2 + "!"
-    %1[copy %2] = move %7
+    %1[move %2] = move %7
     goto bb3
   bb3:
     %4 = copy %4 + 1
@@ -247,7 +247,7 @@ async fn main (FuncId(6)) -> None throws
     %23 = tuple_index copy %1[0.0]!inb, 1
     %24 = move %23?.["id"]
     %25 = move %24 == undefined
-    %26 = tuple_index copy %1[1.0], 1
+    %26 = tuple_index copy %1[1.0]!inb, 1
     %27 = move %26?.["id"]
     %28 = move %27 == none
     %29 = call @console_log(move %25, move %28) -> bb5

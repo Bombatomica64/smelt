@@ -130,7 +130,8 @@ impl RuntimeDemand {
             | Rvalue::ListWithCapacity {
                 capacity_checked: true,
                 ..
-            } => {
+            }
+            | Rvalue::ArrayLength { .. } => {
                 self.add(Need::ListLength);
             }
             Rvalue::GlobalPattern { .. } => {
@@ -445,6 +446,11 @@ impl RuntimeDemand {
             Rvalue::CheckedCollectionNext { .. } => {
                 self.add(Need::PyWalk);
             }
+            Rvalue::CollectionNext { unwritten, .. } => {
+                if *unwritten {
+                    self.add(Need::SlotWalk);
+                }
+            }
             Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
             }
@@ -629,16 +635,22 @@ impl RuntimeDemand {
             Rvalue::BoundMethod { .. } | Rvalue::BoundField { .. } => {
                 self.add(Need::ErasedAnswer);
             }
-            Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            // A step of anything but a built-in iterator can throw.
+            Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
+            | Rvalue::GeneratorFromProtocol { .. }
+            | Rvalue::GeneratorDelegate { .. } => {
+                self.add(Need::Generator);
+            }
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
             | Rvalue::GeneratorValue { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorFromProtocol { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ClosureCallSpread { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::OptionalField { .. }
@@ -714,7 +726,6 @@ impl RuntimeDemand {
             | Rvalue::ListEnumerate { .. }
             | Rvalue::ListZip { .. }
             | Rvalue::ListRange { .. }
-            | Rvalue::ListNext { .. }
             | Rvalue::TupleContains { .. }
             | Rvalue::DictContainsKey { .. }
             | Rvalue::DictSet { .. }
@@ -729,7 +740,6 @@ impl RuntimeDemand {
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
             | Rvalue::WalkGoesOn { .. }
-            | Rvalue::CollectionNext { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
             | Rvalue::PyStrByteLen { .. }

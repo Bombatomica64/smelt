@@ -4480,7 +4480,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6127,29 +6127,29 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = SmeltTextEncoder::new();
     message = _smelt_tmp_30.encode(&JsString::from("abc"));
-    let _smelt_tmp_32: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-1")).clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_32: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-1").clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_33 = _smelt_tmp_32.await?;
     _smelt_tmp_34 = _smelt_tmp_33.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_34))); };
-    let _smelt_tmp_36: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_36: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-256").clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_37 = _smelt_tmp_36.await?;
     _smelt_tmp_38 = _smelt_tmp_37.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_38))); };
-    let _smelt_tmp_40: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-384")).clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_40: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-384").clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_41 = _smelt_tmp_40.await?;
     _smelt_tmp_42 = _smelt_tmp_41.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_42))); };
-    let _smelt_tmp_44: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-512")).clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_44: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-512").clone(); let smelt_data = (message.clone()).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_45 = _smelt_tmp_44.await?;
     _smelt_tmp_46 = _smelt_tmp_45.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_46))); };
-    let _smelt_tmp_48: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("sha-256")).clone(); let smelt_data = (message).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_48: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("sha-256").clone(); let smelt_data = (message).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_49 = _smelt_tmp_48.await?;
     _smelt_tmp_50 = _smelt_tmp_49.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_50))); };
     _smelt_tmp_52 = SmeltTextEncoder::new();
     empty = _smelt_tmp_52.encode(&JsString::new());
-    let _smelt_tmp_54: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = (empty).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_54: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-256").clone(); let smelt_data = (empty).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     _smelt_tmp_55 = _smelt_tmp_54.await?;
     _smelt_tmp_56 = _smelt_tmp_55.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_56))); };

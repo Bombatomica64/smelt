@@ -4435,7 +4435,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6001,15 +6001,15 @@ fn main() {
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_23));
     } else {
     }
-    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("array", "string") });
+    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("array", "string") });
     _smelt_tmp_25 = { let smelt_push_item = value.expect("optional value was absent after narrowing"); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
+    results.insert(name.map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
     } else {
     _smelt_tmp_26 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
     _smelt_tmp_27 = _smelt_tmp_26.is_none();
     if _smelt_tmp_27 {
     __smelt_logical_value_6 = value;
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.map(|smelt_value| SmeltUnion9::M0(smelt_value)).expect("optional value was absent after narrowing"));
+    results.insert(name.map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.map(|smelt_value| SmeltUnion9::M0(smelt_value)).expect("optional value was absent after narrowing"));
     } else {
     }
     }
@@ -6021,9 +6021,9 @@ fn main() {
     });
     collect = _smelt_tmp_13.clone();
     _smelt_tmp_14 = (collect)(true);
-    _smelt_tmp_15 = JsString::from(smelt_json_stringify(&_smelt_tmp_14.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_15 = JsString::from(smelt_json_stringify(&_smelt_tmp_14.into_smelt_unknown()).expect("JSON serialization failed"));
     _smelt_tmp_16 = (collect)(false);
-    _smelt_tmp_17 = JsString::from(smelt_json_stringify(&_smelt_tmp_16.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_17 = JsString::from(smelt_json_stringify(&_smelt_tmp_16.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_15, _smelt_tmp_17)); };
     return;
 }

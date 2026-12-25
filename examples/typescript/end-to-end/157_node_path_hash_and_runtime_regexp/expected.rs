@@ -4459,7 +4459,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6355,12 +6355,12 @@ impl SmeltFromUnknown for UnsupportedPathError {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("UnsupportedPathError", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "name"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "message") { smelt_result.0.borrow_mut().message = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "UnsupportedPathError", "message"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "stack") { smelt_result.0.borrow_mut().stack = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "cause") { smelt_result.0.borrow_mut().cause = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
+        smelt_result
     }
 }
 
@@ -6607,7 +6607,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     return _smelt_tmp_7;
         }
         Err(e) => {
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
+    _smelt_tmp_8 = matches!(e, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
     _smelt_tmp_9 = JsString::from("rejected ") + &JsString::from(_smelt_tmp_8.to_string());
     return _smelt_tmp_9;
         }

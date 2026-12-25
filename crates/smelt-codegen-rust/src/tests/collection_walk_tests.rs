@@ -87,8 +87,84 @@ fn a_loop_that_cannot_resize_what_it_walks_is_not_checked() {
     ] {
         let text = emitted(body);
         assert!(
-            text.contains("smelt_next_position(") && !text.contains("smelt_py_next_position("),
+            text.contains("smelt_next_slot(") && !text.contains("smelt_py_next_position("),
             "this loop cannot resize what it walks:\n{body}\n{text}"
+        );
+    }
+}
+
+/// Declarations every TypeScript case can use.
+const TS_HELPERS: &str = r"
+class Tally {
+  counts = new Map<string, number>();
+  sum = 0;
+  drop(key: string): void { this.counts.delete(key); }
+}
+function drop(m: Map<string, number>, key: string): void { m.delete(key); }
+function size(m: Map<string, number>): number { let n = 0; for (const [,] of m) n++; return n; }
+const shared = new Map<string, number>([['a', 1]]);
+function dropShared(key: string): void { shared.delete(key); }
+";
+
+/// The body of `f(m, n, s, tally, each)`, whose statements are `body`.
+fn emitted_ts(body: &str) -> String {
+    let source = source_for(&format!(
+        "{TS_HELPERS}\nexport function f(m: Map<string, number>, n: Map<string, number>, s: Set<string>, tally: Tally, each: (key: string) => void): number {{\n  let total = 0;\n  {body}\n  return total;\n}}\n{TS_CALLS}"
+    ));
+    emitted_function_body(&source, "fn f(").to_owned()
+}
+
+/// A call of `f` whose callback deletes from the map it loops over.
+const TS_CALLS: &str = r"
+const given = new Map<string, number>([['a', 1], ['b', 2]]);
+f(given, given, new Set(['a']), new Tally(), (key) => { given.delete(key); });
+";
+
+/// A loop that may write the collection it walks finds each entry by position.
+#[test]
+fn a_loop_that_may_write_what_it_walks_keeps_its_position() {
+    for body in [
+        "for (const [k] of m) m.delete(k);",
+        "for (const [k] of m) m.set(k + k, 1);",
+        "for (const [k] of m) n.delete(k);",
+        "for (const [k] of m) drop(m, k);",
+        "for (const [k] of m) drop(n, k);",
+        "for (const [k] of m) each(k);",
+        "for (const [k] of tally.counts) tally.drop(k);",
+        "for (const [k] of shared) dropShared(k);",
+        "for (const x of s) s.delete(x);",
+        "for (const [k] of m) for (const x of s) if (x === k) m.delete(x);",
+        "const same = m; for (const [k] of m) same.delete(k);",
+        "const end = () => m.clear(); for (const [k, v] of m) { total += v; end(); }",
+    ] {
+        let text = emitted_ts(body);
+        assert!(
+            text.contains(".smelt_next_position(0)"),
+            "this loop may write what it walks:\n{body}\n{text}"
+        );
+    }
+}
+
+/// One that cannot steps over the storage.
+#[test]
+fn a_loop_that_cannot_write_what_it_walks_steps_over_the_storage() {
+    for body in [
+        "for (const [k, v] of m) total += v + k.length;",
+        "for (const v of m.values()) total += v;",
+        "for (const x of s) total += x.length;",
+        "for (const [k, v] of m) tally.sum += v;",
+        "for (const [k] of m) total += size(n);",
+        "for (const [k] of m) total += n.get(k) ?? 0;",
+        "const own = new Map<string, number>(); for (const [k, v] of m) own.set(k, v); total = own.size;",
+        "for (const [k] of m) for (const x of s) if (x === k) total++;",
+        "for (const [k, v] of m) total += v; m.clear();",
+        // The step after a delete is never taken.
+        "for (const [k, v] of m) { if (v > 1) { m.delete(k); break; } }",
+    ] {
+        let text = emitted_ts(body);
+        assert!(
+            text.contains(".smelt_next_slot(0)") && !text.contains("smelt_next_position("),
+            "this loop cannot write what it walks:\n{body}\n{text}"
         );
     }
 }

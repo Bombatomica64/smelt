@@ -4468,7 +4468,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6250,8 +6250,8 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     form = SmeltFormData::new();
     _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
-    _smelt_tmp_21 = SmeltBlob::from_string_parts((_smelt_tmp_20).clone().into(), (JsString::from("text/plain")).clone(), Some((JsString::from("note.txt")).clone()), None);
-    _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value((_smelt_tmp_21).clone(), None::<String>));
+    _smelt_tmp_21 = SmeltBlob::from_string_parts(_smelt_tmp_20.into(), JsString::from("text/plain").clone(), Some(JsString::from("note.txt").clone()), None);
+    _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
     _smelt_tmp_23 = form.clone().append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));
     entry = form.clone().get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion14::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion14::M1(smelt_file) });
     _smelt_tmp_25 = match &entry.clone() { Some(SmeltUnion14::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };

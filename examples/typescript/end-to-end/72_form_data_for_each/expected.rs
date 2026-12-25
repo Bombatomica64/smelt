@@ -1190,6 +1190,14 @@ impl<T> SmeltSlots<T> {
         if slot < count { moved.position(slot) } else { usize::MAX }
     }
     #[inline]
+    fn next_slot(&self, from: usize) -> usize { if from < self.values.len() { from } else if self.values.is_empty() { self.next_holed_slot(from) } else { usize::MAX } }
+    #[cold]
+    fn next_holed_slot(&self, from: usize) -> usize {
+        let Some(moved) = self.holed() else { return usize::MAX };
+        let from = from.max(moved.leading);
+        moved.holed.iter().skip(from).position(Option::is_some).map_or(usize::MAX, |ahead| from + ahead)
+    }
+    #[inline]
     fn at(&self, position: usize) -> Option<&T> {
         match &self.places {
             SmeltSlotPlaces::Plain => self.values.get(position),
@@ -1830,6 +1838,18 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     #[allow(dead_code)]
     #[inline]
     fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> { self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) }; record.extend(iter); smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); record }
     fn len(&self) -> usize { self.store.borrow().len() }
@@ -1973,6 +1993,18 @@ impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(slot).cloned() }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
@@ -2207,6 +2239,15 @@ impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
     #[allow(dead_code)]
@@ -4543,7 +4584,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6278,7 +6319,7 @@ fn main() {
     key = __for_each_entry.0.clone();
     _smelt_tmp_36 = JsString::new() + &key;
     _smelt_tmp_37 = _smelt_tmp_36 + &JsString::from("=");
-    _smelt_tmp_38 = match value.clone().into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_38 = match value.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     _smelt_tmp_39 = _smelt_tmp_37 + &_smelt_tmp_38;
     _smelt_tmp_40 = _smelt_tmp_39 + &JsString::from(":");
     _smelt_tmp_42 = JsString::from("[]");
@@ -6297,7 +6338,7 @@ fn main() {
     _smelt_tmp_52 = _smelt_tmp_50 < _smelt_tmp_51;
     if !(_smelt_tmp_52) { break; }
     value_1 = _smelt_tmp_49[_smelt_tmp_50].clone();
-    _smelt_tmp_53 = match value_1.clone().into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_53 = match value_1.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     _smelt_tmp_54 = { let smelt_push_item = _smelt_tmp_53; values.borrow_mut().push(smelt_push_item); values.len() as f64 };
     _smelt_tmp_50 = _smelt_tmp_50 + 1;
     }
@@ -6324,31 +6365,31 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(present))); };
     map = SmeltJsMap::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0)]);
     pairs = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_68 = map.smelt_next_position(0);
+    _smelt_tmp_68 = map.smelt_next_slot(0);
     loop {
     _smelt_tmp_69 = _smelt_tmp_68 != usize::MAX;
     if !(_smelt_tmp_69) { break; }
-    __for_each_entry_2 = map.smelt_entry_at(_smelt_tmp_68).expect("a loop reads a position that holds an entry");
+    __for_each_entry_2 = map.smelt_entry_in(_smelt_tmp_68).expect("a loop reads a position that holds an entry");
     value_3 = __for_each_entry_2.1.clone();
     key_2 = __for_each_entry_2.0.clone();
     _smelt_tmp_72 = JsString::new() + &key_2;
     _smelt_tmp_73 = _smelt_tmp_72 + &JsString::from(":");
     _smelt_tmp_74 = _smelt_tmp_73 + &JsString::from(smelt_number_to_string(value_3));
     _smelt_tmp_75 = { let smelt_push_item = _smelt_tmp_74; pairs.borrow_mut().push(smelt_push_item); pairs.len() as f64 };
-    _smelt_tmp_68 = map.smelt_next_position(_smelt_tmp_68 + 1);
+    _smelt_tmp_68 = map.smelt_next_slot(_smelt_tmp_68 + 1);
     }
     _smelt_tmp_76 = JsString::join(pairs.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_76)); };
     map_size = 0.0;
-    _smelt_tmp_78 = map.smelt_next_position(0);
+    _smelt_tmp_78 = map.smelt_next_slot(0);
     loop {
     _smelt_tmp_79 = _smelt_tmp_78 != usize::MAX;
     if !(_smelt_tmp_79) { break; }
-    __for_each_entry_3 = map.smelt_entry_at(_smelt_tmp_78).expect("a loop reads a position that holds an entry");
+    __for_each_entry_3 = map.smelt_entry_in(_smelt_tmp_78).expect("a loop reads a position that holds an entry");
     value_4 = __for_each_entry_3.1.clone();
     key_3 = __for_each_entry_3.0.clone();
     map_size = map.len() as f64;
-    _smelt_tmp_78 = map.smelt_next_position(_smelt_tmp_78 + 1);
+    _smelt_tmp_78 = map.smelt_next_slot(_smelt_tmp_78 + 1);
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(map_size))); };
     return;

@@ -294,6 +294,19 @@ impl<T> SmeltSlots<T> {
         }
         if slot < count { moved.position(slot) } else { usize::MAX }
     }
+    // @smelt:if slot_walk
+    //~ The first slot at or after `from` that holds a value; `usize::MAX` when
+    //~ there is none. A loop that changes nothing here can step over slots,
+    //~ and has no position to work out.
+    #[inline]
+    fn next_slot(&self, from: usize) -> usize { if from < self.values.len() { from } else if self.values.is_empty() { self.next_holed_slot(from) } else { usize::MAX } }
+    #[cold]
+    fn next_holed_slot(&self, from: usize) -> usize {
+        let Some(moved) = self.holed() else { return usize::MAX };
+        let from = from.max(moved.leading);
+        moved.holed.iter().skip(from).position(Option::is_some).map_or(usize::MAX, |ahead| from + ahead)
+    }
+    // @smelt:end
     //~ The value at a position `next_position` answered.
     #[inline]
     fn at(&self, position: usize) -> Option<&T> {

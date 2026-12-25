@@ -127,5 +127,6 @@ interned types
   t29 = fn(List<T>) -> Optional<T>
   t30 = Int
   t31 = (Int, T)
-  t32 = List<(Int, T)>
-  t33 = fn(String, Int, List<String>) -> String
+  t32 = Generator<(Int, T), None, None>
+  t33 = List<(Int, T)>
+  t34 = fn(String, Int, List<String>) -> String

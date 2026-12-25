@@ -57,7 +57,7 @@ export function readString(value: unknown): string {
     assert_eq!(
         rust_fn(&source, "read_string"),
         r#"fn read_string(value: SmeltUnknown) -> JsString {
-let _smelt_tmp_1: JsString = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+let _smelt_tmp_1: JsString = match value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
 return _smelt_tmp_1;
 }"#
     );
@@ -86,7 +86,7 @@ export function erase(): unknown {
         rust_fn(&source, "erase"),
         r#"fn erase() -> SmeltUnknown {
 let holder: SmeltRecord<JsString, ()> = SmeltRecord::from([(JsString::from("a"), ())]);
-return holder.clone().into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Undefined });
+return holder.into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Undefined });
 }"#
     );
 }
@@ -118,7 +118,7 @@ export function erase(): unknown {
         rust_fn(&source, "erase"),
         r#"fn erase() -> SmeltUnknown {
 let holder: SmeltRecord<JsString, JsNull> = SmeltRecord::from([(JsString::from("a"), JsNull)]);
-return holder.clone().into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Null });
+return holder.into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Null });
 }"#
     );
 }

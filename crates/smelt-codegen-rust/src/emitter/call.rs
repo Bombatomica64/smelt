@@ -418,8 +418,8 @@ impl FunctionEmitter<'_> {
         };
         let coerced_call =
             self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-        let mapped = callee_text.postfix(format!(
-            ".clone().map(|smelt_function| {coerced_call})",
+        let mapped = callee_text.cloned_value().postfix(format!(
+            ".map(|smelt_function| {coerced_call})",
             coerced_call = coerced_call.delimited()
         ));
         if dest_is_optional {
