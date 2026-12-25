@@ -278,18 +278,27 @@ export function plain(request: Req): string {
     Ok(())
 }
 
-/// How many reads of `name`'s body are asserted to the class `class`.
-fn reads_asserted_to(ctx: &HirCtx, name: &str, class: &str) -> Result<usize, String> {
+/// The type whose member `member` the body of `name` reads.
+fn receiver_of<'a>(ctx: &'a HirCtx, name: &str, member: &str) -> Result<&'a str, String> {
     let body = function_body(ctx, any_function(ctx, name)?)?;
-    Ok(body
-        .exprs
+    body.exprs
         .iter()
-        .filter(|expr| {
-            matches!(expr.kind, ExprKind::TypeAssert { .. })
-                && matches!(ctx.krate.types.get(expr.ty), Some(Type::Class { name: held, .. })
-                    if ctx.krate.symbols.get(*held) == Some(class))
+        .find_map(|expr| match &expr.kind {
+            ExprKind::Field { receiver, field }
+                if ctx.krate.symbols.get(*field) == Some(member) =>
+            {
+                match ctx
+                    .krate
+                    .types
+                    .get(body.exprs.get(usize::try_from(receiver.0).ok()?)?.ty)
+                {
+                    Some(Type::Class { name: held, .. }) => ctx.krate.symbols.get(*held),
+                    _ => None,
+                }
+            }
+            _ => None,
         })
-        .count())
+        .ok_or_else(|| format!("`{name}` reads no `{member}` of a record"))
 }
 
 #[test]
@@ -309,8 +318,8 @@ export function unrelated(n: Named): string { return n instanceof Rock ? n.name 
 "#),
         &mut ctx,
     )?;
-    ensure_eq!(reads_asserted_to(&ctx, "local", "Cat")?, 1);
-    ensure_eq!(reads_asserted_to(&ctx, "element", "Cat")?, 1);
-    ensure_eq!(reads_asserted_to(&ctx, "unrelated", "Rock")?, 0);
+    ensure_eq!(receiver_of(&ctx, "local", "lives")?, "Cat");
+    ensure_eq!(receiver_of(&ctx, "element", "lives")?, "Cat");
+    ensure_eq!(receiver_of(&ctx, "unrelated", "name")?, "Named");
     Ok(())
 }
