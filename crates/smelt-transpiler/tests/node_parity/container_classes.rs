@@ -55,8 +55,9 @@ fn a_generic_class_takes_a_callback_of_its_parameter() -> TestResult {
     verify_node_parity("callbacks_of_generic_classes")
 }
 
-/// Such a class in a program first planned without the erased runtime: the
-/// emission is planned again with it.
+/// Such a class in a program first planned without the erased runtime, whose
+/// plan differs once the runtime is there: the emission asserted that it does
+/// not, and panicked.
 #[test]
 fn a_program_that_needs_the_erased_runtime_is_planned_again() -> TestResult {
     verify_node_parity("callbacks_planned_with_the_erased_runtime")

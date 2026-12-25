@@ -982,6 +982,15 @@ impl FunctionEmitter<'_> {
                 }
                 Ok(list)
             }
+            Rvalue::ErasedArrayLike { value: source } => {
+                let items = RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!("smelt_array_from({})", self.erase(source)?.delimited()),
+                ));
+                let unknown_ty = self.type_id(Type::Unknown)?;
+                let list_ty = self.type_id(Type::List(unknown_ty))?;
+                self.rendered_at_type(&items, list_ty, dest_ty, &self.render_scope())
+            }
             Rvalue::ListToTuple { list } => self.list_to_tuple_expr(list, dest_ty),
             Rvalue::TupleToSet { tuple } => self.tuple_to_set_expr(tuple, dest_ty),
             Rvalue::ListCount { list, item } => self.list_count_expr(list, item, dest_ty),

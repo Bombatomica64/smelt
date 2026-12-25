@@ -36,8 +36,23 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        if !matches!(source_arg, Argument::ObjectExpression(_)) {
-            let source = self.argument(source_arg, body)?;
+        // `{ length: n }` alone is the indexed construction below.
+        let written = match source_arg {
+            Argument::ObjectExpression(object) => {
+                (object.properties.len() != 1 || !Self::writes_a_length(object)).then_some(object)
+            }
+            _ => None,
+        };
+        if written.is_some() || !matches!(source_arg, Argument::ObjectExpression(_)) {
+            let source = match written {
+                Some(object)
+                    if Self::writes_a_length(object)
+                        && !self.declares_well_known_symbol_member(object) =>
+                {
+                    self.array_like_literal(object, None, body)?
+                }
+                _ => self.argument(source_arg, body)?,
+            };
             let span = self.span(call.span.start, call.span.end);
             // An object is read through its `[Symbol.iterator]()`: a
             // generator, or a hand-written iterator driven as one.
@@ -49,7 +64,12 @@ impl ModuleBuilder<'_> {
             let elements = self
                 .typed_array_spread_list(source, span, body)
                 .unwrap_or_else(|| {
-                    self.array_from_elements(source, source_ty, mapper_arg.is_some(), span, body)
+                    if self.iterates_by_type(source_ty) {
+                        let mapped = mapper_arg.is_some();
+                        self.array_from_elements(source, source_ty, mapped, span, body)
+                    } else {
+                        self.array_like_items(source, span, body)
+                    }
                 });
             let Some(mapper_arg) = mapper_arg else {
                 return Ok(Some(elements));
