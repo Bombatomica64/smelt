@@ -371,7 +371,11 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                     key,
                     field.ty,
                     converted,
-                    presence,
+                    crate::emitter::record_coercion::CallbackStorage::of(
+                        mir,
+                        Some(class),
+                        field.name,
+                    ),
                     asks_whole.then_some(WHOLE),
                 );
             }

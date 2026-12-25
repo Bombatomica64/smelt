@@ -47,16 +47,25 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 // is what an object spread, `in` and `Object.keys` observe. A
                 // spread of `{ ...defaults, ...options }` used to copy an
                 // `undefined` over every default the caller left out.
+                let is_accessor = |field: &smelt_mir::MirField| {
+                    accessor_owner
+                        .is_some_and(|owner| accessor_prelude::is_accessor_field(mir, owner, field.name))
+                };
                 let is_presence = |field: &smelt_mir::MirField| {
                     accessor_owner.is_some_and(|owner| {
                         crate::presence_storage::is_presence_field(mir, owner, field.name)
                     })
                 };
-                // A field stored with its presence omits its key exactly when
-                // the record lacks it; a present `undefined` stays.
+                // A field stored with its presence, or as an accessor, omits
+                // its key exactly when the record lacks it; a present
+                // `undefined` stays.
+                let keeps_presence = |field: &smelt_mir::MirField| {
+                    is_presence(field)
+                        || is_accessor(field) && accessor_prelude::holds_undefined(mir, field.ty)
+                };
                 let presence_keys = fields
                     .iter()
-                    .filter(|field| field.visibility.is_own_property() && is_presence(field))
+                    .filter(|field| field.visibility.is_own_property() && keeps_presence(field))
                     .map(|field| {
                         let key = mir
                             .names
@@ -75,7 +84,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 let absent_keys = fields
                     .iter()
                     .filter(|field| {
-                        !is_presence(field)
+                        !keeps_presence(field)
                             && field.visibility.is_own_property()
                             && matches!(mir.types.get(field.ty), Some(Type::Optional(..)))
                             && decode_facts
@@ -158,9 +167,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     // view holds the value the property answers at erase time.
                     let field_source = if is_presence(field) {
                         RustExpr::atom(format!("{}.into_value()", RustExpr::path(format!("self.{field_name}")).tight()))
-                    } else if accessor_owner
-                        .is_some_and(|owner| accessor_prelude::is_accessor_field(mir, owner, field.name))
-                    {
+                    } else if is_accessor(field) {
                         RustExpr::atom(format!("({})", accessor_prelude::read_expr(&RustExpr::from(format!("self.{field_name}"))).delimited()))
                     } else {
                         RustExpr::path(format!("self.{field_name}"))
@@ -507,9 +514,6 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 .get(field.name)
                                 .or_else(|| mir.symbols.get(field.name))
                                 .unwrap_or("field");
-                            let presence = presence_owner.is_some_and(|owner| {
-                                crate::presence_storage::is_presence_field(mir, owner, field.name)
-                            });
                             if is_callback_field(mir, field.ty) {
                                 if hidden {
                                     continue;
@@ -523,7 +527,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                         key,
                                         field.ty,
                                         converted,
-                                        presence,
+                                        CallbackStorage::of(mir, presence_owner, field.name),
                                         None,
                                     );
                                 }
@@ -604,6 +608,36 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
             matches!(mir.types.get(*inner), Some(Type::Function(_)))
         }
         _ => false,
+    }
+}
+
+/// How a record stores a callback field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallbackStorage {
+    /// The function itself, or an `Option` of it.
+    Plain,
+    /// With its key presence (`crate::presence_storage`).
+    Presence,
+    /// As an accessor (`crate::accessor_prelude`).
+    Accessor,
+}
+
+impl CallbackStorage {
+    /// The storage of field `field` of the record `owner`.
+    pub(crate) fn of(
+        mir: &Mir,
+        owner: Option<smelt_hir::Symbol>,
+        field: smelt_hir::Symbol,
+    ) -> Self {
+        match owner {
+            Some(record) if accessor_prelude::is_accessor_field(mir, record, field) => {
+                Self::Accessor
+            }
+            Some(record) if crate::presence_storage::is_presence_field(mir, record, field) => {
+                Self::Presence
+            }
+            _ => Self::Plain,
+        }
     }
 }
 
@@ -724,9 +758,8 @@ pub(crate) fn function_field_texts(
 /// Fills a function-typed record field from an erased object with `converted`,
 /// what [`function_field_text`] answers for it.
 ///
-/// `presence` says the field keeps its key presence
-/// (`crate::presence_storage`): a present key then stays present, whatever it
-/// holds.
+/// `storage` is how the record stores the field; a present key of a field
+/// that keeps its key presence stays present, whatever it holds.
 ///
 /// `whole` names a `bool` of the generated body that is cleared when the object
 /// holds a value here that the field does not take.
@@ -738,18 +771,22 @@ pub(crate) fn emit_function_field(
     key: &str,
     field_ty: TypeId,
     converted: &str,
-    presence: bool,
+    storage: CallbackStorage,
     whole: Option<&str>,
 ) {
-    let filled = match mir.types.get(field_ty) {
-        Some(Type::Optional(..)) if presence => {
-            format!("SmeltPresence::Present(Some({converted}))")
-        }
+    let value = match mir.types.get(field_ty) {
         Some(Type::Optional(..)) => format!("Some({converted})"),
         _ => converted.to_owned(),
     };
+    let filled = match (storage, mir.types.get(field_ty)) {
+        (CallbackStorage::Presence, Some(Type::Optional(..))) => {
+            format!("SmeltPresence::Present({value})")
+        }
+        (CallbackStorage::Accessor, _) => format!("SmeltAccessor::constant({value})"),
+        (CallbackStorage::Plain | CallbackStorage::Presence, _) => value,
+    };
     body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
-        if presence {
+        if storage == CallbackStorage::Presence {
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
         }
         assign.block("if !smelt_unknown_is_nullish(&smelt_field)", |held| {

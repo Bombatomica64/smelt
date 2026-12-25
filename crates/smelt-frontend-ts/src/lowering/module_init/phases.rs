@@ -271,6 +271,7 @@ impl ModuleBuilder<'_> {
         self.predeclare_function_items(program, &facts.implemented_functions, errors);
         self.declare_module_class_fields(program);
         self.declare_class_shells(program, &Self::classes_read_above(program), errors);
+        self.predeclare_interfaces(program);
         // Type predicates carried by arrows, predicate-typed variables and class
         // methods are recorded before any body is lowered, like the function
         // declarations' own (`predeclare_function_item`), so a hoisted body

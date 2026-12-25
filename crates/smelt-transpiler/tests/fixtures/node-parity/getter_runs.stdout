@@ -1,23 +1,11 @@
-if true 1
-not false 1
-ternary yes 1
-or 2 1
-or 1 1
-or zero 100 1
-and taken 1
-nan nan 1
-typeof number 1
-coalesce 1 1
-coalesce none 1
-text empty 1
-text on 1
-chain 4 3
-list 9 2
-flag false 2
-while 3 4
-override zero 1
-log quiet 0
-sum 3 0
-pair 1,2,1 0
-order left,right,left,right,left 0
-try more 11
+5
+interface set 1, add 1, increment 1, old value 1, push 1, add to an element 1, absent element 1, length 1
+class set 1, add 1, increment 1, old value 1, push 1, add to an element 1
+5 4 [ 'az' ]
+1,2 1 2
+interface join 1, destructure 1
+1,2
+class join 1
+5 5 yes 6 7
+interface or 1, or kept 1, and 1, nullish 1, condition 1, old value 1
+class two reads 2, loop 5

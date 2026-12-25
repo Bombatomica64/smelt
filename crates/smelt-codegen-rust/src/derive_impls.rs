@@ -170,7 +170,7 @@ pub(crate) fn emit_default_impl_for_storage_type(
             field_defaults.push((
                 field_name,
                 RustType::raw(accessor_prelude::storage_type_text(field_type.as_str())),
-                accessor_prelude::constant_expr(&default_value),
+                accessor_prelude::stored_expr(mir, field.ty, &default_value),
                 true,
             ));
             continue;

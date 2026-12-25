@@ -1200,8 +1200,9 @@ pub(crate) fn redeclared_field_storage(
 }
 
 /// The roots of the class hierarchies whose runtime class name the program
-/// reads: an `instanceof`/`isinstance` test names one of their classes. Only
-/// those handles get [`class_name_method`].
+/// reads: an `instanceof`/`isinstance` test names one of their classes, or a
+/// write through an interface can be refused by a getter a subclass overrides,
+/// and the error names its class. Only those handles get [`class_name_method`].
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
     let statements = mir
@@ -1219,6 +1220,9 @@ pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
             roots.insert(crate::class_identity::hierarchy_root(mir, *class));
         }
     }
+    crate::class_getter_slots::for_each_refusing_hierarchy(mir, |class| {
+        roots.insert(crate::class_identity::hierarchy_root(mir, class));
+    });
     roots
 }
 

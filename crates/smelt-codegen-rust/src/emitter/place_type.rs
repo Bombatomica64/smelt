@@ -190,6 +190,11 @@ impl FunctionEmitter<'_> {
         if let Some((field_ty, _)) = self.concrete_union_field_read_ty(base_ty, field) {
             return Ok(field_ty);
         }
+        // At the receiver's own type arguments: `Box<number>`'s
+        // `get value(): T` answers a number.
+        if let Some(read_ty) = self.getter_read_ty(base_ty, field) {
+            return Ok(read_ty);
+        }
         if let Some((_, descriptor)) = self.descriptor_for_field(base_ty, field) {
             let getter = descriptor.getter.and_then(|id| self.mir.function(id));
             return Ok(getter.map_or(descriptor.read_ty, |function| {

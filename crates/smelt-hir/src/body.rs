@@ -250,6 +250,56 @@ impl Body {
             BodyKind::Async(machine)
         };
     }
+
+    /// Removes the exit drain a module body ends with, when it is the only
+    /// thing the body awaits: the body then runs to its end without
+    /// suspending. Answers whether it was removed.
+    pub(crate) fn remove_exit_drain(&mut self) -> bool {
+        let BodyKind::Async(machine) = &self.kind else {
+            return false;
+        };
+        let [only] = machine.suspensions.as_slice() else {
+            return false;
+        };
+        let (awaited, drain) = (only.await_expr, only.future);
+        let is_drain = usize::try_from(drain.0)
+            .ok()
+            .and_then(|index| self.exprs.get(index))
+            .is_some_and(|expr| {
+                matches!(
+                    expr.kind,
+                    ExprKind::AsyncOp {
+                        op: crate::AsyncOp::ExitDrain,
+                        ..
+                    }
+                )
+            });
+        if !is_drain {
+            return false;
+        }
+        for removed in [awaited, drain] {
+            if let Some(expr) = usize::try_from(removed.0)
+                .ok()
+                .and_then(|index| self.exprs.get_mut(index))
+            {
+                expr.kind = ExprKind::Literal(Literal::None);
+            }
+        }
+        let statements = &self.stmts;
+        if let Some(root) = usize::try_from(self.root.0)
+            .ok()
+            .and_then(|index| self.blocks.get_mut(index))
+        {
+            root.stmts.retain(|id| {
+                !usize::try_from(id.0)
+                    .ok()
+                    .and_then(|index| statements.get(index))
+                    .is_some_and(|stmt| matches!(stmt, Stmt::Expr(expr) if *expr == awaited))
+            });
+        }
+        self.kind = BodyKind::Sync;
+        true
+    }
 }
 
 /// What kind of function a [`Body`] implements.

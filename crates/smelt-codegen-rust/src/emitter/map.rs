@@ -56,6 +56,19 @@ impl FunctionEmitter<'_> {
                 if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
                     return Ok(test);
                 }
+                // An accessor field tells an absent key from a computed
+                // `undefined`.
+                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, dict_ty, symbol) {
+                    let slot = if self.is_reference_class_type(dict_ty) {
+                        self.reference_field_read_expr(&receiver, dict_ty, symbol)?
+                    } else {
+                        receiver.postfix(format!(
+                            ".{}",
+                            self.context.names().field_text(self.mir, symbol)
+                        ))
+                    };
+                    return Ok(Self::and_live(slot.postfix(".is_present()"), live));
+                }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {

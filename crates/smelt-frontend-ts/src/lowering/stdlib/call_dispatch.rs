@@ -154,6 +154,11 @@ impl<'builder> ModuleBuilder<'builder> {
         {
             return Ok(expr);
         }
+        if type_hint.is_some()
+            && let Some(expr) = self.object_integrity_call_with_hint(call, type_hint, body)?
+        {
+            return Ok(expr);
+        }
         self.call_expression(call, body)
     }
 

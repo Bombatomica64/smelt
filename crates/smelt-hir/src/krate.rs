@@ -275,15 +275,19 @@ impl Crate {
     /// Python is excluded on purpose: a coroutine nobody awaits never runs
     /// there, so a drain at exit would run code Python itself never runs.
     pub fn drain_promises_at_exit(&mut self) {
-        let last = self
+        let Some(last) = self
             .modules
             .iter()
             .enumerate()
             .filter(|(_, module)| module.body.is_some())
             .filter_map(|(index, module)| module.run_order.map(|order| (order, index)))
             .max()
-            .map(|(_, index)| index);
-        let Some(module) = last.and_then(|index| self.modules.get(index)) else {
+            .map(|(_, index)| index)
+        else {
+            return;
+        };
+        self.drain_once_at_exit(last);
+        let Some(module) = self.modules.get(last) else {
             return;
         };
         if module.is_async || module.source.language != Language::TypeScript {
@@ -292,7 +296,6 @@ impl Crate {
         let Some(body_id) = module.body else {
             return;
         };
-        let module_index = last;
         if !self.can_create_promise() {
             return;
         }
@@ -326,8 +329,38 @@ impl Crate {
         });
         body.push_stmt(crate::Stmt::Expr(awaited));
         body.finish_async();
-        if let Some(module) = module_index.and_then(|index| self.modules.get_mut(index)) {
+        if let Some(module) = self.modules.get_mut(last) {
             module.is_async = true;
+        }
+    }
+
+    /// Takes the exit drain out of the module bodies that run before `last`.
+    ///
+    /// A frontend gives every module body that starts event-loop work a drain
+    /// of its own, as it does not know which body the program ends with. The
+    /// loop is drained once, after the whole module graph is evaluated: an
+    /// imported module that only starts a promise (`load().then(use)`) runs to
+    /// its end like any other, and its callbacks run after the entry's body. A
+    /// body that awaits on its own keeps its suspension, and stays async.
+    fn drain_once_at_exit(&mut self, last: usize) {
+        for (index, module) in self.modules.iter_mut().enumerate() {
+            if index == last
+                || !module.is_async
+                || module.run_order.is_none()
+                || module.source.language != Language::TypeScript
+            {
+                continue;
+            }
+            let Some(body) = module
+                .body
+                .and_then(|id| usize::try_from(id.0).ok())
+                .and_then(|id| self.bodies.get_mut(id))
+            else {
+                continue;
+            };
+            if body.remove_exit_drain() {
+                module.is_async = false;
+            }
         }
     }
 }

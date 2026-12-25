@@ -204,4 +204,56 @@ impl ModuleBuilder<'_> {
             _ => {}
         }
     }
+
+    /// Lower the module's interfaces before any body that reads a member of one.
+    ///
+    /// A type has no place in the order a module runs in, but a forward-lifted
+    /// arrow (`forward_arrows`) lowers ahead of the statements around it, and a
+    /// function may stand above the interface it reads: `s.size += 1` had no
+    /// type there. An interface is lowered after the module's own ones it
+    /// extends, whose members it copies.
+    ///
+    /// The declaration lowers again at its own statement, with everything above
+    /// it known, and replaces this item (`push_lowered_interface`). That lowering
+    /// reports its errors and records its erasures.
+    pub(in crate::lowering) fn predeclare_interfaces(&mut self, program: &Program<'_>) {
+        let erasures = self.ctx.krate.erasures.len();
+        let mut pending = program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::TSInterfaceDeclaration(interface) => Some(interface),
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::TSInterfaceDeclaration(interface) => Some(interface),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        while !pending.is_empty() {
+            let names = pending
+                .iter()
+                .map(|interface| interface.id.name.as_str())
+                .collect::<HashSet<_>>();
+            let (waiting, ready): (Vec<_>, Vec<_>) = pending.into_iter().partition(|interface| {
+                interface.extends.iter().any(|heritage| {
+                    let parent = heritage.type_name.get_identifier_reference();
+                    parent.is_some_and(|parent| {
+                        parent.name != interface.id.name && names.contains(parent.name.as_str())
+                    })
+                })
+            });
+            // Only a cycle, which TypeScript refuses, leaves none ready.
+            let (waiting, ready) = if ready.is_empty() {
+                (ready, waiting)
+            } else {
+                (waiting, ready)
+            };
+            for interface in ready {
+                drop(self.interface_declaration(interface));
+            }
+            pending = waiting;
+        }
+        self.ctx.krate.erasures.truncate(erasures);
+    }
 }

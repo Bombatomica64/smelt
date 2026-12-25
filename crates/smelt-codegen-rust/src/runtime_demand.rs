@@ -641,6 +641,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
@@ -1369,9 +1370,13 @@ impl RuntimeDemand {
     ) {
         let value = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
-                if class_method_read_as_value(mir, locals, place)
-                    || class_read_with_a_runtime_key(mir, locals, place)
-                {
+                // The read is typed through the erased answer, wherever it
+                // stands: assigned, passed or returned (`return c.json`). A
+                // program with no other erased value has none otherwise.
+                if class_method_read_as_value(mir, locals, place) {
+                    self.add(Need::ErasedAnswer);
+                }
+                if class_read_with_a_runtime_key(mir, locals, place) {
                     self.add(Need::Unknown);
                 }
                 // An erased value may be a function, whose closure records its
@@ -1954,20 +1959,6 @@ impl RuntimeDemand {
         {
             self.add(Need::OptionalUnknownRead);
         }
-        // A class METHOD read as a value (`holder[KEY]` before a call) is the
-        // erased bound-method value the emitter renders it as, and its read is
-        // typed through the erased answer, which a program with no other
-        // erased value would otherwise not have.
-        if !self.has(Need::ErasedAnswer) {
-            value.reads(|operand| {
-                if let Operand::Copy(Place::Field { base, field })
-                | Operand::Move(Place::Field { base, field }) = operand
-                    && local_class_declares_method(mir, locals, *base, *field)
-                {
-                    self.add(Need::ErasedAnswer);
-                }
-            });
-        }
         // A read that can produce a prototype METHOD off an erased value (a
         // modeled method name, `call`/`apply`/`bind`, or a dynamic key) yields
         // a function that takes its receiver from the call, so the program
@@ -2174,41 +2165,6 @@ fn operand_is_class_local(mir: &Mir, locals: &[LocalDecl], operand: &Operand) ->
         .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Class { .. })))
 }
 
-/// Whether `base` is a local of a class type that declares a method named
-/// `field` (and no field of that name).
-fn local_class_declares_method(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    base: LocalId,
-    field: smelt_hir::Symbol,
-) -> bool {
-    let Some(decl) = usize::try_from(base.0)
-        .ok()
-        .and_then(|index| locals.get(index))
-    else {
-        return false;
-    };
-    let Some(Type::Class { name, .. }) = mir.types.get(decl.ty) else {
-        return false;
-    };
-    let Some(class) = crate::classes::find_class(mir, *name) else {
-        return false;
-    };
-    !class
-        .fields
-        .iter()
-        .any(|class_field| class_field.name == field)
-        && class
-            .methods
-            .iter()
-            .filter_map(|id| {
-                usize::try_from(id.0)
-                    .ok()
-                    .and_then(|index| mir.functions.get(index))
-            })
-            .any(|function| function.name == field)
-}
-
 /// Whether `dest` is a type parameter and `source` that parameter's optional.
 fn reads_optional_at_type_param(
     mir: &Mir,
@@ -2329,7 +2285,11 @@ fn class_method_read_as_value(mir: &Mir, locals: &[LocalDecl], place: &Place) ->
                         smelt_mir::HirOrigin::ClassMethod { method: declared, .. } if declared == *field
                     )
                 })
-        }) {
+        }) || ancestor
+            .abstract_methods
+            .iter()
+            .any(|declared| declared.name == *field)
+        {
             return true;
         }
         current = ancestor

@@ -1,25 +1,27 @@
 //! Destructuring patterns: `let { a, b: [c] } = value` and parameter patterns,
-//! lowered to one local declaration per bound name.
+//! lowered to one local declaration per bound name, and assignments
+//! (`[xs[i], xs[j]] = [xs[j], xs[i]]`), lowered to one store per place.
 
 use crate::SmeltError;
 use crate::context::ObjectUse;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_literal};
-use oxc::ast::ast::{BindingPattern, Expression, IdentifierReference, PropertyKey};
+use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternShape};
+use oxc::ast::ast::{BindingPattern, Expression, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, FileId, Literal, LocalDecl, Pattern, Span, Stmt, Type,
 };
 
 /// The default of a pattern element: `d` of `{ a = d }`.
-pub(super) struct PatternDefault<'e, 'a> {
+struct PatternDefault<'e, 'a> {
     /// Where the element's target is written.
-    pub(super) target: oxc::span::Span,
+    target: oxc::span::Span,
     /// The default.
-    pub(super) right: &'e Expression<'a>,
+    right: &'e Expression<'a>,
     /// The whole element.
-    pub(super) span: oxc::span::Span,
+    span: oxc::span::Span,
 }
 
 impl ModuleBuilder<'_> {
@@ -33,19 +35,58 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        self.destructure(
+            DestructuringPattern::Declared(pattern),
+            value,
+            annotated_ty,
+            mutable,
+            body,
+            block,
+        )
+    }
+
+    /// Take `value` apart by `pattern`: declare each name, or write each place,
+    /// in source order.
+    pub(in crate::lowering) fn destructure(
+        &mut self,
+        pattern: DestructuringPattern<'_, '_>,
+        value: Option<smelt_hir::ExprId>,
+        annotated_ty: Option<smelt_hir::TypeId>,
+        mutable: bool,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let shape = pattern.shape();
+        let span = pattern.span();
         // Destructuring a missing record entry throws, as any other use of it as
         // an object does.
-        let value = match pattern {
-            BindingPattern::ObjectPattern(_) => {
+        let value = match shape {
+            PatternShape::Object { .. } => {
                 value.map(|value| self.present_value(value, &ObjectUse::Destructure, body))
             }
-            BindingPattern::ArrayPattern(_) => {
+            PatternShape::Array { .. } => {
                 value.map(|value| self.present_value(value, &ObjectUse::Iterate, body))
             }
-            _ => value,
+            PatternShape::Name(_) | PatternShape::Place(_) | PatternShape::Default { .. } => value,
         };
-        match pattern {
-            BindingPattern::BindingIdentifier(binding) => {
+        // The places a pattern writes can be what its value is read through
+        // (`({ next: node, value } = node)`), so the value is held first.
+        let value = match (pattern, value) {
+            (DestructuringPattern::Assigned(_), Some(value))
+                if matches!(shape, PatternShape::Object { .. }) =>
+            {
+                Some(self.held_value(value, self.span(span.start, span.end), body, block))
+            }
+            (_, value) => value,
+        };
+        match shape {
+            PatternShape::Place(place) => {
+                let Some(value) = value else {
+                    return Ok(());
+                };
+                self.store_destructured(place, value, body, block)
+            }
+            PatternShape::Name(binding) => {
                 // An erased binding (no type, or an erased derived type from a
                 // pattern element) takes the checker's type for it. A source
                 // `any` annotation stays erased: the checker answers `any`,
@@ -153,16 +194,16 @@ impl ModuleBuilder<'_> {
                 );
                 Ok(())
             }
-            BindingPattern::ObjectPattern(object) => {
+            PatternShape::Object { properties, rest } => {
                 let Some(receiver) = value else {
                     return Err(SmeltError::unsupported(
-                        self.span(object.span.start, object.span.end),
+                        self.span(span.start, span.end),
                         "object destructuring requires an initializer",
                     ));
                 };
                 // A nested pattern has no source expression for its value: the
                 // checker types the pattern itself.
-                let pattern_span = self.span(object.span.start, object.span.end);
+                let pattern_span = self.span(span.start, span.end);
                 let value_span = Self::body_expr_span(body, receiver);
                 let untyped = self.ts_facts.is_some_and(|facts| {
                     facts
@@ -173,18 +214,18 @@ impl ModuleBuilder<'_> {
                     expr.span = pattern_span;
                 }
                 let mut omitted_keys = Vec::new();
-                for property in &object.properties {
+                for property in &properties {
                     let (extracted, omitted_key) = self.pattern_property(
                         receiver,
-                        &property.key,
+                        property.key,
                         property.computed,
                         property.span,
                         body,
                     )?;
-                    omitted_keys.push(omitted_key);
                     let ty = Self::expr_ty(body, extracted);
-                    self.binding_declaration(
-                        &property.value,
+                    omitted_keys.push(omitted_key);
+                    self.destructure(
+                        property.value,
                         Some(extracted),
                         Some(ty),
                         mutable,
@@ -192,9 +233,9 @@ impl ModuleBuilder<'_> {
                         block,
                     )?;
                 }
-                if let Some(rest) = &object.rest {
+                if let Some(rest) = &rest {
                     self.object_rest_binding_declaration(
-                        &rest.argument,
+                        rest.argument,
                         receiver,
                         &omitted_keys,
                         body,
@@ -203,24 +244,31 @@ impl ModuleBuilder<'_> {
                 }
                 Ok(())
             }
-            BindingPattern::ArrayPattern(array) => {
+            PatternShape::Array { elements, rest } => {
                 let Some(initial_receiver) = value else {
                     return Err(SmeltError::unsupported(
-                        self.span(array.span.start, array.span.end),
+                        self.span(span.start, span.end),
                         "array destructuring requires an initializer",
                     ));
                 };
-                let count = array.rest.is_none().then_some(array.elements.len());
-                let receiver =
-                    self.pattern_items(initial_receiver, count, array.span, body, block)?;
-                for (index, element) in array.elements.iter().enumerate() {
+                let count = rest.is_none().then_some(elements.len());
+                let mut receiver =
+                    self.pattern_items(initial_receiver, count, span, body, block)?;
+                if matches!(pattern, DestructuringPattern::Assigned(_)) {
+                    receiver =
+                        self.held_value(receiver, self.span(span.start, span.end), body, block);
+                }
+                for (index, element) in elements.iter().copied().enumerate() {
                     let Some(element) = element else {
                         continue;
                     };
+                    // A place has a declared type: the item is stored as
+                    // `place = items[index]` stores it.
+                    let may_miss = !matches!(element.shape(), PatternShape::Place(_));
                     let extracted =
-                        self.pattern_item(receiver, index, element.span(), true, body)?;
+                        self.pattern_item(receiver, index, element.span(), may_miss, body)?;
                     let item_ty = Self::expr_ty(body, extracted);
-                    self.binding_declaration(
+                    self.destructure(
                         element,
                         Some(extracted),
                         Some(item_ty),
@@ -229,12 +277,12 @@ impl ModuleBuilder<'_> {
                         block,
                     )?;
                 }
-                if let Some(rest) = &array.rest {
+                if let Some(rest) = &rest {
                     let extracted =
-                        self.pattern_rest_items(receiver, array.elements.len(), rest.span, body)?;
+                        self.pattern_rest_items(receiver, elements.len(), rest.span, body)?;
                     let rest_ty = Self::expr_ty(body, extracted);
-                    self.binding_declaration(
-                        &rest.argument,
+                    self.destructure(
+                        rest.argument,
                         Some(extracted),
                         Some(rest_ty),
                         mutable,
@@ -244,27 +292,22 @@ impl ModuleBuilder<'_> {
                 }
                 Ok(())
             }
-            BindingPattern::AssignmentPattern(assign) => {
-                let value = self.value_or_default(
-                    value,
-                    &PatternDefault {
-                        target: assign.left.span(),
-                        right: &assign.right,
-                        span: assign.span,
-                    },
-                    annotated_ty,
-                    body,
-                    block,
-                )?;
+            PatternShape::Default { left, right } => {
+                let default = PatternDefault {
+                    target: left.span(),
+                    right,
+                    span,
+                };
+                let value = self.value_or_default(value, &default, annotated_ty, body, block)?;
                 let ty = Self::expr_ty(body, value);
-                self.binding_declaration(&assign.left, Some(value), Some(ty), mutable, body, block)
+                self.destructure(left, Some(value), Some(ty), mutable, body, block)
             }
         }
     }
 
     /// The property `key` a pattern reads from `receiver`, and the key a rest
     /// element leaves out for it.
-    pub(super) fn pattern_property(
+    fn pattern_property(
         &mut self,
         receiver: smelt_hir::ExprId,
         key: &PropertyKey<'_>,
@@ -291,24 +334,6 @@ impl ModuleBuilder<'_> {
         let field = self.property_key_symbol(key)?;
         let omitted_key = self.object_destructuring_static_key_expr(key, body)?;
         let read = self.pattern_field(receiver, field, read_span, body)?;
-        Ok((read, omitted_key))
-    }
-
-    /// [`Self::pattern_property`] of the shorthand `name`, `{ name }`.
-    pub(super) fn pattern_named_property(
-        &mut self,
-        receiver: smelt_hir::ExprId,
-        name: &IdentifierReference<'_>,
-        body: &mut Body,
-    ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
-        let span = self.span(name.span.start, name.span.end);
-        let field = self.intern_source_name(name.name.as_str());
-        let omitted_key = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String(name.name.as_str().to_owned())),
-            ty: self.ctx.krate.types.intern(Type::String),
-            span,
-        });
-        let read = self.pattern_field(receiver, field, span, body)?;
         Ok((read, omitted_key))
     }
 
@@ -351,7 +376,7 @@ impl ModuleBuilder<'_> {
 
     /// The list or tuple an array pattern written at `span` reads `value`'s
     /// items from: the first `count`, or all of them for a rest element.
-    pub(super) fn pattern_items(
+    fn pattern_items(
         &mut self,
         value: smelt_hir::ExprId,
         count: Option<usize>,
@@ -402,7 +427,7 @@ impl ModuleBuilder<'_> {
 
     /// Item `position` of `receiver`, a list or a tuple, for the pattern element
     /// at `span`. `may_miss` types a list's as absent past its end.
-    pub(super) fn pattern_item(
+    fn pattern_item(
         &mut self,
         receiver: smelt_hir::ExprId,
         position: usize,
@@ -469,7 +494,7 @@ impl ModuleBuilder<'_> {
 
     /// The items of `receiver` from `start` on, as a new list: what the rest
     /// element at `span` takes.
-    pub(super) fn pattern_rest_items(
+    fn pattern_rest_items(
         &mut self,
         receiver: smelt_hir::ExprId,
         start: usize,
@@ -528,7 +553,7 @@ impl ModuleBuilder<'_> {
 
     /// The value a pattern element with a default takes: `value`, or the
     /// default where `value` is `undefined`. A `null` is a value.
-    pub(super) fn value_or_default(
+    fn value_or_default(
         &mut self,
         value: Option<smelt_hir::ExprId>,
         default: &PatternDefault<'_, '_>,
@@ -999,7 +1024,7 @@ impl ModuleBuilder<'_> {
     /// Bind an object rest pattern by copying the receiver and deleting extracted keys.
     pub(in crate::lowering) fn object_rest_binding_declaration(
         &mut self,
-        pattern: &BindingPattern<'_>,
+        pattern: DestructuringPattern<'_, '_>,
         receiver: smelt_hir::ExprId,
         omitted_keys: &[smelt_hir::ExprId],
         body: &mut Body,
@@ -1007,12 +1032,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let rest_value = self.pattern_rest_record(receiver, omitted_keys, body, block);
         let rest_ty = Self::expr_ty(body, rest_value);
-        self.binding_declaration(pattern, Some(rest_value), Some(rest_ty), false, body, block)
+        self.destructure(pattern, Some(rest_value), Some(rest_ty), false, body, block)
     }
 
     /// A copy of the object `receiver` without `omitted_keys`: what an object
     /// pattern's rest element takes.
-    pub(super) fn pattern_rest_record(
+    fn pattern_rest_record(
         &mut self,
         receiver: smelt_hir::ExprId,
         omitted_keys: &[smelt_hir::ExprId],

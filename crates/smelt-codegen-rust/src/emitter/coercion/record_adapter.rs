@@ -304,7 +304,7 @@ impl FunctionEmitter<'_> {
                         source_field.name,
                     )?);
                     if source_accessor {
-                        crate::accessor_prelude::read_expr(&place)
+                        crate::accessor_prelude::read_shared_expr(&place)
                     } else {
                         place.cloned_value()
                     }
@@ -383,7 +383,7 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field of the target stores the value as an accessor
             // answering it (`crate::accessor_prelude`).
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, &target_field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -626,7 +626,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, target_field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -885,7 +885,7 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let stored = self.accessor_storage(*name, field.name, value);
+            let stored = self.accessor_storage(*name, &field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()

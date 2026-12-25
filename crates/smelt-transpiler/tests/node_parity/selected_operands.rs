@@ -37,6 +37,6 @@ fn selected_copied_records() -> TestResult {
 /// `||` that answers its left side), where it uses only the type (`typeof`),
 /// in a loop's test, down a chain, and before what stands to its right.
 #[test]
-fn getter_runs() -> TestResult {
-    verified_program("getter_runs", &[]).map(drop)
+fn getter_runs_by_use() -> TestResult {
+    verified_program("getter_runs_by_use", &[]).map(drop)
 }

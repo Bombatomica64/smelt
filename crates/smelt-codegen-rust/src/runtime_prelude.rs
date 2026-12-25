@@ -27,6 +27,7 @@ use smelt_runtime::order::ORDER;
 use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
+use crate::emitter::weak_receiver::ShareCheck;
 use crate::emitter::{self, EmitContext};
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
@@ -550,8 +551,17 @@ pub(crate) fn emit_runtime_prelude(
         emitter::weak_receiver::emit_prelude(
             &mut writer,
             needs_unknown,
-            demand.has(Need::ErasedFunction),
-            context.weak_receivers().has_emitter_fields(),
+            [
+                (demand.has(Need::ErasedFunction), ShareCheck::ErasedFunction),
+                (
+                    context.weak_receivers().has_emitter_fields(),
+                    ShareCheck::Emitter,
+                ),
+                (demand.has(Need::Accessors), ShareCheck::Accessor),
+                (demand.has(Need::Presence), ShareCheck::Presence),
+            ]
+            .into_iter()
+            .filter_map(|(needed, check)| needed.then_some(check)),
         );
     }
     Ok((writer.finish(), needs_unknown))

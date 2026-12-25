@@ -344,6 +344,41 @@ macro_rules! op_group_transcribed {
             /// methods). Nothing reads the placeholder.
             MethodPlaceholder
                 => ("method_placeholder".to_owned());
+            /// The getter or the setter of a property of an object literal: a
+            /// value of the record's accessor field
+            /// (`Crate::accessor_fields`), either in the literal itself or
+            /// stored into it right after.
+            ///
+            /// It states what the function is for. A property can hold a
+            /// function VALUE of the same signature (`{ v: () => 5 }` beside
+            /// `{ get v() { return 5; } }`), so its type cannot tell.
+            AccessorFunction {
+                /// Which half of the property it is.
+                half: [$crate::AccessorHalf],
+                /// The function type of that half: `() => T` or `(value: T) => void`
+                /// for a field of type `T`.
+                slot: (ty),
+                /// The function.
+                function: one,
+            }
+                => (format!("accessor_{half} {function} : {slot}"));
+            /// Run the accessor of a property about to be written.
+            ///
+            /// Its setter takes the value; a property with only a getter throws.
+            /// Answers whether the property holds a value instead: the write is
+            /// then still to be made. MIR lowering puts this before such a write
+            /// inside a `try` (`lower::passes::erased_reads`), so that the throw
+            /// has the handler's unwind edge.
+            AccessorSet {
+                /// The object written to.
+                receiver: one,
+                /// The property.
+                field: (sym "field"),
+                /// The value written.
+                value: one,
+            }
+                side_effect(true)
+                => (format!("accessor_set {receiver}.{field} = {value}"));
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.

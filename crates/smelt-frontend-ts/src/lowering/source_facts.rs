@@ -500,26 +500,19 @@ impl<'a> Visit<'a> for SourceFacts {
         }
     }
 
-    fn visit_assignment_expression(&mut self, assign: &oxc::ast::ast::AssignmentExpression<'a>) {
-        if let oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left {
+    /// Every place written: by an assignment, an update, an element of a
+    /// destructuring assignment or a loop head.
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &oxc::ast::ast::SimpleAssignmentTarget<'a>,
+    ) {
+        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(written) = target {
             self.writes
-                .entry(target.name.to_string())
+                .entry(written.name.to_string())
                 .or_default()
-                .push(assign.span.start);
+                .push(written.span.start);
         }
-        walk::walk_assignment_expression(self, assign);
-    }
-
-    fn visit_update_expression(&mut self, update: &oxc::ast::ast::UpdateExpression<'a>) {
-        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(target) =
-            &update.argument
-        {
-            self.writes
-                .entry(target.name.to_string())
-                .or_default()
-                .push(update.span.start);
-        }
-        walk::walk_update_expression(self, update);
+        walk::walk_simple_assignment_target(self, target);
     }
 
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {

@@ -35,3 +35,17 @@ fn a_program_without_converting_members_carries_no_conversion() -> TestResult {
         "a program whose objects never convert themselves carries the conversion",
     )
 }
+
+/// Behaviour, against Node: `${o.p!}`, `String(o.p!)` and `[o.p!].join()` call
+/// the object's own `toString`, and give the word for an absent one. The
+/// compiler did not end on such a program.
+///
+/// Type preservation, on the same source: the property keeps its class.
+#[test]
+fn asserted_objects_as_text() -> TestResult {
+    let program = verified_program("asserted_objects_as_text", &[])?;
+    ensure(
+        program.contains("label: Option<Label>"),
+        format!("the property lost its class:\n{program}"),
+    )
+}

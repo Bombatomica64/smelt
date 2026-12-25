@@ -208,6 +208,14 @@ impl FunctionEmitter<'_> {
             // Overwritten by the literal's method right after the record is
             // built; the field type's default is never observed.
             Rvalue::MethodPlaceholder => self.default_value(dest_ty),
+            // A slot of the accessor storage returns the plain value: a getter
+            // or a setter that can throw does it by the panic route.
+            Rvalue::AccessorFunction { slot, function, .. } => self.value_at_type(function, *slot),
+            Rvalue::AccessorSet {
+                receiver,
+                field,
+                value: written,
+            } => self.accessor_set_expr(receiver, *field, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()

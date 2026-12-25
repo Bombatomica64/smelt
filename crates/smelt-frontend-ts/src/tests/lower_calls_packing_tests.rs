@@ -9019,7 +9019,10 @@ export const run = (value: unknown) => {
     // are declared beside it until codegen settles them, and `T` itself
     // stays the parameter the signature spells.
     ensure_signature(&ctx, "wrap", "wrap<T, TArgs, TRet>(value: T) -> T")?;
-    ensure_exprs!(&ctx, BindThis, GlobalGet);
+    // The object holds the function at its own type, so the call is a typed one:
+    // no erased callee, hence no `BindThis` (the call itself installs `this`,
+    // see `module_functions/receivers.ts` of the Node parity fixtures).
+    ensure_exprs!(&ctx, ClosureCall, GlobalGet);
     ensure!(
         crate_has_field(&ctx, "validate"),
         "no read of field `validate`"

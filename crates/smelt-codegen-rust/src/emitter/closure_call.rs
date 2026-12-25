@@ -411,7 +411,7 @@ impl FunctionEmitter<'_> {
     /// layer of the absent callee unless `dest_ty` tells the two apart.
     pub(super) fn call_where_callable(
         &self,
-        callee: &RustExpr,
+        (callee, callee_text): (&Operand, &RustExpr),
         raw_call: &RustExpr,
         answer_ty: TypeId,
         dest_ty: TypeId,
@@ -427,9 +427,7 @@ impl FunctionEmitter<'_> {
                 ("map", *present)
             };
             let call = self.rendered_at_type(raw_call, answer_ty, answer, &scope)?;
-            return Ok(callee
-                .cloned_value()
-                .postfix(format!(".{method}(|smelt_function| {})", call.delimited())));
+            return Ok(self.present_callee_call_expr(callee, callee_text, method, &call));
         }
         // An erased destination holds `undefined` itself.
         let call = self.rendered_at_type(raw_call, answer_ty, dest_ty, &scope)?;
@@ -439,11 +437,9 @@ impl FunctionEmitter<'_> {
             dest_ty,
             &scope,
         )?;
-        Ok(callee.cloned_value().postfix(format!(
-            ".map(|smelt_function| {}).unwrap_or({})",
-            call.delimited(),
-            undefined.delimited()
-        )))
+        Ok(self
+            .present_callee_call_expr(callee, callee_text, "map", &call)
+            .postfix(format!(".unwrap_or({})", undefined.delimited())))
     }
 
     /// A call of a closure value.
@@ -517,7 +513,7 @@ impl FunctionEmitter<'_> {
             // `o.m?.()` is still a member call: the present function runs
             // with `o` as its `this`.
             let call_text =
-                self.call_where_callable(&callee_text, &raw_call, answer_ty, dest_ty)?;
+                self.call_where_callable((callee, &callee_text), &raw_call, answer_ty, dest_ty)?;
             return self.with_member_call_receiver(callee, call_text);
         }
         // A callable-object record IS callable: its synthetic
