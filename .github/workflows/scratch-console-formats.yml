@@ -59,7 +59,6 @@ jobs:
       - uses: ./.github/actions/setup-test-tools
       - run: cargo test ${{ matrix.what }}
   suite:
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -84,4 +83,4 @@ jobs:
           lane: tests
       - uses: ./.github/actions/setup-test-tools
       - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/8 --no-fail-fast
-# round 1
+# round 2
