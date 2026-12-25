@@ -111,7 +111,12 @@ impl FunctionEmitter<'_> {
             receiver_ty,
             field,
         )?;
-        self.settled_read(read, self.field_access_type(receiver_ty, field)?)
+        // A slot a subclass redeclares is stored, and read, at its base's type.
+        let read_ty = match self.redeclared_field_storage(receiver_ty, field) {
+            Some(stored) => stored,
+            None => self.field_access_type(receiver_ty, field)?,
+        };
+        self.settled_read(read, read_ty)
     }
 
     /// The type a read of `field` answers when a getter of `receiver_ty` runs.
@@ -242,16 +247,6 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (receiver_text, inner_ty, is_optional) = self.optional_receiver_parts(receiver)?;
         let method_name = self.method_rust_name(method)?;
-        if self.method_has_no_body(inner_ty, method) {
-            return self.optional_slot_call_expr(
-                &receiver_text,
-                inner_ty,
-                is_optional,
-                method,
-                args,
-                dest_ty,
-            );
-        }
         let args_text = args
             .iter()
             .map(|arg| self.operand_expr(arg))
@@ -340,86 +335,6 @@ impl FunctionEmitter<'_> {
                 receiver_text = receiver_text.tight()
             )))
         }
-    }
-
-    /// Whether the class of `receiver_ty` leaves `method` abstract, so no Rust
-    /// method answers it: a call goes through the slot the subclasses bind.
-    fn method_has_no_body(&self, receiver_ty: TypeId, method: Symbol) -> bool {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty) else {
-            return false;
-        };
-        self.mir
-            .class_mro(*name)
-            .into_iter()
-            .filter_map(|class| crate::classes::find_class(self.mir, class))
-            .find_map(|class| {
-                let has_body = class.methods.iter().any(|id| {
-                    self.function_by_id(*id)
-                        .is_some_and(|function| function.name == method)
-                });
-                let is_abstract = class
-                    .abstract_methods
-                    .iter()
-                    .any(|declared| declared.name == method);
-                (has_body || is_abstract).then_some(!has_body)
-            })
-            .unwrap_or(false)
-    }
-
-    /// `receiver?.method(..args)` through the slot that holds the method.
-    fn optional_slot_call_expr(
-        &self,
-        receiver: &RustExpr,
-        receiver_ty: TypeId,
-        is_optional: bool,
-        method: Symbol,
-        args: &[Operand],
-        dest_ty: TypeId,
-    ) -> Result<RustExpr, EmitError> {
-        let present = if is_optional {
-            RustExpr::path("_smelt_value")
-        } else {
-            receiver.clone()
-        };
-        let (slot, slot_ty) = self.present_member_read(&present, receiver_ty, method)?;
-        let Some(Type::Function(function)) = self.mir.types.get(slot_ty) else {
-            return Err(EmitError::new(
-                "an abstract method's slot holds no function",
-            ));
-        };
-        let args_text = self.indirect_call_args_text_with_abi(function, args, None, None)?;
-        let propagation = if self.function_value_call_is_fallible(function) {
-            "?"
-        } else {
-            ""
-        };
-        // The slot is read out of the cell before the call, which may write it.
-        let call = RustExpr::atom(format!(
-            "{{ let smelt_callable = ::std::clone::Clone::clone(&{slot}); (smelt_callable)({args_text}){propagation} }}",
-            slot = slot.tight()
-        ));
-        let flattens = match (
-            self.mir.types.get(function.return_ty),
-            self.mir.types.get(dest_ty),
-        ) {
-            (Some(Type::Optional(returned, _)), Some(Type::Optional(expected, _))) => {
-                returned == expected
-            }
-            _ => false,
-        };
-        let answer = if flattens {
-            call
-        } else {
-            RustExpr::chain(format!("Some({call})", call = call.delimited()))
-        };
-        if !is_optional {
-            return Ok(answer);
-        }
-        Ok(RustExpr::atom(format!(
-            "match {receiver}.as_ref() {{ Some(_smelt_value) => {answer}, None => None }}",
-            receiver = receiver.tight(),
-            answer = answer.delimited()
-        )))
     }
 
     /// The `?` suffix a throwing method call needs, or `""`.

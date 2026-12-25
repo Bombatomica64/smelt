@@ -84,3 +84,17 @@ fn method_slots_with_other_parameters() -> TestResult {
 fn covariant_method_overrides() -> TestResult {
     verified_program("covariant_method_overrides", &[]).map(drop)
 }
+
+/// `shape?.area()` where the class of `shape` leaves `area` abstract calls the
+/// subclass's method, once, and its throw reaches the surrounding `catch`.
+#[test]
+fn optional_abstract_methods() -> TestResult {
+    verified_program("optional_abstract_methods", &[]).map(drop)
+}
+
+/// `Object.values` and `Object.entries` list what `Object.keys` lists: not an
+/// error's `message`, nor the hidden state of a built-in.
+#[test]
+fn enumerable_values_and_entries() -> TestResult {
+    verified_program("enumerable_values_and_entries", &[]).map(drop)
+}

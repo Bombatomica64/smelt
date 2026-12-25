@@ -1836,6 +1836,18 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!("{place}.clone()")
                 };
+            // Stored at the type of the base that declares it, as in `place_expr`.
+            let read = match self.redeclared_field_storage(*inner, field) {
+                Some(stored) => self
+                    .rendered_at_type(
+                        &RustExpr::path(read),
+                        stored,
+                        field_ty,
+                        &self.render_scope(),
+                    )?
+                    .into_string(),
+                None => read,
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
             } else {
