@@ -4327,16 +4327,16 @@ fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::
 /// other non-object the members JavaScript reads off it (`"abc".length`).
 /// Those of a function or an array keep its identity. `null` and `undefined`
 /// have no members and throw.
-fn smelt_record_source(expected: &str, value: SmeltUnknown, members: &[&str]) -> SmeltObject {
-    let id = match &value {
+fn smelt_record_source(expected: &str, value: &SmeltUnknown, members: &[&str]) -> SmeltObject {
+    let id = match value {
         SmeltUnknown::Object(object) => return object.clone(),
-        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, &value),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, value),
         SmeltUnknown::Array(array) => array.id(),
         SmeltUnknown::Function(function) => smelt_function_identity_of(::std::rc::Rc::as_ptr(function).cast::<()>() as usize),
         _ => smelt_next_object_id(),
     };
     SmeltObject::with_id(id, members.iter().filter_map(|member| {
-        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(&value, *member) };
+        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(value, *member) };
         (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
     }).collect::<Vec<_>>())
 }
@@ -5410,7 +5410,7 @@ impl SmeltFromUnknown for Counter {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
          {
-            let object = smelt_record_source("Counter", value, &["bump", "current", "reset", "__smelt_call"]);
+            let object = smelt_record_source("Counter", &value, &["bump", "current", "reset", "__smelt_call"]);
             if let Some(smelt_field) = object.get("bump") {
                 if !smelt_unknown_is_nullish(&smelt_field) {
                     result.bump = { let smelt_source_value = smelt_field.clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn() -> f64> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn() -> f64>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move || (smelt_original)()) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new();  smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { smelt_value_not_callable() }); smelt_not_callable } } };
