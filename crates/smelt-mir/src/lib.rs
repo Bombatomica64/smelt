@@ -35,10 +35,10 @@
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
-/// The MIR stage as one call: lower, optimize, validate.
-mod compile;
 /// Which converted lists are compared once and gone.
 mod compared_lists;
+/// The MIR stage as one call: lower, optimize, validate.
+mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 pub mod flow_graph;

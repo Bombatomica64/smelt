@@ -397,7 +397,9 @@ fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>
 pub(crate) fn converts_in_place(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::Function(_) | Type::TypeParam { .. } | Type::Unknown) | None => false,
-        Some(Type::Class { .. } | Type::Union(_) | Type::Dict(..) | Type::JsMap(..)) => !reaches_a_list(mir, ty, &mut HashSet::new()),
+        Some(Type::Class { .. } | Type::Union(_) | Type::Dict(..) | Type::JsMap(..)) => {
+            !reaches_a_list(mir, ty, &mut HashSet::new())
+        }
         Some(other) => other.children().all(|child| converts_in_place(mir, child)),
     }
 }
@@ -415,9 +417,13 @@ fn reaches_a_list(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
         Some(Type::Class { name, args }) => {
             let fields = crate::classify::record_fields(mir, *name);
             args.iter().any(|arg| reaches_a_list(mir, *arg, seen))
-                || fields.iter().any(|field| reaches_a_list(mir, field.ty, seen))
+                || fields
+                    .iter()
+                    .any(|field| reaches_a_list(mir, field.ty, seen))
         }
-        Some(other) => other.children().any(|child| reaches_a_list(mir, child, seen)),
+        Some(other) => other
+            .children()
+            .any(|child| reaches_a_list(mir, child, seen)),
     }
 }
 

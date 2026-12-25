@@ -318,7 +318,7 @@ fn coercion_after(
 
 /// Whether `consumer` reads `copy` once, as a list it only reads the elements
 /// of, and runs no source code.
-pub(crate) fn element_only_consumer(
+pub fn element_only_consumer(
     locals: &[LocalDecl],
     consumer: &Statement,
     copy: LocalId,

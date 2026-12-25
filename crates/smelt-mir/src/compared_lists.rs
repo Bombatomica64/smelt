@@ -95,18 +95,15 @@ pub fn lists_only_compared(body: Body<'_>, types: &TypeInterner) -> HashSet<Loca
             {
                 found.extend(unwritten.iter().copied().filter(|list| {
                     once(*list)
-                        && local_ty(body.locals, *list).is_some_and(|ty| {
-                            matches!(types.get(ty), Some(Type::List(_)))
-                        })
+                        && local_ty(body.locals, *list)
+                            .is_some_and(|ty| matches!(types.get(ty), Some(Type::List(_))))
                         && element_only_consumer(body.locals, statement, *list, types)
                 }));
             }
             if let Statement::Assign {
                 dest,
                 value:
-                    Rvalue::Use(
-                        Operand::Copy(Place::Local(list)) | Operand::Move(Place::Local(list)),
-                    ),
+                    Rvalue::Use(Operand::Copy(Place::Local(list)) | Operand::Move(Place::Local(list))),
             } = statement
                 && unwritten.contains(list)
                 && once(*list)
@@ -179,9 +176,9 @@ fn builds_only(locals: &[LocalDecl], statement: &Statement, types: &TypeInterner
 fn converts_quietly(types: &TypeInterner, ty: TypeId) -> bool {
     match types.get(ty) {
         Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::None(_)) => true,
-        Some(held @ (Type::List(_) | Type::Tuple(_) | Type::Optional(..))) => held
-            .children()
-            .all(|child| converts_quietly(types, child)),
+        Some(held @ (Type::List(_) | Type::Tuple(_) | Type::Optional(..))) => {
+            held.children().all(|child| converts_quietly(types, child))
+        }
         _ => false,
     }
 }
