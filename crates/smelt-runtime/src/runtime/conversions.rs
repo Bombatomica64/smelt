@@ -212,8 +212,8 @@ impl IntoSmeltUnknown for () {
 impl IntoSmeltUnknown for [(); 0] {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(Vec::new().into()) }
 }
-// @smelt:end
 
+// @smelt:end
 //~ Erasing a typed list yields an identity-bearing `SmeltUnknown::Array`,
 //~ carrying the list's reference id and erasing each element in turn.
 //~ A list reachable from itself (`p.friends = [p]`) erases to one cyclic array,
@@ -432,8 +432,8 @@ impl SmeltFromUnknown for [(); 0] {
     // @smelt:end
     fn smelt_from_unknown(_value: SmeltUnknown) -> Self { [] }
 }
-// @smelt:end
 
+// @smelt:end
 //~ Un-erasing a `SmeltUnknown` back into statically typed collections is the
 //~ mirror of the `IntoSmeltUnknown` impls above: a returned generic value
 //~ (e.g. `identity<T>(x): T` inferred at `SmeltRecord<String, String>`) is
