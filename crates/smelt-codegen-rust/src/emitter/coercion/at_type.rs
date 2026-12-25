@@ -629,8 +629,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(*source_item, target, scope) {
                 return Ok(self.linked_list(&op, *source_item, &value_text));
             }
-            if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
+            if let Some(linked) = self.narrowed_erased_list(
+                &op,
+                (self.operand_ty(operand)?, *target_item),
+                &value_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) =
                 self.linked_record_list(&op, (*source_item, *target_item), &value_text)?
@@ -934,7 +939,7 @@ impl FunctionEmitter<'_> {
 
     /// The dictionary `target` holding the entries of the dictionary `source`,
     /// each key and value converted; `None` when the two are stored alike.
-    fn dict_entries_rebuilt(
+    pub(super) fn dict_entries_rebuilt(
         &self,
         value_text: &RustExpr,
         source: TypeId,
@@ -1067,14 +1072,11 @@ impl FunctionEmitter<'_> {
                 *target_item,
                 scope,
             )?;
-            // Evaluate the source future expression BEFORE the `async move`
-            // block: `value_text` (e.g. `reduce_async(arr.clone(), ..)`) only
-            // borrows its outer captures, but an `async move` block would move
-            // every named binding it references into the returned task (E0382).
-            // Binding the source future outside moves just that handle in.
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_source_future = {value_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_future_value = smelt_source_future.await?; Ok::<_, {ERROR_BOX}>({awaited}) }})) }}",
-                value_text = value_text.delimited(),
+            // The same promise, seen at the other type: an adapter that awaited
+            // it would settle some turns later.
+            return Ok(RustExpr::chain(format!(
+                "{value_text}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({awaited}))",
+                value_text = value_text.tight(),
                 awaited = awaited.delimited()
             )));
         }
@@ -1122,11 +1124,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(source_item, target, scope) {
                 return Ok(self.linked_list(&smelt_owned_value, source_item, &element_text));
             }
-            if self.narrows_list_through_link(source, target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(
-                    &smelt_owned_value,
-                    &element_text,
-                ));
+            if let Some(linked) = self.narrowed_erased_list(
+                &smelt_owned_value,
+                (source, target_item),
+                &element_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) = self.linked_record_list(
                 &smelt_owned_value,
@@ -1171,15 +1175,7 @@ impl FunctionEmitter<'_> {
         {
             let value = RustExpr::path("smelt_value");
             let yielded = self.rendered_at_type(&value, source_yield, target_yield, scope)?;
-            // A completion read at an `undefined` return type (the lib's open
-            // `TReturn` of an `Iterator<T>` slot) carries nothing.
-            let completed = if source_return != target_return
-                && matches!(self.mir.types.get(target_return), Some(Type::None(_)))
-            {
-                RustExpr::atom("{ let _ = smelt_value; }")
-            } else {
-                self.rendered_at_type(&value, source_return, target_return, scope)?
-            };
+            let completed = self.completion_at_type(&value, source_return, target_return, scope)?;
             return Ok(RustExpr::atom(format!(
                 "match {value_text} {{ SmeltGeneratorResult::Yielded(smelt_value) => SmeltGeneratorResult::Yielded({yielded}), SmeltGeneratorResult::Complete(smelt_value) => SmeltGeneratorResult::Complete({completed}) }}",
                 value_text = value_text.delimited(),
@@ -1217,7 +1213,7 @@ impl FunctionEmitter<'_> {
                 (source_yield, target_yield),
                 (source_return, target_return),
             ] {
-                let converted = self.rendered_at_type(&value, from, to, scope)?;
+                let converted = self.completion_at_type(&value, from, to, scope)?;
                 adapters.push(format!(
                     "|smelt_value: {}| {}",
                     self.collected_container_type(from, scope)?,
@@ -1282,6 +1278,25 @@ impl FunctionEmitter<'_> {
             };
         }
         self.rendered_at_callable_or_record(value_text, source, target, scope, smelt_owned_value)
+    }
+
+    /// The `value` a generator completes with, of type `source`, read at `target`.
+    /// At an `undefined` one (the lib's open `TReturn` of an `Iterator<T>` slot,
+    /// a loop's iterator) it carries nothing.
+    fn completion_at_type(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if source != target && matches!(self.mir.types.get(target), Some(Type::None(_))) {
+            return Ok(RustExpr::atom(format!(
+                "{{ let _ = {value}; }}",
+                value = value.delimited()
+            )));
+        }
+        self.rendered_at_type(value, source, target, scope)
     }
 
     /// Callable-object, record and dict rules of [`Self::rendered_at_type`].
@@ -1551,7 +1566,7 @@ impl FunctionEmitter<'_> {
             let mapped_value =
                 self.rendered_at_type(&RustExpr::path("smelt_value"), source, base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_value} {{ SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), smelt_value => Some(Some({mapped_value})) }}", smelt_owned_value = smelt_owned_value.delimited(), mapped_value = mapped_value.delimited()
+                "match smelt_unknown_absences({smelt_owned_value}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_value)) => Some(Some({mapped_value})) }}", smelt_owned_value = smelt_owned_value.delimited(), mapped_value = mapped_value.delimited()
             ))));
         }
         // A type parameter that renders as a real Rust generic (a lifted `T`)
@@ -1756,6 +1771,9 @@ impl FunctionEmitter<'_> {
         }
         if let Some(viewed) = self.dict_accessor_narrowing(value_text, source, target, scope)? {
             return Ok(viewed);
+        }
+        if let Some(view) = self.record_view(value_text, source, target, scope)? {
+            return Ok(view);
         }
         if let Some(rebuilt) = self.dict_entries_rebuilt(value_text, source, target, scope)? {
             return Ok(rebuilt);

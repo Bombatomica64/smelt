@@ -1,0 +1,10 @@
+undefined d true { a: '1', z: undefined }
+{"a":"1"} {"a":"1"}
+true {"n":null} [ 'n' ]
+null
+[ 'k', 'l' ] true [ 'w' ] {"k":"v","l":["w"]}
+{"k":"v","l":["w"]}
+[ 'v', [ 'w' ] ]
+{ k: 'v', l: [ 'w' ] }
+{ k: 'v', l: [ 'w' ] }
+{"k":"v","l":["w"]}

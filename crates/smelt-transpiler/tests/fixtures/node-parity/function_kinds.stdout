@@ -1,0 +1,9 @@
+[AsyncFunction: load] [GeneratorFunction: count] [AsyncGeneratorFunction: later] [Function: plain] [AsyncFunction: arrow]
+[ [AsyncFunction (anonymous)] ]
+{
+  load: [AsyncFunction: load],
+  count: [GeneratorFunction: count],
+  plain: [Function: plain]
+}
+[AsyncFunction: load] [ [AsyncFunction: arrow], [Function: plain] ]
+[Function: plain] function

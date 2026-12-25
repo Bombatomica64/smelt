@@ -133,23 +133,30 @@ impl ModuleBuilder<'_> {
                 });
                 fact.map(|(name, target)| std::collections::HashMap::from([(name, target)]))
             } else {
-                // Drop any pending `typeof` group kinds that fell
-                // through to the `default` arm: it proves no `typeof`
-                // fact.
+                // The `default` arm proves that no label matched, unless
+                // grouped labels fall into it.
                 pending_kinds.clear();
-                all_labels
+                let typeof_fact = typeof_switch_local
                     .as_ref()
                     .filter(|_| pending_empty_labels.is_empty())
-                    .and_then(|labels| {
-                        self.switch_discriminant_narrowing(
-                            &switch_stmt.discriminant,
-                            labels,
-                            false,
-                            body,
-                            &mut discriminant_facts,
-                        )
-                    })
-                    .map(|(name, target)| std::collections::HashMap::from([(name, target)]))
+                    .and_then(|name| {
+                        let kinds = Self::switch_typeof_labels(switch_stmt)?;
+                        let excluded = kinds.iter().map(String::as_str).collect::<Vec<_>>();
+                        self.typeof_kinds_excluded_type(name, &excluded, body)
+                    });
+                let fact = typeof_fact.or_else(|| {
+                    let labels = all_labels
+                        .as_ref()
+                        .filter(|_| pending_empty_labels.is_empty())?;
+                    self.switch_discriminant_narrowing(
+                        &switch_stmt.discriminant,
+                        labels,
+                        false,
+                        body,
+                        &mut discriminant_facts,
+                    )
+                });
+                fact.map(|(name, target)| std::collections::HashMap::from([(name, target)]))
             };
             let case_block = body.push_block(self.span(case.span.start, case.span.end));
             // A case body ends at the first statement that leaves it.
@@ -229,6 +236,16 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, Stmt::LabelEnd(label));
         }
         Ok(())
+    }
+
+    /// Every label of a `switch (typeof x)`, when each is a string literal.
+    fn switch_typeof_labels(switch: &oxc::ast::ast::SwitchStatement<'_>) -> Option<Vec<String>> {
+        switch
+            .cases
+            .iter()
+            .filter_map(|case| case.test.as_ref())
+            .map(Self::string_literal_value)
+            .collect()
     }
 
     /// The label of the region a `switch`'s `break` leaves, unique per

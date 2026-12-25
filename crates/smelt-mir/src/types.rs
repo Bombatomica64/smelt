@@ -358,6 +358,10 @@ pub struct MirClosure {
     /// closure that is not, and returns a promise it got, returns that same
     /// promise rather than a new one.
     pub is_async: bool,
+    /// Which kind of JavaScript function the value is: the closure's own, or its
+    /// function item's for an item wrapper, which only forwards the call.
+    #[serde(default)]
+    pub kind: FunctionKind,
     /// Stable per-function-item key when this closure is a bare
     /// function-item-as-value wrapper, else `None`.
     ///
@@ -387,6 +391,44 @@ pub struct MirClosure {
     /// See `MirFunction::language`. A closure body is emitted through its own
     /// synthesized `MirFunction`, so the language has to travel with it.
     pub language: Language,
+}
+
+/// The kinds of JavaScript function `console.log` tells apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FunctionKind {
+    /// A plain function, method or arrow function.
+    #[default]
+    Plain,
+    /// An `async` one.
+    Async,
+    /// A `function*`.
+    Generator,
+    /// An `async function*`.
+    AsyncGenerator,
+}
+
+impl FunctionKind {
+    /// The kind of a function that is `is_async` and `is_generator`.
+    #[must_use]
+    pub const fn of(is_async: bool, is_generator: bool) -> Self {
+        match (is_async, is_generator) {
+            (false, false) => Self::Plain,
+            (true, false) => Self::Async,
+            (false, true) => Self::Generator,
+            (true, true) => Self::AsyncGenerator,
+        }
+    }
+
+    /// The name of its constructor in JavaScript.
+    #[must_use]
+    pub const fn constructor_name(self) -> &'static str {
+        match self {
+            Self::Plain => "Function",
+            Self::Async => "AsyncFunction",
+            Self::Generator => "GeneratorFunction",
+            Self::AsyncGenerator => "AsyncGeneratorFunction",
+        }
+    }
 }
 
 /// One explicit MIR closure capture.

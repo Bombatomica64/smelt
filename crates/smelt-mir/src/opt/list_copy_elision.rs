@@ -318,7 +318,11 @@ fn coercion_after(
 
 /// Whether `consumer` reads `copy` once, as a list it only reads the elements
 /// of, and runs no source code.
-fn element_only_consumer(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "read by `compared_lists`, outside this private module"
+)]
+pub(crate) fn element_only_consumer(
     locals: &[LocalDecl],
     consumer: &Statement,
     copy: LocalId,

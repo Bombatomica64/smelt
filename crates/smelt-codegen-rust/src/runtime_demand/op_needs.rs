@@ -463,7 +463,9 @@ impl RuntimeDemand {
             } => {
                 self.add(Need::AbsentRead);
             }
-            Rvalue::UnknownCast { .. } | Rvalue::ErasedIterableTake { .. } => {
+            Rvalue::UnknownCast { .. }
+            | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedArrayLike { .. } => {
                 self.add(Need::Unknown);
             }
             Rvalue::AsyncOp { op, .. } => {

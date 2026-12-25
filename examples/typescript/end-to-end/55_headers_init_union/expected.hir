@@ -140,8 +140,7 @@ interned types
   t11 = Optional<List<(String, String)> | Dict<String, String> | Headers>
   t12 = Nullable<String>
   t13 = None
-  t14 = List<(String, String)> | Dict<String, String> | Headers | None
-  t15 = Unknown
-  t16 = String | Unknown
-  t17 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
-  t18 = fn(InitLike) -> String
+  t14 = Unknown
+  t15 = String | Unknown
+  t16 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
+  t17 = fn(InitLike) -> String

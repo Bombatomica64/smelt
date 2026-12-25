@@ -3,6 +3,59 @@
 
 use super::*;
 
+/// The adapter being rendered, as its forwarded arguments see it.
+pub(in crate::emitter) struct AdapterBody {
+    /// Whether the body is placed in a `'static` future, which owns what it reads.
+    is_static_future: bool,
+    /// Whether the adapter is lent to one call, and dropped when that returns.
+    lasts_one_call: bool,
+    /// The parameters whose converted list the adapter keeps
+    /// ([`FunctionEmitter::adapter_keeps_view`]).
+    kept_views: RefCell<Vec<usize>>,
+}
+
+impl AdapterBody {
+    /// The body of a function that is not lent to one call, so it keeps no
+    /// list, and that runs at once.
+    pub(in crate::emitter) fn stored() -> Self {
+        Self {
+            is_static_future: false,
+            lasts_one_call: false,
+            kept_views: RefCell::default(),
+        }
+    }
+
+    /// The adapter's binding that keeps the list converted for parameter `index`.
+    fn view_name(index: usize) -> String {
+        format!("smelt_kept_list{index}")
+    }
+
+    /// The bindings of the kept lists, in front of the adapter's closure. A
+    /// future outlives the call that made it, so it shares them.
+    fn view_bindings(&self) -> Vec<String> {
+        let cell = if self.is_static_future {
+            "::std::rc::Rc::new(::std::cell::Cell::new(None))"
+        } else {
+            "::std::cell::Cell::new(None)"
+        };
+        self.each_view(|view| format!("let {view} = {cell};"))
+    }
+
+    /// The handles on the kept lists that one call's future owns.
+    fn view_handles(&self) -> Vec<String> {
+        self.each_view(|view| format!("let {view} = ::std::rc::Rc::clone(&{view});"))
+    }
+
+    /// `render` of the name of each kept list.
+    fn each_view(&self, render: impl Fn(String) -> String) -> Vec<String> {
+        self.kept_views
+            .borrow()
+            .iter()
+            .map(|index| render(Self::view_name(*index)))
+            .collect()
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The body of a callback adapter around `call_value`, once its value has
     /// been converted to the converted text: what the target's return type asks of
@@ -1305,6 +1358,11 @@ impl FunctionEmitter<'_> {
         let body_is_static_future = source.is_async
             || matches!(self.mir.types.get(source.return_ty), Some(Type::Future(_)))
             || matches!(self.mir.types.get(target_return_ty), Some(Type::Future(_)));
+        let body = AdapterBody {
+            is_static_future: body_is_static_future,
+            lasts_one_call: borrowed,
+            kept_views: RefCell::default(),
+        };
         let forwarded = substituted_source
             .params
             .iter()
@@ -1317,7 +1375,7 @@ impl FunctionEmitter<'_> {
                     *source_param,
                     callee_bindings,
                     &substitution,
-                    body_is_static_future,
+                    &body,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?
@@ -1587,6 +1645,7 @@ impl FunctionEmitter<'_> {
                     self.callback_param_is_shared_reference(target_function, *index, **param)
                 })
                 .map(|(index, _)| format!("let smelt_arg{index} = smelt_arg{index}.clone();"))
+                .chain(body.view_handles())
                 .collect()
         } else {
             Vec::new()
@@ -1602,13 +1661,18 @@ impl FunctionEmitter<'_> {
             None if owned_arg_prelude.is_empty() => return_text,
             None => format!("{{ {owned_arg_prelude}{return_text} }}"),
         };
-        let closure = if let Some(prelude) = callback_prelude {
+        let prelude = callback_prelude
+            .into_iter()
+            .chain(body.view_bindings())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let closure = if prelude.is_empty() {
+            format!("move |{}| {closure_tail}", arg_decls.join(", "))
+        } else {
             format!(
                 "{{ {prelude} move |{}| {closure_tail} }}",
                 arg_decls.join(", ")
             )
-        } else {
-            format!("move |{}| {closure_tail}", arg_decls.join(", "))
         };
         if borrowed {
             return Ok(Some(RustExpr::loose(format!("&mut {closure}"))));
@@ -1696,6 +1760,34 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether an adapter keeps the list it converts an argument of type
+    /// `declared` to, `param`, until it is dropped.
+    ///
+    /// A list converted to another element type is linked to its source
+    /// (`crate::list_links`), and converting the source again answers the same
+    /// view while the view lives. `callback(xs[i], i, xs)` hands the whole list
+    /// over for every element: a view that ends with the callback would be
+    /// built, all elements of it, each time. Only an adapter lent to one call
+    /// keeps it: one that is stored would hold the list for as long, and could
+    /// be held by an element of it.
+    fn adapter_keeps_view(
+        &self,
+        body: &AdapterBody,
+        declared: TypeId,
+        param: TypeId,
+    ) -> Result<bool, EmitError> {
+        let is_list = match self.mir.types.get(param) {
+            Some(Type::Optional(inner, _)) => {
+                matches!(self.mir.types.get(*inner), Some(Type::List(_)))
+            }
+            other => matches!(other, Some(Type::List(_))),
+        };
+        Ok(is_list
+            && body.lasts_one_call
+            && self.context.demand().has(Need::LinkedLists)
+            && self.rendered_type(declared)? != self.rendered_type(param)?)
+    }
+
     /// The argument an adapter forwards to source parameter `index`: its own parameter converted, the rest list, or the default for a surplus parameter.
     pub(in crate::emitter) fn forwarded_adapter_argument(
         &self,
@@ -1712,7 +1804,7 @@ impl FunctionEmitter<'_> {
             )
         )]
         substitution: &TypeSubstitution<'_>,
-        body_is_static_future: bool,
+        body: &AdapterBody,
     ) -> Result<String, EmitError> {
         // The ABI is the source function's own parameter at this position (a
         // nested slot's declaration, see `function_shape_adapter`); the type
@@ -1889,7 +1981,7 @@ impl FunctionEmitter<'_> {
                 self.callback_param_is_shared_reference(source, index, abi_param);
             // A declared reference an async adapter has already rebound to
             // an owned clone is, inside the body, an owned value.
-            let declared_reference_is_owned_in_body = declares_reference && body_is_static_future;
+            let declared_reference_is_owned_in_body = declares_reference && body.is_static_future;
             // The zero-copy path, and the reason the ABI exists: the same
             // by-reference type on both sides forwards the borrow untouched --
             // re-borrowing the owned rebinding where there is one.
@@ -1910,8 +2002,18 @@ impl FunctionEmitter<'_> {
             } else {
                 RustExpr::path(format!("smelt_arg{index}"))
             };
-            let arg_text =
+            let converted =
                 self.forwarded_value(source, index, &source_text, (declared, source_param))?;
+            let arg_text = if self.adapter_keeps_view(body, declared, source_param)? {
+                body.kept_views.borrow_mut().push(index);
+                RustExpr::atom(format!(
+                    "{{ let smelt_list = {converted}; {kept}.set(Some(smelt_list.clone())); smelt_list }}",
+                    converted = converted.delimited(),
+                    kept = AdapterBody::view_name(index)
+                ))
+            } else {
+                converted
+            };
             // The converted value is a temporary, and Rust extends a borrowed
             // temporary's lifetime to the end of the statement, so `&(expr)` is
             // valid even though the value is unnamed.
@@ -2406,26 +2508,21 @@ struct AdapterSource {
     output_may_throw: bool,
 }
 
-/// Renders an async callback adapter: an inner async call whose settled output is
-/// re-typed for the adapter's own return type.
+/// Renders the promise of an adapted async call: `rendered_call`, the inner call,
+/// as a promise of the adapter's own output type.
 ///
-/// The inner call is emitted *outside* the returned future's body, on purpose.
-/// Calling a JavaScript async function starts it — the promise it hands back is
-/// already running — and Smelt models that with `SmeltFuture::from_future_primed`,
-/// whose eager first poll runs the body up to its first suspension. That only
-/// happens if the call itself happens. Emitting the call *inside* a lazy
-/// `from_future` body defers it until the adapter's own future is polled, so a
-/// batch of adapted callbacks (`Promise.all(array.map(cb))`, where every element
-/// goes through an arity/type adapter) starts one at a time as the combinator
-/// awaits them and the source's concurrency silently disappears. Hoisting the
-/// call keeps the start eager and defers only the output conversion.
+/// Calling a JavaScript async function starts it, and the promise it hands back
+/// is the one the caller gets. So the call itself is emitted where the adapter is
+/// called (a batch of adapted callbacks, `Promise.all(array.map(cb))`, starts as
+/// one), and its promise is seen at the other type (`smelt_seen_as`), which
+/// settles in the same turn.
 ///
-/// `rendered_call` is the inner call expression; `awaited_text` converts the binding
-/// `smelt_async_output` to the adapter's output type.
+/// `awaited_text` converts the binding `smelt_async_output` to the adapter's
+/// output type.
 fn async_adapter_future_expr(call_text: &RustExpr, awaited_text: &RustExpr) -> RustExpr {
-    RustExpr::atom(format!(
-        "{{ let smelt_async_source = {call_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_async_output = smelt_async_source.await?; Ok::<_, {ERROR_BOX}>({awaited_text}) }})) }}",
-        call_text = call_text.delimited(),
+    RustExpr::chain(format!(
+        "{call_text}.smelt_seen_as(move |smelt_async_output| Ok::<_, {ERROR_BOX}>({awaited_text}))",
+        call_text = call_text.tight(),
         awaited_text = awaited_text.delimited()
     ))
 }

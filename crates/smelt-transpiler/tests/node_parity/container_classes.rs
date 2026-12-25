@@ -55,6 +55,20 @@ fn a_generic_class_takes_a_callback_of_its_parameter() -> TestResult {
     verify_node_parity("callbacks_of_generic_classes")
 }
 
+/// Such a class in a program first planned without the erased runtime, whose
+/// plan differs once the runtime is there: the emission asserted that it does
+/// not, and panicked.
+#[test]
+fn a_program_that_needs_the_erased_runtime_is_planned_again() -> TestResult {
+    verify_node_parity("callbacks_planned_with_the_erased_runtime")
+}
+
+/// `new R()` with nothing to infer the parameters of a `Map` or `Set` subclass.
+#[test]
+fn a_container_subclass_is_built_without_arguments() -> TestResult {
+    verify_node_parity("container_subclass_without_arguments")
+}
+
 /// An object held by its own set or map, and a set field seen untyped.
 #[test]
 fn an_object_joins_the_set_it_holds() -> TestResult {

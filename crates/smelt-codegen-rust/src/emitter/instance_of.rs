@@ -791,7 +791,7 @@ impl FunctionEmitter<'_> {
         &self,
         receiver_ty: TypeId,
         method: Symbol,
-    ) -> Option<(smelt_mir::MirField, &smelt_hir::FunctionType)> {
+    ) -> Option<(MirField, &smelt_hir::FunctionType)> {
         let field = self
             .structural_record_fields(receiver_ty)?
             .into_iter()

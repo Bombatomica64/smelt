@@ -125,7 +125,11 @@ impl FunctionEmitter<'_> {
         let (left_ty, right_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
         let ((left_base, left), (right_base, right)) =
             (self.peel_absences(left_ty), self.peel_absences(right_ty));
-        if left == PRESENT && right == PRESENT || is_same_value && !tell_absences_apart(left, right)
+        if left == PRESENT && right == PRESENT
+            || is_same_value
+                && left_base == right_base
+                && !tell_absences_apart(left, right)
+                && !self.needs_number_rule(left_base, [lhs, rhs])
         {
             return Ok(None);
         }
@@ -168,6 +172,10 @@ impl FunctionEmitter<'_> {
         let is_literal = |operand: &Operand| matches!(operand, Operand::Const(_));
         let base = if left_base == right_base {
             left_base
+        } else if is_same_value && self.never_one_value(left_base, right_base) {
+            return self
+                .same_absence_only((lhs, left_base, left), (rhs, right_base, right), negated)
+                .map(Some);
         } else if is_literal(lhs) || is_literal(rhs) {
             return Ok(None);
         } else if right == PRESENT && self.union_has_member(left_base, right_base) {
@@ -217,6 +225,46 @@ impl FunctionEmitter<'_> {
             .map(Some)
     }
 
+    /// Whether `Object.is` of two values of type `base` can differ from Rust's
+    /// `==`: two numbers may both be `NaN`, or `0` and `-0`. A literal that is
+    /// neither says they are not.
+    fn needs_number_rule(&self, base: TypeId, operands: [&Operand; 2]) -> bool {
+        let is_ordinary = |operand: &Operand| match operand {
+            Operand::Const(Constant::Float(number)) => !number.is_nan() && *number != 0.0_f64,
+            Operand::Const(Constant::Int(number)) => *number != 0,
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => false,
+        };
+        matches!(self.mir.types.get(base), Some(Type::Float))
+            && !operands.into_iter().any(is_ordinary)
+    }
+
+    /// `Object.is` of two sides whose present values are never one: they are the
+    /// same only when both are absent in one way.
+    fn same_absence_only(
+        &self,
+        lhs: (&Operand, TypeId, Absences),
+        rhs: (&Operand, TypeId, Absences),
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if lhs.2 == PRESENT || rhs.2 == PRESENT {
+            return self.after_stray_reads(&[lhs.0, rhs.0], RustExpr::path(negated.to_string()));
+        }
+        let never =
+            PresentEquality::Arms(vec![("_".to_owned(), "_".to_owned(), "false".to_owned())]);
+        self.sides_equality([lhs, rhs], &never, true, negated)
+    }
+
+    /// Whether these are types of values, not of an absence, for which `typeof`
+    /// always answers differently.
+    fn never_one_value(&self, left: TypeId, right: TypeId) -> bool {
+        if self.is_bare_absent(left) || self.is_bare_absent(right) {
+            return false;
+        }
+        self.static_typeof_text(left)
+            .zip(self.static_typeof_text(right))
+            .is_some_and(|(one, other)| one != other)
+    }
+
     /// Whether values of these two types, when present, are objects compared by
     /// which object they are; two functions compare by their own rule.
     fn is_object_pair(&self, left: TypeId, right: TypeId) -> bool {
@@ -263,7 +311,14 @@ impl FunctionEmitter<'_> {
             |(operand, base, held): (&Operand, TypeId, Absences)| -> Result<RustExpr, EmitError> {
                 if held == PRESENT {
                     let present = self.value_at_type(operand, base)?;
-                    let value = present.delimited();
+                    let mut value = present.delimited().to_owned();
+                    // A test calls methods of the number, so its type is spelled.
+                    if matches!(equality, PresentEquality::Arms(_))
+                        && matches!(self.mir.types.get(base), Some(Type::Float))
+                        && matches!(operand, Operand::Const(Constant::Float(number)) if number.is_finite())
+                    {
+                        value.push_str("_f64");
+                    }
                     return Ok(RustExpr::chain(if apart {
                         format!("Some(Some({value}))")
                     } else {

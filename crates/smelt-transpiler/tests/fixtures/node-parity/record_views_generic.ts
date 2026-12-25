@@ -1,0 +1,32 @@
+// Generic code, records keyed by PropertyKey, and records inside other containers.
+const put = <T>(into: Record<string, T>, key: string, value: T): Record<string, T> | Record<string, T[]> => {
+  const both: Record<string, T> | Record<string, T[]> = into;
+  (both as Record<string, T>)[key] = value;
+  (both as Record<string, T[]>)["all"] = [value];
+  return both;
+};
+const strings: Record<string, string> = { s: "t" };
+const answer = put(strings, "n", "2");
+console.log(JSON.stringify(answer), Object.keys(strings), strings["n"]);
+const keyed: Record<PropertyKey, string | number> = {};
+const narrow = keyed as Record<PropertyKey, number>;
+narrow["x"] = 1;
+narrow[2] = 3;
+const token = Symbol("t");
+narrow[token] = 4;
+console.log(JSON.stringify(keyed), keyed[token], token in narrow, Object.keys(narrow));
+const named = keyed as Record<string, number>;
+named["y"] = 5;
+console.log(JSON.stringify(keyed), JSON.stringify(narrow), JSON.stringify(named));
+const pool = new Map<string, Record<string, string | number>>();
+const entry: Record<string, string> = {};
+pool.set("e", entry);
+pool.get("e")!["late"] = "1";
+console.log(JSON.stringify(entry), pool.get("e") === (entry as unknown));
+const same = new Set<unknown>([entry, pool.get("e")]);
+console.log(same.size);
+const pick = (flag: boolean): Record<string, string> | Record<string, number> => flag ? { a: "1" } : { b: 2 };
+const picked = pick(true);
+for (const [key, value] of Object.entries(picked)) console.log(key, value);
+const total = Object.values(pick(false) as Record<string, number>).reduce((sum, value) => sum + value, 0);
+console.log(total, Object.assign(picked as Record<string, string>, { z: "9" }) === picked, JSON.stringify(picked));
