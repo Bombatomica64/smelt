@@ -252,11 +252,13 @@ struct TypeCollector<'a, 'db> {
 }
 
 impl TypeCollector<'_, '_> {
-    /// Record the value type of every top-level single-name assignment, so
+    /// Record the value type of every single-name assignment of the module's
+    /// own code, in a loop or a branch too, so
     /// the frontend can type a module global whose value is not a literal.
-    fn collect_module_bindings(&mut self, stmts: &[Stmt]) {
+    fn collect_module_bindings<'ast>(&mut self, stmts: impl IntoIterator<Item = &'ast Stmt>) {
         for stmt in stmts {
             let Stmt::Assign(assign) = stmt else {
+                self.collect_module_bindings(child_stmts(stmt));
                 continue;
             };
             if !matches!(assign.targets.as_slice(), [ruff_python_ast::Expr::Name(_)]) {

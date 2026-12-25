@@ -159,6 +159,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     class_match_args: HashMap<Symbol, Vec<String>>,
     /// The names the module body binds exactly once (`single_binding_names`).
     module_single_binding: HashSet<String>,
+    /// The names the module body, or a function by `global`, binds again
+    /// (`rebound_names`).
+    module_rebound: HashSet<String>,
     /// The base of each class of this module an `isinstance` compared before
     /// the class was lowered (`record_unlowered_ancestry`).
     unlowered_class_bases: HashMap<Symbol, Vec<Symbol>>,
@@ -505,6 +508,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_class_bases: Vec::new(),
             class_match_args: HashMap::new(),
             module_single_binding: HashSet::new(),
+            module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
             type_aliases: HashMap::new(),
