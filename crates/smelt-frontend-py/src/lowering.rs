@@ -126,6 +126,12 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Items synthesized while lowering the module body (global
     /// initializers), added to the module when it is done.
     pending_module_items: Vec<ItemId>,
+    /// The module-level functions, by name (`lowering/call_instances.rs`).
+    generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The names declared `P = ParamSpec("P")`.
+    param_specs: std::collections::BTreeSet<String>,
+    /// The functions made concrete for a call, by function and solution.
+    function_instances: HashMap<(String, CallSolution), String>,
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
@@ -515,6 +521,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
+            generic_functions: HashMap::new(),
+            param_specs: std::collections::BTreeSet::new(),
+            function_instances: HashMap::new(),
             shared_defaults: Vec::new(),
             class_methods,
             class_static_methods,
@@ -597,7 +606,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let memoized = self.memoized_module(parsed)?;
-        let module = memoized.as_ref().unwrap_or(parsed);
+        let written = memoized.as_ref().unwrap_or(parsed);
+        self.collect_generic_functions(written);
+        let decorated = self.decorated_module(written);
+        let module = decorated.as_ref().unwrap_or(written);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -758,6 +770,8 @@ impl ModuleBuilder<'_> {
         errors: &mut Vec<SmeltError>,
     ) -> bool {
         match stmt {
+            // Lowered at each parameter list it is called with.
+            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() => true,
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
@@ -906,6 +920,8 @@ include!("lowering/callable_references.rs");
 include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
+include!("lowering/call_instances.rs");
+include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
 // Numeric/math operation lowering helpers.

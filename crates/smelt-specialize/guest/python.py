@@ -387,7 +387,8 @@ def annotation_type(annotation: object) -> dict[str, object]:
         return named_type("builtins.object")
     if annotation is None or annotation is type(None):
         return unit_type("null")
-    primitive = {
+    # Not every annotation can be a key: `P.args` has no hash.
+    primitive = None if not isinstance(annotation, type) else {
         bool: "bool",
         int: "int",
         float: "float",
