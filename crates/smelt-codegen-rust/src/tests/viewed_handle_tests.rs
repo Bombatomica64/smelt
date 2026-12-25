@@ -60,7 +60,7 @@ fn read_of(program: &str, place: &str) -> Option<&'static str> {
         let named = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(name) if mir.symbols.get(*name) == Some(place));
         let at = function.locals.iter().position(|local| named(&local.kind))?;
         let id = LocalId(u32::try_from(at).ok()?);
-        let asks = viewed.contains(&function.locals[at].ty) && !built.contains(&(function.id, id));
+        let asks = viewed.contains(&function.locals.get(at)?.ty) && !built.contains(&(function.id, id));
         Some(if asks { "accessor" } else { "record" })
     })
 }
@@ -74,7 +74,12 @@ fn a_handle_is_read_as_its_proof_says() {
             .unwrap_or_default();
     let mut answers = HashSet::new();
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().into_iter().flatten() {
+    for case in cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let program = case_program(&case["places"], &case["gets"]);
         let answer = read_of(&program, case["ask"].as_str().unwrap_or_default());
         if case["answer"].as_str() != answer {

@@ -1477,7 +1477,8 @@ fn shared(facts: &TsTypeFacts, source: &str) -> Vec<String> {
     source
         .match_indices("*/[")
         .filter(|(end, _)| {
-            u32::try_from(end + 2).is_ok_and(|start| facts.tuple_is_shared(FILE, start))
+            u32::try_from(end.saturating_add(2))
+                .is_ok_and(|start| facts.tuple_is_shared(FILE, start))
         })
         .filter_map(|(end, _)| Some(source[..end].rsplit_once("/*")?.1.to_owned()))
         .collect()
