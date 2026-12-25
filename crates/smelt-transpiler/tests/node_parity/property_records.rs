@@ -79,6 +79,32 @@ fn a_generic_record_is_seen_as_another_through_a_property() -> TestResult {
     verify_node_parity("property_record_generic")
 }
 
+/// A generic record moved through a view that shows less of it is the same object,
+/// and an object of the view alone is kept as it is.
+#[test]
+fn a_generic_record_written_through_a_view_is_the_same() -> TestResult {
+    verify_node_parity("property_record_generic_back")
+}
+
+/// The same for a recursive generic record.
+#[test]
+fn a_recursive_generic_record_is_relinked_through_a_view() -> TestResult {
+    verify_node_parity("property_record_generic_chain")
+}
+
+/// The object behind the view is of a third type, with a type argument that
+/// neither the view nor the property states.
+#[test]
+fn an_object_of_a_third_generic_type_is_stored_as_it_is() -> TestResult {
+    verify_node_parity("property_record_generic_through")
+}
+
+/// An assertion from the view back to the generic record is the same object.
+#[test]
+fn a_view_asserted_to_its_generic_record_is_the_same() -> TestResult {
+    verify_node_parity("property_record_generic_asserted")
+}
+
 /// The object crosses calls of callbacks and an `await` as it is.
 #[test]
 fn a_property_seen_in_a_callback_is_the_stored_one() -> TestResult {

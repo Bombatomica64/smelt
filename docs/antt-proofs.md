@@ -312,6 +312,21 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
 
+### `seen.json`
+
+```json
+{"name": "a_property_inside_differs",
+ "records": {"A": {"v": "number", "next": "A"}, "B": {"v": "string", "next": "B"}},
+ "asked": ["A", "B"], "shares": false}
+```
+
+- `records` gives each record's properties: `string`, `number`, `boolean`, or the name of another record of
+  the case. The program makes the second kind `| null`, so that an object can end.
+- `shares` says whether a record of the first type `asked` is seen in place as one of the second.
+
+`structural_view_tests.rs` writes each case as a TypeScript program, asks `SeenRecords` alone, and checks that
+the plan converts exactly the pairs that share.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes

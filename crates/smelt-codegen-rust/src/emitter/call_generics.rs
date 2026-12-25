@@ -5,7 +5,7 @@ use super::static_call_args::StaticArgumentKind;
 use super::*;
 use crate::destination_instances::{DestinedCall, KeptInstance, instance_at_destination};
 use crate::generic_bindings::{
-    CalleeTypeParamBindings, bind_class_type_params, collect_bindings_from_types,
+    CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params, collect_bindings_from_types,
     substituted_type_id, substitution_matches, type_param_occurs,
 };
 use crate::rust::RustExpr;
@@ -755,6 +755,22 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(None);
             }
+        }
+        // (5b) — each class or interface bound holds of the type bound to its
+        // parameter. A literal argument is built as the bound while the call
+        // states the literal's own type, which implements no trait of it.
+        if function.type_params.iter().any(|param| {
+            let planned = crate::bound_traits::constraint_bound(self.mir, param.constraint)
+                .and_then(|bound| self.context.bound_traits.trait_for(bound));
+            match (planned, bindings.get(param.name)) {
+                (Some(planned), Some(TypeParamBinding::Concrete(ty))) => {
+                    matches!(self.mir.types.get(ty), Some(Type::Class { .. }))
+                        && !planned.implemented_by(self.mir, ty)
+                }
+                _ => false,
+            }
+        }) {
+            return Ok(None);
         }
         // (6) — the call's own Rust type must be nameable.
         // A union whose arms the bindings change, returned bare (`pick<T>(..):

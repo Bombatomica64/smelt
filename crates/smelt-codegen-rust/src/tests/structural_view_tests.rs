@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::structural_views::StructuralViews;
+use crate::seen_records::SeenRecords;
+use crate::structural_views::{StructuralViews, Subclasses};
 
 /// The optimized MIR of TypeScript `ts`.
 fn optimized_mir(ts: &str) -> Option<Mir> {
@@ -791,9 +792,17 @@ fn records_that_need_each_other_share_as_their_proof_says() {
         ));
         let found = optimized_mir(&program).and_then(|mut mir| {
             let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
-            let (source, target) = (symbol(from)?, symbol(to)?);
-            Some(StructuralViews::plan(&mir).converts(source, target))
+            let pair = (symbol(from)?, symbol(to)?);
+            let mut seen = SeenRecords::default();
+            seen.ask(&mir, &Subclasses::of(&mir), [pair]);
+            let planned = StructuralViews::plan(&mir).converts(pair.0, pair.1);
+            Some((seen.shares(pair), planned))
         });
+        // The plan converts exactly the pairs that share.
+        if found.is_some_and(|(shares, planned)| shares != planned) {
+            wrong.push(format!("{}: planned otherwise", case["name"]));
+        }
+        let found = found.map(|(shares, _)| shares);
         answers.extend(found);
         if case["shares"].as_bool() != found {
             wrong.push(format!("{}: {found:?}\n{program}", case["name"]));
