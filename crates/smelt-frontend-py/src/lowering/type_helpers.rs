@@ -210,11 +210,11 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Return the indexed element type for fixed-size tuple hints.
+    /// Return the indexed element type for tuple hints.
     fn tuple_element_type(&self, tuple_ty: TypeId, index: usize) -> Option<TypeId> {
         match self.ctx.krate.types.get(tuple_ty) {
             Some(Type::Tuple(items)) => items.get(index).copied(),
-            _ => None,
+            _ => self.var_tuple_item(tuple_ty),
         }
     }
 

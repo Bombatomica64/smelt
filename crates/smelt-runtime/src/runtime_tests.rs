@@ -2945,6 +2945,112 @@ mod list_link_family {
     }
 }
 
+mod py_frozen_family {
+    use super::*;
+
+    /// A tuple of `values`.
+    fn tuple(values: &[i64]) -> SmeltPyTuple<SmeltPyInt> {
+        values.iter().copied().map(SmeltPyInt::from).collect()
+    }
+
+    /// A frozen set of `values`, added in the order given.
+    fn frozen(values: &[i64]) -> SmeltPyFrozenSet<SmeltPyInt> {
+        values.iter().copied().map(SmeltPyInt::from).collect()
+    }
+
+    /// The class name and message of a raised exception.
+    fn raised<T>(result: Result<T, Box<dyn ::std::error::Error>>) -> Option<(&'static str, String)> {
+        result.err().map(|error| {
+            let exception = SmeltPyException::from_error(&*error);
+            (exception.type_name(), exception.to_string())
+        })
+    }
+
+    #[test]
+    fn tuple_slices_joins_and_repeats() {
+        let numbers = tuple(&[10, 20, 30, 40]);
+        let sliced = |start, end, step| numbers.slice(start, end, step).ok();
+        assert_eq!(sliced(Some(1), Some(-1), None), Some(tuple(&[20, 30])));
+        assert_eq!(sliced(None, None, Some(-1)), Some(tuple(&[40, 30, 20, 10])));
+        assert_eq!(sliced(Some(9), None, None), Some(tuple(&[])));
+        assert_eq!(raised(numbers.slice(None, None, Some(0))), Some(("ValueError", "slice step cannot be zero".to_owned())));
+        assert_eq!(tuple(&[1, 2]).plus(&tuple(&[3])), tuple(&[1, 2, 3]));
+        assert_eq!(tuple(&[1, 2]).repeat(2), tuple(&[1, 2, 1, 2]));
+        assert_eq!(tuple(&[1, 2]).repeat(-1), tuple(&[]));
+        assert_eq!(numbers.get(-1).ok(), Some(SmeltPyInt::from(40_i64)));
+        assert_eq!(raised(numbers.get(-5)), Some(("IndexError", "tuple index out of range".to_owned())));
+        assert_eq!(numbers.index(&SmeltPyInt::from(30_i64)).ok(), Some(SmeltPyInt::from(2_i64)));
+        assert_eq!(raised(numbers.index(&SmeltPyInt::from(9_i64))), Some(("ValueError", "tuple.index(x): x not in tuple".to_owned())));
+    }
+
+    #[test]
+    fn tuple_order_and_text() {
+        assert!(tuple(&[1, 2, 3]) < tuple(&[1, 3]));
+        assert!(tuple(&[1]) < tuple(&[1, 0]));
+        assert_eq!(tuple(&[]).py_repr(), "()");
+        assert_eq!(tuple(&[1]).py_repr(), "(1,)");
+        assert_eq!(tuple(&[1, 2]).py_repr(), "(1, 2)");
+        let mut json = String::new();
+        tuple(&[1, 2]).py_json(&mut json);
+        assert_eq!(json, "[1, 2]");
+    }
+
+    #[test]
+    fn equal_frozen_sets_hash_alike_in_any_order() {
+        let (left, right) = (frozen(&[1, 2, 3]), frozen(&[3, 1, 2, 3]));
+        assert_eq!(left, right);
+        assert_eq!(smelt_js_hash_one(&left), smelt_js_hash_one(&right));
+        assert_ne!(left, frozen(&[1, 2]));
+        assert_ne!(smelt_js_hash_one(&left), smelt_js_hash_one(&frozen(&[1, 2])));
+        let nested: SmeltPyFrozenSet<_> = [left, right].into_iter().collect();
+        assert_eq!(nested.len(), 1, "two equal frozen sets are one member");
+        let by_key = ::std::collections::HashMap::from([((frozen(&[1, 2]), tuple(&[7])), "found")]);
+        assert_eq!(by_key.get(&(frozen(&[2, 1]), tuple(&[7]))), Some(&"found"));
+        assert_eq!(by_key.get(&(frozen(&[2, 1]), tuple(&[7, 7]))), None);
+    }
+
+    #[test]
+    fn frozen_floats_are_members_by_value() {
+        let numbers: SmeltPyFrozenSet<f64> = [0.0, -0.0, f64::NAN, f64::NAN, 1.5].into_iter().collect();
+        assert_eq!(numbers.len(), 3);
+        let points: SmeltPyFrozenSet<(f64, String)> = [(0.0, "a".to_owned()), (-0.0, "a".to_owned())].into_iter().collect();
+        assert_eq!(points.len(), 1);
+        let rows: SmeltPyFrozenSet<SmeltPyTuple<f64>> = [[f64::NAN, 1.0].into_iter().collect(), [f64::NAN, 1.0].into_iter().collect(), [f64::NAN, 2.0].into_iter().collect()].into_iter().collect();
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn frozen_set_algebra_and_text() {
+        let (left, right) = (frozen(&[1, 2, 3]), frozen(&[2, 3, 4]));
+        assert_eq!(left.union(&right).py_repr(), "frozenset({1, 2, 3, 4})");
+        assert_eq!(left.intersection(&right), frozen(&[3, 2]));
+        assert_eq!(left.difference(&right), frozen(&[1]));
+        assert_eq!(left.symmetric_difference(&right), frozen(&[4, 1]));
+        assert!(frozen(&[1]) < left && !(left < left.clone()) && left <= left.clone() && !(frozen(&[9]) < left));
+        assert!(frozen(&[7]).is_disjoint(&left) && !right.is_disjoint(&left));
+        assert_eq!(frozen(&[]).py_repr(), "frozenset()");
+    }
+
+    #[test]
+    fn dynamic_slots_keep_the_kind() {
+        let set = [1_i64, 2].into_iter().map(SmeltPyInt::from).collect::<SmeltPrimSet<_>>().into_py_value();
+        let frozen_set = frozen(&[2, 1]).into_py_value();
+        assert_eq!(set, frozen_set);
+        assert_eq!(smelt_js_hash_one(&set), smelt_js_hash_one(&frozen_set));
+        assert!(SmeltPrimSet::<SmeltPyInt>::from_py_value(&frozen_set).is_none(), "a frozen set is no set");
+        assert!(SmeltPyFrozenSet::<SmeltPyInt>::from_py_value(&set).is_none(), "a set is no frozen set");
+        assert!(set.is_builtin(SmeltPyBuiltin::Set) && !frozen_set.is_builtin(SmeltPyBuiltin::Set));
+        assert_eq!(frozen_set.py_repr(), "frozenset({2, 1})");
+        assert_eq!(set.as_key::<SmeltPyFrozenSet<SmeltPyInt>>(), Some(frozen(&[1, 2])));
+        let pair = (SmeltPyInt::from(1_i64), SmeltPyInt::from(2_i64)).into_py_value();
+        assert_eq!(SmeltPyTuple::<SmeltPyInt>::from_py_value(&pair), Some(tuple(&[1, 2])));
+        assert_eq!(pair, tuple(&[1, 2]).into_py_value());
+        assert_eq!(smelt_js_hash_one(&pair), smelt_js_hash_one(&tuple(&[1, 2]).into_py_value()));
+        let rest = smelt_py_arithmetic(SmeltPyArithmetic::Sub, &frozen_set, &frozen(&[1]).into_py_value()).ok();
+        assert_eq!(rest.map(|value| value.py_repr()), Some("frozenset({2})".to_owned()));
+    }
+}
+
 /// Python's `print` may wait in a burst, but not once the buffer is full, on a
 /// terminal at the end of a line, or with `PYTHONUNBUFFERED` set.
 #[test]

@@ -7,6 +7,7 @@
 
 use smelt_hir::Type;
 use smelt_mir::{Constant, Mir, Operand, Rvalue, Statement};
+use smelt_stdlib::StdlibClass;
 
 /// Iterates over all rvalues that can require generated backend dependencies.
 pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
@@ -70,7 +71,7 @@ pub(crate) fn regexp_literal<'a>(
 pub(crate) fn stdlib_class_of_class_symbol(
     mir: &Mir,
     name: smelt_hir::Symbol,
-) -> Option<smelt_stdlib::StdlibClass> {
+) -> Option<StdlibClass> {
     if mir.has_class(name) {
         return None;
     }
@@ -151,6 +152,14 @@ pub(crate) fn module_hash_set_key_safe(mir: &Mir, ty: smelt_hir::TypeId) -> bool
                     || module_hash_set_key_safe(mir, *item)
             }) && has_python(mir)
         }
+        // A frozen set hashes whatever it holds; a tuple what its items do.
+        Some(Type::Class { name, args }) => match stdlib_class_of_class_symbol(mir, *name) {
+            Some(StdlibClass::PyFrozenSet) => true,
+            Some(StdlibClass::PyTuple) => {
+                args.iter().all(|item| module_hash_set_key_safe(mir, *item))
+            }
+            _ => false,
+        },
         _ => false,
     }
 }

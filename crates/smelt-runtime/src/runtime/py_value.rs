@@ -62,7 +62,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
+enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, FrozenSet, Tuple }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -189,6 +189,11 @@ impl SmeltPyValue {
             | (Self::Int(_), SmeltPyBuiltin::Int)
             | (Self::Float(_), SmeltPyBuiltin::Float)
             | (Self::Str(_), SmeltPyBuiltin::Str) => true,
+            // @smelt:if py_frozenset
+            //~ A frozen set holds what a set does and is no `set`.
+            (Self::Object(object), SmeltPyBuiltin::Set) if object.type_name() == "frozenset" => false,
+            // @smelt:end
+            (Self::Object(object), SmeltPyBuiltin::FrozenSet) => object.type_name() == "frozenset",
             (Self::Object(object), _) => matches!(
                 (object.parts(), builtin),
                 (Some(SmeltPyParts::List(_)), SmeltPyBuiltin::List)
@@ -340,6 +345,10 @@ impl ::std::hash::Hash for SmeltPyValue {
             Self::Str(value) => value.hash(state),
             Self::Object(object) => match object.parts() {
                 Some(SmeltPyParts::Tuple(items)) => items.hash(state),
+                // @smelt:if py_frozenset
+                //~ A set and a frozen set of the same members are equal.
+                Some(SmeltPyParts::Set(items)) => items.into_iter().collect::<SmeltPyFrozenSet<Self>>().hash(state),
+                // @smelt:end
                 _ => 1_u8.hash(state),
             },
             Self::Callable(function) => function.address.hash(state),
@@ -509,7 +518,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> 
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozenset*/if value.type_name() == "set" /*@end*/=> items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
     }
 }
 // @smelt:end
@@ -571,7 +580,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect(), _ => None })
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozenset*/if value.type_name() == "set" /*@end*/=> items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
 impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
@@ -714,6 +723,55 @@ impl<Y: 'static, R: 'static, N: 'static> SmeltPyTyped for SmeltGenerator<Y, R, N
     fn py_type_name() -> &'static str { "generator" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
+}
+// @smelt:end
+
+// @smelt:if py_tuple
+//~ Any tuple whose items all fit is one: a fixed tuple too.
+impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Tuple) }
+    fn py_type_name() -> &'static str { "tuple" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "tuple",
+            parts: |tuple| SmeltPyParts::Tuple(tuple.items.iter().cloned().map(SmeltPyTyped::into_py_value).collect()),
+            shown: None,
+            identity: |_| None,
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_value).collect(), _ => None })
+    }
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_key).collect(), _ => None })
+    }
+}
+// @smelt:end
+// @smelt:if py_frozenset
+impl<T: SmeltPyTyped + SmeltPyHashable> SmeltPyTyped for SmeltPyFrozenSet<T> {
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::FrozenSet) }
+    fn py_type_name() -> &'static str { "frozenset" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "frozenset",
+            parts: |set| SmeltPyParts::Set(set.members.iter().map(|member| member.0.clone().into_py_value()).collect()),
+            shown: Some(|set| if set.members.is_empty() { "frozenset()".to_owned() } else { format!("frozenset({})", SmeltPyParts::Set(set.members.iter().map(|member| member.0.clone().into_py_value()).collect()).repr()) }),
+            identity: |_| None,
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) if value.type_name() == "frozenset" => items.iter().map(T::from_py_value).collect(), _ => None })
+    }
+    //~ `{1} in {frozenset({1})}` looks a `set` up as the frozen set it equals.
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_key).collect(), _ => None })
+    }
 }
 // @smelt:end
 

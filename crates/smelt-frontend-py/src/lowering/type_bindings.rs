@@ -157,6 +157,12 @@ impl ModuleBuilder<'_> {
         let (Some(declared_ty), Some(supplied_ty)) = (types.get(declared), types.get(supplied)) else {
             return;
         };
+        if let Some((item, held)) = self.immutable_items_beside(declared, supplied) {
+            for part in held {
+                self.collect_type_evidence(item, part, position, instantiation);
+            }
+            return;
+        }
         match (declared_ty, supplied_ty) {
             (Type::TypeParam { name }, _) => {
                 if instantiation.params.contains(name) {
@@ -276,7 +282,7 @@ impl ModuleBuilder<'_> {
                 value_ty.is_some_and(Type::is_bare_absent)
                     || self.is_value_of(value, *inner)
                     || matches!(value_ty, Some(Type::Optional(payload, _))
-                        if self.has_int_at_float(*payload, *inner) && self.is_value_of(*payload, *inner))
+                        if self.converts_parts(*payload, *inner) && self.is_value_of(*payload, *inner))
             }
             // A tuple is one when each of its items is. Asked before the next
             // arm, which one `int` at a `float` is enough for, whatever the
@@ -284,7 +290,7 @@ impl ModuleBuilder<'_> {
             (Some(Type::Tuple(slots)), Some(Type::Tuple(items))) => {
                 slots.len() == items.len() && items.iter().zip(slots).all(|(item, slot)| self.is_value_of(*item, *slot))
             }
-            _ if self.has_int_at_float(value, target) => true,
+            _ if self.converts_parts(value, target) => true,
             (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
                 let widens = self.number_part(target, *arm).is_some() && target_ty != Some(&Type::Float);
                 !widens && self.is_value_of(*arm, target)
@@ -328,7 +334,7 @@ impl ModuleBuilder<'_> {
     /// `value`, with each `int` and `bool` of it as the `float` a slot of type
     /// `slot` declares; the code generator converts everything else.
     pub(crate) fn float_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if self.has_int_at_float(Self::expr_ty(body, value), slot) {
+        if self.converts_parts(Self::expr_ty(body, value), slot) {
             return self.numbers_at_slot(value, slot, body);
         }
         Ok(value)

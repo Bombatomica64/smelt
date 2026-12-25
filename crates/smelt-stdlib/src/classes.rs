@@ -58,6 +58,13 @@ pub enum StdlibClass {
     /// concrete `SmeltPyOrderedDict<K, V>` runtime type (a shared
     /// insertion-ordered map with `move_to_end` and two-ended `popitem`).
     PyOrderedDict,
+    /// Python's `tuple[T, ...]`, backed by the generated concrete
+    /// `SmeltPyTuple<T>` runtime type (a shared slice). A tuple whose length
+    /// its type says is a Rust tuple.
+    PyTuple,
+    /// Python's `frozenset[T]`, backed by the generated concrete
+    /// `SmeltPyFrozenSet<T>` runtime type (a shared insertion-ordered set).
+    PyFrozenSet,
     /// JavaScript `RegExp`, backed by the generated regex runtime shim.
     RegExp,
     /// JavaScript `Set`, represented by set HIR values.
@@ -379,6 +386,8 @@ impl StdlibClass {
                     | Self::PyCounter
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
+                    | Self::PyTuple
+                    | Self::PyFrozenSet
             )
     }
 
@@ -410,6 +419,8 @@ impl StdlibClass {
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
+            Self::PyTuple => ClassRuntime::PyTuple,
+            Self::PyFrozenSet => ClassRuntime::PyFrozenSet,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
             Self::EventEmitter => ClassRuntime::EventEmitter,
@@ -508,6 +519,14 @@ pub const PY_DEFAULT_DICT_CLASS_NAME: &str = "__SmeltPyDefaultDict";
 /// [`StdlibClass::PyOrderedDict`]).
 pub const PY_ORDERED_DICT_CLASS_NAME: &str = "__SmeltPyOrderedDict";
 
+/// Reserved synthetic class name of a Python `tuple[T, ...]` (see
+/// [`StdlibClass::PyTuple`]).
+pub const PY_TUPLE_CLASS_NAME: &str = "__SmeltPyTuple";
+
+/// Reserved synthetic class name of a Python `frozenset[T]` (see
+/// [`StdlibClass::PyFrozenSet`]).
+pub const PY_FROZEN_SET_CLASS_NAME: &str = "__SmeltPyFrozenSet";
+
 /// `Array.prototype` methods that READ an array without mutating it.
 ///
 /// A regex match result (`exec` / `String.prototype.match`) IS a JavaScript
@@ -575,6 +594,8 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
+        PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
+        PY_FROZEN_SET_CLASS_NAME => Some(StdlibClass::PyFrozenSet),
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
         "RegExp" => Some(StdlibClass::RegExp),
         "Set" => Some(StdlibClass::Set),
@@ -732,6 +753,10 @@ pub enum ClassRuntime {
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
+    /// Python's `tuple[T, ...]`.
+    PyTuple,
+    /// Python's `frozenset`.
+    PyFrozenSet,
     /// WHATWG `Response`.
     Response,
     /// WHATWG `Request`.

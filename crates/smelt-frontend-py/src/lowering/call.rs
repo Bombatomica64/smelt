@@ -1486,7 +1486,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
             let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
-            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) {
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.converts_parts(supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }

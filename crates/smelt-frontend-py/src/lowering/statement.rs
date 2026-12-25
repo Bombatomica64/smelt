@@ -74,12 +74,12 @@ impl ModuleBuilder<'_> {
                 }
                 if Self::is_destructuring_target(target_expr) && self.destructuring_stores(target_expr) {
                     let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
+                    let value = self.unpacked_operand(written, body)?;
                     return self.destructuring_assign(target_expr, value, body, block);
                 }
                 if Self::is_destructuring_target(target_expr) {
                     let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
+                    let value = self.unpacked_operand(written, body)?;
                     let value_ty = Self::expr_ty(body, value);
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
@@ -130,7 +130,7 @@ impl ModuleBuilder<'_> {
                 let element = self.expression(target_expr, body)?;
                 let target = self.subscript_store_target(element, body)?;
                 let slot = self.place_value_type(element, body);
-                let hint = self.holds_python_value(slot).then_some(slot);
+                let hint = (self.holds_python_value(slot) || self.holds_immutable(slot)).then_some(slot);
                 let written = self.expression_with_hint(&s.value, body, hint)?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
                 let value = self.stored_in(given, target, body);

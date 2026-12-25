@@ -1813,17 +1813,36 @@ impl LoweringCtx<'_> {
         let smelt_hir::Pattern::Tuple(items) = self.hir_pattern(pat)?.clone() else {
             return Err(self.error("internal: a tuple binding needs a tuple pattern", None));
         };
-        let Some(smelt_hir::Type::Tuple(item_types)) = self.krate.types.get(source_ty).cloned()
-        else {
-            return Err(self.error("a destructured value must be a tuple", None));
+        let item_types = match self.krate.types.get(source_ty) {
+            Some(smelt_hir::Type::Tuple(item_types)) => item_types.clone(),
+            // `tuple[T, ...]`: the run finds out how many items there are.
+            Some(smelt_hir::Type::Class { name, args })
+                if self.krate.symbols.get(*name) == Some(smelt_stdlib::PY_TUPLE_CLASS_NAME) =>
+            {
+                args.repeat(items.len())
+            }
+            _ => return Err(self.error("a destructured value must be a tuple", None)),
         };
+        let counted = matches!(
+            self.krate.types.get(source_ty),
+            Some(smelt_hir::Type::Class { .. })
+        );
         if item_types.len() != items.len() {
             return Err(self.error("a tuple pattern must bind every element", None));
         }
+        let targets = Constant::Int(i64::try_from(items.len()).unwrap_or(i64::MAX));
         for (index, (item, item_ty)) in items.into_iter().zip(item_types).enumerate() {
-            let value = Rvalue::TupleIndex {
-                tuple: Operand::Copy(Place::Local(source)),
-                index,
+            let tuple = Operand::Copy(Place::Local(source));
+            let value = if counted {
+                let position = Constant::Int(i64::try_from(index).unwrap_or(i64::MAX));
+                let read = Rvalue::PyCollectionOp {
+                    method: smelt_hir::PyCollectionMethod::Unpacked,
+                    receiver: tuple,
+                    args: vec![Operand::Const(position), Operand::Const(targets.clone())],
+                };
+                Rvalue::Use(self.finish_fallible_op(item_ty, self.block()?.span, read)?)
+            } else {
+                Rvalue::TupleIndex { tuple, index }
             };
             match self.hir_pattern(item)?.clone() {
                 smelt_hir::Pattern::Binding(hir_local) => {

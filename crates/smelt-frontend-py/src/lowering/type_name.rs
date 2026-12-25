@@ -68,6 +68,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(_, _)) => Some("dict"),
             Some(Type::Set(_)) => Some("set"),
             Some(Type::Tuple(_)) => Some("tuple"),
+            Some(Type::Class { .. }) if self.var_tuple_item(value_ty).is_some() => Some("tuple"),
+            Some(Type::Class { .. }) if self.frozen_set_item(value_ty).is_some() => Some("frozenset"),
             Some(Type::Class { .. }) => None,
             _ => {
                 return Err(SmeltError::unsupported(

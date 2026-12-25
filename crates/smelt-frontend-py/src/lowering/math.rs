@@ -373,7 +373,7 @@ impl ModuleBuilder<'_> {
         // compares its items (raising `ValueError` when it is empty), or with
         // `key=` the keys the callback maps them to.
         if let [iterable] = args.as_slice() {
-            let list = self.order_free_iterable_as_list(*iterable, span, body);
+            let list = self.order_free_iterable_as_list(*iterable, body);
             if let Some(Type::List(item_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, list)).cloned() {
                 let (default_keywords, key_keywords): (Vec<_>, Vec<_>) = call
                     .arguments

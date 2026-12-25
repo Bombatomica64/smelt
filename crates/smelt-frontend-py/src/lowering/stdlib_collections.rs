@@ -413,7 +413,7 @@ impl ModuleBuilder<'_> {
                     "set union/intersection/difference/symmetric_difference require exactly one set argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_argument(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -453,7 +453,7 @@ impl ModuleBuilder<'_> {
             if !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(self.span(call.range()), "set update methods take no keywords"));
             }
-            let other = self.expression(other_arg, body)?;
+            let other = self.set_argument(other_arg, body)?;
             if Self::expr_ty(body, other) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -474,7 +474,7 @@ impl ModuleBuilder<'_> {
                     "set.isdisjoint() requires exactly one set argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_argument(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -495,7 +495,7 @@ impl ModuleBuilder<'_> {
                     "set.issubset()/issuperset() require exactly one set argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_argument(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),

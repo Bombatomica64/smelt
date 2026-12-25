@@ -17,6 +17,7 @@ mod float_text;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
+mod immutable_containers;
 mod init_on_the_instance;
 mod instance_tests;
 mod int_in_a_float;

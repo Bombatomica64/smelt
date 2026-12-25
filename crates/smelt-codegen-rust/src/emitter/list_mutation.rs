@@ -833,8 +833,7 @@ impl FunctionEmitter<'_> {
         // A Python sort with a key or over partially ordered items (floats)
         // runs `CPython`'s algorithm, so a NaN lands where `CPython` puts it.
         if key.is_some()
-            || (!returns_list
-                && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
+            || (!returns_list && crate::runtime_demand::py_order_is_partial(self.mir, element_ty))
         {
             if let Some(key_operand) = key
                 && !list_text.is_plain_vec()
@@ -870,7 +869,7 @@ impl FunctionEmitter<'_> {
         // (`sort()` with no key, `returns_list == false`) keeps source-native
         // scalar ordering and only borrows the JS coercion for erased items.
         if let Some(sort_call) = self.js_default_sort_call_expr(element_ty, &list_mut)?
-            && (returns_list || !self.element_sorts_natively(element_ty))
+            && (returns_list || !self.py_orders_natively(element_ty))
         {
             return Ok(RustExpr::atom(format!(
                 "{{ {sort_call}; {result_text} }}",
@@ -879,26 +878,30 @@ impl FunctionEmitter<'_> {
             )));
         }
         match self.mir.types.get(*item_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ {list_mut}.sort(); {result_text} }}",
-                    list_mut = list_mut.tight(),
-                    result_text = result_text.delimited()
-                )))
+            Some(Type::Tuple(_) | Type::Class { .. })
+                if returns_list || !self.py_order_is_total(element_ty) =>
+            {
+                Err(EmitError::new(
+                    "list sort supports bool, int, float, string, tuple and erased items",
+                ))
             }
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::String
+                | Type::PyStr
+                | Type::Tuple(_)
+                | Type::Class { .. },
+            ) => Ok(RustExpr::atom(format!(
+                "{{ {list_mut}.sort(); {result_text} }}",
+                list_mut = list_mut.tight(),
+                result_text = result_text.delimited()
+            ))),
             _ => Err(EmitError::new(
-                "list sort supports bool, int, float, string, and erased items",
+                "list sort supports bool, int, float, string, tuple and erased items",
             )),
         }
-    }
-
-    /// True when the element type has a native Rust ordering usable directly by
-    /// a Python-style `list.sort()` (booleans, integers, floats, strings).
-    fn element_sorts_natively(&self, element_ty: TypeId) -> bool {
-        matches!(
-            self.mir.types.get(element_ty),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr)
-        )
     }
 
     /// Emit the `sort_by(..)` CALL (no surrounding block, no trailing `;`) that

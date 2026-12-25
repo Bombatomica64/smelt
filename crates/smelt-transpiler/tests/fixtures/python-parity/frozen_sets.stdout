@@ -1,0 +1,18 @@
+True 3
+True True True
+True True False True False
+3 True False
+True
+2 1.5 None
+2 True False
+[('a', 'b'), ('c',)]
+1 2
+[1, 2, 3, 4] [2, 3] [1] [1, 4]
+[1, 2, 3, 7, 8] [3]
+True True True
+frozenset [1, 2, 3, 9] [1, 2, 3, 9, 10]
+frozenset() frozenset({1}) [frozenset({'a'})] False True
+6 2.5
+9
+2 True False
+True

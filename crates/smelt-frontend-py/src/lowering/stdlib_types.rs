@@ -9,6 +9,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.is_json_serializable_type(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.is_json_serializable_type(item)),
             Some(Type::Dict(key, value)) => {
                 matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool))
                     && self.is_json_serializable_type(*value)
@@ -21,6 +22,7 @@ impl ModuleBuilder<'_> {
     fn contains_tuple_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Tuple(_)) => true,
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some(),
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
                 self.contains_tuple_type(*item)
             }
@@ -34,6 +36,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Set(_)) => true,
             Some(Type::List(item) | Type::Optional(item, _)) => self.contains_set_type(*item),
             Some(Type::Tuple(items)) => items.iter().any(|item| self.contains_set_type(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.contains_set_type(item)),
             Some(Type::Dict(_, value)) => self.contains_set_type(*value),
             _ => false,
         }
@@ -152,7 +155,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
-        let mut list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let mut list = self.order_free_iterable_as_list(iterable, body);
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);
             let item_hint = self.list_element_type(list_ty);
@@ -227,7 +230,7 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, iterable)), Some(Type::Generator { is_async: false, .. })) {
             return self.lazy_bool_fold(op, iterable, self.span(call.range()), body).map(Some);
         }
-        let list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let list = self.order_free_iterable_as_list(iterable, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
@@ -336,7 +339,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
-        let list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let list = self.order_free_iterable_as_list(iterable, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
@@ -371,6 +374,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
             Some(Type::Tuple(items)) => !items.is_empty() && items.iter().all(|item| self.is_python_orderable(*item)),
+            Some(Type::Class { .. }) => self.var_tuple_item(ty).is_some_and(|item| self.is_python_orderable(item)),
             _ => false,
         }
     }
@@ -447,15 +451,16 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut list = self.expression(&call.arguments.args[0], body)?;
-        // A `str` reverses its characters.
-        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+        // A set has no order to reverse; anything else reverses what it yields.
+        let given_ty = Self::expr_ty(body, list);
+        if !matches!(self.ctx.krate.types.get(given_ty), Some(Type::Set(_))) && self.frozen_set_item(given_ty).is_none() {
             list = self.iterable_as_list(list, body);
         }
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "reversed() argument must be a list or a string",
+                "reversed() argument must be a list, str, dict or container with an order",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {
@@ -938,15 +943,10 @@ impl ModuleBuilder<'_> {
         let element_ty = *list_element_ty;
         let (key, reverse) =
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
-        if key.is_none()
-            && !matches!(
-                self.ctx.krate.types.get(element_ty),
-                Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
-            )
-        {
+        if key.is_none() && !self.is_python_orderable(element_ty) {
             return Err(SmeltError::unsupported(
                 self.span(attr.value.range()),
-                "list.sort() supports bool, int, float, and str lists for now",
+                "list.sort() supports bool, int, float, str and tuple items",
             ));
         }
         let ty = self.intern_type(Type::UNDEFINED);

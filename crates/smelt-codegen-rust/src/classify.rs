@@ -80,6 +80,9 @@ use smelt_hir::{PyInstanceTarget, Symbol, Type};
 use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
+use smelt_stdlib::StdlibClass;
+
+use crate::stdlib::stdlib_class_of_class_symbol;
 
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
@@ -1931,30 +1934,61 @@ pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface
 /// map did not even compile: `Node: SmeltJsKeyEq` was unsatisfied), so each
 /// such class is a reference class, and its handle implements
 /// `SmeltJsKeyEq` by `Rc` identity (`reference_storage`).
+///
+/// A Python `dict` and `frozenset` compare their keys and members the same
+/// way, and there a tuple is its items, so an instance inside a tuple key is
+/// compared too ([`python_key_classes`]).
 pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
-    let class_of = |ty: smelt_hir::TypeId| -> Option<Symbol> {
-        let payload = match mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => ty,
+    let python = crate::stdlib::has_python(mir);
+    let mut classes = HashSet::new();
+    for ty in mir.types.all() {
+        let key = if let Type::JsMap(key, _) | Type::Set(key) = ty {
+            *key
+        } else if let Type::Dict(key, _) = ty
+            && python
+        {
+            *key
+        } else if let Type::Class { name, args } = ty
+            && let [member] = args.as_slice()
+            && stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyFrozenSet)
+        {
+            *member
+        } else {
+            continue;
         };
-        match mir.types.get(payload) {
-            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
-            _ => None,
+        if python {
+            python_key_classes(mir, key, &mut classes);
+        } else if let Some(Type::Class { name, .. }) = mir.types.get(strip_optionals(mir, key))
+            && is_record_type_symbol(mir, *name)
+        {
+            classes.insert(*name);
         }
-    };
-    mir.types
-        .all()
-        .iter()
-        .filter_map(|ty| {
-            if let Type::JsMap(key, _) = ty {
-                class_of(*key)
-            } else if let Type::Set(member) = ty {
-                class_of(*member)
-            } else {
-                None
+    }
+    classes
+}
+
+/// Add the record classes a Python key of type `key` compares: its own, and
+/// those of the parts it is compared by.
+fn python_key_classes(mir: &Mir, key: smelt_hir::TypeId, classes: &mut HashSet<Symbol>) {
+    match mir.types.get(key) {
+        Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => {
+            classes.insert(*name);
+        }
+        Some(Type::Class { name, args })
+            if stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyTuple) =>
+        {
+            for item in args {
+                python_key_classes(mir, *item, classes);
             }
-        })
-        .collect()
+        }
+        Some(Type::Optional(inner, _)) => python_key_classes(mir, *inner, classes),
+        Some(Type::Tuple(items) | Type::Union(items)) => {
+            for item in items {
+                python_key_classes(mir, *item, classes);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Whether `name` is a record type this crate declares: a class, or an object

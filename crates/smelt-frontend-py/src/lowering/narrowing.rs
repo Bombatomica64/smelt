@@ -341,6 +341,7 @@ impl ModuleBuilder<'_> {
             "dict" => Some(PyInstanceTarget::Dict),
             "set" => Some(PyInstanceTarget::Set),
             "tuple" => Some(PyInstanceTarget::Tuple),
+            "frozenset" => Some(PyInstanceTarget::FrozenSet),
             _ => None,
         };
         if let Some(builtin) = builtin_target
@@ -393,6 +394,8 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.var_tuple_item(member).is_some() => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::FrozenSet) if self.frozen_set_item(member).is_some() => InstanceAnswer::Always,
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
                     if self.class_extends(name, class) {
                         InstanceAnswer::Always
@@ -683,7 +686,11 @@ impl ModuleBuilder<'_> {
                 }
                 Type::Class { name: class, args: Vec::new() }
             }
-            PyInstanceTarget::List | PyInstanceTarget::Dict | PyInstanceTarget::Set | PyInstanceTarget::Tuple => return None,
+            PyInstanceTarget::List
+            | PyInstanceTarget::Dict
+            | PyInstanceTarget::Set
+            | PyInstanceTarget::FrozenSet
+            | PyInstanceTarget::Tuple => return None,
         };
         Some(self.intern_type(ty))
     }

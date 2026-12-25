@@ -373,9 +373,13 @@ impl ModuleBuilder<'_> {
             )
         })?;
         let target_ty = Self::expr_ty(body, current);
-        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
-            None => self.python_arithmetic(op, current, rhs, span, body)?,
+        // A frozen set cannot change: `s |= t` binds `s` to the new `s | t`.
+        let compound = if let Some(combined) = self.frozen_set_operator(aug.op, current, rhs, span, body)? {
+            combined
+        } else if let Some(dynamic) = self.dynamic_arithmetic(op, true, current, rhs, span, body) {
+            self.at_dynamic_slot(dynamic, target_ty, body)?
+        } else {
+            self.python_arithmetic(op, current, rhs, span, body)?
         };
         let compound_ty = Self::expr_ty(body, compound);
         if matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt))
