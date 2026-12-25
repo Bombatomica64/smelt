@@ -842,16 +842,9 @@ impl FunctionEmitter<'_> {
                 let rendered_key = self.operand_expr(key)?;
                 let key_text =
                     self.property_key_to_string_expr(&rendered_key, self.operand_ty(key)?)?;
-                // A receiver read from another object (`a.inner`) is a
-                // handle on the object the property leaves.
-                let receiver = match dict {
-                    Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                        format!("&mut {}", self.local_mut_value(*local)?.tight())
-                    }
-                    Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
-                        format!("&{}", self.erase(dict)?.tight())
-                    }
-                };
+                // The receiver is a handle on the object the property leaves,
+                // whether a variable, a captured one or another object holds it.
+                let receiver = format!("&{}", self.erase(dict)?.tight());
                 // The instance an erased view stands for loses the key too
                 // (`emitter::view_write_through`).
                 let through_named = if self.context.erased_view_write_through() {

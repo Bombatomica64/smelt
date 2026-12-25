@@ -1004,7 +1004,7 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             .iter()
             .find(|interface| interface.name == name);
         let fields = match (interface, mir.class_named(name)) {
-            (Some(interface), _) => crate::classes::effective_interface_fields(mir, interface),
+            (Some(shape), _) => crate::classes::effective_interface_fields(mir, shape),
             (None, Some(class)) => crate::classes::effective_class_fields(mir, class),
             (None, None) => continue,
         };
