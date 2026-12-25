@@ -1212,6 +1212,20 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
+        // Which of an error's fields are properties of its own, and in which
+        // order, its erased object knows: `message` is not enumerable, `name`
+        // is inherited until a class assigns it.
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(source)
+            && self.mir.types.get(target_value) == Some(&Type::Unknown)
+            && self.error_base_name(*name).is_some()
+        {
+            let erased = self.erase_rendered(value_text, source)?;
+            let record = self
+                .mir
+                .types
+                .intern_late(Type::Dict(target_key, target_value));
+            return self.extract_rendered(&erased, record, scope).map(Some);
+        }
         let Some(source_fields) = self.structural_record_fields(source) else {
             return Ok(None);
         };

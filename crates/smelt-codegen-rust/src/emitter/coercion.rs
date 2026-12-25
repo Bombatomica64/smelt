@@ -934,7 +934,12 @@ impl FunctionEmitter<'_> {
         // Wrap it into a `SmeltUnknown::Function` at the boundary first, then
         // extract from that erased value.
         // So is a container of functions, which has no impl either.
-        if self.holds_bare_function(source_ty) {
+        // An error instance erases to the properties it owns, in their order,
+        // which its impl does not know (`classes::place_error_name`).
+        if self.holds_bare_function(source_ty)
+            || matches!(self.mir.types.get(source_ty), Some(Type::Class { name, .. })
+                if self.error_base_name(*name).is_some())
+        {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }

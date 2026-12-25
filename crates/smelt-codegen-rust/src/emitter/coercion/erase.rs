@@ -841,7 +841,7 @@ impl FunctionEmitter<'_> {
         // declaration (`&T`), and the erasure adapter must call it with that
         // ABI whatever `T` is bound to here.
         let declared_fields = self.class_or_interface_fields(*name);
-        let fields = match self.structural_record_fields(target) {
+        let mut fields = match self.structural_record_fields(target) {
             Some(substituted) if substituted.len() == declared_fields.len() => substituted
                 .into_iter()
                 .zip(&declared_fields)
@@ -884,6 +884,11 @@ impl FunctionEmitter<'_> {
         // (`emitter::statics_frame`), never copied into the object.
         let frame = self.is_statics_frame_class(*name);
         let error_base = self.error_base_name(*name);
+        if error_base.is_some()
+            && let Some(class) = crate::classes::find_class(self.mir, *name)
+        {
+            crate::classes::place_error_name(self.mir, class, &mut fields);
+        }
         // A method's virtual slot (the stored closure a polymorphic class
         // dispatches through, `virtual_slots`) is not an own property in
         // JavaScript: the method lives on the prototype, and the erased
