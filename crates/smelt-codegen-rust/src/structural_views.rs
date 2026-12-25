@@ -229,12 +229,16 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
 /// source's field (`SmeltFieldRead`/`SmeltFieldWrite`, the guards
 /// `crate::class_widening` introduced): the object stays one object.
 pub(crate) fn shares(mir: &Mir, source: Symbol, target: Symbol) -> bool {
-    view_instance(mir, source, target).is_some_and(|instance| {
-        // With methods alone nothing is shared (`code`'s docs).
-        instance.fields.iter().all(|field| field.code.is_none())
-            || instance.fields.iter().any(|field| field.held.is_some())
-            || code::has_getter(&instance)
-    })
+    view_instance(mir, source, target).is_some_and(|instance| shares_state(&instance))
+}
+
+/// Whether a view that is `instance` shares more than methods with its object: with
+/// those alone nothing is ([`code`]). A property the object lacks is kept beside it,
+/// so the two may have none in common.
+fn shares_state(instance: &ViewInstance) -> bool {
+    instance.fields.iter().all(|field| field.code.is_none())
+        || instance.fields.iter().any(|field| field.held.is_some())
+        || code::has_getter(instance)
 }
 
 /// The instance of a generic view target a source record is.

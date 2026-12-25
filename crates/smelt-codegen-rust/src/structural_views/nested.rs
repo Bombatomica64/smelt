@@ -32,9 +32,10 @@ use smelt_hir::record_views::{Slot, nested_records, seen_as, slot_of};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
-use super::code::{answered_type, has_getter};
+use super::code::answered_type;
 use super::{
     Subclasses, ViewedField, lends_as_base, reachable, record_instance, record_type_params,
+    shares_state, view_instance,
 };
 use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
@@ -54,9 +55,7 @@ fn slots(mir: &Mir, (held, wanted): (TypeId, TypeId)) -> Option<Vec<Slot>> {
     else {
         return None;
     };
-    let instance = record_instance(mir, *name, *seen).filter(|found| {
-        has_getter(found) || found.fields.iter().any(|field| field.held.is_some())
-    })?;
+    let instance = record_instance(mir, *name, *seen).filter(shares_state)?;
     let lent = |cell: &Symbol| lends_as_base(mir, *cell, *name, *seen);
     if !Subclasses::of(mir).descendants(*name).iter().all(lent) {
         return None;
@@ -243,17 +242,26 @@ impl Records<'_, '_> {
         edges.len() > given
     }
 
-    /// Take out of `edges` those that hand an object to a type whose accessors need a
-    /// pair that is not there (any more).
+    /// Whether an object built as `pair.0` has an answer for every property of
+    /// `pair.1`.
+    fn answers(&self, pair: (usize, usize)) -> bool {
+        self.order
+            .get(pair.0)
+            .zip(self.order.get(pair.1))
+            .is_some_and(|(cell, seen)| view_instance(self.mir, *cell, *seen).is_some())
+    }
+
+    /// Take out of `edges` those that hand an object to a type that it does not answer
+    /// for, or whose accessors need a pair that is not there (any more). An object
+    /// built as `X` and seen as `S` is seen as every type an `S` is.
     pub(super) fn drop_unanswered(&self, edges: &mut BTreeSet<(usize, usize)>) {
         loop {
             let reach = Reach::of(edges);
             let refused = edges.iter().copied().find(|edge| {
-                reach
-                    .across(*edge)
-                    .into_iter()
-                    .flat_map(|pair| self.needed(pair))
-                    .any(|pair| !reach.has(pair))
+                reach.across(*edge).into_iter().any(|pair| {
+                    !self.answers(pair)
+                        || self.needed(pair).into_iter().any(|next| !reach.has(next))
+                })
             });
             let Some(edge) = refused else {
                 return;
