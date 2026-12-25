@@ -33,6 +33,7 @@ use smelt_mir::{Mir, MirField};
 use crate::EmitError;
 use crate::class_widening::{CallableSlot, SlotPassing};
 use crate::emitter::EmitContext;
+use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 
 /// What a type is made of, down to the functions in it.
@@ -353,10 +354,9 @@ impl Shape {
             .iter()
             .zip(by_reference)
             .map(|(name, by_ref)| {
-                format!(
-                    "{TO_ERASED}({name}{})",
-                    if *by_ref { ".clone()" } else { "" }
-                )
+                let given = RustExpr::path(name.as_str());
+                let owned = if *by_ref { given.cloned_value() } else { given };
+                format!("{TO_ERASED}({owned})", owned = owned.tight())
             })
             .collect();
         let called = format!("(smelt_function)(vec![{}])", erased_args.join(", "));
