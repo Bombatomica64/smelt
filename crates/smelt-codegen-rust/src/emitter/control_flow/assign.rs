@@ -499,8 +499,8 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("only a list element is proven in bounds"));
         };
         let list = self.local_value(base)?;
-        let rendered = self.rvalue_expr_for_dest(value, item)?;
-        let rendered = rendered.delimited();
+        let stored = self.rvalue_expr_for_dest(value, item)?;
+        let rendered = stored.delimited();
         if list.is_plain_vec() {
             out.push_str(&format!("    {}[{slot}] = {rendered};\n", list.tight()));
             return Ok(());
