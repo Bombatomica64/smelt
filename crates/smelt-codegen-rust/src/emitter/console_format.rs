@@ -369,13 +369,13 @@ impl FunctionEmitter<'_> {
         conversion: &OwnConversion<'_>,
     ) -> Result<String, EmitError> {
         let OwnConversion { name, function, .. } = conversion;
-        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+        let HirOrigin::ClassMethod { method: own, .. } = function.origin else {
             return Err(EmitError::new("a conversion is a method of its class"));
         };
         let method = self
             .context
             .names()
-            .method(method)
+            .method(own)
             .ok_or_else(|| EmitError::new("a class method has no planned name"))?;
         let key = if function.params.len() > 1 {
             "JsString::from(ctx.key.as_str())"

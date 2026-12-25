@@ -134,3 +134,8 @@ fn smelt_format<'a>(args: &'a [SmeltFormatArg<'a>]) -> Option<(String, &'a [Smel
     Some((text, rest))
 }
 // @smelt:item-end
+
+// @smelt:item smelt_json_bigint when bigint & console_format
+/// The `TypeError` a bigint raises in JSON.
+fn smelt_json_bigint() -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: "Do not know how to serialize a BigInt".to_owned() }) }
+// @smelt:item-end

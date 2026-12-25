@@ -926,9 +926,4 @@ fn smelt_erased_json(value: &SmeltUnknown, ctx: &mut SmeltInspectContext) -> Str
         Err(message) => smelt_panic_throw(smelt_prototype_type_error(message.to_owned())),
     }
 }
-// @smelt:if bigint
-
-/// The `TypeError` a bigint raises in JSON.
-fn smelt_json_bigint() -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: "Do not know how to serialize a BigInt".to_owned() }) }
-// @smelt:end
 // @smelt:item-end

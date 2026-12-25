@@ -45,3 +45,10 @@ fn console_format_objects() -> TestResult {
 fn console_spread() -> TestResult {
     verified_program("console_spread", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a bigint under `%j` throws where every argument is a
+/// primitive, so that no object is printed.
+#[test]
+fn console_format_bigint() -> TestResult {
+    verified_program("console_format_bigint", &[]).map(drop)
+}

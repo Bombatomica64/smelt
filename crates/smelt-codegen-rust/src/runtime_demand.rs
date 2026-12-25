@@ -1251,6 +1251,10 @@ impl RuntimeDemand {
         if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
             demand.add(Need::ConsoleFormatObject);
         }
+        // `%j` of a bigint throws.
+        if demand.has(Need::ConsoleFormat) && demand.has(Need::BigInt) {
+            demand.add(Need::PanicRaise);
+        }
         demand.close();
         // With the carrier, every concrete union in the type table gets its
         // enum (`emitter::union::emit_union_definitions`: the emitter derives
