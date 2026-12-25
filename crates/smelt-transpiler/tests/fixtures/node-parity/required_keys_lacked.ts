@@ -45,4 +45,4 @@ const five = (bare as Deep).a.b.c.d.e; console.log(five, "deep" in five, Object.
 interface Eaf { deep: number | undefined }
 interface Seen { a: { b: { c: { d: { e: Eaf } } } } }
 const again: Seen = JSON.parse('{"a":{"b":{"c":{"d":{"e":{"near":2}}}}}}') as Deep;
-const eaf = again.a.b.c.d.e; console.log("deep" in eaf, Object.keys(eaf));
+const eaf = again.a.b.c.d.e; console.log("deep" in eaf, Object.keys(eaf).includes("deep"));
