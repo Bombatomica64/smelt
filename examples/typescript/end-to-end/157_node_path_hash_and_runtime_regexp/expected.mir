@@ -261,24 +261,24 @@ fn main (FuncId(7)) -> None throws
     %25 = path.normalize "a/.."
     %26 = path.normalize ""
     %27 = path.normalize "x/"
-    %28 = call @console_log_format(move %24, move %25, move %26, move %27) -> bb5
+    %28 = call @console_log(move %24, move %25, move %26, move %27) -> bb5
   bb5:
     %29 = path.dirname "/a/b/c.txt"
     %30 = path.dirname "a"
     %31 = path.dirname "/"
     %32 = path.dirname "//x"
-    %33 = call @console_log_format(move %29, move %30, move %31, move %32) -> bb6
+    %33 = call @console_log(move %29, move %30, move %31, move %32) -> bb6
   bb6:
     %34 = path.basename "/a/b/c.txt"
     %35 = path.basename "/a/b/c.txt" ".txt"
     %36 = path.basename "a/b/"
-    %37 = call @console_log_format(move %34, move %35, move %36) -> bb7
+    %37 = call @console_log(move %34, move %35, move %36) -> bb7
   bb7:
     %38 = path.extname "x.tar.gz"
     %39 = path.extname ".hidden"
     %40 = path.extname "a."
     %41 = path.extname "noext"
-    %42 = call @console_log_format(move %38, move %39, move %40, move %41) -> bb8
+    %42 = call @console_log(move %38, move %39, move %40, move %41) -> bb8
   bb8:
     %43 = path.relative "/a/b/c" "/a/d"
     %44 = path.relative "/a" "/a/b/c"
@@ -333,7 +333,7 @@ fn main (FuncId(7)) -> None throws
   bb30:
     %72 = call fn1("bogus", "x") -> bb31
   bb31:
-    %73 = call @console_log_format(move %71, move %72) -> bb32
+    %73 = call @console_log(move %71, move %72) -> bb32
   bb32:
     %74 = call fn2() -> bb33
   bb33:

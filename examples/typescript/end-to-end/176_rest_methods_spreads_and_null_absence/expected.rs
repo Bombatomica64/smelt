@@ -6507,7 +6507,7 @@ fn main() {
     _smelt_tmp_51 = pending.expect("optional value was absent after narrowing");
     _smelt_tmp_52 = SmeltHeaders::new();
     _smelt_tmp_53 = (_smelt_tmp_52.get(&JsString::from("missing"))).map(JsString::from);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_51), match &_smelt_tmp_53 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_51, match &_smelt_tmp_53 { Some(smelt_value) => format!("{}", smelt_value), None => "null".to_owned() })); };
     return;
 }
 

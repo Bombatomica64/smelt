@@ -144,7 +144,7 @@ fn main (FuncId(5)) -> None throws
   bb6:
     %6 = call fn0("abc") -> bb7
   bb7:
-    %7 = call @console_log_format(move %4, move %5, move %6) -> bb8
+    %7 = call @console_log(move %4, move %5, move %6) -> bb8
   bb8:
     %8 = call fn0("ÿ ") -> bb9
   bb9:

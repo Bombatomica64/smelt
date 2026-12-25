@@ -5944,7 +5944,7 @@ fn main() {
     let _smelt_tmp_15: JsString = _smelt_tmp_14.describe();
     _smelt_tmp_16 = match other { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("None", "Some") };
     let _smelt_tmp_17: JsString = unwrap_or(SmeltUnion10::M0(_smelt_tmp_16), JsString::from("-"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_17)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_15, _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltUnion8::M1(1.0);
     let _smelt_tmp_20: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_19);
     let _smelt_tmp_21: None_ = None_::new();

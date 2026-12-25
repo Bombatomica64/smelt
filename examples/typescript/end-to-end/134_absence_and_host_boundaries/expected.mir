@@ -288,7 +288,7 @@ async fn main (FuncId(6)) -> None throws
     %53 = string_join move %52, "-"
     %54 = byte_array_elements move %4
     %55 = list_find move %54, 171.0
-    %56 = call @console_log_format(move %53, move %55) -> bb14
+    %56 = call @console_log(move %53, move %55) -> bb14
   bb14:
     %57 = [10.0, 255.0]
     %58 = closure ClosureId(0) []

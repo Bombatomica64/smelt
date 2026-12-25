@@ -79,7 +79,7 @@ fn main (FuncId(1)) -> None
     %8 = request_cache copy %1
     %9 = request_credentials copy %1
     %10 = request_integrity copy %1
-    %11 = call @console_log_format(move %8, move %9, move %10) -> bb5
+    %11 = call @console_log(move %8, move %9, move %10) -> bb5
   bb5:
     %12 = request_keepalive copy %1
     %13 = request_mode copy %1

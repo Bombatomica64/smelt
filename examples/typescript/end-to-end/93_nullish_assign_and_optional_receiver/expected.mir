@@ -244,7 +244,7 @@ fn main (FuncId(6)) -> None
     goto bb21
   bb21:
     %11 = move %9
-    %39 = call @console_log_format(move %11, move %8) -> bb22
+    %39 = call @console_log(move %11, move %8) -> bb22
   bb22:
     %40 = {"x-from": "response"}
     %12 = response_new body="body" headers=move %40

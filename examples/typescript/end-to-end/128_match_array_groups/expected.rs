@@ -5752,7 +5752,7 @@ fn main() {
     let _smelt_tmp_0: JsString = pick(JsString::from("/a/b"));
     let _smelt_tmp_1: JsString = pick(JsString::from("/a/c"));
     let _smelt_tmp_2: JsString = pick(JsString::from("/x"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_0), SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_2)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_0, _smelt_tmp_1, _smelt_tmp_2)); };
     let _ = describe(JsString::from("12-"));
     let _ = describe(JsString::from("3-4"));
     let _ = describe(JsString::from("x"));

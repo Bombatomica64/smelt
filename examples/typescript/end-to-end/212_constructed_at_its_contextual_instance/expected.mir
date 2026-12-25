@@ -114,7 +114,7 @@ fn main (FuncId(5)) -> None
     %16 = unknown_cast move %1 as t5
     %17 = call fn0(move %16, "-") -> bb8
   bb8:
-    %18 = call @console_log_format(move %15, move %17) -> bb9
+    %18 = call @console_log(move %15, move %17) -> bb9
   bb9:
     %19 = 1.0
     %20 = call fn1<#1 = type 7>(move %19) -> bb10

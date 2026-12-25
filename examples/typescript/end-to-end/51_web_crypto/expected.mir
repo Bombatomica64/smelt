@@ -72,7 +72,7 @@ async fn main (FuncId(1)) -> None throws
     %5 = len copy %0
     %6 = call @console_log(move %5) -> bb1
   bb1:
-    %7 = call @console_log_format(copy %0[8.0], copy %0[13.0], copy %0[18.0], copy %0[23.0]) -> bb2
+    %7 = call @console_log(copy %0[8.0], copy %0[13.0], copy %0[18.0], copy %0[23.0]) -> bb2
   bb2:
     %8 = call @console_log(copy %0[14.0]) -> bb3
   bb3:

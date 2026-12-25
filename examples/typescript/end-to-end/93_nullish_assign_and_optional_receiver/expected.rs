@@ -1885,7 +1885,7 @@ fn main() {
     __smelt_logical_9 = text.clone();
     }
     filled = __smelt_logical_9;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&filled), SmeltFormatArg::Text(&text)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", filled, text)); };
     _smelt_tmp_40 = SmeltRecord::from([(JsString::from("x-from"), JsString::from("response"))]);
     response = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_40.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("body")));
     _smelt_tmp_42 = response.headers();

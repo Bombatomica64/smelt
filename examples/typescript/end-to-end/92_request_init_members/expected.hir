@@ -34,7 +34,7 @@ module examples/typescript/end-to-end/92_request_init_members/input.ts (ModuleId
     #25: String = request_credentials #24
     #26: Request = %1
     #27: String = request_integrity #26
-    #28: None = @3(console_format)
+    #28: None = @3(console_log)
     #29: None = call #28(#23, #25, #27)
     #30: Request = %1
     #31: Bool = request_keepalive #30

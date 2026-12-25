@@ -223,7 +223,7 @@ fn main (FuncId(7)) -> None
     %51 = move %7
     %52 = headers_new
     %53 = headers_get move %52, "missing"
-    %54 = call @console_log_format(move %51, move %53) -> bb18
+    %54 = call @console_log(move %51, move %53) -> bb18
   bb18:
     return undefined
 

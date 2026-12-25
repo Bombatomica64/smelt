@@ -6700,7 +6700,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_12: JsString = _smelt_tmp_11.describe();
     let _smelt_tmp_13: Tile = Tile::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.describe();
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10), SmeltFormatArg::Text(&JsString::from("|")), SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Text(&JsString::from("|")), SmeltFormatArg::Text(&_smelt_tmp_14)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", _smelt_tmp_10, JsString::from("|"), _smelt_tmp_12, JsString::from("|"), _smelt_tmp_14)); };
     let _smelt_tmp_16: Plain = Plain::new();
     plain = _smelt_tmp_16;
     let _smelt_tmp_17: f64 = plain.push(3.0)?;

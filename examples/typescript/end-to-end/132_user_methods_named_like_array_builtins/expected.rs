@@ -1234,7 +1234,7 @@ fn main() {
     let _smelt_tmp_50: JsString = _smelt_tmp_49.sort(8.0);
     _smelt_tmp_51 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_52: JsString = _smelt_tmp_51.entries(9.0);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_40), SmeltFormatArg::Text(&_smelt_tmp_42), SmeltFormatArg::Text(&_smelt_tmp_44), SmeltFormatArg::Text(&_smelt_tmp_46), SmeltFormatArg::Text(&_smelt_tmp_48), SmeltFormatArg::Text(&_smelt_tmp_50), SmeltFormatArg::Text(&_smelt_tmp_52)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {} {}", _smelt_tmp_40, _smelt_tmp_42, _smelt_tmp_44, _smelt_tmp_46, _smelt_tmp_48, _smelt_tmp_50, _smelt_tmp_52)); };
     let _smelt_tmp_54: Holder = Holder::new();
     h = _smelt_tmp_54;
     let _smelt_tmp_56: JsString = h.stack.join(20.0);
@@ -1243,11 +1243,11 @@ fn main() {
     let _smelt_tmp_60: JsString = _smelt_tmp_59.pop(22.0);
     let _smelt_tmp_61: Stack = make();
     let _smelt_tmp_62: JsString = _smelt_tmp_61.at(23.0);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_56), SmeltFormatArg::Text(&_smelt_tmp_58), SmeltFormatArg::Text(&_smelt_tmp_60), SmeltFormatArg::Text(&_smelt_tmp_62)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_56, _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62)); };
     let _smelt_tmp_64: JsString = via_global();
     _smelt_tmp_65 = SMELT_GLOBAL_S_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_66 = JsString::join(_smelt_tmp_65.0.borrow().items.clone().borrow().iter(), &JsString::from("|"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_64), SmeltFormatArg::Text(&_smelt_tmp_66)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_64, _smelt_tmp_66)); };
     arr = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     _smelt_tmp_70 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1;

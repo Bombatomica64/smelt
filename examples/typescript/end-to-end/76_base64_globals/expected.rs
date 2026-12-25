@@ -5615,7 +5615,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_4: JsString = encode(JsString::from("a"))?;
     let _smelt_tmp_5: JsString = encode(JsString::from("ab"))?;
     let _smelt_tmp_6: JsString = encode(JsString::from("abc"))?;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Text(&_smelt_tmp_5), SmeltFormatArg::Text(&_smelt_tmp_6)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_4, _smelt_tmp_5, _smelt_tmp_6)); };
     let _smelt_tmp_8: JsString = encode(JsString::from("ÿ "))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = decode(JsString::from("aGVsbG8="))?;

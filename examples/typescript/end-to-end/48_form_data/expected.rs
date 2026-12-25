@@ -8064,13 +8064,13 @@ pub(crate) async fn read_or_report(response: SmeltResponse, label: JsString) -> 
         Ok(__smelt_value) => __smelt_value,
         Err(_) => break 'smelt_try_3,
     };
-    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_format(false, &[SmeltFormatArg::Text(&label), SmeltFormatArg::Text(&JsString::from("read"))]); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{} {}", label.clone(), JsString::from("read"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(_) => break 'smelt_try_3,
     };
     break 'smelt_catch_3;
     }
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&label), SmeltFormatArg::Text(&JsString::from("threw"))]); };
+    let _ = { smelt_console_log(format_args!("{} {}", label, JsString::from("threw"))); };
     }
     return Ok(());
 }

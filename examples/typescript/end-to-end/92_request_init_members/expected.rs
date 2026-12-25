@@ -1329,7 +1329,7 @@ fn main() {
     _smelt_tmp_8 = JsString::from(full.clone().cache());
     _smelt_tmp_9 = JsString::from(full.clone().credentials());
     _smelt_tmp_10 = JsString::from(full.clone().integrity());
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_9), SmeltFormatArg::Text(&_smelt_tmp_10)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10)); };
     _smelt_tmp_12 = full.clone().keepalive();
     _smelt_tmp_13 = JsString::from(full.clone().mode());
     _smelt_tmp_14 = JsString::from(full.clone().redirect());

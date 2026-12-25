@@ -7549,7 +7549,7 @@ pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
     let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_0(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&from_response.kind.clone()), SmeltFormatArg::Number(from_response.radius)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_1(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;

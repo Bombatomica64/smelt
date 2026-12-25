@@ -95,7 +95,7 @@ fn main (FuncId(2)) -> None
     %0 = move %7
     %8 = string_join copy %0, ","
     %9 = copy %0[0.0] + 1.0
-    %10 = call @console_log_format(move %8, move %9) -> bb2
+    %10 = call @console_log(move %8, move %9) -> bb2
   bb2:
     %11 = ["a", "bb", "ccc"]
     %12 = closure ClosureId(1) []

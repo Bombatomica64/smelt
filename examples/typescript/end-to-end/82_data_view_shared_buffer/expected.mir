@@ -113,7 +113,7 @@ fn main (FuncId(0)) -> None throws
     %2[0.0] = 7.0
     %23 = byte_array_buffer copy %2
     %24 = instanceof move %23, class0
-    %25 = call @console_log_format(copy %2[0.0], move %24) -> bb5
+    %25 = call @console_log(copy %2[0.0], move %24) -> bb5
   bb5:
     %3 = byte_array_slice copy %0 0.0 4.0
     %27 = byte_array_byte_length copy %3

@@ -6132,7 +6132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Text(&_smelt_tmp_13), SmeltFormatArg::Text(&_smelt_tmp_15)]); };
     let _smelt_tmp_17: JsString = widen(true);
     let _smelt_tmp_18: JsString = widen(false);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_17), SmeltFormatArg::Text(&_smelt_tmp_18)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_17, _smelt_tmp_18)); };
     return Ok(());
 }
 

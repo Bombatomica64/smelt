@@ -226,7 +226,7 @@ fn main (FuncId(6)) -> None throws
   bb18:
     %18 = call fn3(false) -> bb19
   bb19:
-    %19 = call @console_log_format(move %17, move %18) -> bb20
+    %19 = call @console_log(move %17, move %18) -> bb20
   bb20:
     return undefined
 

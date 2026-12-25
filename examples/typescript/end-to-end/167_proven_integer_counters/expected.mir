@@ -445,13 +445,13 @@ fn main (FuncId(11)) -> None
     %22 = [1.0, 2.0]
     %23 = call fn2(move %22) -> bb11
   bb11:
-    %24 = call @console_log_format(move %19, move %21, move %23) -> bb12
+    %24 = call @console_log(move %19, move %21, move %23) -> bb12
   bb12:
     %25 = call fn3("hello") -> bb13
   bb13:
     %26 = call fn3("") -> bb14
   bb14:
-    %27 = call @console_log_format(move %25, move %26) -> bb15
+    %27 = call @console_log(move %25, move %26) -> bb15
   bb15:
     %28 = [1.0, 2.0]
     %29 = [3.0]

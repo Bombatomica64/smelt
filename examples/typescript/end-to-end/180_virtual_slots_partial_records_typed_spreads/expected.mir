@@ -368,7 +368,7 @@ fn main (FuncId(27)) -> None throws
   bb5:
     %14 = call fn3(move %13) -> bb6
   bb6:
-    %15 = call @console_log_format(move %10, "|", move %12, "|", move %14) -> bb7
+    %15 = call @console_log(move %10, "|", move %12, "|", move %14) -> bb7
   bb7:
     %16 = call fn14() -> bb8
   bb8:
