@@ -786,7 +786,7 @@ impl Crossing<'_> {
 /// its conversion can tell (an erased or generic one).
 pub(crate) fn admitting_text(
     mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    context: &EmitContext,
     item: TypeId,
 ) -> String {
     if !context.strays().mistypes() {
