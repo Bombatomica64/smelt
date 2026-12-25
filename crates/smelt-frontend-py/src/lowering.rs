@@ -128,6 +128,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The classes generic over a `ParamSpec`, with its name
+    /// (`lowering/param_spec_classes.rs`).
+    spec_classes: std::collections::BTreeMap<String, String>,
     /// The names declared `P = ParamSpec("P")`.
     param_specs: std::collections::BTreeSet<String>,
     /// The functions made concrete for a call, by function and solution.
@@ -528,6 +531,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
             function_instances: HashMap::new(),
             shared_defaults: Vec::new(),
@@ -613,7 +617,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // declared (`lowering/functools.rs`).
         let memoized = self.memoized_module(parsed)?;
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(parsed));
-        let written = moved.as_ref().or(memoized.as_ref()).unwrap_or(parsed);
+        let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(parsed);
+        let packed = self.with_spec_classes_packed(undecorated);
+        let written = packed.as_ref().unwrap_or(undecorated);
         self.collect_generic_functions(written);
         let decorated = self.decorated_module(written);
         let module = decorated.as_ref().unwrap_or(written);
@@ -933,6 +939,8 @@ include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
 // Generic functions declared inside functions, moved to the module.
 include!("lowering/nested_generics.rs");
+// Classes generic over a `ParamSpec`.
+include!("lowering/param_spec_classes.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

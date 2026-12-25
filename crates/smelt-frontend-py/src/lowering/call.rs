@@ -766,6 +766,8 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
+        let packed = self.packed_member_call(call, &param_names, &params)?;
+        let call = packed.as_ref().unwrap_or(call);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
@@ -1605,6 +1607,9 @@ impl ModuleBuilder<'_> {
         }
         if hint.is_none() && param.is_some() && Self::is_typed_by_its_slot(arg) {
             return Ok(CallArgument::Waiting(arg));
+        }
+        if let Some(reference) = param.and_then(|ty| self.unpacking_reference(arg, ty, body)) {
+            return Ok(CallArgument::Reference(Box::new(reference)));
         }
         if hint.is_none()
             && let Some(arity) = param.and_then(|ty| self.callable_type(ty)).map(|callable| callable.params.len())

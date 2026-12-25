@@ -170,6 +170,21 @@ impl ruff_python_ast::visitor::transformer::Transformer for InstanceNames<'_> {
                     *first = list;
                 }
             }
+            // The arguments of a class generic over a `ParamSpec` are a tuple
+            // of them (`Task[P, R]`).
+            Expr::Subscript(subscript) => {
+                let items = match subscript.slice.as_mut() {
+                    Expr::Tuple(tuple) => tuple.elts.as_mut_slice(),
+                    single => std::slice::from_mut(single),
+                };
+                for item in items {
+                    if matches!(item, Expr::Name(name) if Some(name.id.as_str()) == self.spec)
+                        && let Some(tuple) = tuple_annotation(self.listed(item.range()).collect(), item.range())
+                    {
+                        *item = tuple;
+                    }
+                }
+            }
             Expr::Call(call) => self.forward(&mut call.arguments),
             _ => {}
         }
@@ -207,13 +222,7 @@ impl ModuleBuilder<'_> {
     /// concrete, and its `ParamSpec`s.
     fn collect_generic_functions(&mut self, module: &ModModule) {
         self.generic_functions = undecorated_functions(&module.body);
-        for stmt in &module.body {
-            if let (Some(name), Stmt::Assign(assign)) = (type_param_declaration_name(stmt), stmt)
-                && matches!(assign.value.as_ref(), Expr::Call(call) if expr_type_name(&call.func) == Some("ParamSpec"))
-            {
-                self.param_specs.insert(name.to_owned());
-            }
-        }
+        self.param_specs = declared_param_specs(module);
     }
 
     /// The `ParamSpec` that `function` is generic over.
