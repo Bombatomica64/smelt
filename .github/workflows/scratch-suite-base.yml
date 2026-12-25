@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ 7d91f9614f1759a9b8a2e7849d568a378bb31664, ed03f945c87c66390ae817ade312b74d1ec1f10d, b1b087bd435047f2bd45c60e7db43ee8d5e71f77 ]
+        ref: [ 91cb017212a6bbcba1e642c4be2d15727900a740 ]
+        shard: [ 1, 2, 3, 4 ]
     env:
       SMELT_REQUIRE_SANDBOX: "1"
     steps:
@@ -27,5 +28,7 @@ jobs:
         with:
           tool: nextest
       - uses: ./.github/actions/setup-test-tools
-      - run: cargo nextest run -p smelt-transpiler --no-fail-fast -E 'test(=array_copy_cli_tests::erased_seams_keep_shared_storage) | test(=end_to_end_examples_match_expected_outputs) | test(=erasure_cli_tests::backend_records_erased_generics) | test(=exported_any_values_are_made_once) | test(=exported_bindings_are_initialized_once) | test(=hir_cli_typescript_tests::build_types_cycle_early_reads_of_a_pending_class) | test(=node_parity::absent_class_parameters::a_class_uses_other_instances_of_itself) | test(=node_parity::absent_members::asserted_reads_keep_absence) | test(=node_parity::erased_cycles::erased_cycles) | test(=node_parity::live_record_arguments::a_viewed_property_keeps_its_presence) | test(=node_parity::narrowed_places::a_tested_place_reads_as_what_it_holds) | test(=node_parity::record_key_spelling::record_key_spelling) | test(=node_parity::undeclared_properties::a_class_seen_with_a_property_more_lacks_it) | test(=python_parity::operand_order::getter_order) | test(=self_import_read_before_its_declaration) | test(=stray_read_cli_tests::a_tested_place_throws_where_a_number_is_needed)'
-# round 1
+      - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/4 --no-fail-fast
+      - if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: cargo test -p smelt-mir -p smelt-codegen-rust --lib --no-fail-fast
+# round 2
