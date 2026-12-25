@@ -71,28 +71,6 @@ impl ModuleBuilder<'_> {
         Some(self.ctx.krate.types.intern(Type::Class { name, args }))
     }
 
-    /// Whether `ty` is what a `this` annotation names here.
-    fn is_this_type(&self, ty: TypeId) -> bool {
-        let Some(this) = &self.this_type else {
-            return false;
-        };
-        let types = &self.ctx.krate.types;
-        match types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                this.open && self.ctx.krate.symbols.source(*name) == Some("this")
-            }
-            Some(Type::Class { name, args }) => {
-                !this.open
-                    && *name == this.class
-                    && args.len() == this.params.len()
-                    && args.iter().zip(this.params.iter()).all(|(arg, param)| {
-                        matches!(types.get(*arg), Some(Type::TypeParam { name: own }) if own == param)
-                    })
-            }
-            _ => false,
-        }
-    }
-
     /// The type `lower` gives the property `name` of the class being lowered,
     /// recorded as a receiver of a subclass reads it.
     pub(in crate::lowering) fn property_type_in_class<E>(
@@ -511,20 +489,6 @@ impl ModuleBuilder<'_> {
                 .and_then(|at_args| self.base_at(class, &at_args));
         }
         false
-    }
-
-    /// Whether `ty` mentions a type parameter anywhere but in what `this` names.
-    pub(in crate::lowering) fn mentions_type_param_beside_this(&self, ty: TypeId) -> bool {
-        if self.is_this_type(ty) {
-            return false;
-        }
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_type_param_beside_this(child)),
-            None => false,
-        }
     }
 
     /// The type parameter that stands for `this` in a recorded member. `this` is

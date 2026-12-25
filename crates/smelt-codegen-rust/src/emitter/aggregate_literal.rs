@@ -600,8 +600,8 @@ impl FunctionEmitter<'_> {
                     dest_ty,
                     &field,
                 )?;
-                let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
-                let value = self.constructed_field(class, &field, value);
+                let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, stored);
                 parts.push(format!("{name}: {}", value.delimited()));
             } else {
                 // A default callback is spelled at the substituted field type;
@@ -615,8 +615,8 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string();
                 let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
-                let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
-                let value = self.constructed_field(class, &field, value);
+                let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, stored);
                 parts.push(format!("{name}: {}", value.delimited()));
             }
         }

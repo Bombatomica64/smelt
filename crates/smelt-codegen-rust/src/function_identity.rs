@@ -260,13 +260,18 @@ fn is_one_closure(blocks: &[BasicBlock], operand: &Operand) -> bool {
     let mut writes = blocks
         .iter()
         .flat_map(|block| &block.statements)
-        .filter_map(|statement| match statement {
-            Statement::Assign { dest, value }
+        .filter_map(|statement| {
+            if let Statement::Assign { dest, value }
             | Statement::AssignPlace {
                 place: Place::Local(dest),
                 value,
-            } if dest == local => Some(value),
-            _ => None,
+            } = statement
+                && dest == local
+            {
+                Some(value)
+            } else {
+                None
+            }
         })
         .peekable();
     writes.peek().is_some() && writes.all(|value| matches!(value, Rvalue::Closure { .. }))

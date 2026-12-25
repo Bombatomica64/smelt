@@ -794,17 +794,7 @@ impl FunctionEmitter<'_> {
         // struct declares it (a field, not the method's planned name).
         let method_name = self.context.names().field(self.mir, field.name);
         let receiver_text = self.operand_expr(receiver)?;
-        let rendered_args = args
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                let Some(param_ty) = function.params.get(index).copied() else {
-                    return self.operand_expr(arg);
-                };
-                self.value_at_type(arg, param_ty)
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let rendered_args = self.indirect_call_args_text_with_abi(function, args, None, None)?;
         // A reference class keeps its declared fields inside the shared cell, so
         // the callable field is read through `.0.borrow()` exactly as
         // `place_expr` reads any other declared field of one. Without this the

@@ -131,8 +131,8 @@ impl<'mir> FunctionEmitter<'mir> {
         // undefined`) than the one the copied body reads the property at.
         let read_at = self.getter_read_ty(self.local_decl(base)?.ty, field);
         match (self.entered_getter_ty(base, base_ty, field), read_at) {
-            (Some(answered), Some(read_at)) if answered != read_at => self
-                .rendered_at_type(&read, answered, read_at, &self.render_scope())
+            (Some(answered), Some(wanted)) if answered != wanted => self
+                .rendered_at_type(&read, answered, wanted, &self.render_scope())
                 .map(Some),
             _ => Ok(Some(read)),
         }
@@ -1943,10 +1943,7 @@ impl FunctionEmitter<'_> {
         if matches!(self.symbol_source_name(field)?, "apply" | "call" | "bind")
             && let Some(call_ty) = self.callable_interface_call_field_ty(base_ty)
         {
-            let call_field = self
-                .local_value(base)?
-                .postfix(format!(".{SMELT_CALL}"))
-                .cloned_value();
+            let call_field = self.callable_slot(&self.local_value(base)?, base_ty);
             return self.erase_rendered(&call_field, call_ty);
         }
         if matches!(
@@ -2037,7 +2034,12 @@ impl FunctionEmitter<'_> {
         {
             let base_text = self.local_value(base)?;
             let key = self.symbol_source_name(field)?;
-            return Ok(base_text.postfix(format!(".{SMELT_CALL}.smelt_property({key:?})")));
+            let slot = if self.is_reference_class_type(base_ty) {
+                self.callable_slot(&base_text, base_ty)
+            } else {
+                base_text.postfix(format!(".{SMELT_CALL}"))
+            };
+            return Ok(slot.postfix(format!(".smelt_property({key:?})")));
         }
         // A declared field of a reference class lives inside the shared
         // cell. Read it through a narrow `borrow()` and clone the value

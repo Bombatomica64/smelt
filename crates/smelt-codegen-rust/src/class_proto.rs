@@ -84,7 +84,7 @@ pub(crate) const METHOD_KEY_PREFIX: &str = "__smelt_method:";
 /// Prefix the frontends give a synthesized getter: `get x()` lowers to an
 /// ordinary method named `__smelt_get_x`. It is published under the property's
 /// own name as an accessor record, which a member read runs.
-const GETTER_PREFIX: &str = "__smelt_get_";
+pub(crate) const GETTER_PREFIX: &str = "__smelt_get_";
 
 /// Prefix of a synthesized setter, which a member READ never reaches.
 const SETTER_PREFIX: &str = "__smelt_set_";
@@ -181,14 +181,12 @@ pub(crate) fn method_is_proto_eligible(
 /// generic class's method in a subclass's impl substitutes them, so it can only
 /// convert at a type the compiler infers (`SmeltFromUnknown`).
 fn spells_own_parameters(mir: &Mir, owner: smelt_hir::Symbol, function: &MirFunction) -> bool {
-    match function.origin {
-        HirOrigin::ClassMethod { class, .. } => {
-            class == owner
-                || crate::classes::find_class(mir, class)
-                    .is_some_and(|declaring| declaring.type_params.is_empty())
-        }
-        _ => true,
-    }
+    let HirOrigin::ClassMethod { class, .. } = function.origin else {
+        return true;
+    };
+    class == owner
+        || crate::classes::find_class(mir, class)
+            .is_some_and(|declaring| declaring.type_params.is_empty())
 }
 
 /// Whether the erased adapter can rebuild parameter `index` of `function`
@@ -322,6 +320,56 @@ enum Adoption {
     OrThrow,
 }
 
+/// The types of the class methods' parameters that hold their data in a
+/// container ([`holds_copied_container`]), and of the fields that do in the
+/// interfaces inside them: such a record is converted with its containers.
+pub(crate) fn method_containers(mir: &Mir) -> HashSet<TypeId> {
+    let mut containers = HashSet::new();
+    let mut pending = mir
+        .functions
+        .iter()
+        .filter(|function| is_class_method(function))
+        .flat_map(|function| {
+            function
+                .params
+                .iter()
+                .filter_map(|param| local_decl(function, *param).map(|local| local.ty))
+        })
+        .collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        if holds_copied_container(mir, ty, &mut HashSet::new()) {
+            containers.insert(ty);
+        }
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => {
+                if let Some(interface) = mir.interface_named(*name) {
+                    pending.extend(
+                        crate::classes::effective_interface_fields(mir, interface)
+                            .into_iter()
+                            .map(|field| field.ty),
+                    );
+                }
+            }
+            // What a callback takes and answers is converted by its adapter.
+            Some(Type::Function(_)) | None => {}
+            Some(other) => pending.extend(other.children()),
+        }
+    }
+    containers
+}
+
+/// Whether `function` is an instance or a static method of a class.
+const fn is_class_method(function: &MirFunction) -> bool {
+    matches!(
+        function.origin,
+        HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+    )
+}
+
 /// Whether some class method's adapter adopts an argument's containers ([`adoption`]).
 ///
 /// Only a call of an erased value runs an adapter with an argument.
@@ -329,15 +377,13 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
     context.demand().has(Need::Unknown)
         && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
         && mir.functions.iter().any(|function| {
-            matches!(
-                function.origin,
-                HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
-            ) && function.params.iter().enumerate().any(|(index, param)| {
-                local_decl(function, *param).is_some_and(|local| {
-                    param_can_cross(mir, context, function, index, local.ty)
-                        && adoption(mir, context, function, index, local.ty).is_some()
+            is_class_method(function)
+                && function.params.iter().enumerate().any(|(index, param)| {
+                    local_decl(function, *param).is_some_and(|local| {
+                        param_can_cross(mir, context, function, index, local.ty)
+                            && adoption(mir, context, function, index, local.ty).is_some()
+                    })
                 })
-            })
         })
 }
 
@@ -345,10 +391,6 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
 ///
 /// A list or dictionary of erased values shares the erased store and is not
 /// one; nor is what a class instance holds, which is recovered whole.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the types that hold another value are looked into"
-)]
 fn holds_copied_container(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
     if !seen.insert(ty) {
         return false;

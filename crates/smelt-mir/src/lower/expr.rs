@@ -393,12 +393,12 @@ impl LoweringCtx<'_> {
             ExprKind::TypeAssert { value }
                 if let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
             {
-                let value = self.lower_expr(*value)?;
+                let present = self.lower_expr(*value)?;
                 self.place_callback_op(
                     expr.ty,
                     expr.span,
                     Rvalue::PresentValue {
-                        value,
+                        value: present,
                         message: message.into(),
                     },
                 )?
