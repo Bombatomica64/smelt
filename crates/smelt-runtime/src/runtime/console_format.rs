@@ -29,9 +29,9 @@ impl ::std::fmt::Display for SmeltFormatArg<'_> {
         match self {
             Self::Undefined => out.write_str("undefined"),
             Self::Null => out.write_str("null"),
-            Self::Bool(value) => write!(out, "{value}"),
+            Self::Bool(value) => ::std::fmt::Display::fmt(value, out),
             Self::Number(value) => out.write_str(&smelt_console_number(value)),
-            Self::Text(value) => write!(out, "{value}"),
+            Self::Text(value) => ::std::fmt::Display::fmt(value, out),
 // @smelt:if bigint
             Self::BigInt(value) => write!(out, "{value}n"),
 // @smelt:end
@@ -101,7 +101,7 @@ impl ::std::fmt::Display for SmeltFormatLine<'_> {
         if let Some(text) = self.0 { out.write_str(text)?; }
         for (index, arg) in self.1.iter().enumerate() {
             if index > 0 || self.0.is_some() { out.write_str(" ")?; }
-            write!(out, "{arg}")?;
+            ::std::fmt::Display::fmt(arg, out)?;
         }
         Ok(())
     }

@@ -224,12 +224,15 @@ impl FunctionEmitter<'_> {
             });
         }
         Ok(match self.console_inspector(ty)? {
-            Some(inspector) => FormatArg {
-                made: Some(format!(
-                    "SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}"
-                )),
-                value: self.format_value(held, ty, Some(name)),
-            },
+            Some(inspector) => {
+                let value = self.format_value(held, ty, Some(name));
+                FormatArg {
+                    made: value.contains(name).then(|| {
+                        format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
+                    }),
+                    value,
+                }
+            }
             None => FormatArg::of(self.format_value(held, ty, None)),
         })
     }
@@ -240,6 +243,9 @@ impl FunctionEmitter<'_> {
         let own = held
             .strip_prefix('&')
             .map_or_else(|| format!("*{held}"), str::to_owned);
+        if self.renders_erased(ty).unwrap_or(false) {
+            return format!("SmeltFormatArg::of({held})");
+        }
         let whole = || format!("SmeltFormatArg::Value({})", drawer.unwrap_or(held));
         match self.mir.types.get(ty) {
             Some(Type::None(absence)) => absent_arg(*absence).to_owned(),

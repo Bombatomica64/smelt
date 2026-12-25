@@ -218,3 +218,15 @@ Symbol(q)
 undefined x
 <x>
 { a: 1 } x
+x x
+"x" x
+NaN x
+- x x
+null null
+null null
+0 null
+- null null
+[ 1, 'y' ] [ 1, 'y' ]
+[1,"y"] [ 1, 'y' ]
+NaN [ 1, 'y' ]
+- [ 1, 'y' ] [ 1, 'y' ]
