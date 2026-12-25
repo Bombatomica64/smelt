@@ -44,8 +44,8 @@ fn merge (FuncId(2)) -> Options
   bb0:
     %1 = global_get #0
     %2 = copy %0
-    %4 = copy %2.field28 ?? copy %1.field28
-    %5 = record_spread {Symbol(28): move %4} copies [Symbol(29): copy %1, Symbol(29): copy %0, Symbol(30): copy %1, Symbol(30): copy %0] sources [copy %1, copy %0]
+    %4 = copy %2.field32 ?? copy %1.field32
+    %5 = record_spread {Symbol(32): move %4} copies [Symbol(33): copy %1, Symbol(33): copy %0, Symbol(34): copy %1, Symbol(34): copy %0] sources [copy %1, copy %0]
     return move %5
 
 fn describe (FuncId(3)) -> String
@@ -132,12 +132,12 @@ fn push (FuncId(11)) -> Float throws
     %6 temp: Float
     %7 temp: Float
   bb0:
-    %2 = copy %0.field10
+    %2 = copy %0.field7
     %3 = list_push move %2, copy %1
     %4 = closure_call copy %0.field9(move %1)
     switch move %4 ? bb1 : bb2
   bb1:
-    %5 = len copy %0.field10
+    %5 = len copy %0.field7
     goto bb3
   bb2:
     %5 = -1.0
@@ -161,7 +161,7 @@ fn new (FuncId(13)) -> Counter
   bb0:
     %0 = struct6 {}
     %1 = []
-    %0.field10 = move %1
+    %0.field7 = move %1
     return move %0
 
 fn new (FuncId(14)) -> Plain
@@ -185,14 +185,14 @@ fn run (FuncId(15)) -> T throws
     %5 temp: T
     %6 temp: T
   bb0:
-    %2 = closure_call copy %0.field18(move %1)
-    %4 = closure_call copy %0.field16(copy %2.field7)
+    %2 = closure_call copy %0.field15(move %1)
+    %4 = closure_call copy %0.field14(copy %2.field10)
     switch move %4 ? bb1 : bb2
   bb1:
-    %5 = copy %2.field7
+    %5 = copy %2.field10
     goto bb3
   bb2:
-    %5 = closure_call copy %0.field19()
+    %5 = closure_call copy %0.field16()
     goto bb3
   bb3:
     return move %5
@@ -276,7 +276,7 @@ fn map (FuncId(24)) -> List<String>
     %3 temp: List<String>
   bb0:
     %2 = closure ClosureId(1) [copy %1]
-    %3 = list_map copy %0.field10, move %2
+    %3 = list_map copy %0.field7, move %2
     return move %3
 
 fn new (FuncId(25)) -> Lists
@@ -286,11 +286,11 @@ fn new (FuncId(25)) -> Lists
     %2 temp: List<String>
     %3 temp: List<List<String>>
   bb0:
-    %0 = struct22 {}
+    %0 = struct26 {}
     %1 = ["a", "b"]
     %2 = ["c"]
     %3 = [move %1, move %2]
-    %0.field10 = move %3
+    %0.field7 = move %3
     return move %0
 
 fn smelt_global_init__defaults__39 (FuncId(26)) -> Options
@@ -405,11 +405,11 @@ fn main (FuncId(27)) -> None throws
   bb22:
     %32 = call @console_log(move %30, move %31) -> bb23
   bb23:
-    %33 = call fn0<#34 = type 1>(1.0, 2.0) -> bb24
+    %33 = call fn0<#36 = type 1>(1.0, 2.0) -> bb24
   bb24:
-    %2 = closure_call copy %33.field33()
-    %35 = closure_call copy %2.field33()
-    %36 = call @console_log(copy %2.field39, copy %2.field40, copy %35.field39) -> bb25
+    %2 = closure_call copy %33.field24()
+    %35 = closure_call copy %2.field24()
+    %36 = call @console_log(copy %2.field22, copy %2.field23, copy %35.field22) -> bb25
   bb25:
     %37 = closure ClosureId(2) []
     %38 = call fn1(move %37) -> bb26
@@ -427,17 +427,17 @@ fn main (FuncId(27)) -> None throws
     %46 = call fn2(move %45) -> bb30
   bb30:
     %4 = move %46
-    %47 = call @console_log_format(copy %4.field28, copy %4.field29, copy %4.field30) -> bb31
+    %47 = call @console_log_format(copy %4.field32, copy %4.field33, copy %4.field34) -> bb31
   bb31:
     %48 = {"origin": "a", "maxAge": 9.0}
     %49 = call fn2(move %48) -> bb32
   bb32:
     %5 = move %49
-    %50 = call @console_log_format(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
+    %50 = call @console_log_format(copy %5.field32, copy %5.field33, copy %5.field34) -> bb33
   bb33:
     %7 = "b"
-    %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
-    %52 = call @console_log_format(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
+    %8 = record_spread {Symbol(32): move %7} copies [Symbol(33): copy %3, Symbol(34): copy %3] sources [copy %3]
+    %52 = call @console_log_format(copy %8.field32, copy %8.field34, copy %8.field33) -> bb34
   bb34:
     return undefined
 
@@ -447,7 +447,7 @@ closure ClosureId(0) -> Pair<T>
     %1 user right: T
     %2 temp: Pair<T>
   bb0:
-    %2 = call fn0<#34 = type 30>(copy %1, copy %0) -> bb1
+    %2 = call fn0<#36 = type 30>(copy %1, copy %0) -> bb1
   bb1:
     return move %2
 

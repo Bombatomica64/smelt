@@ -18,15 +18,15 @@ fn area (FuncId(0)) -> Float
     %10 temp: Float
   bb0:
     %1 = present move %0 else "Cannot read properties of undefined (reading 'kind')" or "Cannot read properties of null (reading 'kind')"
-    %2 = copy %1.field15 == "circle"
+    %2 = copy %1.field0 == "circle"
     switch move %2 ? bb1 : bb2
   bb1:
-    %4 = 3.141592653589793 * copy %1.field16
-    %6 = move %4 * copy %1.field16
+    %4 = 3.141592653589793 * copy %1.field1
+    %6 = move %4 * copy %1.field1
     %7 = numeric_round move %6
     return move %7
   bb2:
-    %10 = copy %1.field17 * copy %1.field17
+    %10 = copy %1.field3 * copy %1.field3
     return move %10
 
 fn count_nodes (FuncId(1)) -> Float
@@ -42,7 +42,7 @@ fn count_nodes (FuncId(1)) -> Float
     %8 temp: Float
   bb0:
     %1 = 1.0
-    %3 = copy %0.field19
+    %3 = copy %0.field6
     %4 = 0
     goto bb1
   bb1:
@@ -96,7 +96,7 @@ async fn read_bodies (FuncId(4)) -> None
     %3 = response_new body="{"kind":"circle","radius":1}"
     %4 = response_json move %3
     %0 = await move %4
-    %6 = call @console_log(copy %0.field15, copy %0.field16) -> bb1
+    %6 = call @console_log(copy %0.field0, copy %0.field1) -> bb1
   bb1:
     %1 = request_new input="http://example.test/" method="POST" body="{"kind":"square","side":4}"
     %8 = request_json move %1
@@ -161,27 +161,27 @@ async fn main (FuncId(5)) -> None throws
     %8 = call fn2(copy %0) -> bb1
   bb1:
     %1 = move %8
-    %9 = copy %1.field21 == undefined
-    %10 = call @console_log(copy %1.field20, copy %1.field22, move %9) -> bb2
+    %9 = copy %1.field25 == undefined
+    %10 = call @console_log(copy %1.field8, copy %1.field9, move %9) -> bb2
   bb2:
     %11 = closure ClosureId(0) []
-    %12 = list_map copy %1.field23, move %11
+    %12 = list_map copy %1.field10, move %11
     %13 = string_join move %12, ","
     %14 = call @console_log(move %13) -> bb3
   bb3:
-    %15 = dict_keys copy %1.field24
+    %15 = dict_keys copy %1.field11
     %16 = string_join move %15, "+"
-    %17 = copy %1.field24?.["net"]
+    %17 = copy %1.field11?.["net"]
     %18 = primitive_cast_js_number move %17
-    %19 = copy %1.field24?.["tax"]
+    %19 = copy %1.field11?.["tax"]
     %20 = primitive_cast_js_number move %19
     %21 = move %18 + move %20
     %22 = call @console_log_format(move %16, move %21) -> bb4
   bb4:
-    %23 = tuple_index copy %1.field25, 1
-    %24 = tuple_index copy %1.field25, 0
+    %23 = tuple_index copy %1.field12, 1
+    %24 = tuple_index copy %1.field12, 0
     %25 = move %23 - move %24
-    %26 = call fn1(copy %1.field12) -> bb5
+    %26 = call fn1(copy %1.field13) -> bb5
   bb5:
     %27 = call @console_log(move %25, move %26) -> bb6
   bb6:
@@ -189,7 +189,7 @@ async fn main (FuncId(5)) -> None throws
     %29 = call @json_decode(move %28) -> bb7
   bb7:
     %2 = move %29
-    %30 = call @console_log(copy %2.field20, copy %2.field21) -> bb8
+    %30 = call @console_log(copy %2.field8, copy %2.field25) -> bb8
   bb8:
     %31 = call @json_decode("21") -> bb9
   bb9:
