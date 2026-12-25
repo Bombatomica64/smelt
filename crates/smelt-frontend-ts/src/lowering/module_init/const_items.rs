@@ -32,7 +32,7 @@ impl ModuleBuilder<'_> {
                     "exported const destructuring is not lowered yet",
                 ));
             };
-            let init = declarator.init.as_ref().ok_or_else(|| {
+            let written = declarator.init.as_ref().ok_or_else(|| {
                 SmeltError::unsupported(
                     self.span(declarator.span.start, declarator.span.end),
                     "exported const declarations require an initializer",
@@ -47,13 +47,13 @@ impl ModuleBuilder<'_> {
             if self.names_class_in_time(binding.name.as_str()) {
                 continue;
             }
-            if self.chooses_class(init) {
+            if self.chooses_class(written) {
                 return Err(
                     self.class_choice_outside_module_body(binding.name.as_str(), declarator.span)
                 );
             }
             if self.is_lifted_global_declarator(binding.name.as_str(), binding.span) {
-                self.lower_pending_mutable_global_init(binding.name.as_str(), init)?;
+                self.lower_pending_mutable_global_init(binding.name.as_str(), written)?;
                 continue;
             }
             let type_hint = declarator
@@ -68,21 +68,20 @@ impl ModuleBuilder<'_> {
             // A constant that may change holds what its declared or asserted
             // type does: an importer may push a string into `[1] as unknown[]`.
             // One that never changes keeps the exact type of its literal.
-            let written = init;
             let init = peel(written, Wrappers::Transparent);
             let (source, declared) = if self.binding_may_change(binding.name.as_str()) {
                 (written, type_hint)
             } else {
                 (init, None)
             };
-            if let Some(object) = Self::direct_object_initializer(init) {
-                if self.object_namespace_const_declaration(
+            if let Some(object) = Self::direct_object_initializer(init)
+                && self.object_namespace_const_declaration(
                     binding.name.as_str(),
                     object,
                     type_hint,
-                )? {
-                    continue;
-                }
+                )?
+            {
+                continue;
             }
             if let Some(object) = Self::object_const_initializer(init) {
                 if !self.object_const_keeps_type(binding.name.as_str(), object, type_hint) {
