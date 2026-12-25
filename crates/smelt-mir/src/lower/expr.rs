@@ -130,15 +130,12 @@ impl LoweringCtx<'_> {
             }
             ExprKind::BinOp { op, lhs, rhs } => {
                 let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::Binary {
-                        op: *op,
-                        lhs: lhs_operand,
-                        rhs: rhs_operand,
-                    },
-                )?
+                let value = Rvalue::Binary {
+                    op: *op,
+                    lhs: lhs_operand,
+                    rhs: rhs_operand,
+                };
+                self.place_comparison(expr.ty, expr.span, value)?
             }
             ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
                 self.lower_object_conversion(*op, *operand, &expr)?
@@ -186,14 +183,14 @@ impl LoweringCtx<'_> {
                     .iter()
                     .map(|item| self.lower_expr(*item))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::Set(lowered_items))?
+                self.place_comparison(expr.ty, expr.span, Rvalue::Set(lowered_items))?
             }
             ExprKind::DictLit(entries) => {
                 let lowered_entries = entries
                     .iter()
                     .map(|(key, value)| Ok((self.lower_expr(*key)?, self.lower_expr(*value)?)))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::Dict(lowered_entries))?
+                self.place_comparison(expr.ty, expr.span, Rvalue::Dict(lowered_entries))?
             }
             ExprKind::TupleLit(items) => {
                 let lowered_items = items
@@ -975,6 +972,12 @@ impl LoweringCtx<'_> {
                 // block-expression value. Used by comprehension lowering.
                 let tail = self.hir_block(*block_id)?.tail;
                 self.lower_block_stmts(*block_id)?;
+                // Nothing runs after a block that only raises: what would read
+                // its value is lowered where no edge leads.
+                if tail.is_none() && self.is_terminated()? {
+                    let unreached = self.function.push_block(expr.span);
+                    self.switch_to(unreached);
+                }
                 match tail {
                     Some(tail_expr) => self.lower_expr(tail_expr)?,
                     None => Operand::Const(Constant::None),

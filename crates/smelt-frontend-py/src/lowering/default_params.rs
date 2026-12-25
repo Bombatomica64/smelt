@@ -87,8 +87,13 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The module global holding a non-literal default's one value.
+    /// The module global holding a non-literal default's one value: that of the
+    /// method itself for the copy of a method (`class_call_dispatch.rs`).
     fn shared_default(&mut self, name: &str, ty: TypeId, default: &Expr, span: Span) -> Result<ItemId, SmeltError> {
+        let is_same = |&&(range, item): &&(TextRange, ItemId)| range == default.range() && matches!(self.item_ref(item), Item::MutableGlobal(global) if global.ty == ty);
+        if let Some(&(_, item)) = self.shared_defaults.iter().find(is_same) {
+            return Ok(item);
+        }
         let mut init_body = Body::new(None, span);
         let value = self.with_fn_scope(FnKind::Sync, |this| this.expression_with_hint(default, &mut init_body, Some(ty)))?;
         Ok(self.shared_value(name, ty, (init_body, value), default.range()))

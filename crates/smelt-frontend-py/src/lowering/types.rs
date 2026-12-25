@@ -580,6 +580,9 @@ impl ModuleBuilder<'_> {
             "int" => Ok(self.intern_type(Type::PyInt)),
             "float" => Ok(self.intern_type(Type::Float)),
             "str" => Ok(self.intern_type(Type::PyStr)),
+            // What `typing` calls a text built from literals alone: only a
+            // checker tells it from any other.
+            "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
             // Any value at all. `object` says so; `Any` says nothing.

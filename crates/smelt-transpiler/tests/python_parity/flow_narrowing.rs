@@ -1,0 +1,61 @@
+//! What a store, a test, a loop or a `try` proves about a name of an optional or
+//! a union type, for the statements after it.
+
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: `if x is None: x = []` leaves `x` present, for a
+/// local, an attribute and a module variable, and a union is the member stored.
+#[test]
+fn a_store_proves_what_it_stores() -> TestResult {
+    for name in [
+        "displays_in_optionals",
+        "narrowed_attributes",
+        "narrowed_module_variables",
+        "optional_given_a_value",
+        "unions_given_a_value",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: a fact ends at the next store, also one in a
+/// loop that runs again, and what every way out of a loop or a `try` proves
+/// holds after it.
+#[test]
+fn a_fact_ends_with_the_next_store() -> TestResult {
+    for name in [
+        "narrowed_loop_values",
+        "narrowing_after_a_loop_or_try",
+        "narrowing_in_loops",
+        "narrowing_in_try",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: after `if a is None or b is None: return` both
+/// are present.
+#[test]
+fn and_and_or_prove_what_their_operands_do() -> TestResult {
+    verified_program("narrowing_by_and_or")?;
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: a dict or a list held by a narrowed attribute is
+/// changed in place, not in a copy.
+#[test]
+fn a_store_through_a_narrowed_attribute_is_kept() -> TestResult {
+    verified_program("stores_through_a_narrowed_attribute")?;
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: a test of an attribute of a module variable,
+/// and a store in it, prove as much as of an attribute of a local, until it is
+/// stored again.
+#[test]
+fn attributes_of_module_variables() -> TestResult {
+    verified_program("narrowed_attributes_of_module_variables").map(drop)
+}

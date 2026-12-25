@@ -112,6 +112,7 @@ impl ModuleBuilder<'_> {
         for stmt in &module.body {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
+        self.module_rebound = Self::rebound_names(&stores, &module.body);
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -136,8 +137,8 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)) {
-                    Some(ty) => ty,
+                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)) {
+                    Some(ty) => self.with_none_bound_later(ty, stores.plain.get(name)),
                     None => continue,
                 },
             };
@@ -201,14 +202,51 @@ impl ModuleBuilder<'_> {
     /// (`constructed_constant_assign`), so pass 0 leaves it alone. Any other
     /// call (`x = float(text)`, `n = helper()`) is an ordinary module variable.
     fn is_class_constant(&self, assign: &StmtAssign, classes: &HashSet<&str>) -> bool {
-        let Some((_, call)) = Self::constructed_constant_shape(assign) else {
+        let Some((name, call)) = Self::constructed_constant_shape(assign) else {
             return false;
         };
+        !self.module_rebound.contains(name) && self.constructs_a_class(call, classes)
+    }
+
+    /// Whether `call` constructs a class of this module, one of `classes`, or
+    /// an imported one.
+    fn constructs_a_class(&self, call: &ruff_python_ast::ExprCall, classes: &HashSet<&str>) -> bool {
         let Some(constructor) = stdlib_dispatch::constructed_constant_constructor(call) else {
             return false;
         };
         classes.contains(constructor)
             || self.items.get(constructor).is_some_and(|&item| matches!(self.item_ref(item), Item::Class(_)))
+    }
+
+    /// The names the module's body binds more than once, and those a function
+    /// declares `global` and may bind at any call.
+    fn rebound_names(stores: &ModuleStores<'_>, body: &[Stmt]) -> HashSet<String> {
+        let (_, declared) = Self::name_stores(body);
+        let bound_again = stores.plain.iter().filter(|(name, bindings)| bindings.len() > 1 || stores.other.contains(*name)).map(|(name, _)| *name);
+        bound_again.chain(declared).map(str::to_owned).collect()
+    }
+
+    /// The type of a variable whose first value is a `ty`, given its `bindings`:
+    /// an instance that a later one replaces with None may be absent.
+    fn with_none_bound_later(&mut self, ty: TypeId, bindings: Option<&Vec<&Stmt>>) -> TypeId {
+        let is_none = |stmt: &&Stmt| matches!(stmt, Stmt::Assign(assign) if assign.value.is_none_literal_expr());
+        let is_instance = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }));
+        if is_instance && bindings.is_some_and(|found| found.iter().any(is_none)) {
+            self.intern_type(Type::Optional(ty, smelt_hir::Absence::Undefined))
+        } else {
+            ty
+        }
+    }
+
+    /// The type of `NAME = Class(...)` whose arguments do not say what the
+    /// class is of (`stack = Stack()`), for a name bound again later.
+    fn rebound_instance_type(&mut self, stmt: &Stmt, classes: &HashSet<&str>) -> Option<TypeId> {
+        let Stmt::Assign(assign) = stmt else {
+            return None;
+        };
+        let (_, call) = Self::constructed_constant_shape(assign)?;
+        let is_instance = self.constructs_a_class(call, classes);
+        is_instance.then(|| self.annotation_to_hir(&call.func).ok()).flatten()
     }
 
     /// The type `ty` infers for the value of an unannotated top-level
@@ -348,15 +386,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a later module-level binding of an unannotated name provably
-    /// leaves it the type `ty` its first value gave it: a value of that
-    /// literal type, or an augmented assignment that stays in it (`+=`, `-=`,
+    /// leaves it the type `ty` its first value gave it: a value of that type,
+    /// an instance of a class below it, or an augmented assignment that stays in it (`+=`, `-=`,
     /// `*=`, `//=`, `%=` by an `int` literal on an `int`; by a number literal
     /// on a `float`; `+=` of a string or `*=` by an `int` on a `str`). Any
     /// other rebinding may change the type.
     fn rebind_keeps_type(&mut self, binding: &Stmt, ty: TypeId) -> bool {
         let ty_kind = self.ctx.krate.types.get(ty).cloned();
         match binding {
-            Stmt::Assign(assign) => self.literal_value_type(&assign.value) == Some(ty),
+            Stmt::Assign(assign) => {
+                let given = self.literal_value_type(&assign.value).or_else(|| self.resolved_binding_type(binding));
+                let (held, may_be_none) = match ty_kind {
+                    Some(Type::Optional(present, _)) => (present, true),
+                    _ => (ty, false),
+                };
+                let is_instance = matches!(self.ctx.krate.types.get(held), Some(Type::Class { .. }));
+                given == Some(ty)
+                    || may_be_none && assign.value.is_none_literal_expr()
+                    || given.is_some_and(|class| is_instance && self.takes_store(held, class))
+            }
             Stmt::AugAssign(aug) => {
                 let operand = match aug.value.as_ref() {
                     Expr::NumberLiteral(number) => match number.value {
@@ -529,7 +577,12 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
-        let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        let held = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        // One proved present is changed as what it holds.
+        let current = match self.scope.narrowed.get(&NarrowKey::Global(item)) {
+            Some(&present) => body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: held }, ty: present, span }),
+            None => held,
+        };
         if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
             let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
             body.push_stmt_to_block(block, HirStmt::Expr(set));

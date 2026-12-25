@@ -528,10 +528,10 @@ impl FunctionEmitter<'_> {
                     .map(RustType::as_str)
                     .collect::<Vec<_>>()
                     .join(", ");
-                let text = if items.len() == 1 {
-                    format!("({items_text},)")
-                } else {
-                    format!("({items_text})")
+                let text = match items.len() {
+                    0 => crate::stdlib::empty_tuple(self.mir).to_owned(),
+                    1 => format!("({items_text},)"),
+                    _ => format!("({items_text})"),
                 };
                 Ok(RustType::composed(text, &items))
             }

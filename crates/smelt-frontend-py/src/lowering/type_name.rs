@@ -16,6 +16,8 @@
 //   class of what it holds when it runs, and so does an exception an `except`
 //   clause of several classes caught.
 //
+// `C.__name__` of a class is its name.
+//
 // `x` is evaluated once (bound to a temporary unless it is a local). Any other
 // static type (a union, a callable) is refused.
 
@@ -29,6 +31,13 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if attr.attr.as_str() != "__name__" {
             return Ok(None);
+        }
+        // The class itself: `Shape.__name__`, and `cls.__name__` in a class
+        // method, which is of one class.
+        if let Some((class, _)) = self.class_object_receiver(attr, body) {
+            let name = self.ctx.krate.symbols.get(class).map_or_default(bare_class_name).to_owned();
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name)), ty, span: self.span(attr.range) })));
         }
         let subject = match attr.value.as_ref() {
             Expr::Call(call)

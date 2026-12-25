@@ -88,6 +88,29 @@ pub(crate) struct ManifestSource {
     pub(crate) typed_version: Option<Arc<TypedVersionOrigin>>,
 }
 
+impl ManifestSource {
+    /// The directory the absolute imports of this Python file start from, when
+    /// one of them names a file of the project: its own, as Python has it for
+    /// the script it runs.
+    pub(crate) fn python_import_root(&self) -> Option<&Path> {
+        let is_absolute = |specifier: &str| {
+            let mut spelled = self
+                .imports
+                .iter()
+                .filter(|import| import.module == specifier)
+                .peekable();
+            spelled.peek().is_some() && spelled.all(|import| import.python_relative_level.is_none())
+        };
+        (self.lang == SourceLang::Python
+            && self
+                .resolved_imports
+                .iter()
+                .any(|import| is_absolute(&import.specifier)))
+        .then(|| self.canonical.parent())
+        .flatten()
+    }
+}
+
 /// One import edge as Smelt resolved it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedImport {

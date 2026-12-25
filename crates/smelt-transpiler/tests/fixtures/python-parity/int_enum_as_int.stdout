@@ -1,0 +1,7 @@
+1 5.5 3 5.5 6 3 5
+['none', 'low', 'none', 'more', 'none', 'more'] [False, True, False] True True True
+a b 9 5 2 6 5 2 1 (2, 1) 25 5 A 0x5 0b11
+005 <Level.HIGH: 5> 5 5 1 3 <Level.HIGH: 5> 1    3 5! 00005 5
+1 3 1 True True True False 5 False True True False 1 True True False False
+none small HIGH b ['b', 'c', 'd', 'e'] f ababab [0, 0, 0]
+{<Level.LOW: 1>: 2, <Level.MID: 3>: 6, <Level.HIGH: 5>: 10} 10 True [<Level.LOW: 1>, <Level.MID: 3>, <Level.HIGH: 5>] [1, 3]

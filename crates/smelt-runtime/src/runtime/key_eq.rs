@@ -150,6 +150,10 @@ macro_rules! smelt_tuple_js_key {
         }
     };
 }
+impl SmeltJsKeyEq for [(); 0] {
+    fn same_js_key(&self, _other: &Self) -> bool { true }
+    fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&0_u8)) }
+}
 smelt_tuple_js_key!(A);
 smelt_tuple_js_key!(A, B);
 // @smelt:if wide_tuple

@@ -30,10 +30,12 @@ impl ModuleBuilder<'_> {
     /// Python's meaning (see the file header).
     fn python_truth(
         &mut self,
-        operand: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let given = self.held(value, body);
+        let operand = self.member_number(given, body);
         let operand_ty = Self::expr_ty(body, operand);
         let bool_ty = self.intern_type(Type::Bool);
         match self.ctx.krate.types.get(operand_ty).cloned() {

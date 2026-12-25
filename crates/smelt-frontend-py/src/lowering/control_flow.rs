@@ -408,7 +408,8 @@ impl ModuleBuilder<'_> {
             let name = self.bind_temporary(compound, span, body, block);
             body.push_expr(HirExpr { kind: ExprKind::Local(name), ty: compound_ty, span })
         };
-        let target = self.subscript_store_target(written, body)?;
+        let stored = if self.is_narrowed(&aug.target) { self.store_place(&aug.target, body)? } else { written };
+        let target = self.subscript_store_target(stored, body)?;
         let value = self.stored_in(updated, target, body);
         body.push_stmt_to_block(block, HirStmt::Assign { target, value });
         Ok(())
@@ -426,26 +427,10 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let cond = self.python_condition(&if_stmt.test, body)?;
         let facts = self.narrowing_facts(&if_stmt.test, body);
-        let then_block = self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&if_stmt.body, body))?;
-
-        let else_block = self.with_narrowings(&facts.else_facts, |this| {
-            this.elif_else_chain(&if_stmt.elif_else_clauses, body)
-        })?;
-        self.forget_stored(&if_stmt.body);
-        for clause in &if_stmt.elif_else_clauses {
-            self.forget_stored(&clause.body);
-        }
-        // A branch that always leaves proves the other side for the rest of
-        // the enclosing block, which restores the narrowings when it ends.
-        if if_stmt.elif_else_clauses.is_empty() && Self::always_leaves(&if_stmt.body) {
-            self.scope.narrowed.extend(facts.else_facts.iter().copied());
-        } else if let [else_clause] = if_stmt.elif_else_clauses.as_slice()
-            && else_clause.test.is_none()
-            && Self::always_leaves(&else_clause.body)
-            && !Self::always_leaves(&if_stmt.body)
-        {
-            self.scope.narrowed.extend(facts.then_facts.iter().copied());
-            self.forget_stored(&if_stmt.body);
+        let (then_block, then_end) = self.branch(&facts.then_facts, &if_stmt.body, body)?;
+        let (else_block, else_end) = self.elif_else_chain(&facts.else_facts, &if_stmt.elif_else_clauses, body)?;
+        if let Some(after) = Self::join_branches(then_end, else_end) {
+            self.scope.narrowed = after;
         }
 
         body.push_stmt_to_block(
@@ -459,45 +444,50 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// Recursively lower `elif`/`else` clauses into nested `If` blocks.
+    /// Lower the branch `stmts` of an `if`, where `facts` hold. Gives its block
+    /// and the facts at its end, or no facts for one that always leaves.
+    fn branch(&mut self, facts: &[(NarrowKey, TypeId)], stmts: &[Stmt], body: &mut Body) -> Result<(smelt_hir::BlockId, Option<HashMap<NarrowKey, TypeId>>), SmeltError> {
+        let enclosing = self.scope.narrowed.clone();
+        self.scope.narrowed.extend(facts.iter().copied());
+        let lowered = self.block_from_stmts(stmts, body);
+        self.scope.narrowed = enclosing;
+        let end = std::mem::take(&mut self.scope.block_end);
+        Ok((lowered?, (!Self::always_leaves(stmts)).then_some(end)))
+    }
+
+    /// Recursively lower the `elif`/`else` clauses after a test whose failure
+    /// proves `facts` into nested `If` blocks. Gives the block, or none when
+    /// there is no clause, and the facts at the end of them, as
+    /// [`Self::branch`] does.
     fn elif_else_chain(
         &mut self,
+        facts: &[(NarrowKey, TypeId)],
         clauses: &[ElifElseClause],
         body: &mut Body,
-    ) -> Result<Option<smelt_hir::BlockId>, SmeltError> {
+    ) -> Result<(Option<smelt_hir::BlockId>, Option<HashMap<NarrowKey, TypeId>>), SmeltError> {
         let Some(first) = clauses.first() else {
-            return Ok(None);
+            let mut end = self.scope.narrowed.clone();
+            end.extend(facts.iter().copied());
+            return Ok((None, Some(end)));
+        };
+        let Some(test) = &first.test else {
+            return self.branch(facts, &first.body, body).map(|(block, end)| (Some(block), end));
         };
 
         let block = body.push_block(self.span(first.range));
 
-        if let Some(test) = &first.test {
-            // `elif` — recurse for the tail.
+        let enclosing = self.scope.narrowed.clone();
+        self.scope.narrowed.extend(facts.iter().copied());
+        let lowered = (|| {
             let cond = self.python_condition(test, body)?;
-            let facts = self.narrowing_facts(test, body);
-            let then_block = self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&first.body, body))?;
-            let else_block = self.with_narrowings(&facts.else_facts, |this| {
-                this.elif_else_chain(clauses.get(1..).unwrap_or(&[]), body)
-            })?;
-            body.push_stmt_to_block(
-                block,
-                HirStmt::If {
-                    cond,
-                    then_block,
-                    else_block,
-                },
-            );
-        } else {
-            // `else` — just lower the body into the new block.
-            self.with_narrowings(&[], |this| {
-                for stmt in &first.body {
-                    this.statement_in_block(stmt, body, block)?;
-                }
-                Ok::<(), SmeltError>(())
-            })?;
-        }
-
-        Ok(Some(block))
+            let proved = self.narrowing_facts(test, body);
+            let (then_block, then_end) = self.branch(&proved.then_facts, &first.body, body)?;
+            let (else_block, else_end) = self.elif_else_chain(&proved.else_facts, clauses.get(1..).unwrap_or(&[]), body)?;
+            body.push_stmt_to_block(block, HirStmt::If { cond, then_block, else_block });
+            Ok((Some(block), Self::join_branches(then_end, else_end)))
+        })();
+        self.scope.narrowed = enclosing;
+        lowered
     }
 
     /// `for target in iter` — supports simple and tuple/list binding targets.
@@ -517,7 +507,7 @@ impl ModuleBuilder<'_> {
         let raw_iter = self.expression(&for_stmt.iter, body)?;
         let flag = self.enter_loop(&for_stmt.orelse, span, body, block);
         let lowered = self.for_loop(for_stmt, raw_iter, body, block);
-        self.loop_break_flags.pop();
+        self.enclosing_loops.pop();
         lowered?;
         self.loop_else(flag, &for_stmt.orelse, span, body, block)
     }
@@ -633,7 +623,7 @@ impl ModuleBuilder<'_> {
         finder.found
     }
 
-    /// Enter a loop: push its entry on `loop_break_flags` and, when it has an
+    /// Enter a loop: push its entry on `enclosing_loops` and, when it has an
     /// `else` clause, declare (in `block`, before the loop) the flag its
     /// `break`s set, starting `False`.
     fn enter_loop(
@@ -651,7 +641,7 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::Let { pat, ty: bool_ty, value: Some(unbroken) });
             flag
         });
-        self.loop_break_flags.push(flag);
+        self.enclosing_loops.push(EnclosingLoop { broke: flag, facts: None });
         flag
     }
 

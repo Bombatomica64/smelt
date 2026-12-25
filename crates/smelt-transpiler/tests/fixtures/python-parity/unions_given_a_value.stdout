@@ -1,0 +1,6 @@
+[2, 1] []
+['p', 'q'] None
+None ['x']
+4 AB
+2 2 ['k', 'end']
+['k', 'end', 'shared'] ['k', 'end', 'shared']

@@ -34,7 +34,8 @@ impl ModuleBuilder<'_> {
     /// read at the slot's type, which raises `TypeError` for a value the slot
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
-    pub(crate) fn at_dynamic_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.held_for(given, slot, body);
         let ty = Self::expr_ty(body, value);
         if ty == slot || self.holds_free_type_param(slot) {
             return Ok(value);
@@ -79,12 +80,17 @@ impl ModuleBuilder<'_> {
     /// `bool`; an `int` or a `bool` in a `float` is the `float` it equals, and
     /// an `int` past the range of a `float` raises `OverflowError`. Any other
     /// value is returned as it is.
-    pub(crate) fn number_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        let ty = Self::expr_ty(body, value);
-        let span = Self::expr_span(body, value);
-        let Some(number) = self.number_part(slot, ty) else {
-            return value;
+    pub(crate) fn number_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let span = Self::expr_span(body, given);
+        let Some(number) = self.number_part(slot, Self::expr_ty(body, given)) else {
+            return given;
         };
+        // A member of an `IntEnum` is its number in a slot for one.
+        let value = self.member_number(given, body);
+        let ty = Self::expr_ty(body, value);
+        if ty == number {
+            return value;
+        }
         let op = match (self.ctx.krate.types.get(ty), self.ctx.krate.types.get(number)) {
             (Some(Type::Bool), Some(Type::PyInt)) => PrimitiveCastOp::BoolAtInt,
             (Some(Type::Bool), _) => {
@@ -104,6 +110,17 @@ impl ModuleBuilder<'_> {
     /// where a `float` is. `None` where the slot takes the value itself.
     pub(crate) fn number_part(&self, slot: TypeId, source: TypeId) -> Option<TypeId> {
         let types = &self.ctx.krate.types;
+        if self.int_enum_of(source).is_some() {
+            return match types.get(slot)? {
+                Type::PyInt | Type::Float => Some(slot),
+                Type::Optional(inner, _) => self.number_part(*inner, source),
+                Type::Union(arms) if !arms.contains(&source) => {
+                    let is = |kind: Type| arms.iter().copied().find(|arm| types.get(*arm) == Some(&kind));
+                    is(Type::PyInt).or_else(|| is(Type::Float))
+                }
+                _ => None,
+            };
+        }
         match (types.get(slot)?, types.get(source)?) {
             (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => Some(slot),
             (Type::Optional(inner, _), Type::Bool | Type::PyInt) => self.number_part(*inner, source),
@@ -388,9 +405,6 @@ impl ModuleBuilder<'_> {
                 if let Some(maxlen) = self.deque_maxlen_expression(attr, body)? {
                     return Ok(maxlen);
                 }
-                if let Some(member_expr) = self.enum_member_expression(attr, body)? {
-                    return Ok(member_expr);
-                }
                 if let Some(name) = self.type_name_expression(attr, body)? {
                     return Ok(name);
                 }
@@ -417,6 +431,9 @@ impl ModuleBuilder<'_> {
 
             // --- Subscript: `obj[index]` ---
             Expr::Subscript(sub) => {
+                if let Some(member) = self.enum_subscript_expression(sub, body)? {
+                    return Ok(member);
+                }
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
                 }
@@ -530,7 +547,7 @@ impl ModuleBuilder<'_> {
                     self.intern_type(Type::Set(elem_ty))
                 };
                 if let Some(&Type::Set(elem_ty)) = self.ctx.krate.types.get(ty) {
-                    self.reject_hashed_union(elem_ty, s.range, "set item")?;
+                    self.reject_tuples_of_several_types(elem_ty, s.range, "set item")?;
                 }
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::SetLit(elts),
@@ -561,10 +578,8 @@ impl ModuleBuilder<'_> {
                     let v_ty = self.display_elements_type(body, &values, d.range, type_hint)?;
                     self.intern_type(Type::Dict(k_ty, v_ty))
                 };
-                if !entries.is_empty()
-                    && let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty)
-                {
-                    self.reject_hashed_union(k_ty, d.range, "dict key")?;
+                if let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty) {
+                    self.reject_tuples_of_several_types(k_ty, d.range, "dict key")?;
                 }
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::DictLit(entries),
@@ -810,15 +825,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Refuse a set item or dict key type that is a union of several types
-    /// (`{1, "a"}`, inferred or from a hint such as `ty`'s `set[int | str]`): the generated union enum has no `Hash`/`Eq`, and `CPython`
-    /// equates across numeric types (`{1, 1.0}` holds one item), which a
-    /// per-arm comparison would not reproduce.
-    fn reject_hashed_union(&self, ty: TypeId, range: TextRange, role: &str) -> Result<(), SmeltError> {
-        if matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_))) {
+    /// Refuse a set item or dict key that is one of several types of tuple
+    /// (`{(1, "a"), (2.5, "b")}`): `(1, "a")` and `(1.0, "a")` are one key, which
+    /// the members of the union do not say of each other.
+    fn reject_tuples_of_several_types(&self, ty: TypeId, range: TextRange, role: &str) -> Result<(), SmeltError> {
+        let types = &self.ctx.krate.types;
+        if let Some(Type::Union(members)) = types.get(ty)
+            && members.iter().filter(|member| matches!(types.get(**member), Some(Type::Tuple(_)))).count() > 1
+        {
             return Err(SmeltError::unsupported(
                 self.span(range),
-                format!("a {role} must have one type; this literal mixes item types (annotate or convert the items)"),
+                format!("a {role} must have one type; this literal mixes types of tuple (annotate or convert the items)"),
             ));
         }
         Ok(())
@@ -1034,17 +1051,20 @@ impl ModuleBuilder<'_> {
     #[expect(clippy::too_many_arguments, reason = "the value, its conversion and spec, and where it lowers")]
     fn interpolation_text(
         &mut self,
-        interpolated: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
         conversion: ruff_python_ast::ConversionFlag,
         spec: Option<String>,
         interp_span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
+        let held = if spec.is_none() { self.held(value, body) } else { value };
         // `!r` is `repr(x)`; a container or an exception
         // formats as its `str`, which is Python text the
         // string `+` fold below would spell the
         // JavaScript way.
+        // A format spec asks an `IntEnum` member's number.
+        let interpolated = if spec.is_some() && conversion == ruff_python_ast::ConversionFlag::None { self.member_number(held, body) } else { held };
         let expr_ty = Self::expr_ty(body, interpolated);
         let formats_itself = spec.is_some() && self.dynamic_slot(expr_ty).is_some();
         let expr = if conversion == ruff_python_ast::ConversionFlag::Ascii {
@@ -1129,11 +1149,12 @@ impl ModuleBuilder<'_> {
     /// call its `__format__`, which is not supported.
     fn formatted_value(
         &mut self,
-        value: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
         spec: String,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.member_number(given, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1207,11 +1228,12 @@ impl ModuleBuilder<'_> {
     /// `bool` (as the `int` it is) or `str`, as [`Self::formatted_value`].
     fn dynamic_formatted_value(
         &mut self,
-        value: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
         spec: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.member_number(given, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1499,11 +1521,12 @@ impl ModuleBuilder<'_> {
     fn python_arithmetic(
         &mut self,
         op: PythonArithmetic,
-        lhs: smelt_hir::ExprId,
-        rhs: smelt_hir::ExprId,
+        one: smelt_hir::ExprId,
+        other: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (lhs, rhs) = (self.member_number(one, body), self.member_number(other, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -1765,7 +1788,9 @@ impl ModuleBuilder<'_> {
         if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
             return self.attribute_place(receiver, field, span, body);
         }
-        self.attribute_read(receiver, field, span, body)
+        let read = self.attribute_read(receiver, field, span, body)?;
+        // A property may return `Self`.
+        Ok(self.at_own_class(read, receiver_ty, attr.attr.as_str(), body))
     }
 
     /// An operation on `value`, a concrete union, run on the member it holds:
@@ -1948,7 +1973,12 @@ impl ModuleBuilder<'_> {
             | PyNumericOp::Shl
             | PyNumericOp::Shr
             | PyNumericOp::RoundToInt
-            | PyNumericOp::RoundInt => Type::PyInt,
+            | PyNumericOp::RoundInt
+            | PyNumericOp::HashInt
+            | PyNumericOp::HashFloat
+            | PyNumericOp::HashText
+            | PyNumericOp::HashTuple
+            | PyNumericOp::HashValue => Type::PyInt,
             PyNumericOp::ToFloat
             | PyNumericOp::TrueDiv
             | PyNumericOp::PowFloat
@@ -2224,7 +2254,7 @@ impl ModuleBuilder<'_> {
                 Item::Function(function) => Some(function.return_ty),
                 _ => None,
             },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
+            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum { .. } | ClassProtocol::PyException { .. } => None,
         })
     }
 
@@ -2316,7 +2346,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let (lhs, rhs) = operands;
+        // A member beside a number of another type is its number.
+        let (lhs, rhs) = (
+            self.number_beside(operands.0, Self::expr_ty(body, operands.1), body),
+            self.number_beside(operands.1, Self::expr_ty(body, operands.0), body),
+        );
         self.settle_alternatives(body, lhs, rhs);
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
@@ -2458,6 +2492,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(c.range);
+        if let Some(compared) = self.exact_class_comparison(c, body)? {
+            return Ok(compared);
+        }
         // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
@@ -2479,11 +2516,16 @@ impl ModuleBuilder<'_> {
     fn compare_pair(
         &mut self,
         op: CmpOp,
-        lhs: smelt_hir::ExprId,
-        rhs: smelt_hir::ExprId,
+        left: smelt_hir::ExprId,
+        right: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (lhs, rhs) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
+            (self.held_for(left, Self::expr_ty(body, right), body), self.held_for(right, Self::expr_ty(body, left), body))
+        } else {
+            (left, right)
+        };
         let bin_op = match op {
             CmpOp::Eq => BinOp::Eq,
             CmpOp::NotEq => BinOp::NotEq,
@@ -2504,10 +2546,7 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Bool);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty, span }));
         }
-        let (lhs, rhs) = (
-            self.number_beside(lhs, Self::expr_ty(body, rhs), body),
-            self.number_beside(rhs, Self::expr_ty(body, lhs), body),
-        );
+        let (lhs, rhs) = self.numbers_compared(op, (lhs, rhs), body);
         // Two operands of one type compare as that type does, whatever is in
         // them; only an order can raise. Any other pair compares as the Python
         // values the two are.
@@ -2553,8 +2592,8 @@ impl ModuleBuilder<'_> {
         if !matches!(op, CmpOp::Is | CmpOp::IsNot)
             && (numeric_union(self, Self::expr_ty(body, lhs)) || numeric_union(self, Self::expr_ty(body, rhs)))
         {
-            return self.union_binary_dispatch(lhs, rhs, span, body, |this, left, right, inner| {
-                this.compare_pair(op, left, right, span, inner)
+            return self.union_binary_dispatch(lhs, rhs, span, body, |this, one, other, inner| {
+                this.compare_pair(op, one, other, span, inner)
             });
         }
         // Ordering two sets is Python's subset order: `a <= b` is
@@ -2611,24 +2650,26 @@ impl ModuleBuilder<'_> {
     #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
     fn contains_compare(
         &mut self,
-        needle: smelt_hir::ExprId,
+        asked: smelt_hir::ExprId,
         haystack: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
         op: CmpOp,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(contains) = self.py_collection_contains(needle, haystack, span, body)? {
+        if let Some(contains) = self.py_collection_contains(asked, haystack, span, body)? {
             if op == CmpOp::NotIn {
                 let ty = self.intern_type(Type::Bool);
                 return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: contains }, ty, span }));
             }
             return Ok(contains);
         }
-        let haystack_ty = Self::expr_ty(body, haystack);
-        let needle = match self.ctx.krate.types.get(haystack_ty) {
-            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.number_beside(needle, item, body),
-            _ => needle,
+        let searched_ty = Self::expr_ty(body, haystack);
+        let sought = match self.ctx.krate.types.get(searched_ty) {
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),
+            _ => asked,
         };
+        let (needle, haystack) = self.member_lookup(sought, haystack, span, body)?;
+        let haystack_ty = Self::expr_ty(body, haystack);
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
         let contains_kind = match self.ctx.krate.types.get(haystack_ty).cloned() {
@@ -2696,9 +2737,16 @@ impl ModuleBuilder<'_> {
 
     /// `value`, as its number when it is a `bool` compared with (or looked up
     /// among) values of type `other`, an `int`: `True == 1`, `True in [1]`,
-    /// `names[True]`. Nothing keeps the object, so the number is enough.
+    /// `names[True]`. So is an `IntEnum` member beside any number. Nothing keeps
+    /// the object, so the number is enough.
     pub(crate) fn number_beside(&self, value: smelt_hir::ExprId, other: TypeId, body: &mut Body) -> smelt_hir::ExprId {
         let types = &self.ctx.krate.types;
+        if matches!(types.get(other), Some(Type::PyInt | Type::Float | Type::Bool)) {
+            let number = self.member_number(value, body);
+            if number != value {
+                return number;
+            }
+        }
         if types.get(other) != Some(&Type::PyInt) || types.get(Self::expr_ty(body, value)) != Some(&Type::Bool) {
             return value;
         }
@@ -2711,7 +2759,25 @@ impl ModuleBuilder<'_> {
     /// ([`Self::number_beside`]).
     pub(crate) fn compared_item(&mut self, expr: &Expr, item: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expr, body)?;
-        Ok(self.number_beside(value, item, body))
+        Ok(self.instance_beside(value, item, body))
+    }
+
+    /// `value` as one looked up among items of type `item`: a number at the
+    /// type of the items, an instance at that of a class above its own, and one
+    /// of the kinds of value the items may be at the type of them all.
+    fn instance_beside(&self, value: smelt_hir::ExprId, item: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let is_a_member = match self.ctx.krate.types.get(item) {
+            Some(Type::Optional(inner, _)) => ty == *inner || matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))),
+            Some(Type::Union(members)) => members.contains(&ty),
+            Some(Type::PyValue) => true,
+            _ => false,
+        };
+        if ty == item || (!is_a_member && !self.instances_fit(ty, item)) {
+            return self.number_beside(value, item, body);
+        }
+        let span = Self::expr_span(body, value);
+        body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: item, span })
     }
 
     /// `value` converted to `slot` when that only stores numbers of it where a

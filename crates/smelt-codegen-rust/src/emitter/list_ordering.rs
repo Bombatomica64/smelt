@@ -165,13 +165,18 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether Python's `<` on values of type `ty` is the Rust type's
-    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, or a tuple of them.
+    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, an `IntEnum`, or a tuple of
+    /// them.
     fn py_orders_natively(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
+            Some(Type::Class { name, .. }) => self
+                .mir
+                .class_named(*name)
+                .is_some_and(crate::int_enums::is_int_enum),
             _ => false,
         }
     }

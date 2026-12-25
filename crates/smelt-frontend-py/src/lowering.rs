@@ -129,8 +129,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
-    /// Integer enum members keyed by class name, then member name.
-    enum_members: HashMap<String, HashMap<String, i64>>,
     /// Instance-method items keyed by class name, then method name.
     ///
     /// Populated by a per-class pre-pass ([`Self::reserve_class_method_slots`])
@@ -150,8 +148,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The program's classes and the stores to their attributes; see
     /// `lowering/class_variables.rs`.
     program_classes: std::rc::Rc<ProgramClasses>,
-    /// Every name a class of this module lists as a base.
-    subclassed_names: HashSet<String>,
     /// For each class of this module (by qualified name), the methods its own
     /// bodies call through `super()`, each of which every class inheriting
     /// those bodies needs a definer alias for (`reserve_super_call_aliases`).
@@ -161,10 +157,11 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The attribute names a class's `__match_args__` lists (class patterns'
     /// positional sub-patterns, `lowering/match.rs`).
     class_match_args: HashMap<Symbol, Vec<String>>,
-    /// The `Enum` classes of this module by name (`lowering/enums.rs`).
-    enum_classes: HashMap<String, EnumClass>,
     /// The names the module body binds exactly once (`single_binding_names`).
     module_single_binding: HashSet<String>,
+    /// The names the module body, or a function by `global`, binds again
+    /// (`rebound_names`).
+    module_rebound: HashSet<String>,
     /// The base of each class of this module an `isinstance` compared before
     /// the class was lowered (`record_unlowered_ancestry`).
     unlowered_class_bases: HashMap<Symbol, Vec<Symbol>>,
@@ -187,10 +184,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
     failed_definitions: HashSet<String>,
-    /// For each enclosing loop, innermost last: the flag its `break`s set
-    /// when the loop has an `else` clause (which runs only when the loop was
-    /// not left by a `break`), `None` when it has none.
-    loop_break_flags: Vec<Option<smelt_hir::LocalId>>,
+    /// The enclosing loops, innermost last.
+    enclosing_loops: Vec<EnclosingLoop>,
     /// Pytest fixture functions available to tests in this module.
     pytest_fixtures: IndexMap<String, PytestFixture>,
     /// Whether this module should use pytest-specific test discovery rules.
@@ -281,13 +276,15 @@ struct FnScope {
     /// The names this function binds exactly once, which an `isinstance`
     /// narrowing may name (see `lowering/narrowing.rs`).
     single_binding: HashSet<String>,
+    /// The names only this function's own statements store to: a test of one
+    /// holds until the next store to it.
+    own_names: HashSet<String>,
+    /// The facts that held at the end of the block lowered last, for the
+    /// statements after an `if` to join (`ModuleBuilder::join_branches`).
+    block_end: HashMap<NarrowKey, TypeId>,
     /// The narrowed type of each local (or field of a local) an enclosing
     /// `isinstance` or `is None` test proved.
     narrowed: HashMap<NarrowKey, TypeId>,
-    /// `(receiver, attribute)` of every attribute store this function makes
-    /// through a name (`self.tree = ...`): such a field is never narrowed,
-    /// since a later store could make a narrowed read stale.
-    assigned_attributes: HashSet<(String, String)>,
     /// The generator function being lowered, if it is one
     /// (`lowering/generators.rs`).
     generator: Option<GeneratorScope>,
@@ -302,6 +299,16 @@ struct FnScope {
     /// `name = functools.partial(...)` bindings of this scope, by name
     /// (`lowering/functools.rs`).
     partials: HashMap<String, PartialBinding>,
+}
+
+/// What the `break`s of a loop being lowered tell the code after it.
+#[derive(Debug, Default)]
+struct EnclosingLoop {
+    /// The flag they set when the loop has an `else` clause, which runs only
+    /// when the loop was not left by a `break`.
+    broke: Option<smelt_hir::LocalId>,
+    /// What holds at every one of them; `None` before the first.
+    facts: Option<HashMap<NarrowKey, TypeId>>,
 }
 
 /// An unannotated `name = lambda ...` whose parameter types only its calls
@@ -477,7 +484,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
         analysis: ModuleAnalysis,
     ) -> Self {
         let items = visible_items(ctx);
-        let enum_members = ctx.enum_members.clone();
         let class_methods = visible_class_methods(ctx);
         let class_static_methods = visible_class_static_methods(ctx);
         let module_namespaces = ctx.module_namespaces.clone();
@@ -494,17 +500,15 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             shared_defaults: Vec::new(),
-            enum_members,
             class_methods,
             class_static_methods,
             class_fields: HashMap::new(),
             program_classes: std::rc::Rc::default(),
-            subclassed_names: HashSet::new(),
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
             class_match_args: HashMap::new(),
-            enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
+            module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
             type_aliases: HashMap::new(),
@@ -513,7 +517,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             import_aliases: HashMap::new(),
             operand_names: HashSet::new(),
             failed_definitions: HashSet::new(),
-            loop_break_flags: Vec::new(),
+            enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),
             function_variadics: HashMap::new(),
             specialization,
@@ -593,6 +597,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.replay_unattributed_output(&mut body);
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
+        self.scope.own_names = Self::own_names(&[], &module.body);
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
@@ -685,6 +690,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         }
         let body_id = self.ctx.krate.push_body(body);
         hir_module.body = Some(body_id);
+        self.leave_names();
         Ok(self.ctx.krate.push_module(hir_module))
     }
 }
@@ -792,8 +798,20 @@ include!("lowering/module_variables.rs");
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
 include!("lowering/specialization.rs");
+// What names mean in the module that wrote a method.
+include!("lowering/written_names.rs");
+// Attributes a method stores: the fields a class has without declaring them.
+include!("lowering/stored_attributes.rs");
 include!("lowering/class.rs");
 include!("lowering/class_comparison.rs");
+// The methods that answer `==` for classes that write `__eq__`.
+include!("lowering/equality_methods.rs");
+// `==` of instances whose classes answer it with a method.
+include!("lowering/method_comparison.rs");
+// `type(x) is type(y)` and `type(x) is C`.
+include!("lowering/exact_class_tests.rs");
+// The builtin `hash()`, and how an instance of a class hashes.
+include!("lowering/hashing.rs");
 include!("lowering/class_type_params.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");
@@ -807,6 +825,7 @@ include!("lowering/construction_flow.rs");
 include!("lowering/unset_attributes.rs");
 // Class attributes the program stores: `Square.side = 8.0`.
 include!("lowering/live_class_attributes.rs");
+include!("lowering/class_call_dispatch.rs");
 // Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
 include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
@@ -815,8 +834,12 @@ include!("lowering/type_name.rs");
 include!("lowering/class_init.rs");
 // Multiple inheritance: MRO lookups, `__init__` as a method.
 include!("lowering/multiple_inheritance.rs");
+// Properties that stand for an attribute of a class above
+include!("lowering/property_overrides.rs");
 // `enum.Enum` classes: singleton members, lookup, text.
 include!("lowering/enums.rs");
+// `IntEnum`: the members of an `Enum` that are also numbers.
+include!("lowering/int_enums.rs");
 // Function signature and pytest parametrization helpers.
 include!("lowering/function.rs");
 // Function and method bodies lowered after every module-level declaration.

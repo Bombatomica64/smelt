@@ -1,0 +1,47 @@
+//! Python dicts whose keys have several types, may be absent or have no static
+//! type, and what removes an entry.
+
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Two names of one dict see each other's writes, whatever its keys are.
+#[test]
+fn a_dict_is_shared_by_its_names() -> TestResult {
+    verified_program("shared_dict_of_any_key")?;
+    verified_program("shared_dict_of_optional_key").map(drop)
+}
+
+/// Keys of several types in one dict or set: equal numbers are one key.
+#[test]
+fn keys_of_several_types() -> TestResult {
+    verified_program("dict_keys_of_several_types")?;
+    verified_program("dicts_of_wide_keys_in_a_class").map(drop)
+}
+
+/// `del d[k]` raises `KeyError` as `d.pop(k)` does, and both change a dict held
+/// by a module variable or an attribute.
+#[test]
+fn removing_an_entry() -> TestResult {
+    for name in [
+        "dict_removal_of_a_missing_key",
+        "dict_removal_from_a_field",
+        "dict_removal_from_a_global",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// A key of no static type hashes as the object it holds, and a list, a dict, a
+/// set and an instance with no hash raise out of every lookup and store.
+#[test]
+fn keys_with_no_hash_raise() -> TestResult {
+    for name in [
+        "unhashable_values",
+        "unhashable_instances",
+        "unhashable_lookups",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}

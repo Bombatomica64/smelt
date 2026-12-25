@@ -22,9 +22,10 @@ use smelt_hir::Symbol;
 use smelt_mir::{Mir, MirField};
 
 use crate::EmitError;
-use crate::class_polymorphism::{concrete_classes, descendant_binding};
+use crate::class_polymorphism::{concrete_classes, descendant_binding, upcast_handle_expr};
 use crate::classes::{effective_class_fields, find_class, type_param_idents};
 use crate::emitter::EmitContext;
+use crate::emitter::py_text_protocol::protocol_method_call;
 use crate::emitter::record_absence::listed_param;
 
 /// The fields `==` compares of two instances of exactly `class`: those of the
@@ -66,19 +67,20 @@ pub(crate) fn contents_equality(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,
-    compare: &dyn Fn(&MirField) -> String,
+    compare: &dyn Fn(&MirField) -> Result<String, EmitError>,
 ) -> Result<Option<String>, EmitError> {
-    let compared = |concrete: Symbol| {
-        compared_fields(mir, concrete).map(|fields| {
-            if fields.is_empty() {
-                "true".to_owned()
-            } else {
-                fields.iter().map(compare).collect::<Vec<_>>().join(" && ")
-            }
-        })
+    let compared = |concrete: Symbol| -> Result<Option<String>, EmitError> {
+        let Some(fields) = compared_fields(mir, concrete) else {
+            return Ok(None);
+        };
+        if fields.is_empty() {
+            return Ok(Some("true".to_owned()));
+        }
+        let texts = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(texts.join(" && ")))
     };
     if !context.is_polymorphic_class(class) {
-        return Ok(compared(class).map(|fields| {
+        return Ok(compared(class)?.map(|fields| {
             format!(
                 "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {fields} }}"
             )
@@ -87,7 +89,7 @@ pub(crate) fn contents_equality(
     let mut arms = String::new();
     for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
         let (Some(fields), Some(args)) = (
-            compared(concrete),
+            compared(concrete)?,
             concrete_args(mir, context, concrete, class)?,
         ) else {
             continue;
@@ -106,6 +108,154 @@ pub(crate) fn contents_equality(
     Ok(Some(format!(
         "if ::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&self.0), ::std::rc::Rc::as_ptr(&other.0)) {{ return true; }} let (smelt_left, smelt_right) = (self.0.clone().smelt_any(), other.0.clone().smelt_any()); {arms}false"
     )))
+}
+
+/// The `eq` body of the handle of class `class` where its `==` runs a method
+/// ([`smelt_mir::MirClassProtocol::Eq`]): a container takes an item that is the
+/// other for equal, then asks the method of the class it is declared on.
+pub(crate) fn method_equality(
+    mir: &Mir,
+    context: &EmitContext,
+    class: Symbol,
+) -> Result<Option<String>, EmitError> {
+    let Some(method) = equality_method(mir, class) else {
+        return Ok(None);
+    };
+    let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
+        return Err(EmitError::new("a Python `==` is not an instance method"));
+    };
+    let held = |value: &str| held_as(context, (class, owner), value);
+    let call = protocol_method_call(mir, context, method, ("smelt_left", &held("other")?))?;
+    Ok(Some(format!(
+        "if ::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&self.0), ::std::rc::Rc::as_ptr(&other.0)) {{ return true; }} let smelt_left = {}; {call}",
+        held("self")?
+    )))
+}
+
+/// `value`, a handle of class `class`, as one of the class `owner` above it.
+fn held_as(
+    context: &EmitContext,
+    (class, owner): (Symbol, Symbol),
+    value: &str,
+) -> Result<String, EmitError> {
+    if owner == class {
+        Ok(format!("{value}.clone()"))
+    } else {
+        upcast_handle_expr(context, class, owner, value)
+    }
+}
+
+/// Whether the dataclass `class` compares a field whose own `==` may deny that
+/// a value equals itself: the generated `__eq__` answers `True` for one object
+/// before it asks, which an instance held by value cannot tell.
+pub(crate) fn asks_a_field(mir: &Mir, class: Symbol) -> bool {
+    mir.classes
+        .iter()
+        .any(|found| equality_method(mir, found.name).is_some())
+        && compared_fields(mir, class)
+            .into_iter()
+            .flatten()
+            .any(|field| match mir.types.get(field.ty) {
+                Some(smelt_hir::Type::PyValue) => true,
+                Some(smelt_hir::Type::Class { name, .. }) => equality_method(mir, *name).is_some(),
+                _ => false,
+            })
+}
+
+/// The comparison of one field of `smelt_left` and `smelt_right`, spelled
+/// `slot`: `==` itself, where two items of a container are equal when they are
+/// one object.
+pub(crate) fn field_equality(
+    mir: &Mir,
+    context: &EmitContext,
+    field: &MirField,
+    slot: &str,
+) -> Result<String, EmitError> {
+    let (left, right) = (format!("smelt_left.{slot}"), format!("smelt_right.{slot}"));
+    match mir.types.get(field.ty) {
+        Some(smelt_hir::Type::PyValue) => return Ok(format!("{left}.py_eq(&{right})")),
+        Some(smelt_hir::Type::Class { name, .. }) => {
+            if let Some(method) = equality_method(mir, *name)
+                && let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin
+            {
+                let one = held_as(context, (*name, owner), &left)?;
+                let other = held_as(context, (*name, owner), &right)?;
+                let call = protocol_method_call(mir, context, method, ("smelt_field", &other))?;
+                return Ok(format!("({{ let smelt_field = {one}; {call} }})"));
+            }
+        }
+        _ => {}
+    }
+    Ok(format!("{left} == {right}"))
+}
+
+/// What an instance of `class`, of Rust type `own_type`, says of a value of no
+/// static type: the method two instances of related classes compare with, or
+/// its `__eq__` for a value of any other kind.
+pub(crate) fn object_equality(
+    mir: &Mir,
+    context: &EmitContext,
+    class: Symbol,
+    own_type: &str,
+) -> Result<String, EmitError> {
+    let Some(method) = equality_method(mir, class) else {
+        return Ok("|_, _| None".to_owned());
+    };
+    let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
+        return Err(EmitError::new("a Python `==` is not an instance method"));
+    };
+    let (left, related) = if owner == class {
+        ("smelt_value.clone()".to_owned(), own_type.to_owned())
+    } else {
+        (
+            upcast_handle_expr(context, class, owner, "smelt_value")?,
+            context.names().type_name(owner)?.as_str().to_owned(),
+        )
+    };
+    let compared = protocol_method_call(mir, context, method, ("smelt_left", "smelt_right"))?;
+    let written = find_class(mir, class).and_then(|found| {
+        found.protocols.iter().find_map(|protocol| {
+            if let smelt_mir::MirClassProtocol::Eq { written, .. } = protocol {
+                mir.function((*written)?)
+            } else {
+                None
+            }
+        })
+    });
+    let other = match written {
+        Some(function) => {
+            let call = protocol_method_call(
+                mir,
+                context,
+                function,
+                ("smelt_value", "smelt_other.clone()"),
+            )?;
+            if matches!(
+                mir.types.get(function.return_ty),
+                Some(smelt_hir::Type::Optional(..))
+            ) {
+                call
+            } else {
+                format!("Some({call})")
+            }
+        }
+        None => "None".to_owned(),
+    };
+    Ok(format!(
+        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return Some({compared}); }} {other} }}"
+    ))
+}
+
+/// The method two instances of `class` compare with, when `==` runs one.
+pub(crate) fn equality_method(mir: &Mir, class: Symbol) -> Option<&smelt_mir::MirFunction> {
+    let found = find_class(mir, class)?;
+    found.protocols.iter().find_map(|protocol| {
+        if let smelt_mir::MirClassProtocol::Eq { method, .. } = protocol {
+            mir.function(*method)
+        } else {
+            None
+        }
+    })
 }
 
 /// Whether some instance a handle of class `class` can hold compares by its

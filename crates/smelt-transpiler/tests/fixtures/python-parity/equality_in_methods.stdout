@@ -1,0 +1,24 @@
+A eq
+B eq
+A eq
+B eq
+A eq
+B eq
+A eq
+B eq
+A eq
+A eq
+True False True False False
+B eq
+A eq
+B ne
+B eq
+A eq
+B ne
+B eq
+A eq
+True True False
+A eq
+True True
+True True False 2 1
+True True False

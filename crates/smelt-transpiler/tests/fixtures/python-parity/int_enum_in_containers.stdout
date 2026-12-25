@@ -1,0 +1,9 @@
+['b', 'c', 'a'] ['a', 'c', 'b']
+a [<Level.HIGH: 5>, <Level.MID: 3>] [<Level.LOW: 1>, <Level.MID: 3>, <Level.HIGH: 5>]
+[<Level.LOW: 1>, <Level.MID: 3>, <Level.HIGH: 5>] 5 1 9 {<Level.LOW: 1>} (<Level.LOW: 1>, 2)
+6 10.0 True True True [<Level.HIGH: 5>] a a 6 True True
+[<Level.HIGH: 5>, 1, 'a'] 0 1
+{"level": 5, "all": [1, 2]}
+True True True True
+{"1": "low", "5": "high"} 5 [1, 5]
+[1, "a", null]

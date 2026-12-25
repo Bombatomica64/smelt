@@ -30,10 +30,13 @@ impl ModuleBuilder<'_> {
             self.forget_stored(std::slice::from_ref(stmt));
         }
         let lowered = self.statement_shape_in_block(stmt, body, block);
-        // `if_statement` does this itself, before it adds what its test proves
-        // about the statements after it.
-        if !matches!(stmt, Stmt::If(_)) {
+        // An `if`, a `while` and a `try` do this themselves, before they add what their
+        // test proves about the statements after them.
+        if !matches!(stmt, Stmt::If(_) | Stmt::While(_) | Stmt::Try(_)) {
             self.forget_stored(std::slice::from_ref(stmt));
+        }
+        if lowered.is_ok() {
+            self.stored_fact(stmt, body, block);
         }
         lowered.map_err(|error| error.at_if_unplaced(self.span(stmt.range())))
     }
@@ -130,11 +133,10 @@ impl ModuleBuilder<'_> {
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
                     return Ok(());
                 }
-                let element = self.expression(target_expr, body)?;
+                let element = self.store_place(target_expr, body)?;
                 let target = self.subscript_store_target(element, body)?;
                 let slot = self.place_value_type(element, body);
-                let hint = self.holds_python_value(slot).then_some(slot);
-                let written = self.expression_with_hint(&s.value, body, hint)?;
+                let written = self.expression_with_hint(&s.value, body, Some(slot))?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
                 let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
@@ -186,10 +188,10 @@ impl ModuleBuilder<'_> {
                 let lowered = (|| {
                     let cond = self.python_condition(&while_stmt.test, body)?;
                     let facts = self.narrowing_facts(&while_stmt.test, body);
-                    self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&while_stmt.body, body)).map(|loop_block| (cond, loop_block))
+                    self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&while_stmt.body, body)).map(|loop_block| (cond, loop_block, facts.else_facts))
                 })();
-                self.loop_break_flags.pop();
-                let (cond, loop_block) = lowered?;
+                let left = self.enclosing_loops.pop().unwrap_or_default();
+                let (cond, loop_block, ended) = lowered?;
                 body.push_stmt_to_block(
                     block,
                     HirStmt::While {
@@ -197,7 +199,9 @@ impl ModuleBuilder<'_> {
                         body: loop_block,
                     },
                 );
-                self.loop_else(flag, &while_stmt.orelse, span, body, block)
+                self.loop_else(flag, &while_stmt.orelse, span, body, block)?;
+                self.after_while(while_stmt, &ended, left.facts);
+                Ok(())
             }
 
             // `for target in iter: …`
@@ -244,7 +248,10 @@ impl ModuleBuilder<'_> {
             Stmt::Break(break_stmt) => {
                 // A `break` out of a loop with an `else` records that the
                 // `else` must not run.
-                if let Some(Some(flag)) = self.loop_break_flags.last().copied() {
+                if let Some(left) = self.enclosing_loops.last_mut() {
+                    left.facts = Self::join_branches(left.facts.take(), Some(self.scope.narrowed.clone()));
+                }
+                if let Some(flag) = self.enclosing_loops.last().and_then(|left| left.broke) {
                     let span = self.span(break_stmt.range);
                     let bool_ty = self.intern_type(Type::Bool);
                     let target = body.push_expr(HirExpr { kind: ExprKind::Local(flag), ty: bool_ty, span });
@@ -437,7 +444,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Expr(delete));
                 continue;
             }
-            let Some(&Type::Dict(key_ty, _)) = self.ctx.krate.types.get(dict_ty) else {
+            let Some(&Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(dict_ty) else {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),
                     "`del receiver[key]` requires a dict or list receiver",
@@ -450,10 +457,10 @@ impl ModuleBuilder<'_> {
                     "`del dict[key]` key must match the dict key type",
                 ));
             }
-            let bool_ty = self.intern_type(Type::Bool);
+            // A missing key raises, as in `d.pop(key)`.
             let remove = body.push_expr(HirExpr {
-                kind: ExprKind::DictRemoveKey { dict, key },
-                ty: bool_ty,
+                kind: ExprKind::DictPop { dict, key, default: None },
+                ty: value_ty,
                 span: self.span(sub.range),
             });
             body.push_stmt_to_block(block, HirStmt::Expr(remove));
@@ -477,7 +484,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         if matches!(ann.target.as_ref(), Expr::Attribute(_)) {
             let ty = self.annotation_to_hir(&ann.annotation)?;
-            let target = self.expression(&ann.target, body)?;
+            let target = self.store_place(&ann.target, body)?;
             let Some(written) = ann.value.as_deref() else {
                 return Err(SmeltError::unsupported(
                     self.span(ann.range()),
@@ -1085,7 +1092,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let manager = self.expression(&item.context_expr, body)?;
-        let enter = self.protocol_method_expr(
+        let entered = self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver: manager,
                 method: "__enter__".to_owned(),
@@ -1093,6 +1100,7 @@ impl ModuleBuilder<'_> {
             },
             body,
         )?;
+        let enter = self.at_own_class(entered, Self::expr_ty(body, manager), "__enter__", body);
         if let Some(vars) = &item.optional_vars {
             let enter_ty = Self::expr_ty(body, enter);
             let pat = self.binding_pattern_from_target(vars, body, Some(enter_ty))?;

@@ -1,0 +1,7 @@
+model a models 1
+user B users 2
+admin admin c admins 2
+1 2 3
+user x users 2 admin admin z admins 2 models admins users 2
+Point(x=0, y=0) Named(x=0, y=0, name='n')
+admin admin q admins 2 admins admins 2 1

@@ -104,6 +104,12 @@ impl<V: SmeltPyJsonDecode> SmeltPyJsonDecode for ::indexmap::IndexMap<String, V>
 }
 // @smelt:end
 
+impl SmeltPyJsonDecode for [(); 0] {
+    fn py_json_decode(value: SmeltPyJsonValue) -> Result<Self, Box<dyn ::std::error::Error>> {
+        match value { SmeltPyJsonValue::Array(items) if items.is_empty() => Ok([]), _ => Err(smelt_py_json_shape_error("an empty tuple")) }
+    }
+}
+
 /// A tuple decodes from an array of exactly its length.
 macro_rules! smelt_py_json_decode_tuple {
     ($len:expr; $($name:ident),+) => {

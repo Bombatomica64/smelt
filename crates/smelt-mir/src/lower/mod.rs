@@ -26,6 +26,8 @@ use smelt_hir::{BodyId, Literal as HirLiteral, Span, Type, TypeId};
 
 use crate::{ClosureId, Constant, FuncId, LocalId, Mir, MirClosure, MirFunction, Operand, Place};
 
+/// Which operations run a Python class's own `==`.
+mod class_equality;
 /// The `LoweringCtx` state machine, its constructors, and shared accessors.
 mod context;
 /// Expression lowering: the core `lower_expr` dispatcher and call helpers.
@@ -817,10 +819,22 @@ fn lower_class_table_entry(
                     .get(method)
                     .copied()
                     .map(|function| crate::MirClassProtocol::Repr { method: function }),
+                smelt_hir::ClassProtocol::Eq { method, written } => item_functions
+                    .get(method)
+                    .copied()
+                    .map(|function| crate::MirClassProtocol::Eq {
+                        method: function,
+                        written: written.and_then(|item| item_functions.get(&item).copied()),
+                    }),
+                smelt_hir::ClassProtocol::Hash { method } => Some(crate::MirClassProtocol::Hash {
+                    method: method.and_then(|item| item_functions.get(&item).copied()),
+                }),
                 smelt_hir::ClassProtocol::ObjectRepr { name } => {
                     Some(crate::MirClassProtocol::ObjectRepr { name: *name })
                 }
-                smelt_hir::ClassProtocol::PyEnum => Some(crate::MirClassProtocol::PyEnum),
+                smelt_hir::ClassProtocol::PyEnum { is_int } => {
+                    Some(crate::MirClassProtocol::PyEnum { is_int: *is_int })
+                }
                 smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
                     .get(args)
                     .copied()

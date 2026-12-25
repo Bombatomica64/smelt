@@ -300,7 +300,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression_with_hint(&call.arguments.args[0], body, Some(key_ty))?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),

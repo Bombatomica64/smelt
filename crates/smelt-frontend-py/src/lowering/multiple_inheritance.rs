@@ -224,7 +224,13 @@ impl ModuleBuilder<'_> {
             let mut params = Vec::new();
             let mut args = Vec::new();
             // The method's first parameter is its receiver.
-            for inherited in init_fn.params.iter().skip(1) {
+            for declared in init_fn.params.iter().skip(1) {
+                // What the class says of the type parameters of the writer.
+                let ty = match init_fn.owner {
+                    FunctionOwner::ClassMethod { class, .. } => this.member_type(class_ty, class, declared.ty),
+                    _ => declared.ty,
+                };
+                let inherited = &Param { ty, ..declared.clone() };
                 let local = body.push_local(LocalDecl {
                     name: Some(inherited.name),
                     ty: inherited.ty,
