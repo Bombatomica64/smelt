@@ -6099,6 +6099,7 @@ impl IntoSmeltUnknown for Doc {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("name".to_owned(), SmeltUnknown::String(self.name.into())),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Doc".into())),
         ])))
     }
 }

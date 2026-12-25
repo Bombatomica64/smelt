@@ -5792,6 +5792,7 @@ impl IntoSmeltUnknown for HTTPException {
         ("stack".to_owned(), self.stack.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
         ("cause".to_owned(), (self.cause).into_smelt_unknown()),
         ("status".to_owned(), SmeltUnknown::Number(self.status as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("HTTPException".into())),
         ])))
     }
 }
@@ -5848,6 +5849,7 @@ impl IntoSmeltUnknown for GatewayError {
         ("stack".to_owned(), self.stack.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
         ("cause".to_owned(), (self.cause).into_smelt_unknown()),
         ("status".to_owned(), SmeltUnknown::Number(self.status as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("GatewayError".into())),
         ])))
     }
 }

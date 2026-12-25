@@ -5544,6 +5544,7 @@ impl IntoSmeltUnknown for Cell {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("value".to_owned(), SmeltUnknown::Number(self.value as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Cell".into())),
         ])))
     }
 }

@@ -5424,6 +5424,7 @@ impl IntoSmeltUnknown for Checker {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Checker".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }

@@ -5584,6 +5584,7 @@ impl IntoSmeltUnknown for Circle {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("radius".to_owned(), SmeltUnknown::Number(self.radius as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Circle".into())),
         ])))
     }
 }
@@ -5614,6 +5615,7 @@ impl IntoSmeltUnknown for Square {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("side".to_owned(), SmeltUnknown::Number(self.side as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Square".into())),
         ])))
     }
 }

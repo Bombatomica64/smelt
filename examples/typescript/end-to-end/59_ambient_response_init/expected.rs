@@ -5836,11 +5836,12 @@ struct globalThis_ResponseInit {
 }
 impl IntoSmeltUnknown for globalThis_ResponseInit {
     fn into_smelt_unknown(self) -> SmeltUnknown {
+        let smelt_absent_keys: [&str; 3] = ["status", "statusText", "headers"];
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("status".to_owned(), self.status.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
         ("statusText".to_owned(), self.status_text.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
         ("headers".to_owned(), self.headers.map_or(SmeltUnknown::Undefined, |smelt_value| (smelt_value).into_smelt_unknown())),
-        ])))
+        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()))
     }
 }
 impl SmeltFromUnknown for globalThis_ResponseInit {

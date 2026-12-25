@@ -5350,6 +5350,7 @@ impl IntoSmeltUnknown for Reply {
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("status".to_owned(), SmeltUnknown::Number(self.status as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Reply".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }

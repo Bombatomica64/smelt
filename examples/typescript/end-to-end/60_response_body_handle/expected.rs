@@ -5884,6 +5884,7 @@ impl IntoSmeltUnknown for Boom {
         ("res".to_owned(), self.res.map_or(SmeltUnknown::Undefined, |smelt_value| (smelt_value).into_smelt_unknown())),
         ("status".to_owned(), SmeltUnknown::Number(self.status as f64)),
         ("message".to_owned(), SmeltUnknown::String(self.message.into())),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Boom".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }

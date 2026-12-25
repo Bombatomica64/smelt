@@ -5418,6 +5418,7 @@ impl IntoSmeltUnknown for Route {
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("path".to_owned(), SmeltUnknown::String(self.path.into())),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Route".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }
@@ -5551,6 +5552,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSme
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("value".to_owned(), (self.value).into_smelt_unknown()),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Cell".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }
@@ -5610,6 +5612,7 @@ impl<Carried: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> I
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("left".to_owned(), (self.left).into_smelt_unknown()),
         ("right".to_owned(), (self.right).into_smelt_unknown()),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Pair".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }

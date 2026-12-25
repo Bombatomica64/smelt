@@ -5544,6 +5544,7 @@ impl IntoSmeltUnknown for Wrapper {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("label".to_owned(), SmeltUnknown::String(self.label.into())),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Wrapper".into())),
         ])))
     }
 }

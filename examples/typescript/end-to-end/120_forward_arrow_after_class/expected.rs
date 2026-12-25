@@ -5617,6 +5617,7 @@ impl IntoSmeltUnknown for Request {
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("headers".to_owned(), SmeltUnknown::Object(SmeltObject::new(self.headers.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::String(smelt_value.into()))).collect()))),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Request".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }
