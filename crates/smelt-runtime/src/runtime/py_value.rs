@@ -829,6 +829,25 @@ macro_rules! smelt_py_typed_tuple {
     };
 }
 smelt_py_typed_tuple!(1: A smelt_a);
+impl SmeltPyTyped for [(); 0] {
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Tuple) }
+    fn py_type_name() -> &'static str { "tuple" }
+    fn into_py_value(self) -> SmeltPyValue {
+        SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "tuple",
+            parts: |_| SmeltPyParts::Tuple(Vec::new()),
+            shown: None,
+            identity: |_| None,
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| matches!(value.parts()?, SmeltPyParts::Tuple(items) if items.is_empty()).then_some([]))
+    }
+}
 smelt_py_typed_tuple!(2: A smelt_a, B smelt_b);
 smelt_py_typed_tuple!(3: A smelt_a, B smelt_b, C smelt_c);
 smelt_py_typed_tuple!(4: A smelt_a, B smelt_b, C smelt_c, D smelt_d);

@@ -700,21 +700,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let operand = self.expression(operand_expr, body)?;
-                if let Some(count) = self.named_tuple_len(operand, span, body) {
-                    return Ok(Some(count));
-                }
-                if let Some(len) = self.py_collection_len(operand, span, body) {
-                    let ty = self.intern_type(Type::PyInt);
-                    return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: len }, ty, span })));
-                }
-                let operand_ty = Self::expr_ty(body, operand);
-                if !self.supports_stdlib_len(operand_ty) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "len() is only supported for list, dict, set, tuple, and str values",
-                    ));
-                }
-                return Ok(Some(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body)));
+                return self.len_of(operand, span, body).map(Some);
             }
         }
         Ok(None)

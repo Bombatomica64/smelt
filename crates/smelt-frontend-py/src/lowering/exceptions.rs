@@ -595,9 +595,9 @@ impl ModuleBuilder<'_> {
                         !matches!(self.ctx.krate.types.get(*member), Some(Type::Union(_))) && self.has_python_text(*member)
                     })
             }
-            // The runtime writes a tuple's `repr` for one to six elements.
+            // The runtime writes the `repr` of a tuple of up to six elements.
             Some(Type::Tuple(items)) => {
-                (1..=6).contains(&items.len()) && items.iter().all(|item| self.has_python_text(*item))
+                items.len() <= 6 && items.iter().all(|item| self.has_python_text(*item))
             }
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container, or

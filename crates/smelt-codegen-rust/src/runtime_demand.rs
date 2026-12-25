@@ -336,6 +336,8 @@ declare_needs! {
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
+    /// Python's `json.dumps`, whose trait a union of the program implements.
+    PyJsonDumps,
     /// Python's typed `json.loads` (`py_json.rs`).
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).

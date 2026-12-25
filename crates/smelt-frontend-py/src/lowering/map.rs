@@ -103,6 +103,28 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// `len(operand)`, of the member it holds where that is a union.
+    fn len_of(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(count) = self.named_tuple_len(operand, span, body) {
+            return Ok(count);
+        }
+        if let Some(value) = self.py_collection_len(operand, span, body) {
+            let ty = self.intern_type(Type::PyInt);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        }
+        let operand_ty = Self::expr_ty(body, operand);
+        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
+            return self.union_member_dispatch(operand, span, body, |this, member, inner| this.len_of(member, span, inner));
+        }
+        if !self.supports_stdlib_len(operand_ty) {
+            return Err(SmeltError::unsupported(
+                span,
+                "len() is only supported for list, dict, set, tuple, and str values",
+            ));
+        }
+        Ok(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body))
+    }
+
     /// Lower supported `asyncio.*` calls into shared async runtime operations.
     fn asyncio_call_expression(
         &mut self,

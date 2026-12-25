@@ -816,9 +816,7 @@ impl FunctionEmitter<'_> {
                 self.type_has_py_repr(*inner)
             }
             Some(Type::Tuple(items)) => {
-                !items.is_empty()
-                    && items.len() <= 6
-                    && items.iter().all(|item| self.type_has_py_repr(*item))
+                items.len() <= 6 && items.iter().all(|item| self.type_has_py_repr(*item))
             }
             Some(Type::Dict(key, value)) => {
                 self.type_has_py_repr(*key) && self.type_has_py_repr(*value)

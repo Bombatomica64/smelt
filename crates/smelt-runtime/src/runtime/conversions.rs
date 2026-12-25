@@ -207,6 +207,13 @@ impl IntoSmeltUnknown for () {
 // @smelt:end
 }
 
+// @smelt:if py_tuple_keys
+//~ Python's empty tuple; Rust's `()` is its `None`.
+impl IntoSmeltUnknown for [(); 0] {
+    fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(Vec::new().into()) }
+}
+// @smelt:end
+
 //~ Erasing a typed list yields an identity-bearing `SmeltUnknown::Array`,
 //~ carrying the list's reference id and erasing each element in turn.
 //~ A list reachable from itself (`p.friends = [p]`) erases to one cyclic array,
@@ -417,6 +424,15 @@ impl SmeltFromUnknown for () {
         
     }
 }
+
+// @smelt:if py_tuple_keys
+impl SmeltFromUnknown for [(); 0] {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "array";
+    // @smelt:end
+    fn smelt_from_unknown(_value: SmeltUnknown) -> Self { [] }
+}
+// @smelt:end
 
 //~ Un-erasing a `SmeltUnknown` back into statically typed collections is the
 //~ mirror of the `IntoSmeltUnknown` impls above: a returned generic value

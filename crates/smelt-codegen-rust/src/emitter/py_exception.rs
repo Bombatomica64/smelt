@@ -94,6 +94,15 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether `ty` is a union whose enum gets a `SmeltPyJson` impl: a program
+    /// that writes JSON and members that all have one.
+    pub(in crate::emitter) fn union_has_py_json(&self, ty: TypeId) -> bool {
+        self.context.demand().has(Need::PyJsonDumps)
+            && self
+                .concrete_union_members(ty)
+                .is_some_and(|members| members.iter().all(|member| self.type_has_py_json(*member)))
+    }
+
     /// Whether a value of type `ty` has a `SmeltPyJson` impl: Python's
     /// scalars, `None`, and lists, tuples and hash-map dicts of such values,
     /// with `str`, `int`, `float` or `bool` keys.
@@ -110,10 +119,9 @@ impl FunctionEmitter<'_> {
             ) => true,
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_json(*inner),
             Some(Type::Tuple(items)) => {
-                !items.is_empty()
-                    && items.len() <= 6
-                    && items.iter().all(|item| self.type_has_py_json(*item))
+                items.len() <= 6 && items.iter().all(|item| self.type_has_py_json(*item))
             }
+            Some(Type::Union(_)) => self.union_has_py_json(ty),
             Some(Type::Dict(key, value)) => {
                 !self.dict_uses_js_key_map(*key)
                     && matches!(

@@ -1033,10 +1033,10 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, _>>()?
             .join(", ");
-        let tuple_text = if items.len() == 1 {
-            format!("({items_text},)")
-        } else {
-            format!("({items_text})")
+        let tuple_text = match items.len() {
+            0 => crate::stdlib::empty_tuple(self.mir).to_owned(),
+            1 => format!("({items_text},)"),
+            _ => format!("({items_text})"),
         };
         Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
             "if let SmeltUnknown::Array(smelt_tuple_values) = {smelt_owned_text} {{ {tuple_text} }} else {{ panic!(\"unknown is not tuple\") }}", smelt_owned_text = smelt_owned_text.delimited()

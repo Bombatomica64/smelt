@@ -162,3 +162,10 @@ pub(crate) fn has_python(mir: &Mir) -> bool {
         .iter()
         .any(|function| function.language == smelt_hir::Language::Python)
 }
+
+/// The empty tuple, as a Rust type and as its value. Rust's `()` is `None` in a
+/// Python program, which can hold both in one union, so there the empty tuple
+/// is an array of no elements.
+pub(crate) fn empty_tuple(mir: &Mir) -> &'static str {
+    if has_python(mir) { "[(); 0]" } else { "()" }
+}

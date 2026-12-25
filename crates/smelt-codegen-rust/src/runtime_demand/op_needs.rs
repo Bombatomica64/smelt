@@ -559,6 +559,7 @@ impl RuntimeDemand {
                 self.add(Need::PyRepr);
             }
             Rvalue::PyJsonDumps { indent, .. } => {
+                self.add(Need::PyJsonDumps);
                 self.add(Need::PyRepr);
                 if indent.is_some() {
                     self.add(Need::PyJsonIndent);

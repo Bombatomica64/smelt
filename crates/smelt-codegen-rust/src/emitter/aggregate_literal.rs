@@ -523,6 +523,9 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if let Some(Type::Tuple(target_items)) = self.mir.types.get(dest_ty) {
+            if target_items.is_empty() {
+                return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+            }
             let offset = items.len().saturating_sub(target_items.len());
             let items_text = RustExpr::from(
                 target_items
