@@ -9,7 +9,8 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{
     LONE_SURROGATE_NAME, has_lone_surrogate, js_str_literal, js_str_text,
 };
-use crate::lowering::{ModuleBuilder, field_type_satisfies};
+use crate::lowering::ModuleBuilder;
+use crate::lowering::ty::implemented_members::CallableSignature;
 use oxc::ast::ast::{Expression, PropertyKey, TSTypeName};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, Interface, Item, Literal, Type};
@@ -28,13 +29,35 @@ struct ValueMember {
 
 /// The instance members of a class, its own first, then its base chain's.
 #[derive(Debug, Default)]
-struct InstanceMembers {
+pub(super) struct InstanceMembers {
     /// Fields and `get`/`set` properties.
     values: Vec<ValueMember>,
     /// Methods.
     methods: Vec<smelt_hir::ItemId>,
+    /// Methods declared `abstract`, which a subclass answers.
+    abstract_methods: Vec<smelt_hir::MethodSig>,
     /// Whether the chain reaches a base whose members are not known here.
-    open: bool,
+    pub(super) open: bool,
+}
+
+impl InstanceMembers {
+    /// The names of the members, `items` holding the methods.
+    pub(super) fn names<'a>(
+        &'a self,
+        items: &'a [Item],
+    ) -> impl Iterator<Item = smelt_hir::Symbol> + 'a {
+        let methods = self.methods.iter().filter_map(|method| {
+            match items.get(usize::try_from(method.0).ok()?)? {
+                Item::Function(function) => Some(function.name),
+                _ => None,
+            }
+        });
+        self.values
+            .iter()
+            .map(|member| member.name)
+            .chain(methods)
+            .chain(self.abstract_methods.iter().map(|method| method.name))
+    }
 }
 
 impl ModuleBuilder<'_> {
@@ -603,11 +626,13 @@ impl ModuleBuilder<'_> {
                 else {
                     // A property of function type is answered by a method too
                     // (`ask: (by: number) => number` by `ask(by) { .. }`).
-                    let method = self.method_named(&members, required.name);
-                    if let Some(method) = method
+                    if let Some((method, _)) = self.method_named(&members, required.name)
                         && let Some(Type::Function(function)) =
                             self.ctx.krate.types.get(required.ty)
-                        && self.method_answers(method, &function.params, function.return_ty)
+                        && self.signature_answers(
+                            &method,
+                            &CallableSignature::of_function_type(function),
+                        )
                     {
                         continue;
                     }
@@ -625,7 +650,7 @@ impl ModuleBuilder<'_> {
                         format!("class is missing implemented interface field `{name}`"),
                     ));
                 };
-                if !field_type_satisfies(&self.ctx.krate, actual.ty, required) {
+                if !self.member_type_answers(actual.ty, required.ty) {
                     // Bun's `int32` on one side only is its own diagnostic.
                     if let Some(error) = self.int32_member_mismatch(
                         class.name,
@@ -650,32 +675,25 @@ impl ModuleBuilder<'_> {
                 }
             }
             for required in &required_methods {
+                let required_signature = CallableSignature::of_method_signature(required);
                 // TypeScript checks members structurally: a method signature is
                 // also satisfied by a FIELD holding a function
                 // (`match: typeof match = match`, or a method the class body
                 // reassigns and therefore stores as a callable field), or by a
-                // getter answering one. The
-                // function type must accept the method's parameters
-                // and return an assignable value, the same check the method
-                // path below makes.
+                // getter answering one.
                 if let Some(member) = members
                     .values
                     .iter()
                     .find(|member| member.name == required.name)
-                    && let Some(Type::Function(function)) =
-                        self.ctx.krate.types.get(member.ty).cloned()
+                    && let Some(Type::Function(function)) = self.ctx.krate.types.get(member.ty)
+                    && self.signature_answers(
+                        &CallableSignature::of_function_type(function),
+                        &required_signature,
+                    )
                 {
-                    let parameters_match = function.params.len() == required.params.len()
-                        && function.params.iter().zip(&required.params).all(
-                            |(actual, required)| self.type_assignable_to(required.ty, *actual),
-                        );
-                    if parameters_match
-                        && self.type_assignable_to(function.return_ty, required.return_ty)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
-                let Some(actual) = self.method_named(&members, required.name) else {
+                let Some((actual, declared_at)) = self.method_named(&members, required.name) else {
                     if members.open {
                         continue;
                     }
@@ -690,12 +708,7 @@ impl ModuleBuilder<'_> {
                         format!("class is missing implemented interface method `{name}`"),
                     ));
                 };
-                let required_params = required
-                    .params
-                    .iter()
-                    .map(|param| param.ty)
-                    .collect::<Vec<_>>();
-                if !self.method_answers(actual, &required_params, required.return_ty) {
+                if !self.signature_answers(&actual, &required_signature) {
                     let name = self
                         .ctx
                         .krate
@@ -703,7 +716,7 @@ impl ModuleBuilder<'_> {
                         .get(required.name)
                         .unwrap_or("<unknown>");
                     return Err(SmeltError::unsupported(
-                        actual.span,
+                        declared_at,
                         format!("implemented interface method `{name}` has a mismatched signature"),
                     ));
                 }
@@ -712,48 +725,32 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// The method `name` among `members`, nearest declaration first.
+    /// The signature of the method `name` among `members`, nearest declaration
+    /// first, and where it is declared.
     fn method_named(
         &self,
         members: &InstanceMembers,
         name: smelt_hir::Symbol,
-    ) -> Option<&smelt_hir::Function> {
+    ) -> Option<(CallableSignature, smelt_hir::Span)> {
         members
             .methods
             .iter()
             .find_map(|method| match self.item_ref(*method) {
-                Item::Function(function) if function.name == name => Some(function),
+                Item::Function(function) if function.name == name => {
+                    Some((self.method_signature(function), function.span))
+                }
                 _ => None,
             })
-    }
-
-    /// Whether the method `actual` answers a member called with
-    /// `required_params` for a `required_return`.
-    ///
-    /// A method may declare fewer parameters than the signature it implements:
-    /// TypeScript accepts `visit() { .. }` for `visit(n: number): number`, and
-    /// the caller's extra arguments are simply not bound. Each declared
-    /// parameter must accept what the signature passes in its position.
-    fn method_answers(
-        &self,
-        actual: &smelt_hir::Function,
-        required_params: &[smelt_hir::TypeId],
-        required_return: smelt_hir::TypeId,
-    ) -> bool {
-        let actual_params = actual
-            .params
-            .iter()
-            .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
-            .map(|param| param.ty)
-            .collect::<Vec<_>>();
-        actual_params.len() <= required_params.len()
-            && actual_params
-                .iter()
-                .zip(required_params)
-                .all(|(actual_param, required_param)| {
-                    self.type_assignable_to(*required_param, *actual_param)
-                })
-            && self.type_assignable_to(actual.return_ty, required_return)
+            .or_else(|| {
+                let declared = members
+                    .abstract_methods
+                    .iter()
+                    .find(|method| method.name == name)?;
+                Some((
+                    CallableSignature::of_method_signature(declared),
+                    declared.span,
+                ))
+            })
     }
 
     /// The instance members of `class`, for checking `implements`: its own,
@@ -762,7 +759,7 @@ impl ModuleBuilder<'_> {
     /// A generic base's member types need its arguments applied, and a base with
     /// no lowered class here (a host class, one declared later) has unknown
     /// members: both end the walk as `open`, leaving what they supply to `tsc`.
-    fn instance_members(&self, class: &smelt_hir::Class) -> InstanceMembers {
+    pub(super) fn instance_members(&self, class: &smelt_hir::Class) -> InstanceMembers {
         let mut members = InstanceMembers::default();
         let mut level = class;
         loop {
@@ -785,6 +782,9 @@ impl ModuleBuilder<'_> {
                     }),
             );
             members.methods.extend(level.methods.iter().copied());
+            members
+                .abstract_methods
+                .extend(level.abstract_methods.iter().cloned());
             let Some(base) = level.base else {
                 break;
             };

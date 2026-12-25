@@ -465,24 +465,6 @@ impl TestMatcher {
     }
 }
 
-/// Check whether an actual class field type satisfies an interface field.
-fn field_type_satisfies(
-    krate: &smelt_hir::Crate,
-    actual: smelt_hir::TypeId,
-    required: &Field,
-) -> bool {
-    if actual == required.ty {
-        return true;
-    }
-    if !required.optional {
-        return false;
-    }
-    matches!(
-        krate.types.get(required.ty),
-        Some(Type::Optional(inner, _)) if *inner == actual
-    )
-}
-
 /// Parse TypeScript source code and lower it to HIR.
 ///
 /// # Errors
