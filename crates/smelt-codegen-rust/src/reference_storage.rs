@@ -1159,7 +1159,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             crate::accessor_prelude::may_have_setter(mir, field.name)
                                 .then_some(&conversions.recover),
                         );
-                        fn_writer.line(format!("({key:?}.to_owned(), {property}),"));
+                        fn_writer.line(format!("({key:?}.to_owned(), {}),", property.delimited()));
                         continue;
                     }
                     let presence =

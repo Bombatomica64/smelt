@@ -373,7 +373,8 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             let object = RustExpr::atom("&smelt_object");
             let live = crate::accessor_prelude::of_object_expr(&object, key, conversions);
             assigns.push(format!(
-                "if let Some(smelt_live) = {live} {{ {place} = smelt_live; }} else {{"
+                "if let Some(smelt_live) = {} {{ {place} = smelt_live; }} else {{",
+                live.delimited()
             ));
         }
         let close = conversions.map(|_| "}".to_owned());

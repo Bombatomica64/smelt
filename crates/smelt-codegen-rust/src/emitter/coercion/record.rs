@@ -163,7 +163,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                             accessor_prelude::may_have_setter(mir, field.name)
                                 .then_some(&conversions.recover),
                         );
-                        fn_writer.line(format!("({key:?}.to_owned(), {property}),"));
+                        fn_writer.line(format!("({key:?}.to_owned(), {}),", property.delimited()));
                         continue;
                     }
                     // A field declared `p: T | null` (it admits `null` and can
@@ -601,7 +601,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             if let Some(conversions) = accessors.get(&field.name) {
                                 let object = RustExpr::atom("&object");
                                 let live = accessor_prelude::of_object_expr(&object, key, conversions);
-                                body.block(format!("if let Some(smelt_live) = {live}"), |held| {
+                                body.block(format!("if let Some(smelt_live) = {}", live.delimited()), |held| {
                                     held.line(format!("result.{field_name} = smelt_live;"));
                                 });
                                 body.block("else", fill);
