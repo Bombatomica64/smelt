@@ -9,9 +9,10 @@
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
-//! A read of a wholly erased value is not counted: an erased object rarely
-//! carries a getter, and counting it would add an erased temporary to every read
-//! ahead of one.
+//! A read of a wholly erased value is counted only in a program that stores a
+//! getter in such an object ([`stores_getters`]): elsewhere an erased object
+//! rarely carries one, and counting it would add an erased temporary to every
+//! read ahead of one.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -326,6 +327,9 @@ impl Getters {
             return members
                 .iter()
                 .any(|arm| self.read_may_run(types, *arm, member));
+        }
+        if matches!(types.get(present), Some(Type::Unknown)) {
+            return self.stored;
         }
         if let Some(Type::Dict(key, value)) = types.get(present) {
             return matches!(types.get(*key), Some(Type::String | Type::PyStr))
