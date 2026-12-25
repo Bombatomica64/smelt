@@ -402,7 +402,7 @@ impl GuardedBody<'_> {
             });
             throws |= self.refusable(statement).is_some()
                 || self.accessor_write(statement).is_some()
-                || self.needs_object(statement)
+                || self.refuses_value(statement)
                 || self.reads_stray(statement)
                 || self.runs_accessor(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
@@ -487,10 +487,17 @@ impl GuardedBody<'_> {
         }
     }
 
-    /// Whether `statement` is an operation on an erased value that throws when
-    /// the value is absent: a `delete` of a member, or an `Object.assign` to it.
-    fn needs_object(&self, statement: &Statement) -> bool {
+    /// Whether `statement` is an operation on an erased value that throws for some
+    /// values: a `delete` of a member or an `Object.assign` to it when the value is
+    /// absent, a `structuredClone` when it holds a function.
+    fn refuses_value(&self, statement: &Statement) -> bool {
         matches!(
+            statement,
+            Statement::Assign {
+                value: Rvalue::StructuredClone { typed: false, .. },
+                ..
+            }
+        ) || matches!(
             statement,
             Statement::Assign {
                 value: Rvalue::DictRemoveKey { dict: object, .. }

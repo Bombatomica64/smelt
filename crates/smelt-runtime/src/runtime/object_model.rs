@@ -1,4 +1,4 @@
-// `structuredClone`, `typeof`, recorded prototypes and property descriptors.
+// `typeof`, recorded prototypes and property descriptors.
 
 // Rebuild a marker object/array with a FRESH identity while keeping its
 // fields (shallow, matching `new Ctor(obj)` which copies the top level and
@@ -7,15 +7,6 @@
 // allocate a new id over a copied entry map/vec.
 // @smelt:item smelt_fresh_identity when unknown
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
-// @smelt:item-end
-
-// `structuredClone(value)` deep-copies an object graph with fresh
-// identities, preserving host markers (Date/Map/Set/RegExp/Error/...). Used
-// by es-toolkit `cloneDeep` (Error) and remeda `clone` (host objects it
-// delegates to the platform). Primitives/functions/promises pass through.
-// @smelt:item smelt_structured_clone when structured_clone
-//~ The copy is a new object: the write-through hook naming the source instance stays behind.
-fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { let cloned: Vec<(JsString, SmeltUnknown)> = map.iter().filter(|(key, _)| key.to_string_lossy() != "__smelt_method:__smelt_set_field").map(|(key, field)| { /*@if stored_getters*/let field = if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { field } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(map.clone())) }; /*@end*/(key, smelt_structured_clone(field)) }).collect(); SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), cloned)) }, SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec().into_iter().map(smelt_structured_clone).collect())), other => other } }
 // @smelt:item-end
 
 // `Object.create(proto)` must mint a FRESH object. Two failure modes make

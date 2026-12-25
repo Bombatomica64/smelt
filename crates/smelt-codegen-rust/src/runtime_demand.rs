@@ -360,8 +360,10 @@ declare_needs! {
     StructuredClone,
     /// `structuredClone` of a typed value (`emitter::structured_clone`).
     StructuredCloneTyped,
-    /// A typed `structuredClone` that can throw `DataCloneError`.
+    /// A `structuredClone` that can throw `DataCloneError`.
     StructuredCloneThrows,
+    /// What one `structuredClone` has copied so far (`SmeltCloneMemo`).
+    CloneMemo,
     /// A `typeof` the backend lowers.
     Typeof,
     /// `Array.prototype.concat` with a spreadable argument.
@@ -712,10 +714,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::LiveArrays, Need::LinkedLists],
     ),
     (Need::LinkedLists, &[Need::SmeltList, Need::PanicRaise]),
-    (Need::StructuredClone, &[Need::Unknown]),
+    (
+        Need::StructuredClone,
+        &[Need::StructuredCloneThrows, Need::PanicRaise],
+    ),
+    (Need::StructuredCloneTyped, &[Need::CloneMemo]),
     (
         Need::StructuredCloneThrows,
-        &[Need::StructuredCloneTyped, Need::Unknown],
+        &[Need::CloneMemo, Need::Unknown],
     ),
     (Need::DefineProperties, &[Need::Unknown]),
     (Need::SetPrototypeOf, &[Need::Unknown]),

@@ -502,6 +502,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "test_runner" => Need::TestRunner,
         "fast_check" => Need::FastCheck,
         "structured_clone" => Need::StructuredClone,
+        "clone_memo" => Need::CloneMemo,
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,

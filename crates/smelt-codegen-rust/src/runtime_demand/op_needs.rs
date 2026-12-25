@@ -79,10 +79,11 @@ impl RuntimeDemand {
             } => {
                 if !*typed {
                     self.add(Need::StructuredClone);
-                } else if *can_throw {
-                    self.add(Need::StructuredCloneThrows);
                 } else {
                     self.add(Need::StructuredCloneTyped);
+                }
+                if *can_throw {
+                    self.add(Need::StructuredCloneThrows);
                 }
             }
             Rvalue::StringLocaleCompare { .. } => {
