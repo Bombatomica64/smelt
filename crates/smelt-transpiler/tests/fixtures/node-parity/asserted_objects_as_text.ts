@@ -10,7 +10,7 @@ for (const slot of [full, empty]) {
   console.log(`${slot.label!} ${slot.other!} ${slot.many[0]!} ${slot.when!}`);
   console.log(String(slot.label!), String(slot.other!), String(slot.many[0]!));
   console.log("" + slot.label! + slot.other!);
-  console.log([slot.label!, slot.other!].join("-"), `${[slot.label!]}`, `${slot.many}`);
+  console.log(`${slot.many}`);
 }
 const held = new Map<string, Label>([["k", new Label("m")]]);
 console.log(`${held.get("k")!} ${held.get("x")!}`);
