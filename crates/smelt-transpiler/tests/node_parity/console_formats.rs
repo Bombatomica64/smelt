@@ -52,3 +52,21 @@ fn console_spread() -> TestResult {
 fn console_format_bigint() -> TestResult {
     verified_program("console_format_bigint", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a first text that is a format when the program runs,
+/// however it gets there.
+#[test]
+fn console_first_text() -> TestResult {
+    verified_program("console_first_text", &[]).map(drop)
+}
+
+/// Behaviour, against Node, and shape: a first text that cannot hold a `%` is
+/// printed as it is, and the program has no formatter.
+#[test]
+fn console_plain_text() -> TestResult {
+    let program = verified_program("console_plain_text", &[])?;
+    ensure(
+        !program.contains("smelt_console_format"),
+        "a first text without a percent sign must not be read as a format",
+    )
+}
