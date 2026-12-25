@@ -718,7 +718,7 @@ fn discarded_getters<'a>(
     };
     let tested = body.exprs.iter().flat_map(move |expr| {
         let operands = if let ExprKind::UnaryOp {
-            op: smelt_hir::UnaryOp::Not,
+            op: UnaryOp::Not,
             operand,
         } = expr.kind
         {

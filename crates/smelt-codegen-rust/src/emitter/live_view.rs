@@ -417,7 +417,7 @@ impl FunctionEmitter<'_> {
     /// prototype (`toString`), which no view changes.
     pub(in crate::emitter) fn live_record_presence(
         &self,
-        operand: &smelt_mir::Operand,
+        operand: &Operand,
         ty: TypeId,
         field: &str,
     ) -> Result<Option<RustExpr>, EmitError> {

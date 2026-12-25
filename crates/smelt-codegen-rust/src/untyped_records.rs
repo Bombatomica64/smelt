@@ -579,11 +579,7 @@ fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Sym
         if let Type::Class { name, .. } = kind
             && found.insert(*name)
         {
-            pending.extend(
-                crate::classify::record_fields(mir, *name)
-                    .into_iter()
-                    .map(|field| field.ty),
-            );
+            pending.extend(record_fields(mir, *name).into_iter().map(|field| field.ty));
         }
     }
     found

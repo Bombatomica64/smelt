@@ -784,11 +784,7 @@ impl Crossing<'_> {
 /// which of the values its object keeps are `item`'s. Empty when no property of
 /// the program can hold another type's value, and for a type whose values only
 /// its conversion can tell (an erased or generic one).
-pub(crate) fn admitting_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
-    item: TypeId,
-) -> String {
+pub(crate) fn admitting_text(mir: &Mir, context: &EmitContext, item: TypeId) -> String {
     if !context.strays().mistypes() {
         return String::new();
     }

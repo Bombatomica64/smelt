@@ -1246,7 +1246,7 @@ impl FunctionEmitter<'_> {
     /// optional one, in the instance built (`new Box<int32>(4)`): it is converted
     /// there, as an argument of a method of that instance is.
     fn is_int32_argument(&self, source_ty: TypeId, target_ty: TypeId) -> bool {
-        let slot = smelt_hir::type_normalize::peel_optional(&self.mir.types, target_ty).0;
+        let slot = peel_optional(&self.mir.types, target_ty).0;
         matches!(self.mir.types.get(source_ty), Some(Type::Float | Type::Int))
             && matches!(self.mir.types.get(slot), Some(Type::FixedInt(_)))
     }

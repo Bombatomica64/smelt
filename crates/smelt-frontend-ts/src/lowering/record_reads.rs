@@ -603,7 +603,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn present_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
-        slot: Option<smelt_hir::TypeId>,
+        slot: Option<TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value = slot

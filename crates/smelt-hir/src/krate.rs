@@ -79,7 +79,7 @@ pub struct Crate {
     /// supplies one of these fields with a plain value is wrapped as a
     /// constant accessor.
     #[serde(default)]
-    pub accessor_fields: Vec<(crate::Symbol, crate::Symbol)>,
+    pub accessor_fields: Vec<(Symbol, Symbol)>,
     /// The type `record[key]` has for a key typed as the record's keys, as
     /// `(record type, read type)`: TypeScript's `S[keyof S]`, the join of the
     /// record's property read types.

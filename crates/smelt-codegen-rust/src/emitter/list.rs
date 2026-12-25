@@ -298,7 +298,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => {
                 let optional = self.operand_expr(list)?;
                 (
-                    optional.postfix(super::absent_value::PRESENT_AFTER_NARROWING),
+                    optional.postfix(absent_value::PRESENT_AFTER_NARROWING),
                     *inner,
                 )
             }

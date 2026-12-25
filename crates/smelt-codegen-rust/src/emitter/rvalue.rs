@@ -104,7 +104,7 @@ impl FunctionEmitter<'_> {
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
         if let Some(record) = self.function_record_expr(
-            crate::emitter::function_name::FunctionValue::Operand(operand),
+            function_name::FunctionValue::Operand(operand),
             self.operand_ty(operand)?,
             dest_ty,
         )? {
@@ -182,7 +182,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self
                 .operand_expr(operand)?
-                .postfix(super::absent_value::PRESENT_AFTER_NARROWING));
+                .postfix(absent_value::PRESENT_AFTER_NARROWING));
         }
         self.value_at_type(operand, dest_ty)
     }

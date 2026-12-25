@@ -1366,7 +1366,7 @@ struct ModuleBuilder<'ctx> {
     checked_early_reads: HashSet<u32>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
-    assignment_proofs: absent_reads::AssignmentProofs,
+    assignment_proofs: AssignmentProofs,
     /// The reads of a module `var` or uninitialized `let` not proven assigned
     /// whose consumer has not yet handled the absent value
     /// (`Self::module_global_read`), by span start, span end and expression,
