@@ -233,7 +233,7 @@ impl FunctionEmitter<'_> {
     /// neither says they are not.
     fn needs_number_rule(&self, base: TypeId, operands: [&Operand; 2]) -> bool {
         let is_ordinary = |operand: &Operand| match operand {
-            Operand::Const(Constant::Float(number)) => !number.is_nan() && *number != 0.0,
+            Operand::Const(Constant::Float(number)) => !number.is_nan() && *number != 0.0_f64,
             Operand::Const(Constant::Int(number)) => *number != 0,
             Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => false,
         };

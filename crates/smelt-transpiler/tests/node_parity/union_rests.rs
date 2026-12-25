@@ -16,3 +16,10 @@ fn a_failed_test_leaves_the_whole_value() -> TestResult {
 fn records_of_different_values_are_different_arms() -> TestResult {
     verify_node_parity("records_of_one_object")
 }
+
+/// `String(path)` of a union with a list arm went through the erased value; the
+/// `match` that replaces it spells every arm, each absence and each list element.
+#[test]
+fn a_union_spells_the_arm_it_holds() -> TestResult {
+    verify_node_parity("typed_texts_of_unions")
+}

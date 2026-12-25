@@ -1,0 +1,21 @@
+"name" "name"
+"" ""
+"7" "7"
+"0" "negative zero"
+"NaN" "NaN"
+"1e+21" "1e+21"
+"Symbol(tag)" "Symbol(tag)"
+"a,1,0,b" "a list of 4"
+"" "a list of 0"
+"x" "a list of 1"
+"null" "null"
+"undefined" "undefined"
+true true <true>
+12 12 <12>
+s,false,3 s,false,3 <s,false,3>
+1.5,1e-7,0 1.5,1e-7,0 <1.5,1e-7,0>
+q|0|true|0|1e+21 q,0,true,0,1e+21 q,0,true,0,1e+21
+a,1;;b a,1,,b
+a---2 a,,,2
+4 4 6 2
+2 1

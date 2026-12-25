@@ -252,6 +252,12 @@ impl FunctionEmitter<'_> {
         if source_ty == target && !matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return self.operand_expr(operand);
         }
+        if self.is_fresh_empty_dict(operand)
+            && let Some(rebuilt) =
+                self.dict_entries_rebuilt(&operand_expr, source_ty, target, scope)?
+        {
+            return Ok(rebuilt);
+        }
         // A concrete host value used at a RECORD or COLLECTION type goes
         // through its erasure adapter first. Same rule as in
         // `rendered_at_type`, which this delegates to so the two spellings
