@@ -1,0 +1,41 @@
+undefined false n
+again n,tag
+undefined false undefined Tagged { n: 1 }
+base [ 'tag', 'own' ] true undefined Base { tag: undefined, own: 1 }
+base [ 'own' ] false undefined Base { own: 1 }
+base {"own":1} [ 'own' ] false
+base [ 'own', 'tag' ] back Base { own: 1, tag: 'back' }
+sub [ 'tag', 'own', 'extra' ] true undefined Sub { tag: undefined, own: 1, extra: 'x' }
+sub [ 'own', 'extra' ] false undefined Sub { own: 1, extra: 'x' }
+sub {"own":1,"extra":"x"} [ 'own', 'extra' ] false
+sub [ 'own', 'extra', 'tag' ] back Sub { own: 1, extra: 'x', tag: 'back' }
+deep [ 'tag', 'own', 'extra', 'more' ] true undefined Deep { tag: undefined, own: 1, extra: 'x', more: 2 }
+deep [ 'own', 'extra', 'more' ] false undefined Deep { own: 1, extra: 'x', more: 2 }
+deep {"own":1,"extra":"x","more":2} [ 'own', 'extra', 'more' ] false
+deep [ 'own', 'extra', 'more', 'tag' ] back Deep { own: 1, extra: 'x', more: 2, tag: 'back' }
+again [ 'tag', 'own' ] true again Again { tag: 'again', own: 1 }
+again [ 'own' ] false undefined Again { own: 1 }
+again {"own":1} [ 'own' ] false
+again [ 'own', 'tag' ] back Again { own: 1, tag: 'back' }
+Sub { own: 1 } undefined undefined false { own: 1 }
+Sub { own: 1, tag: 'typed' } [ [ 'own', 1 ], [ 'tag', 'typed' ] ]
+Square { label: undefined, side: 2 } true true
+Square { side: 2 } true false 4
+Square { label: null, side: 3 } false true
+Square { side: 3 } true false 9
+Round { label: 'round' } false true
+Round {} true false 3
+undefined false [ 'label' ] false Num { label: 'l' } {"label":"l"}
+Num { label: 'l', n: 4 } 4
+undefined false { id: 1 } [ 'id' ] {"id":1} { id: 1 }
+{ id: 1, note: 'typed' } { id: 1, note: 'typed' } [ 'id', 'note' ]
+true undefined false Opts { b: 2, c: true } [ [ 'b', 2 ], [ 'c', true ] ]
+Opts { b: 2, c: true, a: 'back' } {"b":2,"c":true,"a":"back"}
+undefined false Held { size: 1 } [ 'size' ]
+w Held { size: 1, value: 'w' }
+undefined false Holder { one: Opts { a: 'a', c: true }, two: Opts { a: 'a', c: true } }
+Opts { a: 'a', c: true, b: 9 } true
+a { c: true, b: 9 } [ 'a', true, 9 ]
+a
+c
+b

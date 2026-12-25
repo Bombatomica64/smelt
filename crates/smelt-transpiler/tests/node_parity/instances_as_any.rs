@@ -59,3 +59,11 @@ fn instance_containers_through_any() -> TestResult {
 fn dictionary_through_any() -> TestResult {
     verified_program("dictionary_through_any", &[]).map(drop)
 }
+
+/// `delete` through `any` takes a field from the instance itself: a typed read,
+/// `in`, `Object.keys`, a spread, JSON and `console.log` all miss it, through
+/// every other holder too, and one written again comes last.
+#[test]
+fn untyped_delete_reaches_instance() -> TestResult {
+    verified_program("untyped_delete_reaches_instance", &[]).map(drop)
+}

@@ -258,8 +258,9 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 
 /// Delete the data key `key` of the record behind a view.
 //~
-//~ A typed field cannot be absent, so a deleted declared property keeps its
-//~ last value in the record and is hidden from every view instead.
+//~ A field stored with its key loses the key itself (`SmeltPresence`). Any
+//~ other typed field cannot be absent, so the deleted property keeps its last
+//~ value in the record and is hidden from every view instead.
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
     let key = key.as_js_str();
 // @smelt:if accessor_dicts
@@ -268,13 +269,16 @@ fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl Smel
     if smelt_live_get(object, key).is_none() { return; }
     //~ A dictionary loses the key itself; only an open shape (a value of
     //~ another type written through a view) has more to forget.
-    if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
-    let declared = object.smelt_field_names().iter().any(|name| key == **name);
+    let dictionary = object.smelt_dynamic_entries().is_some();
+    if dictionary && object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
+    //~ The shape keeps the order of the keys left, so the property is the last
+    //~ one when typed code writes it again.
+    let hidden = !dictionary && !object.smelt_field_remove(key) && object.smelt_field_names().iter().any(|name| key == **name);
     //~ As in `smelt_live_set`, the removed value outlives the table borrow.
     let removed = smelt_open_shape_write(&**object, |shape| {
         let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
         shape.order.retain(|name| name.as_js_str() != key);
-        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
+        if hidden && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
