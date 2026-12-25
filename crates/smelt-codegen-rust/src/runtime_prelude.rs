@@ -501,6 +501,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
         "accessor_dicts" => Need::AccessorDicts,
+        "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,

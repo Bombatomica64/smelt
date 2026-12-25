@@ -22,8 +22,9 @@
 //!   `SmeltAccessor::constant`;
 //! * every read of the field is `.get()`, which runs the getter now —
 //!   a direct read, a destructuring, a spread (which copies the current value,
-//!   as JavaScript's spread does) and the erasure into `SmeltUnknown` (the
-//!   getter is evaluated at erase time);
+//!   as JavaScript's spread does);
+//! * an erasure into `SmeltUnknown` runs nothing: the erased object stores the
+//!   getter and the setter (`into_property`);
 //! * a write of the field runs the setter, or throws a `TypeError` when the
 //!   property has only a getter ([`write_statement`]);
 //! * a value the program changed through a copy goes back without a write
@@ -41,8 +42,8 @@
 )]
 
 use crate::rust::RustExpr;
-use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::Mir;
+use smelt_hir::{AccessorHalf, Symbol, Type, TypeId};
+use smelt_mir::{Mir, Place, Rvalue, Statement};
 
 /// The generated accessor storage type.
 pub(crate) const ACCESSOR_TYPE: &str = "SmeltAccessor";
@@ -150,6 +151,71 @@ pub(crate) fn holds_undefined(mir: &Mir, ty: TypeId) -> bool {
         mir.types.get(ty),
         Some(Type::Optional(_, smelt_hir::Absence::Undefined))
     )
+}
+
+/// Whether the program defines a setter an accessor field named `field` can
+/// hold: an object literal's or a class's.
+pub(crate) fn may_have_setter(mir: &Mir, field: Symbol) -> bool {
+    let of_class = mir
+        .classes
+        .iter()
+        .flat_map(|class| &class.descriptors)
+        .any(|member| member.name == field && member.setter.is_some());
+    let functions = mir.functions.iter().map(|function| &function.blocks);
+    let closures = mir.closures.iter().map(|closure| &closure.blocks);
+    of_class
+        || functions
+            .chain(closures)
+            .flatten()
+            .flat_map(|block| &block.statements)
+            .any(|statement| {
+                matches!(statement, Statement::AssignPlace {
+                    place: Place::Field { field: written, .. },
+                    value: Rvalue::AccessorFunction { half: AccessorHalf::Set, .. },
+                } if *written == field)
+            })
+}
+
+/// The conversions between the values of an accessor field and erased ones,
+/// each an expression over `smelt_value`.
+pub(crate) struct AccessorConversions {
+    /// The erased form of a value of the field.
+    pub(crate) erase: RustExpr,
+    /// The field's value of an erased one.
+    pub(crate) recover: RustExpr,
+}
+
+/// The property an erased object stores for the accessor `slot`, a getter
+/// staying one. A setter ([`may_have_setter`]) needs `recover`, the conversion of
+/// a value written through the object.
+pub(crate) fn erased_property_expr(
+    slot: &RustExpr,
+    erase: &RustExpr,
+    recover: Option<&RustExpr>,
+) -> RustExpr {
+    let erase = erase.delimited();
+    slot.postfix(recover.map_or_else(
+        || format!(".into_property(|smelt_value| {erase})"),
+        |recovered| {
+            let recovered = recovered.delimited();
+            format!(".into_property_with(|smelt_value| {erase}, |smelt_value| {recovered})")
+        },
+    ))
+}
+
+/// The accessor a record gets for the property `key` of the erased object
+/// `object` (a `&SmeltObject` expression) when that is a getter: an `Option`.
+pub(crate) fn of_object_expr(
+    object: &RustExpr,
+    key: &str,
+    conversions: &AccessorConversions,
+) -> RustExpr {
+    RustExpr::atom(format!(
+        "{ACCESSOR_TYPE}::of_object({object}, {key:?}, |smelt_value| {recover}, |smelt_value| {erase})",
+        object = object.delimited(),
+        recover = conversions.recover.delimited(),
+        erase = conversions.erase.delimited()
+    ))
 }
 
 /// Reads an accessor field: runs the getter.

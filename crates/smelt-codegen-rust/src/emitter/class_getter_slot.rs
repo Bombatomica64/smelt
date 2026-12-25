@@ -28,6 +28,93 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The statement pushing onto `smelt_object_entries` the property that the
+    /// erased object of record `record` stores for its accessor field `field`,
+    /// held at `slot`. No getter runs; a missing key adds nothing.
+    pub(super) fn accessor_property_statement(
+        &self,
+        record: smelt_hir::Symbol,
+        field: &MirField,
+        slot: &RustExpr,
+    ) -> Result<String, EmitError> {
+        let key = self.symbol_source_name(field.name)?;
+        let accessor = RustExpr::path("smelt_accessor");
+        let recovered = crate::accessor_prelude::may_have_setter(self.mir, field.name)
+            .then(|| {
+                let written = RustExpr::path("smelt_value");
+                self.extract_rendered(&written, field.ty, &self.render_scope())
+            })
+            .transpose()?;
+        let property = crate::accessor_prelude::erased_property_expr(
+            &accessor,
+            &self.erased_accessor_value(record, field)?,
+            recovered.as_ref(),
+        );
+        let push = format!(
+            "smelt_object_entries.push(({key:?}.to_owned(), {property}));",
+            property = property.delimited()
+        );
+        let push = if crate::accessor_prelude::holds_undefined(self.mir, field.ty) {
+            format!("if smelt_accessor.is_present() {{ {push} }}")
+        } else {
+            push
+        };
+        Ok(format!(
+            "{{ let smelt_accessor = {slot}; {push} }}",
+            slot = slot.cloned_value().delimited()
+        ))
+    }
+
+    /// The erased form of `smelt_value`, a value of the accessor field `field`
+    /// of record `record`.
+    fn erased_accessor_value(
+        &self,
+        record: smelt_hir::Symbol,
+        field: &MirField,
+    ) -> Result<RustExpr, EmitError> {
+        let value = RustExpr::path("smelt_value");
+        let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) else {
+            return self.erase_rendered(&value, field.ty);
+        };
+        let absent = if self.field_absent_is_null(record, field.name)
+            || self.mir.types.absent_is_null(field.ty)
+        {
+            "Null"
+        } else {
+            "Undefined"
+        };
+        Ok(RustExpr::atom(format!(
+            "match smelt_value {{ Some(smelt_value) => {present}, None => SmeltUnknown::{absent} }}",
+            present = self.erase_rendered(&value, inner)?.delimited()
+        )))
+    }
+
+    /// `stored`, the storage of the accessor field `field` of record `record`
+    /// built from the erased record `object`; a property that is a getter there
+    /// stays one.
+    pub(super) fn accessor_of_erased(
+        &self,
+        record: smelt_hir::Symbol,
+        field: &MirField,
+        object: &RustExpr,
+        stored: &RustExpr,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let conversions = crate::accessor_prelude::AccessorConversions {
+            erase: self.erased_accessor_value(record, field)?,
+            recover: self.extract_rendered(&RustExpr::path("smelt_value"), field.ty, scope)?,
+        };
+        let live = crate::accessor_prelude::of_object_expr(
+            object,
+            self.symbol_source_name(field.name)?,
+            &conversions,
+        );
+        Ok(live.postfix(format!(
+            ".unwrap_or_else(|| {stored})",
+            stored = stored.delimited()
+        )))
+    }
+
     /// Whether the class type `source` answers field `field` of the interface
     /// record type `target` through an instance getter, the field being stored
     /// as an accessor.

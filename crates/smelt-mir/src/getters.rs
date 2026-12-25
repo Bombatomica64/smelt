@@ -442,9 +442,9 @@ pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
 
 /// Whether an erased record of `mir` can store a getter as an own property.
 ///
-/// An object literal built as such a record declares one, or the program
-/// installs property descriptors. An instance keeps its class's getters apart
-/// from its properties.
+/// An object literal built as such a record declares one, a typed record that
+/// has one is erased, or the program installs property descriptors. An instance
+/// keeps its class's getters apart from its properties.
 #[must_use]
 pub fn stores_getters(mir: &Mir) -> bool {
     let marked = |operand: &Operand| {
@@ -453,26 +453,27 @@ pub fn stores_getters(mir: &Mir) -> bool {
     };
     let functions = mir.functions.iter().map(|function| &function.blocks);
     let closures = mir.closures.iter().map(|closure| &closure.blocks);
-    functions.chain(closures).flatten().any(|block| {
-        let mut found = false;
-        for statement in &block.statements {
-            found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
-            statement.reads(|read| {
-                if let Read::Operand(operand) = read {
-                    found |= marked(operand);
-                }
-            });
-        }
-        if let Some(end) = &block.terminator {
-            found |= matches!(
-                end,
-                Terminator::Call { callee: Callee::Op(value, _), .. }
-                    if matches!(**value, Rvalue::DefineProperties { .. })
-            );
-            end.reads(|operand| found |= marked(operand));
-        }
-        found
-    })
+    !mir.accessor_fields.is_empty()
+        || functions.chain(closures).flatten().any(|block| {
+            let mut found = false;
+            for statement in &block.statements {
+                found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
+                statement.reads(|read| {
+                    if let Read::Operand(operand) = read {
+                        found |= marked(operand);
+                    }
+                });
+            }
+            if let Some(end) = &block.terminator {
+                found |= matches!(
+                    end,
+                    Terminator::Call { callee: Callee::Op(value, _), .. }
+                        if matches!(**value, Rvalue::DefineProperties { .. })
+                );
+                end.reads(|operand| found |= marked(operand));
+            }
+            found
+        })
 }
 
 /// The class named `name` with what it inherits; its own members win.
