@@ -6205,11 +6205,17 @@ fn instance_of_a_view() -> TestResult {
 }
 
 /// `structuredClone` of an instance seen as its base class or as an interface copies
-/// the class it was built as, whose overridden and abstract methods then run on the
-/// copy; one object seen twice is copied once.
+/// the fields of the class it was built as; one object seen twice is copied once.
+///
+/// In Node the copy has no class, so no output can show its methods. A typed copy
+/// keeps the class here, and then its method slots have to be its own.
 #[test]
 fn structured_clone_of_a_hierarchy() -> TestResult {
-    verified_program("structured_clone_of_a_hierarchy", &[]).map(drop)
+    let program = verified_program("structured_clone_of_a_hierarchy", &[])?;
+    ensure(
+        program.contains("downgrade(&smelt_copy.0)"),
+        format!("the copy binds its own method slots:\n{program}"),
+    )
 }
 
 /// `structuredClone` of an untyped value answers plain objects: no class, method or
