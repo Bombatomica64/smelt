@@ -173,7 +173,8 @@ impl LoweringCtx<'_> {
         }
         let catches = resolved && self.current_exception_handler().is_some();
         let receiver_operand = self.lower_expr(receiver)?;
-        if !dispatched && !catches && !(optional && runs_code) {
+        let branches = dispatched || catches || (optional && runs_code);
+        if !branches {
             let args = self.lower_arguments(args)?;
             return self.assign_temp(
                 returns,

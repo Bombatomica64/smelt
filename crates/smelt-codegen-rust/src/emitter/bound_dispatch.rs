@@ -301,12 +301,10 @@ fn member_body(
     };
     Ok(match how {
         MemberImpl::Field => field_access(&member.field_name),
-        MemberImpl::FunctionField { throws, .. } => wrap(
-            format!(
-                "{{ let smelt_callable = {}; (smelt_callable)({args}) }}",
-                field_access(&member.field_name)
-            ),
-            *throws,
+        MemberImpl::FunctionField { throws, .. } => format!(
+            "let smelt_callable = {}; {}",
+            field_access(&member.field_name),
+            wrap(format!("(smelt_callable)({args})"), *throws)
         ),
         MemberImpl::Method { throws, .. } => {
             // The implementor's method of this symbol: instance methods are
