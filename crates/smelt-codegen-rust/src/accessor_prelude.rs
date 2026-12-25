@@ -121,6 +121,15 @@ pub(crate) fn set_expr(slot: &RustExpr, property: &str, value: &RustExpr) -> Rus
     ))
 }
 
+/// The cell of the object behind the view `handle`, an object of the record
+/// `inner` (the Rust type of its cell's content) itself. A view's trait answers
+/// the value of a property; its accessor is in the cell.
+pub(crate) fn own_cell_expr(handle: &str, inner: &str) -> String {
+    format!(
+        "::std::rc::Rc::clone(&{handle}.0).smelt_any().downcast::<::std::cell::RefCell<{inner}>>().expect(\"a literal is an object of its own record\")"
+    )
+}
+
 /// The statement storing `value`, a copy of what the accessor field at `place`
 /// answered that the program changed since, back into it.
 pub(crate) fn store_back_statement(place: &str, value: &RustExpr) -> String {

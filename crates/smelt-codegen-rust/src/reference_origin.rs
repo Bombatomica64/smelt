@@ -372,8 +372,22 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         if let Some(conversions) = accessor {
             let object = RustExpr::atom("&smelt_object");
             let getter = crate::accessor_prelude::of_object_expr(&object, key, conversions);
+            let held;
+            let slot = if view_accessors.is_some() {
+                let cell = crate::accessor_prelude::own_cell_expr(
+                    "smelt_result",
+                    &format!("{name}Inner{type_args}"),
+                );
+                held = format!(
+                    "::std::cell::RefCell::borrow_mut(&{cell}).{}",
+                    context.names().field_text(mir, field.name)
+                );
+                &held
+            } else {
+                &place
+            };
             assigns.push(format!(
-                "if let Some(smelt_live) = {} {{ {place} = smelt_live; }} else {{",
+                "if let Some(smelt_live) = {} {{ {slot} = smelt_live; }} else {{",
                 getter.delimited()
             ));
         }
