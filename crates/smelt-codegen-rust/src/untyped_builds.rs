@@ -48,16 +48,19 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
         .map(|closure| (&closure.blocks, &closure.locals));
     for (blocks, locals) in functions.chain(closures) {
         for value in blocks.iter().flat_map(computed) {
-            if let Rvalue::UnknownCast { value, target } = value
-                && crate::place_types::operand_ty(mir, locals, value)
+            if let Rvalue::UnknownCast {
+                value: cast,
+                target,
+            } = value
+                && crate::place_types::operand_ty(mir, locals, cast)
                     .is_none_or(|source| holds_untyped(mir, source, 0))
             {
                 slots.insert(target.0);
             }
         }
     }
-    let slots = slots.into_iter().map(TypeId).collect::<Vec<_>>();
-    let mut records = smelt_mir::json_extras::records_built_as(mir, &slots);
+    let targets = slots.into_iter().map(TypeId).collect::<Vec<_>>();
+    let mut records = smelt_mir::json_extras::records_built_as(mir, &targets);
     records.retain(|name| {
         mir.interface_named(*name).is_some_and(|interface| {
             !crate::classify::is_callable_shape(mir, interface)
