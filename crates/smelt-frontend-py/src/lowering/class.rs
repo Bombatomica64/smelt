@@ -627,7 +627,7 @@ impl ModuleBuilder<'_> {
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
         let extended = compared.or(copied);
         let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
-        let class = hashed.as_ref().or(extended.as_ref()).unwrap_or(constructed);
+        let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(class);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).
@@ -1112,7 +1112,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
-        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|members| ClassProtocol::PyEnum { is_int: members.numbers.is_some() }));
+        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { is_int: found.numbers.is_some() }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,

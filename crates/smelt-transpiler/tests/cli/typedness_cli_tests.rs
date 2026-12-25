@@ -400,11 +400,9 @@ fn a_source_file_is_measured_as_a_build_emits_it() -> TestResult {
     ensure(built, errors)?;
     let sidecar = fs::read_to_string(dir.join("shapes/dist/smelt-typedness.json"))?;
     let emitted: serde_json::Value = serde_json::from_str(&sidecar)?;
+    let (counted, written) = (measured.get("total"), emitted.get("total"));
     ensure(
-        measured["total"] == emitted["total"] && !measured["total"].is_null(),
-        format!(
-            "measured {}\nemitted  {}",
-            measured["total"], emitted["total"]
-        ),
+        counted.is_some() && counted == written,
+        format!("measured {counted:?}\nemitted  {written:?}"),
     )
 }

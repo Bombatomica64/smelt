@@ -1521,12 +1521,12 @@ impl ModuleBuilder<'_> {
     fn python_arithmetic(
         &mut self,
         op: PythonArithmetic,
-        left: smelt_hir::ExprId,
-        right: smelt_hir::ExprId,
+        one: smelt_hir::ExprId,
+        other: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (lhs, rhs) = (self.member_number(left, body), self.member_number(right, body));
+        let (lhs, rhs) = (self.member_number(one, body), self.member_number(other, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -2650,13 +2650,13 @@ impl ModuleBuilder<'_> {
     #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
     fn contains_compare(
         &mut self,
-        needle: smelt_hir::ExprId,
+        asked: smelt_hir::ExprId,
         haystack: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
         op: CmpOp,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(contains) = self.py_collection_contains(needle, haystack, span, body)? {
+        if let Some(contains) = self.py_collection_contains(asked, haystack, span, body)? {
             if op == CmpOp::NotIn {
                 let ty = self.intern_type(Type::Bool);
                 return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: contains }, ty, span }));
@@ -2665,8 +2665,8 @@ impl ModuleBuilder<'_> {
         }
         let searched_ty = Self::expr_ty(body, haystack);
         let sought = match self.ctx.krate.types.get(searched_ty) {
-            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(needle, item, body),
-            _ => needle,
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),
+            _ => asked,
         };
         let (needle, haystack) = self.member_lookup(sought, haystack, span, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
