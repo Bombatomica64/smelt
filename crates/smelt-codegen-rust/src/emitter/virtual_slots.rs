@@ -262,6 +262,10 @@ impl FunctionEmitter<'_> {
                     .structural_record_fields(instance_ty)
                     .and_then(|fields| fields.into_iter().find(|field| field.name == slot))
                 {
+                    // Bound at the type the slot is stored at.
+                    Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
+                        substituted_closure
+                    }
                     Some(field) => self
                         .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
                         .unwrap_or(substituted_closure),
@@ -301,6 +305,78 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// What the method behind a slot takes for its parameter `index`, of type
+    /// `param`, from the arguments the slot's closure received.
+    ///
+    /// The method may declare its parameters otherwise than the slot does: more
+    /// of them (each optional, so it is `undefined`), a rest where the slot has
+    /// single ones (`collects`), or single ones where the slot has a rest.
+    fn slot_argument_expr(
+        &self,
+        slot: &smelt_hir::FunctionType,
+        index: usize,
+        param: TypeId,
+        collects: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let received = |at: usize| {
+            if self.param_passed_by_mut_ref(slot, at) {
+                RustExpr::loose(format!("*smelt_arg{at}")).cloned_value()
+            } else {
+                RustExpr::path(format!("smelt_arg{at}")).cloned_value()
+            }
+        };
+        let rest = slot.rest.unwrap_or(slot.params.len());
+        if collects
+            && slot.rest != Some(index)
+            && let Some(&Type::List(item)) = self.mir.types.get(param)
+        {
+            let singles = slot
+                .params
+                .iter()
+                .enumerate()
+                .take(rest)
+                .skip(index)
+                .map(|(at, from)| {
+                    let value = self.rendered_at_type(&received(at), *from, item, &scope)?;
+                    Ok(value.into_string())
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(", ");
+            let Some(&list) = slot.params.get(rest) else {
+                return Ok(RustExpr::atom(format!("SmeltList::from(vec![{singles}])")));
+            };
+            let others = self.rendered_at_type(&received(rest), list, param, &scope)?;
+            return Ok(RustExpr::atom(format!(
+                "SmeltList::from({{ let mut smelt_collected = vec![{singles}]; smelt_collected.extend({others}.borrow().iter().cloned()); smelt_collected }})",
+                others = others.tight()
+            )));
+        }
+        if index < rest || (collects && slot.rest == Some(index)) {
+            let from = slot.params.get(index).copied().unwrap_or(param);
+            return self.rendered_at_type(&received(index), from, param, &scope);
+        }
+        let missing = if matches!(self.mir.types.get(param), Some(Type::Optional(..))) {
+            RustExpr::path("None")
+        } else {
+            self.missing_argument_value(param)?
+        };
+        let Some(&Type::List(item)) = slot
+            .rest
+            .and_then(|at| slot.params.get(at))
+            .and_then(|list| self.mir.types.get(*list))
+        else {
+            return Ok(missing);
+        };
+        let value = self.rendered_at_type(&RustExpr::path("smelt_value"), item, param, &scope)?;
+        Ok(RustExpr::atom(format!(
+            "match smelt_arg{rest}.borrow().get({at}).cloned() {{ Some(smelt_value) => {value}, None => {missing} }}",
+            at = index.saturating_sub(rest),
+            value = value.delimited(),
+            missing = missing.delimited()
+        )))
+    }
+
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
     /// with the receiver it dispatches on chosen by `receiver`.
     fn virtual_method_slot_closure(
@@ -318,7 +394,13 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function_ty)) = self
             .structural_record_fields(target)
             .and_then(|fields| fields.into_iter().find(|field| field.name == method))
-            .and_then(|field| self.mir.types.get(field.ty))
+            // A subclass that narrows what the method returns shares the slot of
+            // the class that stores it, at that class's type.
+            .map(|field| {
+                self.redeclared_field_storage(target, method)
+                    .unwrap_or(field.ty)
+            })
+            .and_then(|slot_ty| self.mir.types.get(slot_ty))
             .cloned()
         else {
             return Ok(None);
@@ -464,46 +546,24 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        let source_arity = if dispatches_to_source_field {
-            function_ty.params.len()
-        } else {
-            source_function.params.len().saturating_sub(1)
-        };
         let mut arg_preludes = Vec::new();
-        let args = function_ty
+        let args = source_function
             .params
             .iter()
-            .take(source_arity)
+            .skip(1)
             .enumerate()
-            .map(|(index, target_param)| {
-                let source_param = if dispatches_to_source_field {
-                    *target_param
-                } else {
-                    source_function
-                        .params
-                        .get(index.saturating_add(1))
-                        .and_then(|param| self.function_local_decl(source_function, *param).ok())
-                        .map_or(*target_param, |decl| {
-                            self.source_method_substituted_ty(source, source_function, decl.ty)
-                        })
-                };
-                let arg_source_text = if self.param_passed_by_mut_ref(&function_ty, index) {
-                    RustExpr::loose(format!("*smelt_arg{index}")).cloned_value()
-                } else {
-                    RustExpr::path(format!("smelt_arg{index}")).cloned_value()
-                };
-                let arg_text = self.rendered_at_type(
-                    &arg_source_text,
-                    *target_param,
-                    source_param,
-                    &self.render_scope(),
-                )?;
-                if !dispatches_to_source_field
-                    && let Some(source_local) =
-                        source_function.params.get(index.saturating_add(1)).copied()
-                    && self.parameter_needs_mutable_reference_in(source_function, source_local)
-                {
-                    if self.param_passed_by_mut_ref(&function_ty, index) {
+            .map(|(index, source_local)| {
+                let declared = self.function_local_decl(source_function, *source_local)?.ty;
+                let source_param =
+                    self.source_method_substituted_ty(source, source_function, declared);
+                // `rest` of a method counts its receiver.
+                let collects = source_function.rest == index.checked_add(1);
+                let arg_text =
+                    self.slot_argument_expr(&function_ty, index, source_param, collects)?;
+                if self.parameter_needs_mutable_reference_in(source_function, *source_local) {
+                    if index < function_ty.params.len()
+                        && self.param_passed_by_mut_ref(&function_ty, index)
+                    {
                         Ok(RustExpr::path(format!("smelt_arg{index}")))
                     } else {
                         let local_name = format!("smelt_arg_{index}");
@@ -513,11 +573,8 @@ impl FunctionEmitter<'_> {
                         ));
                         Ok(RustExpr::loose(format!("&mut {local_name}")))
                     }
-                } else if !dispatches_to_source_field
-                    && let Some(source_local) =
-                        source_function.params.get(index.saturating_add(1)).copied()
-                    && matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
-                    && !self.function_parameter_requires_owned_in(source_function, source_local)?
+                } else if matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
+                    && !self.function_parameter_requires_owned_in(source_function, *source_local)?
                 {
                     // The method only borrows this callback.
                     Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
@@ -585,7 +642,14 @@ impl FunctionEmitter<'_> {
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
-            self.source_method_return_ty(source, source_function)
+            let settled = self.source_method_return_ty(source, source_function);
+            // An async method declares what its promise settles with, and
+            // answers the promise.
+            if source_function.is_async && !source_function.is_generator {
+                self.mir.types.intern_late(Type::Future(settled))
+            } else {
+                settled
+            }
         };
         // An error leaves through the slot's `Result`, or as the panic a `try`
         // around the slot's call catches.

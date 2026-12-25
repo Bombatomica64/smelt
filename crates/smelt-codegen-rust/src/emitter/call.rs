@@ -262,7 +262,7 @@ impl FunctionEmitter<'_> {
     /// `slot_callee` is the callee when it is a record slot, so a callable
     /// argument whose nested ABI the declaration fixes is bridged to it
     /// (`slot_argument_at_declared_abi`).
-    fn indirect_call_args_text_with_abi(
+    pub(super) fn indirect_call_args_text_with_abi(
         &self,
         function: &FunctionType,
         args: &[Operand],
