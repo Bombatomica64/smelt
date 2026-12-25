@@ -6671,6 +6671,22 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
     smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
 }
 
+/// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
+/// its `name` and `lastModified`.
+impl SmeltInspect for SmeltBlob {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        let class = if self.is_file() { "File" } else { "Blob" };
+        if depth > 2 { return format!("[{class}]"); }
+        let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
+        if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
+        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
+        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
+        (ctx.indentation, ctx.current_depth) = (indentation, current);
+        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+    }
+}
+
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_record_with(self, ctx, depth, &V::smelt_inspect) }
 }

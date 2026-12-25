@@ -7727,6 +7727,24 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
     smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
 }
 
+/// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
+/// its `name` and `lastModified`.
+impl SmeltInspect for SmeltBlob {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        let class = if self.is_file() { "File" } else { "Blob" };
+        if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {class}]") }; }
+        if depth > ctx.deepest() { return format!("[{class}]"); }
+        if ctx.deepest() == 0 { return format!("{class} [Object]"); }
+        let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
+        if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
+        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
+        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
+        (ctx.indentation, ctx.current_depth) = (indentation, current);
+        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+    }
+}
+
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_record_with(self, ctx, depth, &V::smelt_inspect) }
 }
@@ -8071,7 +8089,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     parsed = _smelt_tmp_59.await?;
     _smelt_tmp_61 = parsed.clone().get(&JsString::from("name")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
     _smelt_tmp_62 = parsed.get(&JsString::from("kind")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
-    let _ = { let smelt_arg_0 = SmeltInspectWith { value: &_smelt_tmp_61, inspect: &|smelt_value: &Option<SmeltUnion20>, smelt_ctx: &mut SmeltInspectContext, smelt_depth: usize| -> String { match smelt_value { Some(smelt_value) => SmeltInspect::smelt_inspect(smelt_value, smelt_ctx, smelt_depth), None => smelt_ctx.absent("null", smelt_depth) } } }; let smelt_arg_1 = SmeltInspectWith { value: &_smelt_tmp_62, inspect: &|smelt_value: &Option<SmeltUnion20>, smelt_ctx: &mut SmeltInspectContext, smelt_depth: usize| -> String { match smelt_value { Some(smelt_value) => SmeltInspect::smelt_inspect(smelt_value, smelt_ctx, smelt_depth), None => smelt_ctx.absent("null", smelt_depth) } } }; smelt_console_format(false, &[match &_smelt_tmp_61 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), _ => SmeltFormatArg::Value(&smelt_arg_0) }, None => SmeltFormatArg::Null }, match &_smelt_tmp_62 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), _ => SmeltFormatArg::Value(&smelt_arg_1) }, None => SmeltFormatArg::Null }]); };
+    let _ = { smelt_console_format(false, &[match &_smelt_tmp_61 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }, None => SmeltFormatArg::Null }, match &_smelt_tmp_62 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }, None => SmeltFormatArg::Null }]); };
     _smelt_tmp_64 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_65 = _smelt_tmp_64.headers();
     _smelt_tmp_66 = (_smelt_tmp_65.get(&JsString::from("content-type"))).map(JsString::from);

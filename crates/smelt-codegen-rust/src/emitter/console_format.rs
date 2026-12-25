@@ -48,6 +48,17 @@ pub(crate) fn is_format_object(types: &TypeInterner, ty: TypeId) -> bool {
     )
 }
 
+/// Whether a type parameter is among the values of `ty`: only the running
+/// program knows whether one is a primitive.
+fn is_format_generic(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::Optional(inner, _)) => is_format_generic(types, *inner),
+        Some(Type::Union(arms)) => arms.iter().any(|arm| is_format_generic(types, *arm)),
+        Some(Type::TypeParam { .. }) => true,
+        _ => false,
+    }
+}
+
 /// Whether `directive` draws an [object](is_format_object) by one call.
 pub(crate) const fn is_drawn_directive(directive: ConsoleDirective) -> bool {
     matches!(
@@ -218,7 +229,15 @@ impl FunctionEmitter<'_> {
         // object as its `this`.
         let holds_untyped = matches!(self.mir.types.get(ty), Some(Type::Dict(_, value))
             if self.renders_erased(*value).unwrap_or(false));
-        let drawer = if holds_untyped || !self.type_is_console_inspectable(ty) {
+        let undrawn = holds_untyped || !self.type_is_console_inspectable(ty);
+        if undrawn && is_format_generic(&self.mir.types, ty) {
+            let own = RustExpr::path(held.trim_start_matches('&')).cloned_value();
+            return Ok(FormatArg {
+                made: Some(self.erase_rendered(&own, ty)?.into_string()),
+                value: format!("SmeltFormatArg::of({name})"),
+            });
+        }
+        let drawer = if undrawn {
             let own = RustExpr::path("smelt_value").cloned_value();
             let erased = self.erase_rendered(&own, ty)?;
             Some(format!(
@@ -226,9 +245,16 @@ impl FunctionEmitter<'_> {
                 erased.tight()
             ))
         } else {
-            self.console_inspector(ty)?.map(|inspector| {
-                format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
-            })
+            // An absent value is no value to draw.
+            let mut present = ty;
+            while let Some(&Type::Optional(inner, _)) = self.mir.types.get(present) {
+                present = inner;
+            }
+            self.console_inspector(present)?
+                .and(self.console_inspector(ty)?)
+                .map(|inspector| {
+                    format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
+                })
         };
         let value = self.format_value(held, ty, drawer.as_ref().map(|_| name));
         Ok(FormatArg {
