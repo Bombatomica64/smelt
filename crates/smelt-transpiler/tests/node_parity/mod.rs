@@ -12,6 +12,7 @@ mod absent_object_parameters;
 mod absent_type_parameters;
 mod absent_values;
 mod array_iterators;
+mod array_likes;
 mod asserted_literals;
 mod asserted_targets;
 mod asserted_values;

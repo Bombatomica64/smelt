@@ -146,7 +146,11 @@ impl ModuleBuilder<'_> {
                     |this, body, [first]| {
                         let source = this.iterated_value(first, span, body).unwrap_or(first);
                         let source_ty = Self::expr_ty(body, source);
-                        this.array_from_elements(source, source_ty, false, span, body)
+                        if this.iterates_by_type(source_ty) {
+                            this.array_from_elements(source, source_ty, false, span, body)
+                        } else {
+                            this.array_like_items(source, span, body)
+                        }
                     },
                 ))
             }
