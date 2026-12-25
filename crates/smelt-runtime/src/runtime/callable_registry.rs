@@ -570,7 +570,7 @@ fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: impl 
     let callback = match smelt_restore_function_origin::<::std::rc::Rc<F>>(&function) {
         Some(original) if is_object => forwarder(original),
         Some(original) => original,
-        None => { let adapted = adapter(function); if !is_object { smelt_register_narrowed_callable(&adapted, value.clone()); } adapted }
+        None => { let typed = adapter(function); if !is_object { smelt_register_narrowed_callable(&typed, value.clone()); } typed }
     };
     smelt_register_callable_object(&callback, value);
     smelt_link_function_identity_key(&callback, identity);

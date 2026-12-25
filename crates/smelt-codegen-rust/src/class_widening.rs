@@ -593,11 +593,16 @@ impl RecordSlot {
 /// The generic record a slot of type `ty` holds, or may hold, and its type
 /// arguments.
 fn generic_record(mir: &Mir, ty: TypeId) -> Option<(Symbol, &[TypeId])> {
-    match mir.types.get(ty)? {
-        Type::Optional(held, _) => generic_record(mir, *held),
-        Type::Class { name, args } if !args.is_empty() => Some((*name, args)),
-        _ => None,
+    let held = mir.types.get(ty)?;
+    if let Type::Optional(present, _) = held {
+        return generic_record(mir, *present);
     }
+    if let Type::Class { name, args } = held
+        && !args.is_empty()
+    {
+        return Some((*name, args));
+    }
+    None
 }
 
 /// The generic records a class that may be widened ([`widened_classes`]) holds in
@@ -960,8 +965,8 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             ty_text,
             list_item,
             generic,
-            callable,
-            record,
+            callable: held_callable,
+            record: held_record,
             erase,
         } = field;
         let read = read_accessor(rust);
@@ -980,7 +985,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                 "fn {view_write}(&self, value: {ty_text}) {{ *self.source.{write}() = value; }}"
             ));
             true
-        } else if let Some(record) = record {
+        } else if let Some(record) = held_record {
             // The source's record itself, seen at this view's arguments.
             declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
             declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
@@ -1043,7 +1048,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                 "fn {view_write}(&self, value: {ty_text}) {{ {write_body} }}"
             ));
             true
-        } else if let Some(callable) = callable {
+        } else if let Some(callable) = held_callable {
             // The source's callable behind an adapter: each argument at this
             // view's arguments goes to the source's, the answer comes back.
             declared.push(format!("fn {view_read}(&self) -> {ty_text};"));

@@ -110,8 +110,8 @@ impl<'mir> FunctionEmitter<'mir> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let captured = if let emit_role::EmitRole::Closure(scope) = &self.role {
-            scope.copied_receiver.as_ref()
+        let captured = if let emit_role::EmitRole::Closure(closure) = &self.role {
+            closure.copied_receiver.as_ref()
         } else {
             None
         };
@@ -136,13 +136,13 @@ impl<'mir> FunctionEmitter<'mir> {
         };
         // The base is spelled at its own parameters, which are what the owner
         // extends it at.
-        let target = crate::generic_bindings::substitute_existing_type(
+        let inherited = crate::generic_bindings::substitute_existing_type(
             self.mir,
             target,
             self.role.inherited_type_args(),
         );
         let value_text = self.operand_expr(operand)?;
-        self.structural_record_adapter(&value_text, owner_ty, target, scope)
+        self.structural_record_adapter(&value_text, owner_ty, inherited, scope)
     }
 
     /// Whether this emitter renders a base initializer copy.

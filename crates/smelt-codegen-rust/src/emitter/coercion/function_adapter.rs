@@ -692,13 +692,23 @@ impl FunctionEmitter<'_> {
         if !borrowed && self.is_erased_unknown_rest_function(source) && !source.may_throw {
             return Ok(None);
         }
-        let function_text = self.operand_expr(operand)?;
         let is_borrowed_param = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
                 self.is_function_parameter_place(place)?
             }
             Operand::Const(_) => false,
         };
+        // Nor is there anything to adapt between two types that render alike
+        // (`(...args: any[]) => any` returned as a `(...args: U[]) => V` whose
+        // `U` stays erased): the function itself fills the slot.
+        if !borrowed && !is_borrowed_param && source.may_throw == target_function.may_throw {
+            let scope = self.current_function_type_params();
+            let lexical = TypeSubstitution::lexical(&scope);
+            if self.is_same_rust_function(source, target_function, &scope, &lexical)? {
+                return Ok(None);
+            }
+        }
+        let function_text = self.operand_expr(operand)?;
         let args =
             self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
         let callback_text = if is_borrowed_param {

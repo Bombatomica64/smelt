@@ -284,14 +284,14 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
         }
-        let write_ty = descriptor
+        let declared_ty = descriptor
             .write_ty
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
         // `set only(value: T)` takes the receiver's own `T`: a number on a
         // `Some<number>`.
         let write_ty = match descriptor.setter.and_then(|id| self.function_by_id(id)) {
-            Some(setter) => self.member_type_at_receiver(setter, receiver_ty, write_ty),
-            None => write_ty,
+            Some(setter) => self.member_type_at_receiver(setter, receiver_ty, declared_ty),
+            None => declared_ty,
         };
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         self.descriptor_setter_on(

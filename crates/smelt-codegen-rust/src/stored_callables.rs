@@ -134,18 +134,18 @@ impl StoredCallables {
         let Some(declared) = mir.types.get(ty) else {
             return;
         };
-        let inner_held = match declared {
-            Type::Function(function) => {
-                if held {
-                    self.function(mir, &function.params, arguments);
-                }
-                held
-            }
-            Type::Optional(..) => held,
-            // The receiver of a method is its class at its own parameters.
-            Type::Class { args, .. } if args.iter().all(|arg| is_type_param(mir, *arg)) => return,
-            _ => true,
-        };
+        // The receiver of a method is its class at its own parameters.
+        if let Type::Class { args, .. } = declared
+            && args.iter().all(|arg| is_type_param(mir, *arg))
+        {
+            return;
+        }
+        if let Type::Function(function) = declared
+            && held
+        {
+            self.function(mir, &function.params, arguments);
+        }
+        let inner_held = held || !matches!(declared, Type::Function(_) | Type::Optional(..));
         for child in declared.children() {
             self.visit(mir, child, arguments, inner_held);
         }

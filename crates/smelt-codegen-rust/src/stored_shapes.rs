@@ -175,14 +175,16 @@ fn is_generic(mir: &Mir, ty: TypeId) -> bool {
 
 /// The type `ty` holds when it is present.
 fn present(mir: &Mir, ty: TypeId) -> Option<&Type> {
-    match mir.types.get(ty)? {
-        Type::Optional(held, _) => present(mir, *held),
-        other => Some(other),
+    let whole = mir.types.get(ty)?;
+    if let Type::Optional(held, _) = whole {
+        return present(mir, *held);
     }
+    Some(whole)
 }
 
-/// The two conversions, called on a type the compiler infers.
+/// The conversion from the erased carrier, called on a type the compiler infers.
 const FROM_ERASED: &str = "SmeltFromUnknown::smelt_from_unknown";
+/// The conversion to it.
 const TO_ERASED: &str = "SmeltSharedErasure::smelt_shared_erasure";
 
 /// What a generic implementation asks of the types it is generic in.
@@ -337,7 +339,7 @@ impl Shape {
         let names: Vec<String> = (0..by_reference.len())
             .map(|index| format!("smelt_arg{index}"))
             .collect();
-        let declared: Vec<String> = names
+        let parameters: Vec<String> = names
             .iter()
             .zip(by_reference)
             .enumerate()
@@ -345,7 +347,7 @@ impl Shape {
                 format!("{name}: {}", passed(*by_ref, &format!("SmeltA{index}")))
             })
             .collect();
-        let (declared, forwarded) = (declared.join(", "), names.join(", "));
+        let (declared, forwarded) = (parameters.join(", "), names.join(", "));
         let answer = answer_text(&format!("SmeltA{}", by_reference.len()), *fallible);
         let erased_args: Vec<String> = names
             .iter()

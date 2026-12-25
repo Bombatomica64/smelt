@@ -80,3 +80,17 @@ console.log(unzipWith([[1, 2], [3, 4]], (a, b) => a + b));
         "{source}"
     );
 }
+
+/// A function returned at another type that renders alike is that function, not
+/// one more around it.
+#[test]
+fn a_rest_function_that_renders_alike_is_not_wrapped() {
+    let source = source_for(
+        r"
+export function wrap<T, U, V>(value: T, wrapper: (value: T, ...args: U[]) => V): (...args: U[]) => V {
+    return function (...args: any[]): any { return (wrapper as any)(value, ...args); };
+}
+",
+    );
+    assert!(!source.contains("smelt_args.to_vec()"), "{source}");
+}
