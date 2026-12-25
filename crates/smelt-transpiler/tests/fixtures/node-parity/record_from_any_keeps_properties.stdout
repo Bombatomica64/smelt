@@ -1,0 +1,12 @@
+argument {"value":1,"size":2}value,size
+field {"value":1,"size":2}
+return {"value":1,"size":2}
+loop valuesize
+tuple [{"value":1,"size":2},1]
+map {"value":1,"size":2}
+direct 2{"extra":1,"id":5}5true
+in list 2[{"extra":1,"id":6}]6
+in generic 2extra,id,run7
+map field {"job":{"extra":1,"id":8},"tags":{},"more":true}82job,tags,more
+maps in list [{"job":{"extra":1,"id":9},"tags":{},"more":true}]92
+promise {"value":1,"size":2}

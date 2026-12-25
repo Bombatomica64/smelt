@@ -97,3 +97,11 @@ fn a_stored_subclass_prints_the_names_in_its_fields() -> TestResult {
     verified_program("subclass_field_in_a_base_slot", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: what an overridden method throws reaches the
+/// `catch` around the call, with its class and its identity. The call goes
+/// through a slot whose type does not throw, which answered a default instead.
+#[test]
+fn overridden_methods_throw_to_the_catch() -> TestResult {
+    verified_program("overridden_methods_throw_to_the_catch", &[]).map(drop)
+}

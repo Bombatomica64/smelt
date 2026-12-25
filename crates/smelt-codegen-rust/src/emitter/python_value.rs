@@ -743,10 +743,16 @@ fn descendant_args(
     let idents = crate::classes::type_param_idents(mir, &class.type_params, "class")?;
     let mut args = Vec::new();
     for source in binding.param_sources {
-        let Some((_, param)) = idents.get(source) else {
+        let Some((name, param)) = idents.get(source) else {
             return Ok(None);
         };
-        args.push(param.clone());
+        args.push(super::record_absence::listed_param(
+            mir,
+            context,
+            class.name,
+            *name,
+            param.clone(),
+        )?);
     }
     let kept = context.type_param_elision().retain_carried(concrete, args);
     Ok(Some(if kept.is_empty() {

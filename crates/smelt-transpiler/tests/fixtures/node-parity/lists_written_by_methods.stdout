@@ -1,0 +1,21 @@
+true [ 3, null, 9 ] true 3
+3 [ 't', 'w', '3', 'null' ] true [ 't', 'w', '3', 'null' ]
+[ null, 3, null, 9 ] [ 't', 'w', '3', 'null', 'm' ]
+[
+  't',  'w',
+  '3',  'null',
+  'm',  's',
+  'es', 'p'
+] 8 8
+true [
+  null, null, 3,
+  null, 9,    3,
+  null, null, null
+] true [
+  'i', 't',    'w',
+  '3', 'null', 'm',
+  's', 'es',   'p',
+  'z', 't',    'i'
+]
+true 14 true
+[ 'u', 'k', 'b' ] [ null, 5 ]

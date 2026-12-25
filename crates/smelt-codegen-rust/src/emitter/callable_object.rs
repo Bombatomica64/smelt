@@ -5,6 +5,20 @@ use super::*;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
+    /// The function a callable object of type `ty` holds in its call slot.
+    ///
+    /// An object shared by identity keeps the slot in its cell; the function is
+    /// bound first, so that the cell is free again when the function runs.
+    pub(super) fn callable_slot(&self, object: &RustExpr, ty: TypeId) -> RustExpr {
+        if self.is_reference_class_type(ty) {
+            return RustExpr::atom(format!(
+                "{{ let smelt_callable_slot = {}.0.borrow().{SMELT_CALL}.clone(); smelt_callable_slot }}",
+                object.tight()
+            ));
+        }
+        object.postfix(format!(".{SMELT_CALL}")).cloned_value()
+    }
+
     /// Render a call whose callee is a callable-object record, through the
     /// synthetic `__smelt_call` slot that holds its underlying callable.
     ///
@@ -40,16 +54,15 @@ impl FunctionEmitter<'_> {
         // `this.#path`), which panicked "already borrowed" at startup. Binding
         // the slot in its own `let` drops the guard first, the same rule
         // `indirect_call` applies to a plain function-typed field.
+        let object = self.operand_expr(callee)?;
+        let slot = self.callable_slot(&object, callee_ty);
         let slot_text = if self.operand_reads_through_ref_cell(callee) {
             format!(
-                "{{ let smelt_callable_slot = {}.{SMELT_CALL}.clone(); smelt_callable_slot }}",
-                self.operand_expr(callee)?.tight()
+                "{{ let smelt_callable_slot = {}; smelt_callable_slot }}",
+                slot.delimited()
             )
         } else {
-            format!(
-                "{}.{SMELT_CALL}.clone()",
-                self.operand_expr(callee)?.tight()
-            )
+            slot.tight().to_string()
         };
         let (call_text, source_ty) = if self.is_erased_unknown_rest_function(&function)
             && !function.may_throw
@@ -556,6 +569,14 @@ impl FunctionEmitter<'_> {
         self.push_class_identity_field(&mut fields, class, None);
         self.push_function_identity_field(&mut fields, class, None);
         let type_name = self.type_rust_name(class)?;
+        // A callable object shared by identity is a fresh cell.
+        if self.context.is_reference_class(class) {
+            let inner =
+                crate::class_polymorphism::inner_literal(self.mir, self.context, class, &fields)?;
+            return Ok(RustExpr::atom(format!(
+                "{type_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
+            )));
+        }
         Ok(RustExpr::loose(format!(
             "{type_name} {{ {} }}",
             fields.join(", ")

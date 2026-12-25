@@ -1,0 +1,19 @@
+connect c:undefined
+complete h:1{"host":"h","port":1,"labels":{"a":"b"}}
+partly x:9x:undefined{"host":"x"}
+holder {"port":3}
+child {"title":"c"}trueundefined
+box {"value":"v"}undefined1
+shape 2undefined{"kind":"square","side":2}
+circle 3
+inline {"a":1}undefined
+shared hostundefined
+list ,2[{"host":"l1"},{"host":"l2","port":2}]
+record {"one":{"host":"o"}}undefined
+later {"host":"let","port":5}
+partial 1
+pick undefined shared
+copy {"host":"shared","port":4}
+clone {"host":"shared"}
+parse j
+same 8

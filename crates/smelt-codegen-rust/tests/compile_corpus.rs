@@ -1720,19 +1720,6 @@ const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
     // Each of these fails for the cause in its record, independent of the
     // callback-generics work.
     ExpectedFailure {
-        name: "generic_class_method_callback",
-        errors: 1,
-        cause: "a generic class method's callback over `T[]` is passed by reference where \
-                the method expects the list by value (E0308); the unparameterized-struct \
-                E0277 cascade (276 errors) is gone",
-    },
-    ExpectedFailure {
-        name: "generic_class_two_methods_callback",
-        errors: 2,
-        cause: "a generic class whose two methods pin `T` differently; the method receivers \
-                disagree with the constructed type (E0308)",
-    },
-    ExpectedFailure {
         name: "static_generic_method_callback",
         errors: 1,
         cause: "a static generic method's callback parameter is emitted at the declared, not \

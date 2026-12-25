@@ -18,6 +18,10 @@
 //!
 //! A namespace of types alone has no body to run, and lowers as a scope of type
 //! names (`type_namespace_declaration`). Spans are kept.
+//!
+//! What an assignment writes has one shape too ([`PlainTargets`]): the types a
+//! target is asserted to (`grid[0]![1] = 2`, `(box.size as number) += 1`) say
+//! nothing at run time, and `({ a } = pair)` writes `({ a: a } = pair)`.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -27,14 +31,14 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use indexmap::IndexMap;
-use oxc::allocator::{Allocator, Box as ArenaBox, GetAllocator, Vec as ArenaVec};
+use oxc::allocator::{Allocator, Box as ArenaBox, GetAllocator, TakeIn, Vec as ArenaVec};
 use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty,
-    AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, BindingIdentifier,
-    BindingPattern, BindingProperty, ChainElement, Class, ClassElement, ClassType, Declaration,
-    ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierName,
-    IdentifierReference, MemberExpression, ObjectProperty, Program, PropertyKey,
-    SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSImportEqualsDeclaration,
+    AssignmentTargetPropertyIdentifier, AssignmentTargetPropertyProperty,
+    AssignmentTargetWithDefault, BindingIdentifier, BindingPattern, BindingProperty, ChainElement,
+    Class, ClassElement, ClassType, Declaration, ExportDeclaration, ExportDefaultDeclarationKind,
+    Expression, IdentifierName, IdentifierReference, MemberExpression, ObjectProperty, Program,
+    PropertyKey, SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSImportEqualsDeclaration,
     TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType, TSTypeName,
     VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
@@ -86,6 +90,10 @@ pub(crate) struct ModuleShapes {
 
 /// Rewrite the declarations of `program` to one shape; see the module docs.
 pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator) -> ModuleShapes {
+    PlainTargets {
+        builder: AstBuilder::new(allocator),
+    }
+    .visit_program(program);
     split_declarations(
         program,
         |variable| {
@@ -1222,48 +1230,6 @@ impl<'a> VisitMut<'a> for Rewrite<'a, '_> {
             property.shorthand = key.name == binding.name;
         }
     }
-
-    fn visit_assignment_target_property(&mut self, property: &mut AssignmentTargetProperty<'a>) {
-        if let AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(shorthand) = property
-            && let Some(path) = self.path(&shorthand.binding)
-        {
-            let allocator = self.builder.allocator();
-            let span = shorthand.binding.span;
-            let key =
-                PropertyKey::new_static_identifier(span, shorthand.binding.name, &self.builder);
-            let target = AssignmentTarget::AssignmentTargetIdentifier(IdentifierReference::boxed(
-                span,
-                self.name(&path),
-                &self.builder,
-            ));
-            let binding = match shorthand.init.take() {
-                Some(init) => {
-                    AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(ArenaBox::new_in(
-                        AssignmentTargetWithDefault::new(
-                            shorthand.span,
-                            target,
-                            init,
-                            &self.builder,
-                        ),
-                        &allocator,
-                    ))
-                }
-                None => AssignmentTargetMaybeDefault::from(target),
-            };
-            *property =
-                AssignmentTargetProperty::AssignmentTargetPropertyProperty(ArenaBox::new_in(
-                    AssignmentTargetPropertyProperty::new(
-                        shorthand.span,
-                        key,
-                        binding,
-                        false,
-                        &self.builder,
-                    ),
-                    &allocator,
-                ));
-        }
-        walk_mut::walk_assignment_target_property(self, property);
-    }
 }
 
 /// The bindings [`hoist`] rewrites or drops.
@@ -1836,6 +1802,116 @@ impl<'a, 'k, F: Fn(&str) -> bool, K: Fn(oxc::span::Span) -> Option<&'k str>> Vis
             );
         }
     }
+}
+
+/// Gives every assignment target its plain spelling: without the types it is
+/// asserted to, and without object pattern shorthand.
+struct PlainTargets<'a> {
+    /// Builds the new nodes.
+    builder: AstBuilder<'a>,
+}
+
+impl<'a> PlainTargets<'a> {
+    /// The place a target asserted to a type writes, or `None` for a target
+    /// that asserts nothing.
+    fn asserted_place(
+        &self,
+        target: &mut SimpleAssignmentTarget<'a>,
+    ) -> Option<SimpleAssignmentTarget<'a>> {
+        let allocator = self.builder.allocator();
+        let mut place = match target {
+            SimpleAssignmentTarget::TSNonNullExpression(asserted) => {
+                asserted.expression.take_in(&allocator)
+            }
+            SimpleAssignmentTarget::TSAsExpression(asserted) => {
+                asserted.expression.take_in(&allocator)
+            }
+            SimpleAssignmentTarget::TSSatisfiesExpression(asserted) => {
+                asserted.expression.take_in(&allocator)
+            }
+            SimpleAssignmentTarget::TSTypeAssertion(asserted) => {
+                asserted.expression.take_in(&allocator)
+            }
+            SimpleAssignmentTarget::AssignmentTargetIdentifier(_)
+            | SimpleAssignmentTarget::ComputedMemberExpression(_)
+            | SimpleAssignmentTarget::StaticMemberExpression(_)
+            | SimpleAssignmentTarget::PrivateFieldExpression(_) => return None,
+        };
+        loop {
+            place = match place {
+                Expression::ParenthesizedExpression(mut inner) => {
+                    inner.expression.take_in(&allocator)
+                }
+                Expression::TSNonNullExpression(mut inner) => inner.expression.take_in(&allocator),
+                Expression::TSAsExpression(mut inner) => inner.expression.take_in(&allocator),
+                Expression::TSSatisfiesExpression(mut inner) => {
+                    inner.expression.take_in(&allocator)
+                }
+                Expression::TSTypeAssertion(mut inner) => inner.expression.take_in(&allocator),
+                Expression::Identifier(name) => {
+                    return Some(SimpleAssignmentTarget::AssignmentTargetIdentifier(name));
+                }
+                other => {
+                    // The parser accepts nothing else as an assignment target.
+                    return MemberExpression::try_from(other)
+                        .ok()
+                        .map(SimpleAssignmentTarget::from);
+                }
+            };
+        }
+    }
+}
+
+impl<'a> VisitMut<'a> for PlainTargets<'a> {
+    fn visit_simple_assignment_target(&mut self, target: &mut SimpleAssignmentTarget<'a>) {
+        if let Some(place) = self.asserted_place(target) {
+            *target = place;
+        }
+        walk_mut::walk_simple_assignment_target(self, target);
+    }
+
+    fn visit_assignment_target(&mut self, target: &mut AssignmentTarget<'a>) {
+        if let Some(simple) = target.as_simple_assignment_target_mut()
+            && let Some(place) = self.asserted_place(simple)
+        {
+            *target = AssignmentTarget::from(place);
+        }
+        walk_mut::walk_assignment_target(self, target);
+    }
+
+    fn visit_assignment_target_property(&mut self, property: &mut AssignmentTargetProperty<'a>) {
+        if let AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(shorthand) = property {
+            let name = shorthand.binding.name;
+            let target = AssignmentTarget::AssignmentTargetIdentifier(ArenaBox::new_in(
+                shorthand.binding.take_in(&self.builder.allocator()),
+                &self.builder.allocator(),
+            ));
+            *property = written_property(shorthand, name, target, &self.builder);
+        }
+        walk_mut::walk_assignment_target_property(self, property);
+    }
+}
+
+/// `{ name = init }` in an assignment target, as `{ name: target = init }`.
+fn written_property<'a>(
+    shorthand: &mut AssignmentTargetPropertyIdentifier<'a>,
+    name: oxc::ast::ast::Ident<'a>,
+    target: AssignmentTarget<'a>,
+    builder: &AstBuilder<'a>,
+) -> AssignmentTargetProperty<'a> {
+    let allocator = builder.allocator();
+    let key = PropertyKey::new_static_identifier(oxc::span::GetSpan::span(&target), name, builder);
+    let binding = match shorthand.init.take() {
+        Some(init) => AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(ArenaBox::new_in(
+            AssignmentTargetWithDefault::new(shorthand.span, target, init, builder),
+            &allocator,
+        )),
+        None => AssignmentTargetMaybeDefault::from(target),
+    };
+    AssignmentTargetProperty::AssignmentTargetPropertyProperty(ArenaBox::new_in(
+        AssignmentTargetPropertyProperty::new(shorthand.span, key, binding, false, builder),
+        &allocator,
+    ))
 }
 
 /// The name a chain of static reads off an identifier spells (`a.b.c`).

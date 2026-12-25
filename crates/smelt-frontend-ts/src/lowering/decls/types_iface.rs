@@ -757,7 +757,8 @@ impl ModuleBuilder<'_> {
                                 "interface fields require explicit type annotations",
                             )
                         })?;
-                    let field_ty = if prop.optional {
+                    let optional = self.member_is_optional(prop);
+                    let field_ty = if optional {
                         self.ctx
                             .krate
                             .types
@@ -767,11 +768,8 @@ impl ModuleBuilder<'_> {
                     };
                     let name = self.property_key_symbol(&prop.key)?;
                     if let Some(annotation) = &prop.type_annotation {
-                        let facts = self.field_decode_facts(
-                            name,
-                            prop.optional,
-                            &annotation.type_annotation,
-                        );
+                        let facts =
+                            self.field_decode_facts(name, optional, &annotation.type_annotation);
                         decode_facts.retain(|existing| existing.name != name);
                         decode_facts.push(facts);
                     }
@@ -779,7 +777,7 @@ impl ModuleBuilder<'_> {
                         name,
                         ty: field_ty,
                         visibility: Visibility::Public,
-                        optional: prop.optional,
+                        optional,
                         span: self.span(prop.span.start, prop.span.end),
                     });
                 }

@@ -14,12 +14,24 @@ use oxc::ast::ast::{Expression, PropertyKey, TSTypeName};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, Interface, Item, Literal, Type};
 
-/// The members a class gets from its base chain.
+/// An instance member read as a value: a stored field, or a property a getter
+/// answers.
+#[derive(Debug, Clone, Copy)]
+struct ValueMember {
+    /// The member's name.
+    name: smelt_hir::Symbol,
+    /// The type a read of it has.
+    ty: smelt_hir::TypeId,
+    /// Where it is declared.
+    span: smelt_hir::Span,
+}
+
+/// The instance members of a class, its own first, then its base chain's.
 #[derive(Debug, Default)]
-struct InheritedMembers {
-    /// Inherited instance fields.
-    fields: Vec<smelt_hir::Field>,
-    /// Inherited instance methods.
+struct InstanceMembers {
+    /// Fields and `get`/`set` properties.
+    values: Vec<ValueMember>,
+    /// Methods.
     methods: Vec<smelt_hir::ItemId>,
     /// Whether the chain reaches a base whose members are not known here.
     open: bool,
@@ -343,7 +355,9 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PropertyKey::StaticMemberExpression(member) => self.static_member(member, body),
-            PropertyKey::ComputedMemberExpression(member) => self.computed_member(member, body),
+            PropertyKey::ComputedMemberExpression(member) => {
+                self.computed_member_value(member, None, body)
+            }
             PropertyKey::CallExpression(call) => self.call_expression(call, body),
             PropertyKey::LogicalExpression(logical) => self.logical_expression(logical, body),
             PropertyKey::BinaryExpression(binary) => self.binary_expression(binary, body),
@@ -555,7 +569,7 @@ impl ModuleBuilder<'_> {
         let Item::Class(class) = self.item_ref(class_item).clone() else {
             return Ok(());
         };
-        let inherited = self.inherited_class_members(&class);
+        let members = self.instance_members(&class);
         for implemented in &class.implements {
             if !self.interfaces.is_lowered_locally(implemented.parent) {
                 continue;
@@ -582,13 +596,22 @@ impl ModuleBuilder<'_> {
                 {
                     continue;
                 }
-                let Some(actual) = class
-                    .fields
+                let Some(actual) = members
+                    .values
                     .iter()
-                    .chain(&inherited.fields)
-                    .find(|field| field.name == required.name)
+                    .find(|member| member.name == required.name)
                 else {
-                    if required.optional || inherited.open {
+                    // A property of function type is answered by a method too
+                    // (`ask: (by: number) => number` by `ask(by) { .. }`).
+                    let method = self.method_named(&members, required.name);
+                    if let Some(method) = method
+                        && let Some(Type::Function(function)) =
+                            self.ctx.krate.types.get(required.ty)
+                        && self.method_answers(method, &function.params, function.return_ty)
+                    {
+                        continue;
+                    }
+                    if required.optional || members.open {
                         continue;
                     }
                     let name = self
@@ -630,17 +653,17 @@ impl ModuleBuilder<'_> {
                 // TypeScript checks members structurally: a method signature is
                 // also satisfied by a FIELD holding a function
                 // (`match: typeof match = match`, or a method the class body
-                // reassigns and therefore stores as a callable field). The
-                // field's function type must accept the method's parameters
+                // reassigns and therefore stores as a callable field), or by a
+                // getter answering one. The
+                // function type must accept the method's parameters
                 // and return an assignable value, the same check the method
                 // path below makes.
-                if let Some(field) = class
-                    .fields
+                if let Some(member) = members
+                    .values
                     .iter()
-                    .chain(&inherited.fields)
-                    .find(|field| field.name == required.name)
+                    .find(|member| member.name == required.name)
                     && let Some(Type::Function(function)) =
-                        self.ctx.krate.types.get(field.ty).cloned()
+                        self.ctx.krate.types.get(member.ty).cloned()
                 {
                     let parameters_match = function.params.len() == required.params.len()
                         && function.params.iter().zip(&required.params).all(
@@ -652,45 +675,27 @@ impl ModuleBuilder<'_> {
                         continue;
                     }
                 }
-                let Some(actual_item) = class.methods.iter().chain(&inherited.methods).find(|method_item| {
-                    matches!(self.item_ref(**method_item), Item::Function(function) if function.name == required.name)
-                }) else {
-                    if inherited.open {
+                let Some(actual) = self.method_named(&members, required.name) else {
+                    if members.open {
                         continue;
                     }
-                    let name = self.ctx.krate.symbols.get(required.name).unwrap_or("<unknown>");
-                    return Err(SmeltError::unsupported(required.span, format!("class is missing implemented interface method `{name}`")));
-                };
-                let Item::Function(actual) = self.item_ref(*actual_item) else {
+                    let name = self
+                        .ctx
+                        .krate
+                        .symbols
+                        .get(required.name)
+                        .unwrap_or("<unknown>");
                     return Err(SmeltError::unsupported(
                         required.span,
-                        "implemented interface method has an unexpected item kind",
+                        format!("class is missing implemented interface method `{name}`"),
                     ));
                 };
-                let actual_params = actual
-                    .params
-                    .iter()
-                    .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
-                    .map(|param| param.ty)
-                    .collect::<Vec<_>>();
                 let required_params = required
                     .params
                     .iter()
                     .map(|param| param.ty)
                     .collect::<Vec<_>>();
-                // A method may declare fewer parameters than the signature it
-                // implements: TypeScript accepts `visit() { .. }` for
-                // `visit(n: number): number`, and the caller's extra arguments
-                // are simply not bound. Each declared parameter must accept
-                // what the signature passes in its position.
-                let parameters_match = actual_params.len() <= required_params.len()
-                    && actual_params.iter().zip(&required_params).all(
-                        |(actual_param, required_param)| {
-                            self.type_assignable_to(*required_param, *actual_param)
-                        },
-                    );
-                let return_matches = self.type_assignable_to(actual.return_ty, required.return_ty);
-                if !parameters_match || !return_matches {
+                if !self.method_answers(actual, &required_params, required.return_ty) {
                     let name = self
                         .ctx
                         .krate
@@ -707,25 +712,90 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// What `class` inherits, nearest base first, for checking `implements`.
+    /// The method `name` among `members`, nearest declaration first.
+    fn method_named(
+        &self,
+        members: &InstanceMembers,
+        name: smelt_hir::Symbol,
+    ) -> Option<&smelt_hir::Function> {
+        members
+            .methods
+            .iter()
+            .find_map(|method| match self.item_ref(*method) {
+                Item::Function(function) if function.name == name => Some(function),
+                _ => None,
+            })
+    }
+
+    /// Whether the method `actual` answers a member called with
+    /// `required_params` for a `required_return`.
+    ///
+    /// A method may declare fewer parameters than the signature it implements:
+    /// TypeScript accepts `visit() { .. }` for `visit(n: number): number`, and
+    /// the caller's extra arguments are simply not bound. Each declared
+    /// parameter must accept what the signature passes in its position.
+    fn method_answers(
+        &self,
+        actual: &smelt_hir::Function,
+        required_params: &[smelt_hir::TypeId],
+        required_return: smelt_hir::TypeId,
+    ) -> bool {
+        let actual_params = actual
+            .params
+            .iter()
+            .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
+            .map(|param| param.ty)
+            .collect::<Vec<_>>();
+        actual_params.len() <= required_params.len()
+            && actual_params
+                .iter()
+                .zip(required_params)
+                .all(|(actual_param, required_param)| {
+                    self.type_assignable_to(*required_param, *actual_param)
+                })
+            && self.type_assignable_to(actual.return_ty, required_return)
+    }
+
+    /// The instance members of `class`, for checking `implements`: its own,
+    /// then what it inherits, nearest base first.
     ///
     /// A generic base's member types need its arguments applied, and a base with
     /// no lowered class here (a host class, one declared later) has unknown
     /// members: both end the walk as `open`, leaving what they supply to `tsc`.
-    fn inherited_class_members(&self, class: &smelt_hir::Class) -> InheritedMembers {
-        let mut inherited = InheritedMembers::default();
-        let mut next = class.base;
-        while let Some(base) = next {
-            let found = self.ctx.first_class(base);
-            let Some(found) = found.filter(|found| found.type_params.is_empty()) else {
-                inherited.open = true;
+    fn instance_members(&self, class: &smelt_hir::Class) -> InstanceMembers {
+        let mut members = InstanceMembers::default();
+        let mut level = class;
+        loop {
+            members
+                .values
+                .extend(level.fields.iter().map(|field| ValueMember {
+                    name: field.name,
+                    ty: field.ty,
+                    span: field.span,
+                }));
+            members.values.extend(
+                level
+                    .descriptors
+                    .iter()
+                    .filter(|descriptor| !descriptor.is_static)
+                    .map(|descriptor| ValueMember {
+                        name: descriptor.name,
+                        ty: descriptor.read_ty,
+                        span: level.span,
+                    }),
+            );
+            members.methods.extend(level.methods.iter().copied());
+            let Some(base) = level.base else {
                 break;
             };
-            inherited.fields.extend(found.fields.iter().cloned());
-            inherited.methods.extend(found.methods.iter().copied());
-            next = found.base;
+            let found = self.ctx.first_class(base);
+            let Some(found) = found.filter(|found| found.type_params.is_empty()) else {
+                members.open = true;
+                break;
+            };
+            level = found;
         }
-        inherited
+        members
     }
 
     /// Look up the type of an existing expression.

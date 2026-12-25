@@ -1741,6 +1741,8 @@ impl ModuleBuilder<'_> {
                 // declarations are its own.
                 if let ClassElement::StaticBlock(block) = element {
                     let saved = self.scope.snapshot_bindings();
+                    let entry = self.stmt_sink_block(body);
+                    self.predeclare_block_forward_reads(&block.body, body, entry)?;
                     for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
                         self.statement(statement, body)?;
                     }
@@ -1992,14 +1994,9 @@ impl ModuleBuilder<'_> {
             Some(params) => params.iter().copied().map(Some).collect::<Vec<_>>(),
             None => self.pending_constructor_hints(owner, new_expr)?.0,
         };
-        let mut source_args = Vec::new();
-        for (index, arg) in new_expr.arguments.iter().enumerate() {
-            source_args.push(self.argument_with_hint(
-                arg,
-                body,
-                hints.get(index).copied().flatten(),
-            )?);
-        }
+        let params = self.constructor_params(owner, 1);
+        let mut source_args =
+            self.declared_arguments(&params, &new_expr.arguments, &hints, new_expr.span, body)?;
         let type_params = match &owner_class {
             Some(class) => class.type_params.clone(),
             None => self

@@ -43,7 +43,7 @@
 //!   lowers to).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
@@ -178,7 +178,9 @@ impl ModuleBuilder<'_> {
     /// concatenated text. The checker's type at the read is the narrowed one;
     /// when it lowers to an arm of the declared union (or a union of some of its
     /// arms), the read is that type through the same checked assertion `l.n as
-    /// number` lowers to. Any other answer (no narrowing, a type that does not
+    /// number` lowers to, marked as a flow narrowing: the place may hold another
+    /// arm by now, and a use that takes any of them reads it
+    /// (`smelt_mir`'s `passes::wide_reads`). Any other answer (no narrowing, a type that does not
     /// lower, a type outside the union) leaves the read as it was.
     ///
     /// The absence of an optional declared type is the read's own: it is dropped
@@ -213,14 +215,14 @@ impl ModuleBuilder<'_> {
             return read;
         };
         let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
-        if own_type == Some(id) {
+        if own_type.as_ref().is_some_and(|own| own.is(facts, id)) {
             return read;
         }
         // No test of a record entry rules out a key that is missing, unless
         // TypeScript types the absence too.
         let may_miss = declared != present
             && self.record_read_may_miss(body, read)
-            && own_type.is_some_and(|own| !checker_type_admits_undefined(facts, own));
+            && own_type.is_none_or(|own| !own.undefined);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.respell_and_lower(facts, id, span.start, span.end);
         let is_clean = self.ctx.krate.erasures.len() == records_before;
@@ -240,54 +242,51 @@ impl ModuleBuilder<'_> {
         let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
+        // An absence can be an arm of the union as well, and leaving it out alone
+        // is no narrowing there either.
+        let present_arms = |ty| {
+            self.arms_of(ty)
+                .into_iter()
+                .filter(|arm| !matches!(self.ctx.krate.types.get(*arm), Some(Type::None(_))))
+                .count()
+        };
+        if present_arms(narrowed) == present_arms(present) {
+            return read;
+        }
         let ty = if may_miss {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
         } else {
             narrowed
         };
-        body.push_expr(smelt_hir::Expr {
-            kind: smelt_hir::ExprKind::TypeAssert { value: read },
-            ty,
-            span: self.span(span.start, span.end),
-        })
+        body.push_flow_narrowing(read, ty, self.span(span.start, span.end))
     }
 
-    /// The type `member` is declared with on the checker's type of its receiver:
-    /// a property's, when its presence is certain, an array's element's, or a
-    /// tuple's at a written index.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "objects, arrays and tuples declare members; every other kind declares none"
-    )]
-    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<TsTypeId> {
-        let object_type =
-            self.ts_facts?
-                .type_at(&self.path, member.receiver.start, member.receiver.end)?;
-        match &object_type.kind {
-            TsTypeKind::Object(object) => {
-                let own = member.name.as_deref().and_then(|name| {
-                    object
-                        .properties
-                        .iter()
-                        .find(|candidate| candidate.name == name)
-                });
-                match (own, object.index_signatures.as_slice()) {
-                    (Some(property), _) => (!property.optional).then_some(property.ty),
-                    (None, [signature]) => Some(signature.value),
-                    (None, _) => None,
-                }
-            }
-            TsTypeKind::Array { element, .. } => Some(*element),
-            TsTypeKind::Tuple { elements, .. } => {
-                let index = member.name.as_deref()?.parse::<usize>().ok()?;
-                elements
-                    .iter()
-                    .take(index.saturating_add(1))
-                    .all(|element| element.kind == TsTupleElementKind::Required)
-                    .then(|| elements.get(index).map(|element| element.ty))?
-            }
-            _ => None,
-        }
+    /// Whether `expression` is a member the checker gives another type where it is
+    /// read than its receiver declares it with.
+    pub(in crate::lowering) fn checker_narrows_member(&self, expression: &Expression<'_>) -> bool {
+        let Some(member) = expression.without_parentheses().as_member_expression() else {
+            return false;
+        };
+        let span = member.span();
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        facts
+            .type_id_at(&self.path, span.start, span.end)
+            .is_some_and(|id| {
+                self.checker_declared_member_type(&MemberRead::of_target(member))
+                    .is_none_or(|own| !own.is(facts, id))
+            })
+    }
+
+    /// The type `member` is declared with on the checker's type of its receiver.
+    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<DeclaredMember> {
+        let facts = self.ts_facts?;
+        let receiver = facts.type_id_at(&self.path, member.receiver.start, member.receiver.end)?;
+        let mut declared = DeclaredMember::default();
+        declared
+            .collect(facts, receiver, member)
+            .then_some(declared)
     }
 
     /// The arms of a union that checker type `id` leaves, when it is an object
@@ -565,11 +564,12 @@ impl ModuleBuilder<'_> {
     /// the method's key), tried in that order.
     ///
     /// Generators keep their own carrier inference (`inferred_generator_type`)
-    /// and get `None`, as does a return naming a type parameter
-    /// ([`Self::without_type_params`]) and any answer
-    /// `checker_function_return_type` declines: the checker's `any` (a recursive function is `any` until
+    /// and get `None`, as does any answer `checker_function_return_type`
+    /// declines: the checker's `any` (a recursive function is `any` until
     /// annotated, and `tsc` itself rejects that under `noImplicitAny`),
     /// `unknown`, a generic signature, or a type that does not re-spell here.
+    /// A return naming a type parameter of the class or the function is taken
+    /// like any other: each call substitutes it, as it does an annotated one.
     pub(in crate::lowering) fn checker_declaration_return_type(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -582,37 +582,10 @@ impl ModuleBuilder<'_> {
             Some((function.span.start, function.span.end)),
             name.map(|span| (span.start, span.end)),
         ];
-        let records_before = self.ctx.krate.erasures.len();
-        let found = spans
+        spans
             .into_iter()
             .flatten()
-            .find_map(|(start, end)| self.checker_function_return_type(start, end));
-        self.without_type_params(found, records_before)
-    }
-
-    /// `ty`, unless it mentions a type parameter; then `None`, dropping the
-    /// erasure records made since `records_before`.
-    ///
-    /// A declaration's inferred return that names its class's or its own
-    /// type parameters (`Record<string, Matcher<T>>`) would be substituted
-    /// at each call by the class instantiation, and a call on a generic
-    /// class expression substituted it differently from the emitted method
-    /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken. The type
-    /// parameters of the class inside its own `this` type do not count: a call
-    /// puts the receiver's type in its place.
-    pub(in crate::lowering) fn without_type_params(
-        &mut self,
-        ty: Option<TypeId>,
-        records_before: usize,
-    ) -> Option<TypeId> {
-        match ty {
-            Some(ty) if self.mentions_type_param_beside_this(ty) => {
-                self.ctx.krate.erasures.truncate(records_before);
-                None
-            }
-            other => other,
-        }
+            .find_map(|(start, end)| self.checker_function_return_type(start, end))
     }
 
     /// The return an unannotated class METHOD takes from the checker: the
@@ -643,7 +616,7 @@ impl ModuleBuilder<'_> {
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);
                 }
-                self.without_type_params(lowered, records_before)
+                lowered
             }
             // One rule, read three ways off the checker's inferred result: a
             // generator's `Generator<Y, R, N>` (`checker_method_generator_type`),
@@ -1489,7 +1462,9 @@ impl ModuleBuilder<'_> {
                     } else {
                         string_literal(&property.name)
                     };
-                    let optional = if property.optional { "?" } else { "" };
+                    let can_be_absent =
+                        property.optional || facts.member_may_be_missing(path, property.key);
+                    let optional = if can_be_absent { "?" } else { "" };
                     Some(format!("{key}{optional}: {ty};"))
                 })
                 .collect::<Option<Vec<_>>>()?
@@ -1594,7 +1569,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .zip(&target_fields)
             .all(|(property, field)| {
-                if property.optional
+                if property.can_be_absent()
                     || field.optional
                     || self.ctx.krate.symbols.source(field.name) != Some(property.name.as_str())
                 {
@@ -2762,7 +2737,7 @@ impl Respeller<'_, '_> {
                     Some(primitive) => primitive.to_owned(),
                     None => self.property_type(property, &key, depth)?,
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2882,7 +2857,7 @@ impl Respeller<'_, '_> {
             .map(|property| {
                 let key = Self::property_key(property)?;
                 let ty = self.property_type(property, &key, depth)?;
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2989,7 +2964,7 @@ impl Respeller<'_, '_> {
                         .collect::<Vec<_>>()
                         .join(" | ")
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -3487,6 +3462,100 @@ fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, dept
     checker_type_children(facts, id)
         .into_iter()
         .any(|child| checker_type_has_placeholder_property(facts, child, depth + 1))
+}
+
+/// The type the checker's type of a receiver declares a member with: a
+/// property's, an array element's, or a tuple's at a written index; on a union,
+/// what any of its members declares.
+#[derive(Default)]
+struct DeclaredMember {
+    /// Its union members, or its one type, without the absences.
+    present: BTreeSet<TsTypeId>,
+    /// Whether it says the member can be `undefined`.
+    undefined: bool,
+}
+
+impl DeclaredMember {
+    /// Whether the type `id` has every present value of the declared type. A
+    /// test that rules out an absence alone leaves the member as it is declared.
+    fn is(&self, facts: &TsTypeFacts, id: TsTypeId) -> bool {
+        let mut read = Self::default();
+        read.admit(facts, id);
+        read.present == self.present
+    }
+
+    /// Adds the values of the type `id`.
+    fn admit(&mut self, facts: &TsTypeFacts, id: TsTypeId) {
+        match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Union { members, .. }) => {
+                for member in members {
+                    self.admit(facts, *member);
+                }
+            }
+            Some(TsTypeKind::Undefined | TsTypeKind::Void) => self.undefined = true,
+            Some(TsTypeKind::Null) => {}
+            _ => {
+                self.present.insert(id);
+            }
+        }
+    }
+
+    /// Adds what `receiver` declares `member` with; `false` when it does not say.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "objects, arrays and tuples declare members; every other kind declares none"
+    )]
+    fn collect(
+        &mut self,
+        facts: &TsTypeFacts,
+        receiver: TsTypeId,
+        member: &MemberRead<'_>,
+    ) -> bool {
+        let Some(kind) = facts.types.get(receiver).map(|ty| &ty.kind) else {
+            return false;
+        };
+        let declared = match kind {
+            TsTypeKind::Union { members, .. } => {
+                return members.iter().all(|own| self.collect(facts, *own, member));
+            }
+            // An optional chain reads nothing there.
+            TsTypeKind::Undefined | TsTypeKind::Null => return true,
+            TsTypeKind::Object(object) => {
+                let own = member.name.as_deref().and_then(|name| {
+                    object
+                        .properties
+                        .iter()
+                        .find(|candidate| candidate.name == name)
+                });
+                match (own, object.index_signatures.as_slice()) {
+                    (Some(property), _) => {
+                        self.undefined |= property.optional;
+                        Some(property.ty)
+                    }
+                    (None, [signature]) => Some(signature.value),
+                    (None, _) => None,
+                }
+            }
+            TsTypeKind::Array { element, .. } => Some(*element),
+            TsTypeKind::Tuple { elements, .. } => member
+                .name
+                .as_deref()
+                .and_then(|name| name.parse::<usize>().ok())
+                .filter(|index| {
+                    elements
+                        .iter()
+                        .take(index.saturating_add(1))
+                        .all(|element| element.kind == TsTupleElementKind::Required)
+                })
+                .and_then(|index| elements.get(index))
+                .map(|element| element.ty),
+            _ => None,
+        };
+        if let Some(ty) = declared {
+            self.admit(facts, ty);
+        }
+        declared.is_some()
+    }
 }
 
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.

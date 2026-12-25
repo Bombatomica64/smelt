@@ -376,7 +376,8 @@ export function read(holder: Holder): number {
     assert_eq!(
         rust_items(&source, &["fn read"]),
         r"fn read(holder: Holder) -> f64 {
-return holder.__smelt_get___smelt_symbol_unique__at_13();
+let _smelt_tmp_1: f64 = holder.__smelt_get___smelt_symbol_unique__at_13();
+return _smelt_tmp_1;
 }"
     );
 }
@@ -1585,7 +1586,8 @@ return self._value.clone();
 }
 
 fn read(o: Ok_) -> SmeltPyInt {
-return o.ok_value().clone();
+let _smelt_tmp_1: SmeltPyInt = o.ok_value().clone();
+return _smelt_tmp_1;
 }"
     );
 }
@@ -1810,7 +1812,7 @@ console.log(bump('a'));
         r#"struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);
 
 fn handler(&self) -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
-return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.bump(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) as f64))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Counter::bump")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone()); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> f64>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { smelt_value_not_callable() }); smelt_default_callback } } };
+return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.bump(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) as f64))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Counter::bump")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone()); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> f64>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { smelt_value_not_callable() }); smelt_not_callable } } };
 }"#
     );
 }
@@ -1834,7 +1836,7 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// Expectation corrected: a spread copied a getter itself; it now copies what the getter answers
 /// (`smelt_copied_value`).
 #[test]
-fn a_throwing_getter_read_is_fallible_in_both_enclosures() {
+fn a_throwing_getter_read_panics_where_no_error_returns() {
     let source = source_for(
         r"
 export class Holder {
@@ -1849,21 +1851,12 @@ export class Holder {
   spread(): unknown {
     return { ...this.active };
   }
-  rethrow(): string {
-    if (this.inner === 'x') {
-      throw new Error('x');
-    }
-    return this.active;
-  }
 }
 ",
     );
 
     assert_eq!(
-        rust_items(
-            &source,
-            &["fn __smelt_get_active", "fn spread", "fn rethrow"]
-        ),
+        rust_items(&source, &["fn __smelt_get_active", "fn spread"]),
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
@@ -1874,17 +1867,42 @@ return Ok(self.inner.clone());
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
-return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_2));
+let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()).into());
+let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match _smelt_tmp_2 { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
+return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_3));
+}"#
+    );
 }
 
-fn rethrow(&self) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: bool = self.inner == "x";
-if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("x".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
+/// The other enclosure: a method that returns an error passes the getter's on with
+/// `?`, and the temporary the answer is read into has the type the getter declares.
+#[test]
+fn a_throwing_getter_read_returns_its_error() {
+    let source = predeclared_source_for(
+        r"
+export class Holder {
+  tag: unknown = 0;
+  private inner: string = 'a';
+  private get active(): string {
+    if (this.inner === '') {
+      throw new Error('empty');
+    }
+    return this.inner;
+  }
+  rethrow(): string {
+    if (this.inner === 'x') {
+      throw new Error('x');
+    }
+    return this.active;
+  }
 }
-return Ok((self.__smelt_get_active()?).clone());
-}"#
+",
+    );
+    let rethrow = rust_items(&source, &["fn rethrow"]);
+    assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
+    assert!(
+        rethrow.contains("_smelt_tmp_4 = (self.__smelt_get_active()?).clone();"),
+        "{rethrow}"
     );
 }
 

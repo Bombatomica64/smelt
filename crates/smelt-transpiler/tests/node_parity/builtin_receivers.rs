@@ -59,3 +59,29 @@ fn dictionary_regexps() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a method of the program's own object or class under
+/// the name of a string, array, regexp, map or promise method is that method,
+/// for every such name. On an object literal `replace(1)` was refused ("regex
+/// replacement requires pattern and replacement arguments"), and `map(1)` was
+/// taken for the list's.
+#[test]
+fn members_named_like_builtins() -> TestResult {
+    verified_program("members_named_like_builtins", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the same through a nested object, a function's
+/// result, a dictionary parameter, an optional, a chain, a spread and a copy,
+/// beside the built-in methods themselves.
+///
+/// Type preservation, on the same source: the dictionary of functions a call
+/// goes through stays typed.
+#[test]
+fn members_named_like_builtins_by_receiver() -> TestResult {
+    let program = verified_program("members_named_like_builtins_by_receiver", &[])?;
+    let table = generated_fn(&program, "table")?;
+    ensure(
+        !table.contains("SmeltUnknown"),
+        format!("`table` calls through an erased value:\n{table}"),
+    )
+}

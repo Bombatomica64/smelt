@@ -232,28 +232,28 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #199: None = @27(console_log)
     #200: None = call #199(#198)
     #201: List<Row> = %17
-    #202: fn(T) -> Optional<String> = @4(encode)<#42 = type 22>
+    #202: fn(T) -> Optional<String> = @4(encode)<#43 = type 22>
     #203: Optional<String> = call #202(#201)
     #204: None = @28(console_log)
     #205: None = call #204(#203)
     #206: Todo = global_get @0(plain)
-    #207: fn(T) -> Optional<String> = @4(encode)<#42 = type 0>
+    #207: fn(T) -> Optional<String> = @4(encode)<#43 = type 0>
     #208: Optional<String> = call #207(#206)
     #209: None = @29(console_log)
     #210: None = call #209(#208)
     #211: List<Todo> = %12
-    #212: fn(T) -> Optional<String> = @4(encode)<#42 = type 19>
+    #212: fn(T) -> Optional<String> = @4(encode)<#43 = type 19>
     #213: Optional<String> = call #212(#211)
     #214: None = @30(console_log)
     #215: None = call #214(#213)
     #216: Float = 0.0
     #217: Float = Neg #216
-    #218: fn(T) -> Optional<String> = @4(encode)<#42 = type 1>
+    #218: fn(T) -> Optional<String> = @4(encode)<#43 = type 1>
     #219: Optional<String> = call #218(#217)
     #220: None = @31(console_log)
     #221: None = call #220(#219)
     #222: String = "\uD83D"
-    #223: fn(T) -> Optional<String> = @4(encode)<#42 = type 2>
+    #223: fn(T) -> Optional<String> = @4(encode)<#43 = type 2>
     #224: Optional<String> = call #223(#222)
     #225: None = @32(console_log)
     #226: None = call #225(#224)

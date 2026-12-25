@@ -48,12 +48,14 @@ class Base {
   constructor(public n: number) {}
   get up(): Part { return this; }
   get me(): Base { return this; }
+  get again(): Base { return this.me; }
 }
 class Derived extends Base {}
 const base = new Base(1);
 const derived = new Derived(2);
 console.log(base.up === base, base.up.up === base, base.up === new Base(1), base.me === base);
 console.log(derived.up === derived, derived.me === derived, derived.up === base);
+console.log(base.again === base, derived.again === derived, derived.again === base);
 
 // Two interface values of one instance, neither compared with the class.
 interface Store { size: number; self: Store }

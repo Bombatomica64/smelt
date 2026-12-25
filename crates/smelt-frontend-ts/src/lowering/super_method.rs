@@ -24,6 +24,7 @@ use smelt_hir::{
 use std::collections::HashMap;
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::spread_arguments::CallArg;
@@ -80,16 +81,18 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let declared_return = function.return_ty;
-        // The item's parameters start with its receiver, as the arguments do.
-        let params: Vec<TypeId> = if function.rest.is_none() {
-            function.params.iter().map(|param| param.ty).collect()
-        } else {
-            Vec::new()
-        };
-        let params: Vec<TypeId> = params
-            .into_iter()
-            .map(|param| self.substitute_type_params(param, &at_base))
-            .collect();
+        // The item's parameters start with its receiver.
+        let rest = function.rest.and_then(|rest| rest.checked_sub(1));
+        let mut types = function
+            .params
+            .iter()
+            .skip(1)
+            .map(|param| param.ty)
+            .collect::<Vec<_>>();
+        for ty in &mut types {
+            *ty = self.substitute_type_params(*ty, &at_base);
+        }
+        let params = DeclaredParams { types, rest };
         let return_ty = self.substitute_type_params(declared_return, &at_base);
         let callee_ty = self.item_expr_type(item, span)?;
         let callee = body.push_expr(Expr {
@@ -97,14 +100,18 @@ impl ModuleBuilder<'_> {
             ty: callee_ty,
             span,
         });
-        let mut args = vec![this];
-        for argument in &call.arguments {
-            let slot = Self::asserted_slot(&CallArg::Source(argument), &params, args.len());
-            args.push(match slot {
-                Some(slot) => self.argument_with_hint(argument, body, Some(slot))?,
-                None => self.argument(argument, body)?,
-            });
-        }
+        let hints = call
+            .arguments
+            .iter()
+            .enumerate()
+            .map(|(at, argument)| {
+                Self::asserted_slot(&CallArg::Source(argument), &params.types, at)
+                    .filter(|_| params.rest.is_none())
+            })
+            .collect::<Vec<_>>();
+        let mut args =
+            self.declared_arguments(&params, &call.arguments, &hints, call.span, body)?;
+        args.insert(0, this);
         let answer = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,

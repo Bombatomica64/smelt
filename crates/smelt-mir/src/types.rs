@@ -998,11 +998,15 @@ pub enum NegativeIndex {
 /// port writes `xs[i]` where the loop structure proves the index in range and
 /// `xs.get(i)` elsewhere; this is that distinction, made by an analysis
 /// (`opt::index_bounds`) instead of by eye.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexBounds {
     /// Nothing is proven: the read handles every index.
     #[default]
     Total,
+    /// Nothing is proven, and the value is used as an object: an index with no
+    /// element throws JavaScript's `TypeError`, whose message this is, where
+    /// [`Self::Total`] answers the missing value. Only set on a list base read.
+    Required(String),
     /// On every execution reaching this read, the index is an integer with
     /// `0 <= index < len(base)`. Only set on a list base read with a
     /// `FixedInt` index. Codegen indexes with Rust's checked `[]`,
@@ -1010,11 +1014,31 @@ pub enum IndexBounds {
     ProvenInBounds,
 }
 
+impl Place {
+    /// Whether reading this throws where there is no element.
+    #[must_use]
+    pub const fn requires_element(&self) -> bool {
+        matches!(
+            self,
+            Self::Index {
+                bounds: IndexBounds::Required(_),
+                ..
+            }
+        )
+    }
+}
+
 impl IndexBounds {
-    /// Whether nothing is proven (the default, omitted when serialized).
+    /// Whether this is the default, omitted when serialized.
     #[must_use]
     pub const fn is_total(&self) -> bool {
         matches!(self, Self::Total)
+    }
+
+    /// Whether the index is proven to name an element.
+    #[must_use]
+    pub const fn is_proven(&self) -> bool {
+        matches!(self, Self::ProvenInBounds)
     }
 }
 
@@ -1121,6 +1145,12 @@ macro_rules! define_rvalue {
             /// Only the backend knows: a class instance seen at wider type
             /// arguments (`Parser<unknown>` over a `Parser<number>`) converts
             /// its fields on read, one built at them does not.
+            ///
+            /// A plain value read from a property that may be an accessor is
+            /// stored back this way too. The program changed the value, it did
+            /// not write the property: no setter runs, and a getter keeps
+            /// answering its own. The property takes the value only when it holds
+            /// one.
             StoreBack(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///

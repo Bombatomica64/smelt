@@ -8,6 +8,12 @@
 //! a `try` surrounds. A read written directly in a `try` has no call around it,
 //! so this pass gives it the handler's unwind edge.
 //!
+//! A property an accessor may answer ([`Getters`]) is one more such place: its
+//! getter can throw on a read, and on a write its setter can, or the property
+//! with only a getter refuses it. An operation that runs the accessor
+//! ([`Rvalue::AccessorSet`]) comes before the write, which is then made only if
+//! the property holds a value.
+//!
 //! The edge goes to the statement that holds the read, not to the read:
 //! `t = a.size !== b.size` becomes one call with two reads in it. Every operand
 //! of a statement is a pure read, so which of them throws first cannot be told
@@ -29,10 +35,13 @@
 //! check ([`Rvalue::PropertyWriteCheck`]) comes last before the write. A `delete`
 //! of a member is an operation, and gets the edge as one.
 
+use std::collections::HashMap;
+
 use smelt_hir::{
-    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
+    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId, TypeInterner,
 };
 
+use crate::getters::Getters;
 use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, LocalDecl, LocalId, Mir,
@@ -59,6 +68,8 @@ pub(in crate::lower) fn guard_erased_reads(
     }
     let erased = ErasedReceivers::of_mir(mir);
     let strays = StrayProperties::of(mir);
+    let getters = Getters::of_mir(mir);
+    let property_types = property_types(mir);
     let Mir {
         functions,
         closures,
@@ -94,6 +105,8 @@ pub(in crate::lower) fn guard_erased_reads(
         let mut body = GuardedBody {
             erased: &erased,
             strays: &strays,
+            getters: &getters,
+            property_types: &property_types,
             names: Names { names, symbols },
             types,
             locals,
@@ -142,6 +155,38 @@ fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>
     }
 }
 
+/// A type for each property of a class or a record, by its owner and its name.
+type PropertyTypes = HashMap<(Symbol, Symbol), TypeId>;
+
+/// The declared type of each property of a class or a record of `mir`, a
+/// getter's answer included. A generic owner's are left out: its parameters are
+/// spelled in them.
+fn property_types(mir: &Mir) -> PropertyTypes {
+    let records = mir
+        .interfaces
+        .iter()
+        .filter(|record| record.type_params.is_empty())
+        .flat_map(|record| record.fields.iter().map(|field| (record.name, field)));
+    let classes = mir
+        .classes
+        .iter()
+        .filter(|class| class.type_params.is_empty());
+    let fields = classes
+        .clone()
+        .flat_map(|class| class.fields.iter().map(|field| (class.name, field)));
+    let computed = classes.flat_map(|class| {
+        class
+            .descriptors
+            .iter()
+            .map(|member| ((class.name, member.name), member.read_ty))
+    });
+    records
+        .chain(fields)
+        .map(|(owner, field)| ((owner, field.name), field.ty))
+        .chain(computed)
+        .collect()
+}
+
 /// How a statement with a throwing read gets the unwind edge.
 enum Guard {
     /// The statement becomes the call.
@@ -167,12 +212,26 @@ impl Names<'_> {
     }
 }
 
+/// The write of a property that may have an accessor.
+struct AccessorWrite {
+    /// The local that holds the object.
+    receiver: LocalId,
+    /// The property.
+    field: Symbol,
+    /// The value.
+    value: Operand,
+}
+
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
     /// The typed properties that may hold a value of another type.
     strays: &'a StrayProperties,
+    /// The properties an accessor may answer.
+    getters: &'a Getters,
+    /// The declared type of each property, by its owner.
+    property_types: &'a PropertyTypes,
     /// The source names of its members.
     names: Names<'a>,
     /// The program's types.
@@ -220,6 +279,96 @@ impl GuardedBody<'_> {
         Ok(())
     }
 
+    /// The write `statement` makes of a property that may have an accessor.
+    fn accessor_write(&self, statement: &Statement) -> Option<AccessorWrite> {
+        let Statement::AssignPlace {
+            place: Place::Field { base, field },
+            value: Rvalue::Use(value),
+        } = statement
+        else {
+            return None;
+        };
+        self.has_accessor(*base, *field).then(|| AccessorWrite {
+            receiver: *base,
+            field: *field,
+            value: value.clone(),
+        })
+    }
+
+    /// Makes the first statement of `block`, a write, depend on `plain`, whether
+    /// the property holds a value.
+    fn write_if(
+        &mut self,
+        block: BlockId,
+        plain: LocalId,
+        handler: ExceptionHandler,
+    ) -> Result<(), String> {
+        let next = |blocks: &[BasicBlock]| {
+            u32::try_from(blocks.len())
+                .map(BlockId)
+                .map_err(|error| format!("too many blocks: {error}"))
+        };
+        let join = next(self.blocks)?;
+        let Some(split) = self.blocks.get_mut(block.index()) else {
+            return Ok(());
+        };
+        let span = split.span;
+        let rest = split.statements.split_off(1);
+        let write = std::mem::take(&mut split.statements);
+        let ending = split.terminator.take();
+        let made = BlockId(join.0.saturating_add(1));
+        split.terminator = Some(Terminator::Switch {
+            cond: Operand::Copy(Place::Local(plain)),
+            then_block: made,
+            else_block: join,
+        });
+        for (id, statements, terminator) in [
+            (join, rest, ending),
+            (made, write, Some(Terminator::Goto(join))),
+        ] {
+            self.blocks.push(BasicBlock {
+                id,
+                statements,
+                terminator,
+                method_walk: false,
+                span,
+            });
+        }
+        self.marks.split(block, 1, join.index(), join);
+        self.marks.record(made, 0, Some(handler));
+        Ok(())
+    }
+
+    /// Whether an accessor may answer the property `field` of the value `local`
+    /// holds.
+    fn has_accessor(&self, local: LocalId, field: Symbol) -> bool {
+        self.locals.get(local.index()).is_some_and(|decl| {
+            self.getters
+                .member_may_be_accessor(self.types, decl.ty, field)
+        })
+    }
+
+    /// Whether the operation of `statement` runs an accessor.
+    fn runs_accessor(&self, statement: &Statement) -> bool {
+        match statement.value() {
+            Some(Rvalue::OptionalField { receiver, field }) => receiver
+                .local()
+                .is_some_and(|local| self.has_accessor(local, *field)),
+            _ => false,
+        }
+    }
+
+    /// The type of the property `field` of the value `local` holds, when its
+    /// declaration alone says it.
+    fn property_ty(&self, local: LocalId, field: Symbol) -> Option<TypeId> {
+        let decl = self.locals.get(local.index())?;
+        let owner = smelt_hir::type_normalize::peel_optional(self.types, decl.ty).0;
+        let Some(Type::Class { name, .. }) = self.types.get(owner) else {
+            return None;
+        };
+        self.property_types.get(&(*name, field)).copied()
+    }
+
     /// What `position` of `block` needs, if it holds a read that can throw.
     fn needed_guard(&self, block: BlockId, position: usize) -> Option<Guard> {
         let found = self.blocks.get(block.index())?;
@@ -231,8 +380,10 @@ impl GuardedBody<'_> {
                 }
             });
             throws |= self.refusable(statement).is_some()
+                || self.accessor_write(statement).is_some()
                 || self.needs_object(statement)
-                || self.reads_stray(statement);
+                || self.reads_stray(statement)
+                || self.runs_accessor(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
@@ -247,12 +398,15 @@ impl GuardedBody<'_> {
     }
 
     /// Whether reading `operand` can throw: it reads a member of an erased value,
-    /// or a typed property that may hold another value, or its index does.
+    /// a typed property that may hold another value, or one an accessor answers,
+    /// or its index does.
     fn can_throw(&self, operand: &Operand) -> bool {
         operand.place().is_some_and(|place| {
             self.is_stray(place)
                 || match place {
-                    Place::Field { base, .. } => self.is_erased(*base),
+                    Place::Field { base, field } => {
+                        self.is_erased(*base) || self.has_accessor(*base, *field)
+                    }
                     Place::Index { base, index, .. } => {
                         self.is_erased(*base) || self.can_throw(index)
                     }
@@ -344,6 +498,7 @@ impl GuardedBody<'_> {
         let span = found.span;
         let mut checks = Vec::new();
         let mut taken = Ok(());
+        let mut plain = None;
         if let Some(mut statement) = found.statements.get(position).cloned() {
             statement.reads_mut(|read| {
                 if let ReadMut::Operand(operand) = read
@@ -357,6 +512,30 @@ impl GuardedBody<'_> {
                 && let Some((receiver, key)) = self.refusable(&statement)
             {
                 taken = self.check_write(receiver, key, span, &mut checks);
+            }
+            if taken.is_ok()
+                && let Some(AccessorWrite {
+                    receiver,
+                    field,
+                    value,
+                }) = self.accessor_write(&statement)
+            {
+                let bool_ty = self.types.intern(Type::Bool);
+                let dest = push_temp(self.locals, bool_ty, span)?;
+                checks.push(Check {
+                    op: Rvalue::AccessorSet {
+                        receiver: Operand::Copy(Place::Local(receiver)),
+                        field,
+                        // The write that may follow reads it again.
+                        value: match value {
+                            Operand::Move(place) => Operand::Copy(place),
+                            Operand::Copy(_) | Operand::Const(_) => value,
+                        },
+                    },
+                    ty: Some(bool_ty),
+                    dest,
+                });
+                plain = Some(dest);
             }
             if let Some(slot) = self
                 .blocks
@@ -379,7 +558,7 @@ impl GuardedBody<'_> {
         let first_new = self.blocks.len();
         let tail = insert_checks(self.blocks, block, position, checks, Some(handler))?;
         self.marks.split(block, position, first_new, tail);
-        Ok(())
+        plain.map_or(Ok(()), |test| self.write_if(tail, test, handler))
     }
 
     /// Adds to `checks` the one of a write of member `key` of `receiver`.
@@ -430,13 +609,22 @@ impl GuardedBody<'_> {
         let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
             return Ok(());
         };
-        if !self.is_erased(*base) {
-            return match place {
-                Place::Index { index, .. } => self.take_reads(index, span, reads),
-                Place::Local(_) | Place::Field { .. } | Place::Global { .. } => Ok(()),
+        let ty = if self.is_erased(*base) {
+            self.types.intern(Type::Unknown)
+        } else {
+            let declared = match place {
+                Place::Index { index, .. } => return self.take_reads(index, span, reads),
+                Place::Field {
+                    base: receiver,
+                    field,
+                } if self.has_accessor(*receiver, *field) => self.property_ty(*receiver, *field),
+                Place::Local(_) | Place::Field { .. } | Place::Global { .. } => None,
             };
-        }
-        let ty = self.types.intern(Type::Unknown);
+            let Some(known) = declared else {
+                return Ok(());
+            };
+            known
+        };
         let dest = push_temp(self.locals, ty, span)?;
         let read = std::mem::replace(operand, Operand::Copy(Place::Local(dest)));
         reads.push(Check {
