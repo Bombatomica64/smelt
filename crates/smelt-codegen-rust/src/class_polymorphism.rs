@@ -281,6 +281,9 @@ pub(crate) struct CellImpl {
     /// upcast method name and the trait object it answers, both in the
     /// implementing class's scope.
     pub(crate) upcasts: Vec<(String, String)>,
+    /// The method that says whether a closure stored on the instance is shared,
+    /// for a class with such closures (`emitter::weak_receiver`).
+    pub(crate) closure_check: Option<String>,
     /// In a multiple-inheritance hierarchy, the `impl <A>SmeltFields for
     /// <C>Inner` the trait's field view needs ([`fields_impl_text`]).
     pub(crate) fields_impl: Option<String>,
@@ -595,6 +598,9 @@ pub(crate) fn class_layout(
                 format!("{trait_type}Inner{trait_args}")
             },
             upcasts,
+            closure_check: crate::emitter::weak_receiver::closure_check_impl(
+                mir, context, class.name,
+            ),
             fields_impl,
         });
     }
@@ -642,6 +648,9 @@ pub(crate) fn cell_trait_declaration(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
         "fn smelt_class_name(&self) -> &'static str;".to_owned(),
     ];
+    methods.extend(crate::emitter::weak_receiver::closure_check_declaration(
+        mir, context, class.name,
+    ));
     if needs_unknown {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -734,6 +743,7 @@ pub(crate) fn cell_impl_text(
         trait_ref,
         inner_view,
         upcasts,
+        closure_check,
         fields_impl: _,
     } = cell_impl;
     let mut methods = vec![
@@ -756,6 +766,7 @@ pub(crate) fn cell_impl_text(
                 .replace("RefCell::borrow(&self)", "RefCell::borrow(self)")
         ),
     ];
+    methods.extend(closure_check.clone());
     if let Some(erase_call) = erase {
         methods.push(format!(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {}{erase_call} }}",

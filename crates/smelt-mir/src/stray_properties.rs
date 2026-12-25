@@ -515,16 +515,21 @@ impl StrayProperties {
             let Seen::Record(owner, stored) = seen else {
                 continue;
             };
-            let required = stored.iter().map(|held| Some(held.symbol));
+            let answered = self.computed.get(owner);
+            let required = stored
+                .iter()
+                .map(|held| held.symbol)
+                .chain(answered.into_iter().flatten().copied())
+                .collect::<HashSet<_>>();
             for view in required
+                .into_iter()
+                .map(Some)
                 .chain([None])
                 .filter_map(|symbol| views.get(&symbol))
                 .flatten()
             {
                 let mut added = view.added(&self.types, stored).peekable();
-                if added.peek().is_none()
-                    || !view.shows(&self.types, *owner, stored, self.computed.get(owner))
-                {
+                if added.peek().is_none() || !view.shows(&self.types, *owner, stored, answered) {
                     continue;
                 }
                 for own in added {

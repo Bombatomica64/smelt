@@ -798,7 +798,10 @@ fn the_records_seen_in_place_are_those_of_the_shared_cases() -> Result<(), Strin
         "/../../proofs/cases/seen.json"
     ));
     let file: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let cases = file["cases"].as_array().ok_or("no cases")?;
+    let cases = file
+        .get("cases")
+        .and_then(|cases| cases.as_array())
+        .ok_or("no cases")?;
     for case in cases {
         let mut names: Vec<&str> = Vec::new();
         let mut number = |value| -> Result<TypeId, String> {

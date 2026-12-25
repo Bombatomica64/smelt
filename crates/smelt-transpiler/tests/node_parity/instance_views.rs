@@ -1,7 +1,7 @@
 //! An object seen at an interface is that object.
 
 use crate::common::{TestResult, ensure};
-use crate::{verified_program, verify_node_parity_with};
+use crate::{verified_program, verify_node_parity, verify_node_parity_with};
 
 /// Behaviour, against Node: an instance whose class holds instances of itself is
 /// seen at an interface that does too, with no end to the ring: by identity, by a
@@ -78,4 +78,23 @@ fn instance_view_methods() -> TestResult {
 #[test]
 fn nested_record_views() -> TestResult {
     verify_node_parity_with("nested_record_views", &["shared.ts", "lacking.ts"])
+}
+
+/// The last handle on an object may be of a class it extends or of a record it is
+/// seen as: a closure of the object that was kept still runs.
+#[test]
+fn last_handle_of_another_type() -> TestResult {
+    verify_node_parity("last_handle_of_another_type")
+}
+
+/// `delete` of an optional property a subclass inherits, asked for through both.
+#[test]
+fn inherited_optional_deleted() -> TestResult {
+    verify_node_parity("inherited_optional_deleted")
+}
+
+/// A `try` catches what a getter of a record of untyped values throws.
+#[test]
+fn untyped_getter_caught() -> TestResult {
+    verify_node_parity("untyped_getter_caught")
 }

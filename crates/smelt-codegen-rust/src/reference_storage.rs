@@ -219,27 +219,15 @@ pub(crate) fn emit_reference_record_storage(
             type_args,
             &cell,
         ));
-        let checked = fields
-            .iter()
-            .filter(|field| weak_fields.contains(&field.name))
-            .map(|field| {
-                (
-                    context.names().field(mir, field.name).into_string(),
-                    if crate::accessor_prelude::is_accessor_field(mir, *declared_name, field.name) {
-                        ""
-                    } else {
-                        emitter::weak_receiver::closure_slot(mir, field.ty).unwrap_or("")
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        writer.line(emitter::weak_receiver::drop_impl_text(
-            name,
-            type_params,
-            type_args,
-            &checked,
-            collected_root,
-        ));
+    }
+    if let Some(check) = emitter::weak_receiver::drop_impl_text(
+        mir,
+        context,
+        *declared_name,
+        (name, type_params, type_args),
+        collected_root,
+    ) {
+        writer.line(check);
         writer.blank_line();
     }
     let scoped_type_params = type_param_names.iter().copied().collect::<HashSet<_>>();

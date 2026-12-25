@@ -1,0 +1,15 @@
+caught 1 Error: bad
+caught 2 Error: bad
+caught 3 Error: bad
+caught 4 number undefined
+caught 5 Error: bad
+caught 6 Error: bad
+caught 7 Error: bad
+caught 8 Error: bad
+other
+caught Error: tired 3
+caught Error: tired 4
+caught Error: tired 5
+caught 9 Error: no 4
+caught 10 TypeError: Cannot set property only of #<Object> which has only a getter
+1 5

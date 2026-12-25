@@ -335,11 +335,7 @@ impl Getters {
                 .iter()
                 .any(|arm| self.read_may_run(types, *arm, member));
         }
-        if let Some(Type::Dict(key, value)) = types.get(present) {
-            return matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown));
-        }
-        false
+        is_untyped_record(types, present)
     }
 
     /// Whether a read of the declared property `member` of a value of type
@@ -386,6 +382,14 @@ impl Getters {
         body.local_decl(base)
             .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
     }
+}
+
+/// Whether `ty` is a string-keyed record of values without a type, which keeps a
+/// getter as one of them.
+pub(crate) fn is_untyped_record(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(types.get(ty), Some(Type::Dict(key, value))
+        if matches!(types.get(*key), Some(Type::String | Type::PyStr))
+            && matches!(types.get(*value), Some(Type::Unknown)))
 }
 
 /// The classes, interfaces and type parameters `ty` is a union of, its absences

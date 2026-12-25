@@ -461,9 +461,9 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             }
         }
     }
-    found
+    smelt_mir::presence::along_inheritance(mir, found)
         .into_iter()
-        .map(|(record, field)| (Symbol(record), Symbol(field)))
+        .filter(|(record, field)| !crate::presence_storage::is_presence_field(mir, *record, *field))
         .collect()
 }
 
@@ -1688,6 +1688,9 @@ pub(crate) fn view_trait_declaration(
         "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result;"
             .to_owned(),
     );
+    methods.extend(crate::emitter::weak_receiver::closure_check_declaration(
+        mir, context, target,
+    ));
     if erases {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -2008,6 +2011,9 @@ pub(crate) fn view_impl_text(
         "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Debug::fmt(&*::std::cell::RefCell::borrow(self), formatter) }"
             .to_owned(),
     );
+    methods.extend(crate::emitter::weak_receiver::closure_check_impl(
+        mir, context, concrete,
+    ));
     if erases {
         // The object erases as the record it was built as: that record's own
         // erased view, with all of its properties. A view target's own cell
