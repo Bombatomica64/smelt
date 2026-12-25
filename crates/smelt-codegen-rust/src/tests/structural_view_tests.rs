@@ -64,6 +64,34 @@ fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
     (pairs, references)
 }
 
+/// Rule: a record is seen in place only when the records it holds are. `Plant`
+/// answers `grow` with a method, which the assignment to `Tall.grow` cannot
+/// replace, so `Slim -> Tall` is given up, and with it `Pot -> Vase`. Where
+/// `Plant` declares the property, both hold.
+#[test]
+fn a_record_is_not_a_view_when_the_one_it_holds_is_not() {
+    let planned = |grow: &str| {
+        planned_views(&format!(
+            "interface Slim {{ v: number }}\n\
+             interface Tall {{ v: number; grow?: () => void }}\n\
+             class Plant {{ v = 1; {grow} }}\n\
+             interface Pot {{ inner: Slim }}\n\
+             interface Vase {{ inner: Tall }}\n\
+             function hold(plant: Plant): Slim {{ return plant; }}\n\
+             function pour(pot: Pot): Vase {{ return pot; }}\n\
+             const pot: Pot = {{ inner: hold(new Plant()) }};\n\
+             const vase = pour(pot);\n\
+             vase.inner.grow = () => {{ console.log('mine'); }};\n\
+             console.log(pot.inner.v, vase.inner.v);\n"
+        ))
+        .0
+    };
+    let holder = "Pot -> Vase".to_owned();
+    assert!(planned("grow?: () => void;").contains(&holder));
+    let method = planned("grow(): void { this.v += 1; }");
+    assert!(!method.contains(&holder), "{method:?}");
+}
+
 /// Rule: a shape handed to a slot of another shape that declares a subset of
 /// its properties at the same types is a view of it, and both are reference
 /// records, although neither is written in the program: the slot holds the
