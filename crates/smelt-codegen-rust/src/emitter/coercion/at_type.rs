@@ -1171,15 +1171,7 @@ impl FunctionEmitter<'_> {
         {
             let value = RustExpr::path("smelt_value");
             let yielded = self.rendered_at_type(&value, source_yield, target_yield, scope)?;
-            // A completion read at an `undefined` return type (the lib's open
-            // `TReturn` of an `Iterator<T>` slot) carries nothing.
-            let completed = if source_return != target_return
-                && matches!(self.mir.types.get(target_return), Some(Type::None(_)))
-            {
-                RustExpr::atom("{ let _ = smelt_value; }")
-            } else {
-                self.rendered_at_type(&value, source_return, target_return, scope)?
-            };
+            let completed = self.completion_at_type(&value, source_return, target_return, scope)?;
             return Ok(RustExpr::atom(format!(
                 "match {value_text} {{ SmeltGeneratorResult::Yielded(smelt_value) => SmeltGeneratorResult::Yielded({yielded}), SmeltGeneratorResult::Complete(smelt_value) => SmeltGeneratorResult::Complete({completed}) }}",
                 value_text = value_text.delimited(),
@@ -1217,7 +1209,7 @@ impl FunctionEmitter<'_> {
                 (source_yield, target_yield),
                 (source_return, target_return),
             ] {
-                let converted = self.rendered_at_type(&value, from, to, scope)?;
+                let converted = self.completion_at_type(&value, from, to, scope)?;
                 adapters.push(format!(
                     "|smelt_value: {}| {}",
                     self.collected_container_type(from, scope)?,
@@ -1282,6 +1274,25 @@ impl FunctionEmitter<'_> {
             };
         }
         self.rendered_at_callable_or_record(value_text, source, target, scope, smelt_owned_value)
+    }
+
+    /// The `value` a generator completes with, of type `source`, read at `target`.
+    /// At an `undefined` one (the lib's open `TReturn` of an `Iterator<T>` slot,
+    /// a loop's iterator) it carries nothing.
+    fn completion_at_type(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if source != target && matches!(self.mir.types.get(target), Some(Type::None(_))) {
+            return Ok(RustExpr::atom(format!(
+                "{{ let _ = {value}; }}",
+                value = value.delimited()
+            )));
+        }
+        self.rendered_at_type(value, source, target, scope)
     }
 
     /// Callable-object, record and dict rules of [`Self::rendered_at_type`].

@@ -579,24 +579,65 @@ impl ModuleBuilder<'_> {
         }
         // Fewer arms that may still be absent (`typeof v === "object"` on
         // `string | number[] | null`): each absence stays, and the arms are
-        // projected out of the present value.
+        // projected out of the present value. What is left may be the absences
+        // alone, which the local itself is read for.
         let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
         if inner != base_ty
             && kept != ty
             && kept != inner
+            && !matches!(
+                self.ctx.krate.types.get(kept),
+                Some(Type::None(_) | Type::Never)
+            )
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
             && self.union_payload_is_concrete(inner)
         {
-            if let Some(read) = body.expr_at_mut(local_expr) {
-                read.ty = base_ty;
-            }
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: local_expr },
-                ty,
-                span: self.span(start, end),
-            }));
+            body.narrow_from(local_expr, base_ty);
         }
         Ok(local_expr)
+    }
+
+    /// The receiver of a read of `field`: `receiver`, or the local it narrows
+    /// where no arm the narrowing left out has that field. The read tells the
+    /// arms apart itself, so nothing is copied out of the union first
+    /// (`arg?.status` after `typeof arg === "number"` is excluded).
+    pub(in crate::lowering) fn unprojected_receiver(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        field: smelt_hir::Symbol,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((local, held)) = body
+            .flow_narrowed(receiver)
+            .and_then(|place| body.expr_at(place))
+            .and_then(|place| match place.kind {
+                ExprKind::Local(local) => Some((local, place.ty)),
+                _ => None,
+            })
+        else {
+            return receiver;
+        };
+        let ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        let present = |optional| smelt_hir::type_normalize::peel_optional(types, optional).0;
+        let (held_present, kept_present) = (present(held), present(ty));
+        let kept = self.flatten_union_member_types(kept_present);
+        let excluded_has_it = self
+            .flatten_union_member_types(held_present)
+            .into_iter()
+            .filter(|arm| !kept.contains(arm))
+            .any(|arm| self.class_field_type(arm, field).is_ok());
+        if excluded_has_it {
+            return receiver;
+        }
+        let span = body
+            .expr_at(receiver)
+            .map_or_else(|| self.span(0, 0), |expr| expr.span);
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty,
+            span,
+        })
     }
 
     /// Whether a read narrowed to `ty`, some arm or arms of the optional

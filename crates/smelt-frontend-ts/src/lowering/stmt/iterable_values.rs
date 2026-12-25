@@ -593,7 +593,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The iterator, among those of `iterators`, of the arm the union `value`
-    /// holds, stepped as one of type `iterator_ty`. `None` when one cannot be.
+    /// holds, as one of type `iterator_ty`: the join of the arms converts each
+    /// to that type, sharing its state. `None` without any arm.
     fn iterator_of_held_arm(
         &mut self,
         value: ExprId,
@@ -606,9 +607,8 @@ impl ModuleBuilder<'_> {
         let mut chosen = None;
         // The last arm is what is left when no test before it passed.
         for (arm, iterator) in iterators.into_iter().rev() {
-            let retyped = self.generator_seen_as(iterator, iterator_ty, span, body)?;
             let Some(otherwise) = chosen else {
-                chosen = Some(retyped);
+                chosen = Some(iterator);
                 continue;
             };
             let holds_arm = body.push_expr(Expr {
@@ -622,7 +622,7 @@ impl ModuleBuilder<'_> {
             chosen = Some(body.push_expr(Expr {
                 kind: ExprKind::Conditional {
                     cond: holds_arm,
-                    then_expr: retyped,
+                    then_expr: iterator,
                     else_expr: otherwise,
                 },
                 ty: iterator_ty,

@@ -166,7 +166,7 @@ impl ModuleBuilder<'_> {
         });
         let else_expr = else_expr?;
         let (then_expr, else_expr) = self.iterable_arms(then_expr, else_expr, type_hint, body)?;
-        let then_ty = Self::expr_ty(body, then_expr);
+        let then_arm_ty = Self::expr_ty(body, then_expr);
         let else_ty = Self::expr_ty(body, else_expr);
         // Only where that can hold what the other arm gives. Otherwise the arms
         // join as any others do, and the int32 record enters as itself.
@@ -174,7 +174,7 @@ impl ModuleBuilder<'_> {
             Some(view) => self.view_holding(view, else_ty),
             None => type_hint
                 .filter(|hint| self.int32_narrower_than(else_ty, *hint))
-                .and_then(|view| self.view_holding(view, then_ty)),
+                .and_then(|view| self.view_holding(view, then_arm_ty)),
         };
         let ty = match whole_view {
             Some(view) => view,

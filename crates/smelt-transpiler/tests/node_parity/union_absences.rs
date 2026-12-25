@@ -36,3 +36,11 @@ fn a_typeof_guard_narrows_a_nullable_union() -> TestResult {
 fn a_narrowed_union_keeps_its_absences() -> TestResult {
     verify_node_parity("narrowed_absences_of_unions")
 }
+
+/// Each absence, arm and element of a union keeps its own value and type: a
+/// `default` after several labels, a narrowed value stored with its `null`, and
+/// iterables of different kinds joined by `??` and `?:`.
+#[test]
+fn a_union_keeps_each_arm_apart() -> TestResult {
+    verify_node_parity("arms_told_apart_in_unions")
+}

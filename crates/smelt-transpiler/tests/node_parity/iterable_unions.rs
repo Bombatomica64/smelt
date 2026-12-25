@@ -36,3 +36,10 @@ fn a_set_or_a_list_is_iterated() -> TestResult {
 fn an_erased_iterator_is_read_back() -> TestResult {
     verify_node_parity("erased_iterators_read_back")
 }
+
+/// `new R()` hands `entries ?? []` on as the `Iterable<[K, V]>` it is, and a
+/// generator with a result of its own is an arm like any other.
+#[test]
+fn an_empty_list_stands_for_an_absent_iterable() -> TestResult {
+    verify_node_parity("iterables_beside_an_empty_list")
+}

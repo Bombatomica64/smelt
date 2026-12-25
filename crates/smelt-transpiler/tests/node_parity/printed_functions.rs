@@ -8,3 +8,15 @@ use crate::verify_node_parity;
 fn a_function_prints_its_name() -> TestResult {
     verify_node_parity("printed_functions")
 }
+
+/// The names are kept in a program that uses a function's name nowhere else.
+#[test]
+fn the_only_function_prints_its_name() -> TestResult {
+    verify_node_parity("one_printed_function")
+}
+
+/// Inside a record and a list, with nothing else that needs the names.
+#[test]
+fn a_held_function_prints_its_name() -> TestResult {
+    verify_node_parity("functions_printed_inside_values")
+}

@@ -1154,6 +1154,7 @@ impl ModuleBuilder<'_> {
         };
         if optional_access {
             let ty = self.optional_chain_result_type(field_ty);
+            let receiver = self.unprojected_receiver(receiver, field, body);
             let read = body.push_expr(Expr {
                 kind: ExprKind::OptionalField { receiver, field },
                 ty,

@@ -71,6 +71,9 @@ impl<Y, R, N> SmeltGenerator<Y, R, N> {
     fn identity(&self) -> usize { self.source.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.resume).cast::<()>() as usize, |source| ::std::rc::Rc::as_ptr(source).cast::<()>() as usize) }
 }
 impl<Y, R, N> ::std::fmt::Debug for SmeltGenerator<Y, R, N> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltGenerator") } }
+//~ The placeholder of a class field that holds an iterator, until the constructor
+//~ writes it: one that is already done.
+impl<Y: 'static, R: Clone + Default + 'static, N: 'static> Default for SmeltGenerator<Y, R, N> { fn default() -> Self { Self::new(|_| Ok(SmeltGeneratorResult::Complete(R::default()))) } }
 impl<Y, R: Clone + Default, N> SmeltGenerator<Y, R, N> {
     //~ Hide the producer future type while retaining concrete yield/return types.
     fn new(resume: impl FnMut(SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(false)), latches: true, source: None/*@if unknown*/, completion: ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own))/*@end*/ } }
@@ -171,7 +174,7 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
             };
             Ok(smelt_erased_step(&step, &yielded, &returned))
         };
-        SmeltGenerator { latches: false, ..SmeltGenerator::new(resume) }
+        Self { latches: false, ..Self::new(resume) }
     }
     // @smelt:end
     //~ This generator seen at another generator type (a `Generator<number>`
