@@ -527,6 +527,14 @@ impl FunctionEmitter<'_> {
         &self,
         value: &Operand,
     ) -> Result<RustExpr, EmitError> {
+        // A class instance with a `[Symbol.toStringTag]` answers it itself.
+        let instance = self.operand_expr(value)?;
+        if let Some(tag) = self.class_tag_expr(&instance, self.operand_ty(value)?)? {
+            return Ok(RustExpr::atom(format!(
+                "format!(\"[object {{}}]\", {})",
+                tag.delimited()
+            )));
+        }
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(

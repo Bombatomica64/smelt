@@ -324,6 +324,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
+    mir.container_classes.clone_from(&krate.container_classes);
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);

@@ -494,6 +494,11 @@ impl FunctionEmitter<'_> {
         {
             return self.value_truthy_expr(value_text, source);
         }
+        if let Some(container) =
+            self.container_from_instance(value_text, (source, target), scope)?
+        {
+            return Ok(container);
+        }
         if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
             return Ok(injected);
         }

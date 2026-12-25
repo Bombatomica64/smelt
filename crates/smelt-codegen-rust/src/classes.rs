@@ -14,6 +14,9 @@ use smelt_mir::{
 };
 
 use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
+use crate::map_key_params::{
+    class_type_param_used_as_map_key, interface_type_param_used_as_map_key,
+};
 use crate::{EmitError, emitter::EmitContext, generic_bindings};
 
 /// The trait bounds every generated type parameter carries in a program with
@@ -28,7 +31,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 ///
 /// Bounds that belong to ONE parameter's use rather than to all of them are
 /// appended by the caller, not added here: `SmeltJsKeyEq` for a parameter used
-/// as a map key (see [`class_type_param_used_as_map_key`]) and the generated
+/// as a map key (see [`crate::map_key_params`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
 const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -171,11 +174,7 @@ pub(crate) fn interface_impl_generics_text(
             // (`class_type_param_used_as_map_key`): an object-shaped record with
             // a `Record<P, V>` field stores a `SmeltJsMap<P, V>`.
             let mut bound = generated_type_param_bounds(context.demand()).to_owned();
-            if interface
-                .fields
-                .iter()
-                .any(|field| type_param_in_dict_key(mir, field.ty, name))
-            {
+            if interface_type_param_used_as_map_key(mir, interface, name) {
                 bound.push_str(" + SmeltJsKeyEq");
             }
             let listed = listed_param(mir, context, interface.name, name, ident)?;
@@ -197,47 +196,9 @@ pub(crate) fn class_type_args_text(
     class_type_params_text(mir, context, class)
 }
 
-/// Return whether the class type parameter `name` is used as a map (`Dict`) key
-/// in any of the class's stored fields.
-///
-/// A `SmeltJsMap<K, V>`'s methods (`get`, `insert`, `contains_key`, `remove`,
-/// `len`, `clear`) require `K: SmeltJsKeyEq + Clone` because keys are compared
-/// through the erased JS key-equality projection. When a class stores a field
-/// of type `SmeltJsMap<T, ..>` keyed by its own generic parameter `T`, the impl
-/// block that calls those methods must carry the `SmeltJsKeyEq` bound on `T` or
-/// the generated code fails to type-check (`E0599`/`E0277` "trait bounds were
-/// not satisfied"). This scans field types for `T` appearing in a `Dict` key
-/// position so the bound can be inferred from field usage generally, rather
-/// than special-casing any particular class.
-pub(crate) fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
-    class
-        .fields
-        .iter()
-        .any(|field| type_param_in_dict_key(mir, field.ty, name))
-}
-
 /// The class declared under `name`.
 pub(crate) fn find_class(mir: &Mir, name: Symbol) -> Option<&MirClass> {
     mir.class_named(name)
-}
-
-/// Return whether `name` occurs in a `Dict` key position anywhere within `ty`.
-///
-/// Descends through value wrappers and nested shapes so a `T` used as the key
-/// of a map nested inside a list/tuple/other map is still detected. Only the
-/// key slot of a `Dict` counts; the value slot and non-`Dict` positions do not
-/// require `SmeltJsKeyEq`.
-pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-            generic_bindings::type_param_occurs(mir, *key, name)
-                || type_param_in_dict_key(mir, *value, name)
-        }
-        Some(other) => other
-            .children()
-            .any(|child| type_param_in_dict_key(mir, child, name)),
-        None => false,
-    }
 }
 
 /// Render the generic parameter suffix used on inherent impl blocks.
@@ -246,7 +207,7 @@ pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> boo
 /// blocks are the first place bounds may be introduced as class codegen grows.
 /// A type parameter used as a map key in any field additionally gains the
 /// `SmeltJsKeyEq` bound the map methods require (see
-/// [`class_type_param_used_as_map_key`]).
+/// [`crate::map_key_params`]).
 pub(crate) fn class_impl_generics_text(
     mir: &Mir,
     context: &EmitContext,

@@ -1455,8 +1455,14 @@ impl FunctionEmitter<'_> {
             .iter()
             .map(|param| param.name)
             .collect::<Vec<_>>();
-        let known = bind_class_type_params(self.mir, &names, receiver_ty, self);
-        // `s.set(step)` on a `Store<T>` of the caller's own `T`.
+        let known = crate::generic_bindings::bind_class_type_params_in_scope(
+            self.mir,
+            &names,
+            receiver_ty,
+            &self.current_function_type_params(),
+            self,
+        );
+        // `s.set(step)` on a `Store<T[]>` of the caller's own `T`.
         let mut bindings = if known.all_concrete() {
             known
         } else {

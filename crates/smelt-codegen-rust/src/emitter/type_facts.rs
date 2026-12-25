@@ -56,9 +56,11 @@ impl FunctionEmitter<'_> {
     /// equality is by reference, not structure —
     /// routes through the `SmeltJsSet` runtime container instead, which
     /// projects each element through its `IntoSmeltUnknown` erasure for
-    /// SameValueZero membership and preserves insertion order.
+    /// SameValueZero membership and preserves insertion order. So does every
+    /// set of a program with a `Set<T>` (`Need::OneSetStorage`).
     pub(super) fn type_is_hash_set_key_safe(&self, ty: TypeId) -> bool {
-        crate::stdlib::module_hash_set_key_safe(self.mir, ty)
+        !self.context.demand().has(Need::OneSetStorage)
+            && crate::stdlib::module_hash_set_key_safe(self.mir, ty)
     }
 
     /// Names the generated container that backs a source `Set` of `item_ty`:

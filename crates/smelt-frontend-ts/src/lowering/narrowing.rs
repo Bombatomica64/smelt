@@ -141,8 +141,9 @@ impl ModuleBuilder<'_> {
         earlier
     }
 
-    /// The union `ty`, or an optional one, without the absent values and the
-    /// arms `known` does not admit; any other type as it is.
+    /// The union `ty` without the absent values and the arms `known` does not
+    /// admit, or the optional `ty` without the absent values; any other type as
+    /// it is.
     ///
     /// `known` rules out an arm only when it is some of the arms of `tested`,
     /// the type both tests were made on. A test can also answer a type of its
@@ -156,10 +157,22 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         let (base, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
-            return ty;
-        };
         let (admits_undefined, admits_null) = self.admitted_absences(known);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
+            // `x !== undefined && x !== null`: each test leaves the absence the
+            // other rules out. An erased value holds its own absence.
+            let erased = matches!(self.ctx.krate.types.get(base), Some(Type::Unknown));
+            return if !erased && self.optional_receiver_inner_type(known) == base {
+                smelt_hir::type_normalize::rebuild_optional(
+                    &mut self.ctx.krate.types,
+                    base,
+                    undefined && admits_undefined,
+                    null && admits_null,
+                )
+            } else {
+                ty
+            };
+        };
         let kept = self.present_arms(known);
         let before = tested.map(|tested| self.present_arms(tested));
         let ruled_out = |arm: &smelt_hir::TypeId| {

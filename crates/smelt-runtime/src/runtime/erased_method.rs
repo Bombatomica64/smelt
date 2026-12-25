@@ -198,6 +198,9 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
 // @smelt:if boxed_primitives
     if let Some(primitive) = smelt_boxed_primitive(object) { return smelt_erased_to_js_string(&primitive).to_string(); }
 // @smelt:end
+// @smelt:if class_tags
+    { let tag = smelt_class_tag(object); if !tag.is_empty() { return format!("[object {tag}]"); } }
+// @smelt:end
     "[object Object]".to_owned()
 }
 

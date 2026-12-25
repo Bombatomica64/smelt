@@ -15,9 +15,7 @@ use crate::classes::{
     class_type_args_text, class_type_params_text, effective_class_fields, effective_class_methods,
     inherited_static_slots, materialized_static_value, type_holds_function,
 };
-use crate::derive_impls::{
-    derive_generics_text, emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
-};
+use crate::derive_impls::{emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type};
 use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
@@ -336,17 +334,6 @@ pub(crate) fn emit_reference_record_storage(
         // asking for it here cannot fail for an in-crate consumer, and a
         // parameter instantiated at a concrete generated type satisfies it by
         // construction.
-        let (default_generics, debug_generics) = if type_params.is_empty() {
-            (impl_generics.clone(), impl_generics.clone())
-        } else {
-            (
-                derive_generics_text(
-                    &record_param_idents,
-                    classes::generated_type_param_bounds(context.demand()),
-                ),
-                type_params.clone(),
-            )
-        };
         emit_default_impl_for_storage_type(
             writer,
             mir,
@@ -354,7 +341,7 @@ pub(crate) fn emit_reference_record_storage(
             Some(*declared_name),
             Some(*declared_name),
             &inner_name,
-            &default_generics,
+            impl_generics,
             type_args,
             level_fields,
             &phantom_args,
@@ -364,7 +351,7 @@ pub(crate) fn emit_reference_record_storage(
             context.is_widened_class(*declared_name),
             function_token,
         )?;
-        emit_debug_impl_for_storage_type(writer, &inner_name, &debug_generics, type_args);
+        emit_debug_impl_for_storage_type(writer, &inner_name, type_params, type_args);
     } else {
         writer.line("#[derive(Debug, Default)]");
         writer.line("#[allow(dead_code)]");
@@ -751,6 +738,7 @@ pub(crate) fn emit_reference_record_storage(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
                     impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
                 },
             );
             writer.block(
@@ -778,6 +766,7 @@ pub(crate) fn emit_reference_record_storage(
                         }
                         fn_writer.line(live_view);
                     });
+                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
                     // `JSON.stringify` of the record writes its fields from
                     // its cell while its shape is closed (`crate::json_typed`).
                     if impl_generics.is_empty()
@@ -985,6 +974,35 @@ fn emit_reference_inner_fields(
     }
 }
 
+/// Writes how an instance compares and hashes as a member of a `Set`: by the
+/// object it is.
+///
+/// The trait's own methods answer the same through an erased object built for
+/// each instance compared. A widened class keeps them: the object is its
+/// view's. So does a class compared by contents.
+fn write_member_identity(
+    writer: &mut CodeWriter,
+    mir: &Mir,
+    context: &EmitContext,
+    class: smelt_hir::Symbol,
+    fields: &[smelt_mir::MirField],
+) {
+    if context.is_widened_class(class)
+        || !crate::classify::identity_keyed_classes(mir).contains(&class)
+        || dataclass_contents_equality(mir, context, class, fields).is_some()
+    {
+        return;
+    }
+    let own = crate::function_identity::reference_object_id(context, class, "self");
+    let others = crate::function_identity::reference_object_id(context, class, "other");
+    writer.line(format!(
+        "fn smelt_same_member(&self, other: &Self) -> bool {{ let (smelt_own, smelt_other) = ({own}, {others}); smelt_own == smelt_other }}"
+    ));
+    writer.line(format!(
+        "fn smelt_member_hash_key(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}"
+    ));
+}
+
 /// Emit `IntoSmeltUnknown` for a reference class by borrowing the shared cell.
 ///
 /// Mirrors [`emit_record_into_smelt_unknown_impl`] but projects the public
@@ -1026,6 +1044,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
                 impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                write_member_identity(impl_writer, mir, context, class, fields);
             },
         );
         (
@@ -1312,6 +1331,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // yields this instance (see `reference_origin`).
                 fn_writer.line("smelt_finish_reference_view(__smelt_id, __smelt_view, __smelt_entries)");
             });
+            if !polymorphic && view_accessors.is_none() {
+                write_member_identity(impl_writer, mir, context, class, fields);
+            }
         },
     );
     Ok(())

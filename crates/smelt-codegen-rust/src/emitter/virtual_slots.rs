@@ -158,9 +158,9 @@ impl FunctionEmitter<'_> {
     /// `source` (`ListRouter<string>`), so its declared `handler: T` really
     /// takes a `String` there. Adapting a slot argument to the bare declared `T`
     /// instead rendered it as the erased carrier (`expected String, found
-    /// SmeltUnknown`). A receiver that pins nothing concretely (an erased
-    /// argument, a non-class source) keeps the declared type, which is what the
-    /// emitted method's Rust `T` then is.
+    /// SmeltUnknown`). An argument that is a type parameter in scope is that
+    /// parameter: inside `impl<K> Defaults<K>` the method of a `Registry<K>`
+    /// takes a `K`. A non-class source keeps the declared type.
     fn source_class_substituted_ty(&self, source: TypeId, declared: TypeId) -> TypeId {
         let Some(class) = self.class_for_type(source) else {
             return declared;
@@ -173,8 +173,7 @@ impl FunctionEmitter<'_> {
         if names.is_empty() {
             return declared;
         }
-        let bindings =
-            crate::generic_bindings::bind_class_type_params(self.mir, &names, source, self);
+        let bindings = crate::generic_bindings::bind_record_instantiation(self.mir, &names, source);
         crate::generic_bindings::substituted_type_id(self.mir, declared, &bindings)
             .unwrap_or(declared)
     }
@@ -825,7 +824,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Return the MIR class described by a class type.
-    fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
+    pub(super) fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };

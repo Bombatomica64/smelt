@@ -371,13 +371,9 @@ impl FunctionEmitter<'_> {
                 // goes on to its declared ABI: both need the type spelled.
                 RustExpr::path("None")
             } else {
-                // No source field supplies this value, so nothing here can
-                // spell a type parameter: an explicitly empty environment.
-                self.absent_member_value(
-                    target_field.name,
-                    target_field.ty,
-                    &TypeSubstitution::erased(),
-                )?
+                // No source field supplies this value: the member an object
+                // without it has, as the target spells it at this position.
+                self.absent_member_value(target_field.name, target_field.ty, &scope.substitution())?
             };
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`). A

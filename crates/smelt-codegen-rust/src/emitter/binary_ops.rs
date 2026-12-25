@@ -1948,9 +1948,11 @@ impl FunctionEmitter<'_> {
     ///
     /// A reference record compared with a dictionary (one that may be its
     /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
-    /// object id, which is the dictionary's space. Two records one of which may
-    /// stand in for another object (`crate::stray_storage::records`) are read by the
-    /// object they are; any other pair by [`Self::reference_identity_expr`].
+    /// object id, which is the dictionary's space. An instance of a class that
+    /// extends `Map` or `Set` compared with a container is read by the container
+    /// it holds. Two records one of which may stand in for another object
+    /// (`crate::stray_storage::records`) are read by the object they are; any
+    /// other pair by [`Self::reference_identity_expr`].
     pub(super) fn identity_against(
         &self,
         text: &RustExpr,
@@ -1973,6 +1975,15 @@ impl FunctionEmitter<'_> {
                     &format!("({})", text.delimited()),
                 ),
             ));
+        }
+        if record.is_some()
+            && matches!(
+                self.mir.types.get(other),
+                Some(Type::JsMap(..) | Type::Set(_))
+            )
+            && let Ok(Some((contents, held))) = self.held_container(text, ty)
+        {
+            return self.reference_identity_expr(&contents, held);
         }
         if self.is_plain_record(ty)
             && self.is_plain_record(other)

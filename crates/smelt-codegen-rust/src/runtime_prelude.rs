@@ -410,6 +410,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
+        "class_tags" => Need::ClassTags,
+        "container_classes" => Need::ContainerClasses,
         "slots" => Need::Slots,
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,

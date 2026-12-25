@@ -144,6 +144,7 @@ mod blob;
 mod console_format;
 mod console_inspect;
 mod construct;
+mod container_view;
 mod control_flow;
 mod control_flow_match;
 mod core;

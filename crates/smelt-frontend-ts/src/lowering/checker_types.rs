@@ -1002,7 +1002,8 @@ impl ModuleBuilder<'_> {
     /// [`Self::checker_declaration_return_type`] for a method, getter
     /// included: what `class C { get n() { return 1; } }` reads is the type
     /// the checker gives the accessor's key (`number`), as it is for any
-    /// property, while a method's key is typed as the method. A setter
+    /// property, while a method's key is typed as the method. A getter under a
+    /// computed key takes the type of the one value it returns. A setter
     /// returns nothing and gets `None`.
     pub(in crate::lowering) fn checker_method_return_type(
         &mut self,
@@ -1017,8 +1018,15 @@ impl ModuleBuilder<'_> {
                     return None;
                 }
                 let records_before = self.ctx.krate.erasures.len();
-                let lowered = self
-                    .checker_binding_type(key.start, key.end)
+                // The checker types a computed key as the key's own value (the
+                // symbol), so that getter is read where it answers.
+                let typed = if method.computed {
+                    sole_answer(&method.value).map(GetSpan::span)
+                } else {
+                    Some(key)
+                };
+                let lowered = typed
+                    .and_then(|span| self.checker_binding_type(span.start, span.end))
                     .filter(|ty| !self.type_mentions_never(*ty));
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);
@@ -4315,4 +4323,16 @@ enum MergedKeys {
     Widen,
     /// Keys the checker does not list.
     Unlisted,
+}
+
+/// The value `function` answers, when its body is one `return`.
+fn sole_answer<'ast>(
+    function: &'ast oxc::ast::ast::Function<'ast>,
+) -> Option<&'ast oxc::ast::ast::Expression<'ast>> {
+    let [oxc::ast::ast::Statement::ReturnStatement(only)] =
+        function.body.as_deref()?.statements.as_slice()
+    else {
+        return None;
+    };
+    only.argument.as_ref()
 }
