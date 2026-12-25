@@ -13,8 +13,8 @@
 //!   member of what the program's generic calls answer;
 //! - an assertion from an object type that does not have the member, or has it
 //!   optional: that member;
-//! - `delete value.tag`: that member, and for a computed key every one of the
-//!   value's type.
+//! - `delete value.tag`: every member named `tag`, since the same object can be
+//!   in use at any other type, and for a key that is not known every member.
 //!
 //! Only members whose type admits `undefined` are looked at. The field of any
 //! other one changes its type when a value can lack it, which
@@ -30,7 +30,7 @@
 use std::collections::HashSet;
 
 use tsrs_ast::{Kind, Node, SourceFile, Symbol, SymbolFlags};
-use tsrs_checker::{ContextFlags, Signature, SignatureKind, Type, TypeFlags};
+use tsrs_checker::{ContextFlags, LiteralValue, Signature, SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
@@ -51,6 +51,17 @@ pub(crate) struct UndefinedMembers<'files> {
     compared: HashSet<(P<Type>, P<Type>)>,
     /// Whether an unchecked value fills a type parameter.
     fills_type_parameter: bool,
+    /// The names of the properties the program deletes.
+    deleted: Deleted,
+}
+
+/// Which properties a program deletes.
+#[derive(Default)]
+struct Deleted {
+    /// Whether one under a key that is not known.
+    any: bool,
+    /// The names it writes, or a key's type lists.
+    names: HashSet<String>,
 }
 
 impl<'files> UndefinedMembers<'files> {
@@ -62,6 +73,7 @@ impl<'files> UndefinedMembers<'files> {
             unchecked: HashSet::new(),
             compared: HashSet::new(),
             fills_type_parameter: false,
+            deleted: Deleted::default(),
         }
     }
 
@@ -169,25 +181,45 @@ impl<'files> UndefinedMembers<'files> {
         }
     }
 
-    /// Records the members the `delete` expression `node` removes.
+    /// Records the name of the property the `delete` expression `node` removes.
     fn collect_delete(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
         let Some(place) = node.expression().map(tsrs_ast::skip_parentheses) else {
             return;
         };
-        let Some(object) = place.expression() else {
+        if place.kind() == Kind::PropertyAccessExpression {
+            self.deleted
+                .names
+                .extend(place.name().map(|name| name.text().to_owned()));
             return;
-        };
-        let owner = converter.checker().get_type_at_location(object);
-        let named = (place.kind() == Kind::PropertyAccessExpression)
-            .then(|| place.name())
-            .flatten();
-        for arm in arms(owner) {
-            for &property in converter.checker().get_properties_of_type_exported(arm) {
-                if named.is_none_or(|name| name.text() == property.name()) {
-                    self.lack(converter, property);
+        }
+        if place.kind() != Kind::ElementAccessExpression {
+            return;
+        }
+        let key = place.as_element_access_expression().argument_expression();
+        for arm in arms(converter.checker().get_type_at_location(key)) {
+            match literal_text(arm) {
+                Some(name) => {
+                    self.deleted.names.insert(name);
                 }
+                // A number is the index of an element.
+                None => self.deleted.any |= !arm.flags().intersects(TypeFlags::NumberLike),
             }
         }
+    }
+
+    /// Records the members of `file` the program deletes from some object.
+    pub(crate) fn collect_deleted(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
+        if !self.deleted.any && self.deleted.names.is_empty() {
+            return;
+        }
+        for_each_node(file.as_node(), &mut |node| {
+            if node.kind() == Kind::PropertySignature
+                && let Some(property) = node.symbol()
+                && (self.deleted.any || self.deleted.names.contains(property.name()))
+            {
+                self.lack(converter, property);
+            }
+        });
     }
 
     /// Records that a value of a type with `property` can be without it, when
@@ -299,6 +331,17 @@ impl<'files> UndefinedMembers<'files> {
 /// records a program writes down, short of a generic type that contains ever
 /// larger instances of itself.
 const MAX_REACH: usize = 24;
+
+/// The text a value of type `ty` always is.
+fn literal_text(ty: P<Type>) -> Option<String> {
+    if !ty.flags().intersects(TypeFlags::StringLiteral) {
+        return None;
+    }
+    match ty.as_literal_type().value()? {
+        LiteralValue::String(text) => Some(text.to_owned()),
+        LiteralValue::Number(_) | LiteralValue::Boolean(_) | LiteralValue::BigInt(_) => None,
+    }
+}
 
 /// How a value of type `ty` is called first.
 fn call_signature(converter: &mut Converter<'_>, ty: P<Type>) -> Option<P<Signature>> {

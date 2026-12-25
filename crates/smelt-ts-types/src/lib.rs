@@ -199,6 +199,7 @@ fn missing_members(
     }
     for &file in &files {
         undefined.collect_instances(converter, file);
+        undefined.collect_deleted(converter, file);
     }
     missing.add_undefined(undefined.into_members());
     if missing.is_empty() {

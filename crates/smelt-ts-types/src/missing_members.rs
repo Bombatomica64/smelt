@@ -244,20 +244,25 @@ impl MissingMembers {
     /// Every member a value can lack: those left out, and those their values
     /// are read as.
     pub(crate) fn reached(self) -> HashSet<Member> {
-        let mut reached = self.closure(&self.missing, |_| true);
-        reached.extend(self.closure(&self.without_key, |member| self.admitting.contains(member)));
+        let mut reached = self.closure(&self.missing);
+        // The value can pass through a member that does not admit `undefined`
+        // on its way to one that does. The former keeps its field.
+        let without_key = self.closure(&self.without_key);
+        reached.extend(
+            without_key.into_iter().filter(|member| {
+                self.without_key.contains(member) || self.admitting.contains(member)
+            }),
+        );
         reached
     }
 
-    /// `from`, and the members the values of its members are read as, through
-    /// those that `passes` allows.
-    fn closure(&self, from: &HashSet<Member>, passes: impl Fn(&Member) -> bool) -> HashSet<Member> {
+    /// `from`, and the members the values of its members are read as.
+    fn closure(&self, from: &HashSet<Member>) -> HashSet<Member> {
         let mut reached = HashSet::new();
         let mut work: Vec<&Member> = from.iter().collect();
         while let Some(member) = work.pop() {
             if reached.insert(member.clone()) {
-                let onward = self.seen_as.get(member).into_iter().flatten();
-                work.extend(onward.filter(|next| passes(next)));
+                work.extend(self.seen_as.get(member).into_iter().flatten());
             }
         }
         reached

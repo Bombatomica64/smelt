@@ -1321,6 +1321,7 @@ interface Guarded { m_guarded: number | undefined }
 interface Cast { m_cast: number | undefined; m_had: number | undefined }
 interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
 interface Onward { m_cut: number | undefined }
+interface Unrelated { m_kept: number | undefined }
 interface Annotated { m_annotated: number | undefined }
 interface Looked { m_looked: number | undefined }
 interface Written { m_written: number | undefined }
@@ -1353,5 +1354,59 @@ const written: Written = { m_written: undefined }
             "m_looked",
         ]
     );
+    Ok(())
+}
+
+/// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
+/// each as a program whose types declare `tag`, use one another's values, take
+/// an unchecked one and delete the property.
+#[test]
+fn a_member_is_lacked_as_the_proof_says() -> Result<(), Box<dyn std::error::Error>> {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/keys.json"
+    )))?;
+    let texts = |list: &serde_json::Value| -> Vec<String> {
+        let items = list.as_array().into_iter().flatten();
+        items
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect()
+    };
+    let list = cases["cases"].as_array().ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let (members, plain) = (texts(&case["members"]), texts(&case["plain"]));
+        let mut source = String::new();
+        for name in &members {
+            let ty = if plain.contains(name) {
+                "number"
+            } else {
+                "number | undefined"
+            };
+            source += &format!(
+                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void\n"
+            );
+        }
+        for pair in case["uses"].as_array().into_iter().flatten() {
+            let [from, to] = texts(pair).try_into().map_err(|_| "a use is a pair")?;
+            source += &format!("to{to}(a{from} as {to})\n");
+        }
+        for name in texts(&case["unchecked"]) {
+            source += &format!("to{name}(JSON.parse(''))\n");
+        }
+        if case["deleted"] == true {
+            source += &format!("delete a{}.tag\n", members.last().ok_or("no members")?);
+        }
+        let facts = facts(&source)?;
+        let mut lacked = Vec::new();
+        for name in &members {
+            let declared = format!("interface {name} {{ ");
+            let start = source.find(&declared).ok_or("no such type")? + declared.len();
+            if facts.member_may_be_missing(FILE, u32::try_from(start)?) {
+                lacked.push(name.clone());
+            }
+        }
+        assert_eq!(lacked, texts(&case["lacked"]), "{}\n{source}", case["name"]);
+    }
     Ok(())
 }
