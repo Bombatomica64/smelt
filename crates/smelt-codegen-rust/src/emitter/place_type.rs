@@ -195,11 +195,9 @@ impl FunctionEmitter<'_> {
         if let Some(read_ty) = self.getter_read_ty(base_ty, field) {
             return Ok(read_ty);
         }
+        // A property with a setter only.
         if let Some((_, descriptor)) = self.descriptor_for_field(base_ty, field) {
-            let getter = descriptor.getter.and_then(|id| self.mir.function(id));
-            return Ok(getter.map_or(descriptor.read_ty, |function| {
-                self.source_method_return_ty(base_ty, function)
-            }));
+            return Ok(descriptor.read_ty);
         }
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
             && let Some(kind) = self.match_class_kind(*name)?
