@@ -277,3 +277,40 @@ export function plain(request: Req): string {
     );
     Ok(())
 }
+
+/// How many reads of `name`'s body are asserted to the class `class`.
+fn reads_asserted_to(ctx: &HirCtx, name: &str, class: &str) -> Result<usize, String> {
+    let body = function_body(ctx, any_function(ctx, name)?)?;
+    Ok(body
+        .exprs
+        .iter()
+        .filter(|expr| {
+            matches!(expr.kind, ExprKind::TypeAssert { .. })
+                && matches!(ctx.krate.types.get(expr.ty), Some(Type::Class { name: held, .. })
+                    if ctx.krate.symbols.get(*held) == Some(class))
+        })
+        .count())
+}
+
+#[test]
+fn instanceof_narrows_an_interface_to_a_class_with_its_members() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_checked_ok(
+        ts!(r#"
+interface Named { name: string; age?: number }
+class Cat { name = "c"; lives = 9; }
+class Rock { weight = 1; }
+export function local(n: Named | null): number { return n instanceof Cat ? n.lives : 0; }
+export function element(all: Named[]): number {
+  if (all[0] instanceof Cat) { return all[0].lives; }
+  return 0;
+}
+export function unrelated(n: Named): string { return n instanceof Rock ? n.name : ""; }
+"#),
+        &mut ctx,
+    )?;
+    ensure_eq!(reads_asserted_to(&ctx, "local", "Cat")?, 1);
+    ensure_eq!(reads_asserted_to(&ctx, "element", "Cat")?, 1);
+    ensure_eq!(reads_asserted_to(&ctx, "unrelated", "Rock")?, 0);
+    Ok(())
+}
