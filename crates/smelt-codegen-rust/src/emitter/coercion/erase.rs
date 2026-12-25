@@ -20,6 +20,9 @@ impl FunctionEmitter<'_> {
         elements: &[TypeId],
     ) -> Result<String, EmitError> {
         let live = self.container_erases_live(elements);
+        if live {
+            self.note_shared_elements(elements);
+        }
         Ok(if live {
             ".into_live_smelt_unknown()"
         } else {
@@ -97,8 +100,22 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_live_erasure(&self, item: TypeId) -> Result<String, EmitError> {
         Ok(match self.element_erasure_closure(item, "smelt_value")? {
             Some(erase) => format!(".into_live_smelt_unknown_with({erase})"),
-            None => ".into_live_smelt_unknown()".to_owned(),
+            None => {
+                self.note_shared_elements(&[item]);
+                ".into_live_smelt_unknown()".to_owned()
+            }
         })
+    }
+
+    /// Record that a container of `elements` is erased to its live view, which
+    /// shows the containers among them as live views too.
+    fn note_shared_elements(&self, elements: &[TypeId]) {
+        if elements
+            .iter()
+            .any(|element| crate::runtime_demand::can_be_a_container(self.mir, *element))
+        {
+            self.context.note_emitted_need(Need::SharedContainers);
+        }
     }
 
     /// Whether a JavaScript dictionary (`Record<string, V>`, or a property-key
@@ -431,6 +448,7 @@ impl FunctionEmitter<'_> {
             // requires every erased seam to keep identity, which is what
             // rejects such a rebuild.
             Some(Type::TypeParam { name }) => {
+                self.context.note_emitted_need(Need::SharedContainers);
                 let _bound_conversion = self
                     .current_function_has_type_param(*name)
                     .then(|| self.context.bound_conversion());
