@@ -1106,11 +1106,11 @@ impl StructuralViews {
                 }
                 // A value of a class with subclasses may be an instance of
                 // any of them: each one's cell is viewed as `to` too.
-                let cells = subclasses.descendants(from);
+                let below = subclasses.descendants(from);
                 if shares(mir, from, to)
-                    && cells.iter().all(|cell| lends_as_base(mir, *cell, from, to))
+                    && below.iter().all(|cell| lends_as_base(mir, *cell, from, to))
                 {
-                    let cells: Vec<Symbol> = std::iter::once(from).chain(cells).collect();
+                    let cells: Vec<Symbol> = std::iter::once(from).chain(below).collect();
                     let mut answers = cells
                         .iter()
                         .flat_map(|cell| answering_code(mir, *cell, to))
@@ -1847,12 +1847,12 @@ pub(crate) fn view_impl_text(
             .find(|found| found.name == field.name)
             .and_then(|found| found.code)
             .or_else(|| code::own(mir, (concrete, target), field.name));
-        if let Some(by) = by {
+        if let Some(code) = by {
             let property = code::Property {
                 class: concrete,
                 target,
                 field,
-                code: by,
+                code,
                 accessors,
                 answered: field_type,
             };
@@ -1946,7 +1946,7 @@ pub(crate) fn view_impl_text(
             target_keyed: slot.target_keyed,
             view_trait: &view_trait,
         };
-        let (read_body, write_body) = match access {
+        let (read_place, write_place) = match access {
             Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
             Some(FieldAccess::Lent) => (
                 format!("SmeltFieldRead::Cell({lend_read})"),
@@ -1957,7 +1957,7 @@ pub(crate) fn view_impl_text(
                     slot.seen(&|value| widened_value_text(&crossing, value, held, wanted))?;
                 let current = stray.current(&seen, false)?;
                 let replaced = stray.current(&seen, true)?;
-                let on_write = if leaves {
+                let kept = if leaves {
                     let fit = fitting_value_text(&crossing, "smelt_held", wanted, held)?;
                     stray.written(&accessors.get_mut, "smelt_held", &fit)
                 } else {
@@ -1966,7 +1966,7 @@ pub(crate) fn view_impl_text(
                 };
                 (
                     format!("SmeltFieldRead::Owned({current})"),
-                    converted_write(accessors, &replaced, &on_write),
+                    converted_write(accessors, &replaced, &kept),
                 )
             }
             Some(FieldAccess::Converted) => {
@@ -1986,13 +1986,13 @@ pub(crate) fn view_impl_text(
             }
         };
         let (read_body, write_body) = if strays && access == Some(FieldAccess::Lent) {
-            let checked = format!("{} {read_body}", stray.before_lent(false));
+            let checked = format!("{} {read_place}", stray.before_lent(false));
             (
-                stray.lent_or_stand_in(&read_body)?.unwrap_or(checked),
-                format!("{} {write_body}", stray.before_lent(true)),
+                stray.lent_or_stand_in(&read_place)?.unwrap_or(checked),
+                format!("{} {write_place}", stray.before_lent(true)),
             )
         } else {
-            (read_body, write_body)
+            (read_place, write_place)
         };
         methods.push(format!("{on_read} {{ {read_body} }}"));
         methods.push(format!("{on_write} {{ {write_body} }}"));

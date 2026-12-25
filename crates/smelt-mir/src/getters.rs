@@ -286,14 +286,14 @@ impl Getters {
             members.extend(whole.seen_as(interfaces));
         }
         // An object literal's own shape is seen as others too.
-        for (interface, declared) in interfaces {
+        for (interface, wanted) in interfaces {
             let own = ClassShape {
                 getters: computed
                     .iter()
                     .filter(|(owner, _)| owner == interface)
                     .map(|(_, name)| *name)
                     .collect(),
-                members: declared.iter().map(|it| (it.name, it.kind)).collect(),
+                members: wanted.iter().map(|it| (it.name, it.kind)).collect(),
                 ..ClassShape::default()
             };
             members.extend(own.seen_as(interfaces));

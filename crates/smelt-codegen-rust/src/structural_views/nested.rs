@@ -80,10 +80,10 @@ fn slots(mir: &Mir, (held, wanted): (TypeId, TypeId)) -> Option<Vec<Slot>> {
             }
             // What it has none of is kept beside it, which `super::absent_edges_refused`
             // has the last word on.
-            let Some(held) = field.held else {
+            let Some(stored) = field.held else {
                 return Some(Slot::Stored);
             };
-            Some(slot_of(&mir.types, here(held)?, here(field.wanted)?))
+            Some(slot_of(&mir.types, here(stored)?, here(field.wanted)?))
         })
         .collect()
 }
@@ -134,7 +134,7 @@ fn names_at(
         .flat_map(|instance| instance.fields)
         .filter_map(|field| pairs(mir, held(&field)?, field.wanted))
         .flatten()
-        .filter_map(|(held, wanted)| Some((name(held)?, name(wanted)?)))
+        .filter_map(|(own, seen)| Some((name(own)?, name(seen)?)))
         .collect()
 }
 

@@ -49,12 +49,12 @@ impl<'text> Held<'text> {
         context: &EmitContext,
         (ty, text): (TypeId, &'text str),
     ) -> Option<Self> {
-        match mir.types.get(ty)? {
-            Type::Optional(inner, _) => {
+        match mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => {
                 let payload = text.strip_prefix("Option<")?.strip_suffix('>')?;
                 Self::of(mir, context, (*inner, payload))
             }
-            Type::Class { name, .. } if context.is_reference_class(*name) => {
+            Some(Type::Class { name, .. }) if context.is_reference_class(*name) => {
                 let callable = mir.interfaces.iter().any(|interface| {
                     interface.name == *name && crate::classify::is_callable_shape(mir, interface)
                 });

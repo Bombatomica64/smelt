@@ -31,9 +31,9 @@ impl FunctionEmitter<'_> {
         field: &MirField,
     ) -> Result<String, EmitError> {
         let own = self.plain_record_type(class)?;
-        let getter = crate::class_getter_slots::instance_getter(self.mir, class, field.name)
+        let computed = crate::class_getter_slots::instance_getter(self.mir, class, field.name)
             .and_then(|descriptor| self.function_by_id(descriptor.getter?));
-        let answer = if let Some(getter) = getter {
+        let answer = if let Some(getter) = computed {
             // The accessor answers no `Result`: a getter that throws takes the
             // panic route of every non-fallible seam.
             self.descriptor_getter_on(&RustExpr::path(INSTANCE), own, field.name, false)?

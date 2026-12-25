@@ -812,22 +812,33 @@ fn the_records_seen_in_place_are_those_of_the_shared_cases() -> Result<(), Strin
                 u32::try_from(index).map_err(|error| error.to_string())?,
             ))
         };
-        let pair = (number(&case["pair"][0])?, number(&case["pair"][1])?);
+        let Some([from, to]) = case["pair"].as_array().map(Vec::as_slice) else {
+            return Err("a case has no pair".to_owned());
+        };
+        let pair = (number(from)?, number(to)?);
         let mut table = Vec::new();
         for entry in case["table"].as_array().ok_or("no table")? {
-            let slot = match entry[2].as_str() {
+            let Some([own, seen, by]) = entry.as_array().map(Vec::as_slice) else {
+                return Err("a row has no three parts".to_owned());
+            };
+            let slot = match by.as_str() {
                 Some("stored") => Slot::Stored,
                 Some("apart") => Slot::Apart,
                 Some(other) => return Err(format!("unknown slot {other}")),
-                None => Slot::Nested(number(&entry[2][0])?, number(&entry[2][1])?),
+                None => {
+                    let Some([inner, wanted]) = by.as_array().map(Vec::as_slice) else {
+                        return Err("a nested slot has no pair".to_owned());
+                    };
+                    Slot::Nested(number(inner)?, number(wanted)?)
+                }
             };
-            table.push(((number(&entry[0])?, number(&entry[1])?), slot));
+            table.push(((number(own)?, number(seen)?), slot));
         }
-        let seen = seen_as(pair, |asked| {
+        let viewed = seen_as(pair, |asked| {
             let held = table.iter().filter(|(owner, _)| *owner == asked);
             Some(held.map(|(_, slot)| *slot).collect())
         });
-        let answer = if seen.is_some() { "viewed" } else { "copied" };
+        let answer = if viewed.is_some() { "viewed" } else { "copied" };
         if case["answer"].as_str() != Some(answer) {
             return Err(format!("{}: {answer}", case["name"]));
         }

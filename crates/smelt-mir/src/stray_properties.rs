@@ -111,15 +111,17 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
         let mut unnamed = false;
         for block in body.blocks {
             for statement in &block.statements {
-                let written = match statement {
-                    Statement::AssignPlace {
-                        place: Place::Global { base, projection },
-                        ..
-                    } => usize::try_from(*base)
+                let written = if let Statement::AssignPlace {
+                    place: Place::Global { base, projection },
+                    ..
+                } = statement
+                {
+                    usize::try_from(*base)
                         .ok()
                         .and_then(|index| mir.globals.get(index))
-                        .map(|global| (global.ty, projected_key(projection))),
-                    _ => written_property(statement).and_then(of_local),
+                        .map(|global| (global.ty, projected_key(projection)))
+                } else {
+                    written_property(statement).and_then(of_local)
                 };
                 if let Some((receiver, key)) = written {
                     wrote(receiver, key);
