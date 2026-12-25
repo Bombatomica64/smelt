@@ -88,6 +88,19 @@ impl FunctionEmitter<'_> {
             .push(ErasureRecord::new(reason, span, detail));
     }
 
+    /// `render`, without the erasures it records for this body: it converts a
+    /// value to a slot whose type was decided, and erased where it is, elsewhere.
+    /// What it records for another place (a union it is the first to name) stays.
+    pub(in crate::emitter) fn rendering_a_decided_type<T>(&self, render: impl FnOnce() -> T) -> T {
+        let before = self.context.minted.backend_erasures.borrow().len();
+        let rendered = render();
+        let own = self.backend_erasure_span();
+        let mut records = self.context.minted.backend_erasures.borrow_mut();
+        let added = records.split_off(before);
+        records.extend(added.into_iter().filter(|record| record.span != own));
+        rendered
+    }
+
     /// What `look` finds, without the erasures it records: a type rendered only
     /// to be looked at erases nothing, for no text of it is emitted.
     pub(super) fn without_erasure_records<R>(&self, look: impl FnOnce() -> R) -> R {

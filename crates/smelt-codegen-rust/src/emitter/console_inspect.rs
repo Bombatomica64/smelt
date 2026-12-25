@@ -260,11 +260,13 @@ impl FunctionEmitter<'_> {
     /// The generics of a generated type's `SmeltInspect` impl, for the type
     /// parameters `params` it declares; `None` without any.
     ///
-    /// The bounds are the ones the type's other impls ask for, `impl_generics`.
+    /// The bounds are the ones the type's other impls ask for, `impl_generics`,
+    /// and `listed` is each parameter as the type lists it.
     fn inspect_generics(
         &self,
         params: &[Symbol],
         impl_generics: String,
+        listed: Vec<String>,
     ) -> Result<Option<InspectGenerics>, EmitError> {
         if params.is_empty() {
             return Ok(None);
@@ -279,6 +281,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(InspectGenerics {
             impl_generics,
             params,
+            listed,
         }))
     }
 
@@ -525,8 +528,19 @@ pub(crate) fn emit_console_inspect_support(
             function,
             record.params.iter().copied().collect(),
         )?;
-        let generics =
-            item.inspect_generics(&record.params, record_impl_generics(mir, context, *symbol)?)?;
+        let listed = record
+            .params
+            .iter()
+            .map(|param| {
+                let ident = crate::names::type_param(item.symbol_name(*param)?).into_string();
+                record_absence::listed_param(mir, context, *symbol, *param, ident)
+            })
+            .collect::<Result<_, _>>()?;
+        let generics = item.inspect_generics(
+            &record.params,
+            record_impl_generics(mir, context, *symbol)?,
+            listed,
+        )?;
         // A view target is inspected as the record its cell is, when that
         // record is inspectable (`crate::structural_views`).
         let view = if context.structural_views().is_target(*symbol) {
@@ -650,8 +664,12 @@ pub(crate) fn emit_console_inspect_support(
             &context.union_name(mir, ty),
             &inspectors_for(&params)?,
             &inspectors_for(&[])?,
-            item.inspect_generics(&params, item.union_impl_generics(&params)?)?
-                .as_ref(),
+            item.inspect_generics(
+                &params,
+                item.union_impl_generics(ty)?,
+                item.union_listed_params(ty)?,
+            )?
+            .as_ref(),
         ));
     }
     Ok(text)

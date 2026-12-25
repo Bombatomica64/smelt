@@ -1,0 +1,16 @@
+1 4
+32 counter:33:n
+20,31
+9 18
+30 fixed:30:-
+31 31 fixed
+9 18
+30 child:30:-
+30
+3 6
+3 leaf:3:m
+leaf:3:w w
+sized=4
+named=v
+4 sized
+{"label":"fixed","next":31}

@@ -1,0 +1,6 @@
+1 2 null 1 [ 'a', null ]
+0 1 2
+2 true null true Named { items: [ 1, null, null ], label: null }
+true 3
+true false false true Pair { a: 'x', b: null } false false
+2 true

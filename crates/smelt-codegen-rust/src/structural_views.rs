@@ -99,7 +99,7 @@
 //!
 //! A pair that does not [`shares`]: `T` declares a property at a type `S`'s
 //! does not widen to (a different type, or a widening other than the three
-//! above), `T` declares an optional property `S` lacks, a class as the
+//! above), a class as the
 //! TARGET (a class slot is nominal), a class source whose instances do not
 //! store `T`'s properties as data fields (a method, a `get`/`set` accessor,
 //! a generic class, a subclass redeclaring the property narrower), a callable
@@ -117,6 +117,15 @@
 //! the same instance when it decides its type arguments
 //! (`emitter::call_generics`), so it never keeps a `T` its argument is copied
 //! for.
+//!
+//! # Optional properties the source does not declare
+//!
+//! `{ a: number }` is seen as `{ a: number; b?: string }`: the object may be
+//! given a `b` through that view. The source has no field for it, so what is
+//! written is kept beside its cell, as a value a field cannot hold is, and every
+//! view of the object and its keys, JSON and printed form have it from then on
+//! ([`FieldAccess::Absent`]). A pair whose objects may already hold the property
+//! at another type keeps the copy ([`absent_edges_refused`]).
 //!
 //! # Values the source's property cannot hold
 //!
@@ -156,6 +165,8 @@ use smelt_hir::record_views::{
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
+use crate::generic_lifting::holds_bare_function;
+use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
 
 /// The Rust name of the view trait of a view target whose handle type is
@@ -230,10 +241,20 @@ pub(crate) struct ViewInstance {
 pub(crate) struct ViewedField {
     /// The property's name.
     pub(crate) name: Symbol,
-    /// The type the source stores it at.
-    pub(crate) held: TypeId,
+    /// The type the source stores it at; `None` when the source does not
+    /// declare it, the target having it optional.
+    pub(crate) held: Option<TypeId>,
     /// The type the view answers it at.
     pub(crate) wanted: TypeId,
+}
+
+impl ViewedField {
+    /// How the view reaches it.
+    pub(crate) fn access(&self, mir: &Mir) -> Option<FieldAccess> {
+        self.held.map_or(Some(FieldAccess::Absent), |held| {
+            field_access(mir, held, self.wanted)
+        })
+    }
 }
 
 /// The type parameters `name` declares, as a class or an object shape.
@@ -265,14 +286,14 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
     let target_fields =
         crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
     let params = record_type_params(mir, target);
-    let pairs: Vec<(MirField, TypeId)> = target_fields
+    let pairs: Vec<(MirField, Option<TypeId>)> = target_fields
         .into_iter()
         .map(|wanted| {
             let held = source_fields
                 .iter()
-                .find(|candidate| candidate.name == wanted.name)?
-                .ty;
-            Some((wanted, held))
+                .find(|candidate| candidate.name == wanted.name)
+                .map(|candidate| candidate.ty);
+            (held.is_some() || may_lack(mir, source, &wanted)).then_some((wanted, held))
         })
         .collect::<Option<_>>()?;
     if pairs.is_empty() {
@@ -280,17 +301,18 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
     }
     // A required property is present in the target's optional one, so its type is
     // what the optional holds.
-    let declared: Vec<TypeId> = pairs
+    let (declared, stored): (Vec<TypeId>, Vec<Option<TypeId>>) = pairs
         .iter()
-        .map(
-            |(wanted, held)| match (mir.types.get(wanted.ty), mir.types.get(*held)) {
+        .filter_map(|(wanted, held)| {
+            let own = (*held)?;
+            let payload = match (mir.types.get(wanted.ty), mir.types.get(own)) {
                 (Some(Type::Optional(..)), Some(Type::Optional(..))) => wanted.ty,
                 (Some(Type::Optional(inner, _)), _) => *inner,
                 _ => wanted.ty,
-            },
-        )
-        .collect();
-    let stored: Vec<Option<TypeId>> = pairs.iter().map(|(_, held)| Some(*held)).collect();
+            };
+            Some((payload, Some(own)))
+        })
+        .unzip();
     let bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
         mir,
         &params,
@@ -332,15 +354,27 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
                 declared_field.ty,
                 &at_args,
             )?;
-            Some(ViewedField {
+            let viewed = ViewedField {
                 name: declared_field.name,
                 held,
                 wanted,
-            })
+            };
+            viewed.access(mir).is_some().then_some(viewed)
         })
         .collect::<Option<Vec<_>>>()?;
-    let properties = fields.iter().map(|field| (Some(field.held), field.wanted));
-    seen_in_place(&mir.types, properties).then_some(ViewInstance { args, fields })
+    Some(ViewInstance { args, fields })
+}
+
+/// Whether an object built as a `source`, which stores no property
+/// `wanted`, is seen by a target that has it optional: `undefined` there
+/// until it is written. A class that answers the name some other way (a method,
+/// an accessor, a hidden field) has the property.
+fn may_lack(mir: &Mir, source: Symbol, wanted: &MirField) -> bool {
+    matches!(
+        mir.types.get(wanted.ty),
+        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+    ) && crate::classes::find_class(mir, source)
+        .is_none_or(|class| !crate::classes::class_declares(mir, class, wanted.name))
 }
 
 /// The optional properties that must be stored with their presence because
@@ -518,7 +552,8 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
                     .find(|field| field.name == wanted.name)
                     .map(|field| field.ty)
             };
-            at(&cell_fields).is_some() && at(&cell_fields) == at(&base_fields)
+            at(&cell_fields) == at(&base_fields)
+                && (at(&cell_fields).is_some() || may_lack(mir, cell, wanted))
         })
 }
 
@@ -537,6 +572,9 @@ pub(crate) enum FieldAccess {
     Lent,
     /// A wider type ([`property_widens`]): each access converts.
     Converted,
+    /// The record does not declare it: what is kept beside the object's cell
+    /// (`crate::stray_storage`), else the absence.
+    Absent,
 }
 
 /// The [`FieldAccess`] of a property stored at `held` seen at `wanted`;
@@ -762,6 +800,121 @@ fn settle_generic_edges(
         .collect()
 }
 
+/// The conversions of `edges` that give a target an optional property its source
+/// does not declare ([`FieldAccess::Absent`]), and that stay copies because an
+/// object reaching them may hold the property at a type the target cannot answer.
+///
+/// ```text
+/// interface Own { a: number; b: number }  interface Bare { a: number }
+/// interface Opt { a: number; b?: string }
+/// ```
+///
+/// An `Own` seen as a `Bare` has a number under `b`, and a read of `b` as an
+/// `Opt` would throw. The objects of `Bare -> Opt` are those built as a record
+/// that leads to `Bare`, and they are seen as every record those lead to. The
+/// conversion is a view when
+///
+/// - each record they are built as fits the target: it declares no `b`, or one
+///   that the target's widens;
+/// - no class is seen as one of those records and lacks a static `b`: the view of a
+///   static side has no object to keep the property beside;
+/// - each record they are seen as, where `b` may be written, declares no `b`, or
+///   one that widens to the target's or is widened by it.
+///
+/// An untyped record (`crate::untyped_records`) refuses nothing, though its objects
+/// may have a `b` of any type: they come from a place without types, or went to
+/// one. The view keeps such a value (`StrayPlan::may_be_undeclared`), so a use that
+/// takes any value gets it and one that needs the declared type throws.
+///
+/// Every edge is judged against all of `edges`. Removing one only takes objects
+/// and types away from the others, so the answer for those that stay holds and
+/// does not depend on an order (`proofs/src/View.antt`).
+fn absent_edges_refused(
+    mir: &Mir,
+    edges: &BTreeSet<(usize, usize)>,
+    name_at: &impl Fn(usize) -> Option<Symbol>,
+) -> BTreeSet<(usize, usize)> {
+    let mut sources: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (from, to) in edges {
+        sources.entry(*to).or_default().push(*from);
+        targets.entry(*from).or_default().push(*to);
+    }
+    let mut statics: Vec<(Symbol, Symbol)> = Vec::new();
+    for_each_static_side_view(mir, |class, shape| statics.push((class, shape)));
+    let records = |found: BTreeSet<usize>| found.into_iter().filter_map(name_at).collect();
+    // By the source of an edge: what its objects are built as, and seen as.
+    let mut known: HashMap<usize, (Vec<Symbol>, Vec<Symbol>)> = HashMap::new();
+    let mut refused = BTreeSet::new();
+    for edge in edges {
+        let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
+            continue;
+        };
+        let absent: Vec<ViewedField> = view_instance(mir, from, to)
+            .into_iter()
+            .flat_map(|instance| instance.fields)
+            .filter(|field| field.held.is_none())
+            .collect();
+        if absent.is_empty() {
+            continue;
+        }
+        let (built, seen) = known.entry(edge.0).or_insert_with(|| {
+            let built = reachable([edge.0], &sources);
+            let seen = reachable(built.iter().copied(), &targets);
+            (records(built), records(seen))
+        });
+        let fits = |other: Symbol| {
+            absent.iter().all(|field| {
+                crate::classify::record_field_type(mir, other, field.name).is_none_or(|ty| {
+                    field_access(mir, ty, field.wanted).is_some()
+                        || field_access(mir, field.wanted, ty).is_some()
+                })
+            })
+        };
+        let class_lacks = statics
+            .iter()
+            .any(|(class, shape)| built.contains(shape) && !static_side_shares(mir, *class, to));
+        if class_lacks
+            || built.iter().any(|own| *own != to && !shares(mir, *own, to))
+            || seen.iter().any(|other| !fits(*other))
+        {
+            refused.insert(*edge);
+        }
+    }
+    refused
+}
+
+/// With `SMELT_STRUCT_VIEW_TRACE` set, print the conversion `from -> to` that
+/// [`absent_edges_refused`] keeps as a copy.
+fn trace_refused(mir: &Mir, from: Option<Symbol>, to: Option<Symbol>) {
+    if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
+        return;
+    }
+    let name = |symbol: Option<Symbol>| symbol.and_then(|one| mir.symbols.get(one)).unwrap_or("?");
+    #[expect(
+        clippy::print_stderr,
+        reason = "SMELT_STRUCT_VIEW_TRACE is an opt-in developer trace"
+    )]
+    {
+        eprintln!("struct-view-refused {} -> {}", name(from), name(to));
+    }
+}
+
+/// The places `from` leads to by `next`, `from` included.
+fn reachable(
+    from: impl IntoIterator<Item = usize>,
+    next: &HashMap<usize, Vec<usize>>,
+) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut pending: Vec<usize> = from.into_iter().collect();
+    while let Some(current) = pending.pop() {
+        if found.insert(current) {
+            pending.extend(next.get(&current).into_iter().flatten());
+        }
+    }
+    found
+}
+
 impl StructuralViews {
     /// Plan the views of `mir`: one `source -> target` conversion per value
     /// flow between two shapes that [`shares`].
@@ -831,6 +984,15 @@ impl StructuralViews {
             });
         });
         let name_at = |index: usize| order.get(index).copied();
+        for refused in absent_edges_refused(
+            mir,
+            &edges.union(&generic_edges).copied().collect(),
+            &name_at,
+        ) {
+            trace_refused(mir, name_at(refused.0), name_at(refused.1));
+            edges.remove(&refused);
+            generic_edges.remove(&refused);
+        }
         let copies = settle_generic_edges(mir, &mut edges, generic_edges, &name_at);
         let mut direct_sources: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
         for (from, to) in &edges {
@@ -908,8 +1070,7 @@ impl StructuralViews {
                         || view_instance(mir, *source, *target).is_some_and(|instance| {
                             instance.fields.iter().any(|field| {
                                 field.name == wanted.name
-                                    && field_access(mir, field.held, field.wanted)
-                                        == Some(FieldAccess::Converted)
+                                    && field.access(mir) != Some(FieldAccess::Lent)
                             })
                         })
                 });
@@ -1175,10 +1336,13 @@ pub(crate) fn instance_args_text(
         crate::EmitError::new("a record is converted to a view target it is no instance of")
     })?;
     let scope: HashSet<Symbol> = record_type_params(mir, source).into_iter().collect();
-    let rendered = args
-        .into_iter()
-        .map(|ty| scoped_type_text(mir, context, ty, &scope))
-        .collect::<Result<Vec<_>, _>>()?;
+    let rendered = crate::emitter::record_absence::listed_args(
+        mir,
+        context,
+        target,
+        &args,
+        &crate::type_substitution::TypeSubstitution::lexical(&scope),
+    )?;
     let carried = context
         .type_param_elision()
         .retain_carried(target, rendered);
@@ -1306,6 +1470,11 @@ pub(crate) fn view_impl_text(
     let instance = view_instance(mir, concrete, target);
     let names = accessor_names(mir, context, fields);
     let view_trait = view_trait_name(&target_type);
+    let crossing = Crossing {
+        mir,
+        context,
+        scope: &scope,
+    };
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let Some(accessors) = names.get(&field.name) else {
@@ -1321,8 +1490,8 @@ pub(crate) fn view_impl_text(
         };
         let (lend_read, lend_write) = slot.lent();
         let (read, write) = guard_types(context, target, field.name);
-        let (held, wanted) = if concrete == target {
-            (field.ty, field.ty)
+        let (stored_ty, wanted) = if concrete == target {
+            (Some(field.ty), field.ty)
         } else {
             instance
                 .as_ref()
@@ -1344,6 +1513,35 @@ pub(crate) fn view_impl_text(
         } else {
             accessor_type_text(mir, context, (target, field.name), wanted, &scope)?
         };
+        let leaves = context.strays().leaves(target, field.name);
+        let strays = context.strays().stores(concrete, field.name);
+        let order = own_keys_text(context, concrete, &concrete_type, &concrete_generics);
+        let Some(held) = stored_ty else {
+            let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
+            let absent = crate::stray_storage::AbsentField {
+                crossing: &crossing,
+                name: field.name,
+                wanted: (wanted, &wanted_text),
+                keyed: slot.target_keyed,
+                view_trait: &view_trait,
+            };
+            let current = absent.current(strays, false)?;
+            let replaced = absent.current(strays, true)?;
+            let on_write = absent.written(&accessors.get_mut, leaves)?;
+            methods.push(format!(
+                "fn {}(&self) -> {read}<'_, {answered}> {{ SmeltFieldRead::Owned({current}) }}",
+                accessors.get
+            ));
+            methods.push(format!(
+                "fn {}(&self{}) -> {write}<'_, {answered}> {{ SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ {on_write} }}) }}",
+                accessors.get_mut,
+                cell_param(leaves)
+            ));
+            if leaves {
+                methods.push(absent.store_text(&accessors.get_mut, &order));
+            }
+            continue;
+        };
         let access = field_access(mir, held, wanted).map(|found| {
             // A property with no presence of its own is present in the view.
             if slot.target_keyed && !slot.source_keyed {
@@ -1355,7 +1553,7 @@ pub(crate) fn view_impl_text(
         let held_text = scoped_type_text(mir, context, held, &scope)?;
         let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
         let stray = crate::stray_storage::StrayField {
-            mir,
+            crossing: &crossing,
             name: field.name,
             held: (held, &held_text),
             wanted: (wanted, &wanted_text),
@@ -1364,8 +1562,6 @@ pub(crate) fn view_impl_text(
             target_keyed: slot.target_keyed,
             view_trait: &view_trait,
         };
-        let leaves = context.strays().leaves(target, field.name);
-        let strays = context.strays().stores(concrete, field.name);
         let (read_body, write_body) = match access {
             Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
             Some(FieldAccess::Lent) => (
@@ -1373,39 +1569,35 @@ pub(crate) fn view_impl_text(
                 format!("SmeltFieldWrite::Cell({lend_write})"),
             ),
             Some(FieldAccess::Converted) if strays => {
-                let current =
-                    stray
-                        .current(&slot.seen(&|value| {
-                            widened_value_text(mir, context, value, held, wanted)
-                        })?);
+                let seen =
+                    slot.seen(&|value| widened_value_text(&crossing, value, held, wanted))?;
+                let current = stray.current(&seen, false)?;
+                let replaced = stray.current(&seen, true)?;
                 let on_write = if leaves {
-                    let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
+                    let fit = fitting_value_text(&crossing, "smelt_held", wanted, held)?;
                     stray.written(&accessors.get_mut, "smelt_held", &fit)
                 } else {
                     // Nothing in the program writes it through this view.
-                    slot.kept(&|value| {
-                        narrowed_value_text(mir, context, value, wanted, held, &scope)
-                    })?
+                    slot.kept(&|value| narrowed_value_text(&crossing, value, wanted, held))?
                 };
                 (
                     format!("SmeltFieldRead::Owned({current})"),
                     format!(
-                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }})"
+                        "SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ {on_write} }})"
                     ),
                 )
             }
             Some(FieldAccess::Converted) => {
                 let seen =
-                    slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
-                let kept = slot.kept(&|value| {
-                    narrowed_value_text(mir, context, value, wanted, held, &scope)
-                })?;
+                    slot.seen(&|value| widened_value_text(&crossing, value, held, wanted))?;
+                let kept =
+                    slot.kept(&|value| narrowed_value_text(&crossing, value, wanted, held))?;
                 (
                     format!("SmeltFieldRead::Owned({seen})"),
                     format!("SmeltFieldWrite::converted({seen}, move |smelt_value| {{ {kept} }})"),
                 )
             }
-            None => {
+            Some(FieldAccess::Absent) | None => {
                 return Err(crate::EmitError::new(
                     "a structural view's implementor stores a property its target cannot view",
                 ));
@@ -1429,13 +1621,7 @@ pub(crate) fn view_impl_text(
             cell_param(leaves)
         ));
         if leaves {
-            let order = own_keys_text(
-                context,
-                concrete,
-                &concrete_type,
-                &own_generics_text(mir, context, concrete)?,
-            );
-            methods.push(stray.store_text(&accessors.get_mut, &order));
+            methods.push(stray.store_text(&accessors.get_mut, &order)?);
         }
     }
     methods.push(
@@ -1517,6 +1703,13 @@ pub(crate) fn static_side_text(
     let target_type = context.names().type_name(target)?.as_str().to_owned();
     let side = static_side_name(context.names().type_name(class)?.as_str());
     let names = accessor_names(mir, context, fields);
+    // A static property has no type parameter in scope.
+    let scope = HashSet::new();
+    let crossing = Crossing {
+        mir,
+        context,
+        scope: &scope,
+    };
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let (Some(accessors), Some(held)) = (
@@ -1529,16 +1722,8 @@ pub(crate) fn static_side_text(
                 "a class viewed as an object lacks a property of the view",
             ));
         };
-        let current = widened_value_text(mir, context, &held.read, held.ty, field.ty)?;
-        let stored = narrowed_value_text(
-            mir,
-            context,
-            "smelt_value",
-            field.ty,
-            held.ty,
-            // A static property has no type parameter in scope.
-            &HashSet::new(),
-        )?;
+        let current = widened_value_text(&crossing, &held.read, held.ty, field.ty)?;
+        let stored = narrowed_value_text(&crossing, "smelt_value", field.ty, held.ty)?;
         methods.push(format!(
             "fn {}(&self) -> SmeltFieldRead<'_, {field_type}> {{ SmeltFieldRead::Owned({current}) }}",
             accessors.get
@@ -1714,12 +1899,12 @@ pub(crate) fn guard_types(
 /// `wanted` ([`property_widens`]): erased, wrapped in `Some`, or injected into the
 /// union arm `held` is.
 fn widened_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     held: TypeId,
     wanted: TypeId,
 ) -> Result<String, crate::EmitError> {
+    let Crossing { mir, context, .. } = *crossing;
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => value.to_owned(),
         Some(Type::Optional(inner, _))
@@ -1727,13 +1912,13 @@ fn widened_value_text(
         {
             format!(
                 "{value}.map(|smelt_present| {})",
-                widened_value_text(mir, context, "smelt_present", *stored, *inner)?
+                widened_value_text(crossing, "smelt_present", *stored, *inner)?
             )
         }
         Some(Type::Optional(inner, _)) => {
             format!(
                 "Some({})",
-                widened_value_text(mir, context, value, held, *inner)?
+                widened_value_text(crossing, value, held, *inner)?
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
@@ -1755,6 +1940,7 @@ fn widened_value_text(
             format!("({value} as f64)")
         }
         // `unknown`, or a union the generated crate stores erased.
+        _ if holds_bare_function(mir, held) => crossing.erased(held, value)?,
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
 }
@@ -1768,14 +1954,25 @@ fn widened_value_text(
 /// what the field cannot hold (`crate::stray_storage`); any other value reaching
 /// here is converted (`smelt_view_store`), and the field is never erased.
 fn narrowed_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     wanted: TypeId,
     held: TypeId,
-    scope: &HashSet<Symbol>,
 ) -> Result<String, crate::EmitError> {
+    let Crossing {
+        mir,
+        context,
+        scope,
+    } = *crossing;
     let held_text = scoped_type_text(mir, context, held, scope)?;
+    // The field's value made of the erased `value`.
+    let taken = |erased: &str| {
+        if holds_bare_function(mir, held) {
+            crossing.taken((held, &held_text), erased)
+        } else {
+            Ok(format!("smelt_view_store::<{held_text}>({erased})"))
+        }
+    };
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => value.to_owned(),
         Some(Type::Optional(inner, _))
@@ -1783,12 +1980,13 @@ fn narrowed_value_text(
         {
             format!(
                 "{value}.map(|smelt_present| {})",
-                narrowed_value_text(mir, context, "smelt_present", *inner, *stored, scope)?
+                narrowed_value_text(crossing, "smelt_present", *inner, *stored)?
             )
         }
         Some(Type::Optional(inner, _)) => format!(
-            "match {value} {{ Some(smelt_present) => {}, None => smelt_view_store::<{held_text}>(SmeltUnknown::Undefined) }}",
-            narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
+            "match {value} {{ Some(smelt_present) => {}, None => {} }}",
+            narrowed_value_text(crossing, "smelt_present", *inner, held)?,
+            taken("SmeltUnknown::Undefined")?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
@@ -1796,16 +1994,15 @@ fn narrowed_value_text(
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = arms.get(arm).copied().unwrap_or(held);
-            let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
+            let kept = narrowed_value_text(crossing, "smelt_present", own, held)?;
             format!(
-                "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                context.union_name(mir, wanted)
+                "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => {} }}",
+                context.union_name(mir, wanted),
+                taken("IntoSmeltUnknown::into_smelt_unknown(smelt_other)")?
             )
         }
-        Some(Type::Float) => {
-            format!("smelt_view_store::<{held_text}>(SmeltUnknown::Number({value}))")
-        }
-        _ => format!("smelt_view_store::<{held_text}>({value})"),
+        Some(Type::Float) => taken(&format!("SmeltUnknown::Number({value})"))?,
+        _ => taken(value)?,
     })
 }
 
@@ -1815,12 +2012,12 @@ fn narrowed_value_text(
 /// An erased value is left to the store that tells whether it is one of
 /// `held`'s (`crate::stray_storage`).
 fn fitting_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     wanted: TypeId,
     held: TypeId,
 ) -> Result<String, crate::EmitError> {
+    let Crossing { mir, context, .. } = *crossing;
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => format!("Ok({value})"),
         Some(Type::Optional(inner, _))
@@ -1828,13 +2025,13 @@ fn fitting_value_text(
         {
             format!(
                 "match {value} {{ None => Ok(None), Some(smelt_present) => ({}).map(Some) }}",
-                fitting_value_text(mir, context, "smelt_present", *inner, *stored)?
+                fitting_value_text(crossing, "smelt_present", *inner, *stored)?
             )
         }
         Some(Type::Optional(inner, absence)) => format!(
             "match {value} {{ None => Err({}), Some(smelt_present) => {} }}",
             crate::stray_storage::absent_text(*absence),
-            fitting_value_text(mir, context, "smelt_present", *inner, held)?
+            fitting_value_text(crossing, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
@@ -1842,7 +2039,7 @@ fn fitting_value_text(
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = arms.get(arm).copied().unwrap_or(held);
-            let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
+            let fits = fitting_value_text(crossing, "smelt_present", own, held)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
                 context.union_name(mir, wanted)

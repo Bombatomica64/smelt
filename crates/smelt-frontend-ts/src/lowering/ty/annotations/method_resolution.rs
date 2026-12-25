@@ -128,9 +128,11 @@ impl ModuleBuilder<'_> {
             return Ok((ty, smelt_hir::ItemId(u32::MAX)));
         };
         let Some(class) = self.class_by_symbol(name).cloned() else {
-            if let Some(return_ty) =
-                self.in_progress_class_method_return(name, &args, method, span)?
-            {
+            if let Some(return_ty) = self.in_progress_class_method_return(name, method) {
+                // Declared in the class's own type parameters, as a lowered
+                // class's method is: read at the receiver's arguments.
+                let at_args = self.class_parameters_at(name, &args).unwrap_or_default();
+                let return_ty = self.substitute_type_params(return_ty, &at_args);
                 return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             // A class whose own module, or declaration, lowers later: its
@@ -300,24 +302,18 @@ impl ModuleBuilder<'_> {
         self.resolve_method(base_ty, method, span).ok()
     }
 
-    /// Resolve a method return type from metadata collected before a class item exists.
+    /// The return type a class still being lowered declares for `method`, in the
+    /// class's own type parameters.
     pub(in crate::lowering) fn in_progress_class_method_return(
         &self,
         class: smelt_hir::Symbol,
-        args: &[smelt_hir::TypeId],
         method: smelt_hir::Symbol,
-        span: oxc::span::Span,
-    ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
-        let Some(class_name) = source_spelling(&self.ctx.krate, class).map(str::to_owned) else {
-            return Ok(None);
-        };
-        let Some(methods) = self.classes.methods(&class_name).cloned() else {
-            return Ok(None);
-        };
-        let Some(signature) = methods.into_iter().find(|item| item.name == method) else {
-            return Ok(None);
-        };
-        let _ = (args, span);
-        Ok(Some(signature.return_ty))
+    ) -> Option<smelt_hir::TypeId> {
+        let class_name = source_spelling(&self.ctx.krate, class)?.to_owned();
+        self.classes
+            .methods(&class_name)?
+            .iter()
+            .find(|item| item.name == method)
+            .map(|signature| signature.return_ty)
     }
 }

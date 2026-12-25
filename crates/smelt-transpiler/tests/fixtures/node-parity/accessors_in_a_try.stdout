@@ -1,0 +1,13 @@
+Cannot set property n of #<Base> which has only a getter
+Cannot set property n of #<Base> which has only a getter
+Cannot set property n of #<Over> which has only a getter 4
+RangeError no writing 7
+written
+Cannot set property n of #<Object> which has only a getter
+3 no reading 5
+big no reading small
+Cannot set property m of #<Base> which has only a getter written
+caught,finally after,finally caught,finally
+no writing 1
+no reading
+no reading

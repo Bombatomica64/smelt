@@ -103,7 +103,7 @@ fn main (FuncId(0)) -> None
     switch move %29 ? bb13 : bb14
   bb13:
     %31 = copy %3
-    %30 = move %31?.method11()
+    %30 = move %31?.method12()
     goto bb15
   bb14:
     %30 = undefined

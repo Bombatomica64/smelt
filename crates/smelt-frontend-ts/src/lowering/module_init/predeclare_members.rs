@@ -113,7 +113,10 @@ impl ModuleBuilder<'_> {
     ///
     /// JavaScript binds a class for its whole block, so a method or closure above
     /// the declaration may take an instance and read its fields.
-    pub(in crate::lowering) fn declare_body_classes_ahead(&mut self, statements: &[Statement<'_>]) {
+    pub(in crate::lowering) fn declare_body_classes_ahead<'s, 'src: 's>(
+        &mut self,
+        statements: impl IntoIterator<Item = &'s Statement<'src>>,
+    ) {
         let mut above = NamesRead::default();
         let mut classes = Vec::new();
         let mut waiting = Vec::new();

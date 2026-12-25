@@ -1,0 +1,14 @@
+2
+records read key-b
+1
+awaited head load value
+3
+awaited links load load value
+4.0
+awaited argument load value late
+undefined
+awaited argument skipped load
+1
+map read key-s value
+5 undefined
+changes after the first call next value next

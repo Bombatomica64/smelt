@@ -27,6 +27,7 @@ use smelt_runtime::order::ORDER;
 use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
+use crate::emitter::weak_receiver::ShareCheck;
 use crate::emitter::{self, EmitContext};
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
@@ -302,6 +303,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
+        "typed_list_links" => Some(
+            flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
+        ),
         "list_links" => Some(
             demand.has(Need::ListLinks)
                 && demand.has(Need::LiveArrays)
@@ -348,6 +352,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "smelt_list" => Need::SmeltList,
         "linked_lists" => Need::LinkedLists,
         "record_list_links" => Need::RecordListLinks,
+        "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
@@ -357,6 +362,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
+        "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
@@ -551,8 +557,17 @@ pub(crate) fn emit_runtime_prelude(
         emitter::weak_receiver::emit_prelude(
             &mut writer,
             needs_unknown,
-            demand.has(Need::ErasedFunction),
-            context.weak_receivers().has_emitter_fields(),
+            [
+                (demand.has(Need::ErasedFunction), ShareCheck::ErasedFunction),
+                (
+                    context.weak_receivers().has_emitter_fields(),
+                    ShareCheck::Emitter,
+                ),
+                (demand.has(Need::Accessors), ShareCheck::Accessor),
+                (demand.has(Need::Presence), ShareCheck::Presence),
+            ]
+            .into_iter()
+            .filter_map(|(needed, check)| needed.then_some(check)),
         );
     }
     Ok((writer.finish(), needs_unknown))

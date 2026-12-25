@@ -140,7 +140,9 @@ mod typed_array_prelude;
 pub(crate) mod union_arm_fit;
 pub(crate) mod union_instances;
 pub(crate) mod union_storage;
+pub(crate) mod untyped_records;
 pub(crate) mod view_retarget;
+mod viewed_handles;
 
 pub use argument_lists::settle_argument_lists;
 pub use class_getter_slots::settle_class_getter_slots;

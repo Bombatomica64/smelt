@@ -64,7 +64,8 @@ fn holds_unknown_type(types: &TypeInterner, ty: TypeId) -> bool {
 }
 
 /// Whether a value of type `ty` has no part a write can change.
-fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
+#[must_use]
+pub fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
     matches!(
         types.get(ty),
         Some(

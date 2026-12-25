@@ -7,7 +7,7 @@ async fn work (FuncId(0)) -> String throws
     switch move %0 ? bb1 : bb2
   bb1:
     %1 = {"__smelt_error": "Error", "message": "rejected", "stack": undefined, "cause": undefined}
-    %2 = unknown_cast move %1 as t1
+    %2 = unknown_cast move %1 as t4
     throw move %2
   bb2:
     return "resolved"

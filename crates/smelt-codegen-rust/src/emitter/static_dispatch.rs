@@ -510,7 +510,8 @@ impl FunctionEmitter<'_> {
             let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                 return Err(EmitError::new("a static method is not a static method"));
             };
-            let call = self.class_static_method_call(site(target), owner, Some(named))?;
+            let call =
+                self.class_static_method_call(site(target), (owner, Some(named)), Vec::new())?;
             // A static method with its own generics answers its type at this
             // call's instantiation, as a direct call does.
             let source_ty = self
@@ -532,7 +533,8 @@ impl FunctionEmitter<'_> {
                     };
                     // The base's method runs with this class as its `this`.
                     let run_as = matches!(member, StaticMember::Super(_)).then_some(class);
-                    let call = self.class_static_method_call(site(target), owner, run_as)?;
+                    let call =
+                        self.class_static_method_call(site(target), (owner, run_as), Vec::new())?;
                     let source_ty = self
                         .call_monomorphization(site(target))?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);

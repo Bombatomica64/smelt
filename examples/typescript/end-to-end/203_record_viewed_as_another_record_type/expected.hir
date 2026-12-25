@@ -116,7 +116,9 @@ interned types
   t36 = List<Point>
   t37 = fn(List<Named>) -> None
   t38 = fn(Named) -> Float
-  t39 = fn(Sample) -> Sample
-  t40 = fn(Reading) -> None
-  t41 = fn() -> None
-  t42 = fn(Annotated) -> Bool
+  t39 = Optional<Named>
+  t40 = Optional<Point>
+  t41 = fn(Sample) -> Sample
+  t42 = fn(Reading) -> None
+  t43 = fn() -> None
+  t44 = fn(Annotated) -> Bool

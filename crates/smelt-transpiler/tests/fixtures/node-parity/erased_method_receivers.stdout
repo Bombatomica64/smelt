@@ -1,0 +1,17 @@
+add 1
+same true
+write 5
+addRow 5
+has true false
+wrap lab
+wrapped true
+num 1
+num row 5 3,4
+inherited 1
+extra true
+static 5
+static keep true
+abstract 10 10
+cast 2
+bind 3
+list of any 8

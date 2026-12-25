@@ -195,7 +195,10 @@ function invoke(callback: (value: number) => number, fallback?: (value: number) 
 ",
     );
 
-    assert!(source.contains("smelt_default_callback"), "{source}");
+    assert!(
+        source.contains("let smelt_not_callable:") && source.contains("smelt_value_not_callable()"),
+        "{source}"
+    );
 }
 
 #[test]
@@ -533,9 +536,7 @@ export function makeFormatter(): Formatter {
 fn function_ptr_eq_coerces_operands_to_common_dyn_type() {
     let source = source_for(
         r"
-export function run(fns: Array<() => unknown>): boolean {
-  const a = fns[0];
-  const b = fns[1];
+export function run(a: () => unknown, b: () => unknown): boolean {
   return a === b;
 }
 ",

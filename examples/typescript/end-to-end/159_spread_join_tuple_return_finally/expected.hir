@@ -27,52 +27,50 @@ module examples/typescript/end-to-end/159_spread_join_tuple_return_finally/input
     #9: String = "json"
     #10: fn(String) -> (Float, Optional<Accept>) = @2(next_accept)
     #11: (Float, Optional<Accept>) = call #10(#9)
-    #12: Float = 0.0
-    #13: Float = tuple_index #11, 0
-    #14: Float = 1.0
-    #15: Optional<Accept> = tuple_index #11, 1
-    #16: Float = %0
-    #17: Optional<Accept> = %1
-    #18: Optional<String> = #17?.type
-    #19: String = ""
-    #20: fn(String) -> (Float, Optional<Accept>) = @2(next_accept)
-    #21: (Float, Optional<Accept>) = call #20(#19)
-    #22: Float = 1.0
-    #23: Optional<Accept> = tuple_index #21, 1
-    #24: None = undefined
-    #25: Bool = JsStrictEq #23, #24
-    #26: None = @16(console_log)
-    #27: None = call #26(#16, #18, #25)
-    #28: String = "{"maxAge": 12.7}"
-    #29: Unknown = json_parse #28
-    #30: Unknown = #29.max_age
-    #31: Float = 0.0
-    #32: Unknown = primitive_cast_numeric_primitive #30
-    #33: Float = BitOr #32, #31
-    #34: String = "{"maxAge": "7"}"
-    #35: Unknown = json_parse #34
-    #36: Unknown = #35.max_age
-    #37: Float = 0.0
-    #38: Unknown = primitive_cast_numeric_primitive #36
-    #39: Float = BitOr #38, #37
-    #40: None = @17(console_log)
-    #41: None = call #40(#33, #39)
-    #42: fn() -> Future<None> = @4(finally_then_catch)
-    #43: Future<None> = call #42()
-    #44: None = async_spawn_local(#43)
-    #45: Future<None> = async_exit_drain()
-    #46: None = await #45
+    #12: Float = tuple_index #11, 0
+    #13: Optional<Accept> = tuple_index #11, 1
+    #14: Float = %0
+    #15: Optional<Accept> = %1
+    #16: Optional<String> = #15?.type
+    #17: String = ""
+    #18: fn(String) -> (Float, Optional<Accept>) = @2(next_accept)
+    #19: (Float, Optional<Accept>) = call #18(#17)
+    #20: Float = 1.0
+    #21: Optional<Accept> = tuple_index #19, 1
+    #22: None = undefined
+    #23: Bool = JsStrictEq #21, #22
+    #24: None = @16(console_log)
+    #25: None = call #24(#14, #16, #23)
+    #26: String = "{"maxAge": 12.7}"
+    #27: Unknown = json_parse #26
+    #28: Unknown = #27.max_age
+    #29: Float = 0.0
+    #30: Unknown = primitive_cast_numeric_primitive #28
+    #31: Float = BitOr #30, #29
+    #32: String = "{"maxAge": "7"}"
+    #33: Unknown = json_parse #32
+    #34: Unknown = #33.max_age
+    #35: Float = 0.0
+    #36: Unknown = primitive_cast_numeric_primitive #34
+    #37: Float = BitOr #36, #35
+    #38: None = @17(console_log)
+    #39: None = call #38(#31, #37)
+    #40: fn() -> Future<None> = @4(finally_then_catch)
+    #41: Future<None> = call #40()
+    #42: None = async_spawn_local(#41)
+    #43: Future<None> = async_exit_drain()
+    #44: None = await #43
   stmts
     s0: #8
-    s1: let %0: Float = #13
-    s2: let %1: Optional<Accept> = #15
-    s3: #27
-    s4: #41
-    s5: #44
-    s6: #46
+    s1: let %0: Float = #12
+    s2: let %1: Optional<Accept> = #13
+    s3: #25
+    s4: #39
+    s5: #42
+    s6: #44
   async state machine
     states [state0, state1]
-    suspend #46 on #45 -> state47
+    suspend #44 on #43 -> state45
 
 interned types
   t0 = String

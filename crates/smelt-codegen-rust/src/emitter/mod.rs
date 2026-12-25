@@ -133,6 +133,7 @@ mod coercion;
 mod element_ref;
 mod enumeration;
 mod proto_argument;
+pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;
@@ -220,6 +221,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
 /// release build, so neither do its assertions or their call sites.
@@ -262,6 +264,7 @@ pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
+use list_link::is_container_of_functions;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -463,6 +466,11 @@ pub(crate) struct EmitContext {
     polymorphic_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
+    /// Their types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    viewed_handles: HashSet<TypeId>,
+    /// The locals that hold only objects their function built, of those types.
+    built_handles: HashSet<(FuncId, LocalId)>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -714,6 +722,8 @@ impl EmitContext {
         let type_param_elision = crate::generic_elision::compute(mir);
         let widened_classes =
             crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
+        let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);
         // Every declared item's Rust name, decided once by identity; see
         // `crate::names`. Declarations and references both read it.
         let mut names = crate::names::RustNames::plan(mir, none_ty, &reference_classes)?;
@@ -830,6 +840,8 @@ impl EmitContext {
                 .collect(),
             polymorphic_classes,
             widened_classes,
+            viewed_handles,
+            built_handles,
             structural_views,
             strays,
             cycle_plan,
@@ -1145,6 +1157,18 @@ impl EmitContext {
         &self.widened_classes
     }
 
+    /// The widened class types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    pub(crate) const fn viewed_handles(&self) -> &HashSet<TypeId> {
+        &self.viewed_handles
+    }
+
+    /// Whether `local` of `function` only ever holds an object the function built
+    /// ([`crate::viewed_handles::built_handles`]).
+    pub(crate) fn is_built_handle(&self, function: FuncId, local: LocalId) -> bool {
+        self.built_handles.contains(&(function, local))
+    }
+
     /// Whether the class named `symbol` is widened ([`crate::class_widening`]).
     pub(crate) fn is_widened_class(&self, symbol: Symbol) -> bool {
         self.widened_classes.contains(&symbol)
@@ -1309,6 +1333,7 @@ impl EmitContext {
                         } else if !crate::generic_lifting::type_params_stay_opaque(
                             mir,
                             function,
+                            &self.liftable_type_params(mir, function),
                             &self.lifting_facts,
                         ) {
                             Some("a type parameter is inspected or constrained (MIR)")

@@ -1107,7 +1107,7 @@ fn exported_bindings_are_initialized_once() -> TestResult {
         ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "DEFAULT",
-            "::std::cell::RefCell<SmeltRecordffb0be87b71e9299>",
+            "::std::cell::RefCell<SmeltRecordefdb45b0b578550a>",
         ),
         ("N_A", "::std::cell::RefCell<SmeltList<f64>>"),
         ("LEVEL", "::std::cell::Cell<f64>"),

@@ -295,13 +295,14 @@ impl FunctionEmitter<'_> {
             || self.container_items_render_as(source, target)
     }
 
-    /// Whether `source` and `target` are containers of one kind whose items a
+    /// Whether `source` and `target` are containers (or promises) of one kind whose items a
     /// dictionary value can hold at the other's type: a list of `RegExpRouter`s
     /// fills a field that is a list of `Router`s, item by item.
     fn container_items_render_as(&self, source: TypeId, target: TypeId) -> bool {
         match (self.mir.types.get(source), self.mir.types.get(target)) {
             (Some(Type::List(from)), Some(Type::List(to)))
-            | (Some(Type::Set(from)), Some(Type::Set(to))) => {
+            | (Some(Type::Set(from)), Some(Type::Set(to)))
+            | (Some(Type::Future(from)), Some(Type::Future(to))) => {
                 self.can_render_dict_value_as(*from, *to)
             }
             (Some(Type::Dict(from_key, from)), Some(Type::Dict(to_key, to))) => {
@@ -636,7 +637,7 @@ impl FunctionEmitter<'_> {
         {
             return true;
         }
-        if source_function.is_async || target_function.is_async {
+        if source_function.is_async != target_function.is_async {
             return false;
         }
         // An erased-rest source is the `SmeltErasedFunction` callable ABI: the

@@ -71,7 +71,7 @@ fn new (FuncId(6)) -> Context
   bb0:
     %0 = struct7 {}
     %0.field14 = 0.0
-    %0.field18 = move %1
+    %0.field19 = move %1
     return move %0
 
 fn __smelt_get_req (FuncId(7)) -> Request
@@ -84,15 +84,15 @@ fn __smelt_get_req (FuncId(7)) -> Request
   bb0:
     %2 = copy %0.field14 + 1.0
     %0.field14 = move %2
-    %3 = copy %0.field17 == none
+    %3 = copy %0.field18 == none
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = call fn2(copy %0.field18) -> bb3
+    %4 = call fn2(copy %0.field19) -> bb3
   bb2:
-    return copy %0.field17
+    return copy %0.field18
   bb3:
     %1 = move %4
-    %0.field17 = move %1
+    %0.field18 = move %1
     goto bb2
 
 fn text (FuncId(8)) -> String

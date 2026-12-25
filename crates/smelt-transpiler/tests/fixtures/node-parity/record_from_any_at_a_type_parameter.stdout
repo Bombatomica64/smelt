@@ -1,0 +1,4 @@
+only undefined 2 {"a":2,"gone":5} {"a":2,"gone":5}
+only null 3 3 {"a":3,"gone":5}
+untyped function 5 3
+another record {"value":1,"size":3}

@@ -1,0 +1,12 @@
+true true true named 3
+false false true other 4
+8 t
+a!
+named5 named6 [ 1, 2 ] [ 1, 2 ]
+7 named true true
+8 true function 1
+true 12
+changed true
+chain 1
+chain 2
+[ 'g' ] 1

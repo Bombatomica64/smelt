@@ -16,8 +16,8 @@ fn with_defaults (FuncId(0)) -> String
     %3 = {"path": "/"}
     %4 = {"domain": "example.com"}
     %1 = dict_assign move %2, [move %3, move %0, move %4], literal with own [0, 2]
-    %6 = copy %1.field15 + " "
-    %7 = move %6 + copy %1.field16
+    %6 = copy %1.field17 + " "
+    %7 = move %6 + copy %1.field18
     return move %7
 
 fn next_accept (FuncId(1)) -> (Float, Optional<Accept>)
@@ -37,7 +37,7 @@ fn next_accept (FuncId(1)) -> (Float, Optional<Accept>)
     %4 = (0.0, undefined)
     return move %4
   bb2:
-    %1.field17 = copy %0
+    %1.field14 = copy %0
     %5 = len move %0
     %6 = (move %5, move %1)
     return move %6
@@ -197,7 +197,7 @@ async fn main (FuncId(9)) -> None throws
   bb4:
     %0 = tuple_index copy %6, 0
     %1 = tuple_index move %6, 1
-    %9 = move %1?.field17
+    %9 = move %1?.field14
     %10 = call fn1("") -> bb5
   bb5:
     %11 = tuple_index move %10, 1
@@ -206,10 +206,10 @@ async fn main (FuncId(9)) -> None throws
   bb6:
     %14 = call @json_parse("{"maxAge": 12.7}") -> bb7
   bb7:
-    %15 = copy %14.field32 | 0.0
+    %15 = copy %14.field33 | 0.0
     %16 = call @json_parse("{"maxAge": "7"}") -> bb8
   bb8:
-    %17 = copy %16.field32 | 0.0
+    %17 = copy %16.field33 | 0.0
     %18 = call @console_log(move %15, move %17) -> bb9
   bb9:
     %19 = call fn3() -> bb10

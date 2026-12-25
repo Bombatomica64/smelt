@@ -29,7 +29,7 @@ impl FunctionEmitter<'_> {
         &self,
         base: LocalId,
         index: &Operand,
-        bounds: IndexBounds,
+        bounds: &IndexBounds,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(slot) = self.proven_slot_text(base, index, bounds)? else {
             return Ok(None);
@@ -58,13 +58,13 @@ impl FunctionEmitter<'_> {
         &self,
         base: LocalId,
         index: &Operand,
-        bounds: IndexBounds,
+        bounds: &IndexBounds,
     ) -> Result<Option<String>, EmitError> {
         let is_list = matches!(
             self.mir.types.get(self.local_decl(base)?.ty),
             Some(Type::List(_))
         );
-        if bounds != IndexBounds::ProvenInBounds || !is_list {
+        if !bounds.is_proven() || !is_list {
             return Ok(None);
         }
         // The fact says that a signed index is not negative, so the cast keeps its

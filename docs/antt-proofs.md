@@ -1,7 +1,7 @@
 # AnTT proofs of Smelt's provers
 
 Some passes change the generated Rust because they proved something: that an index is in
-range, that a `number` is an integer. [AnTT](https://github.com/anthropics/rattle), a proof
+range, that a `number` is an integer, that no object holds a property its type hides. [AnTT](https://github.com/anthropics/rattle), a proof
 assistant, checks that the logic of those provers is right. The proofs are in `proofs/`.
 
 ```
@@ -56,6 +56,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
+| `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -112,6 +113,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
   stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
   Trusted are which statement stores through which type, and which two types may be one object;
+- **which records are untyped** (`untyped_records.rs`), and that the planned conversions are all by which
+  an object keeps its identity;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
 - for `Copies`: that a `number` local which no closure captures changes only where a statement or a call defines it,
@@ -289,6 +292,23 @@ and `shifted_right` have a `shift` in place of `right`. Ranges are as in `int32.
 only for a `quotient` that is not proven. `or` and `xor` also have `bits`, the least number of bits that
 covers both operands: the model takes it, and the Rust has to find it.
 
+### `views.json`
+
+```json
+{"name": "built_with_another_type",
+ "records": {"Own": ["number"], "Bare": null, "Slot": ["string"]},
+ "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"}
+```
+
+- `records` gives each record's type for one property, as the list of its members (`string`, `number`,
+  `boolean`), and `null` when the record does not declare it.
+- `views` are the conversions of the program, from and to; `untyped` (optional) the records whose
+  objects may hold anything there.
+- `answer` says what the conversion `asked` is: a `"view"` of the same object, `"kept"` for a view that keeps
+  a value of any type because code without a type may have written one, or a `"copy"`.
+
+`structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -307,7 +327,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-`int32.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, `structural_views.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -326,6 +346,7 @@ Planted defects (2026-12-23, each restored after):
 | an early reference that need not be fresh; one from an object to itself | refused at `ages`, both |
 | `collection` that ignores late edges; one that does not check the order | cases fail, both |
 | a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
+| `answers` that asks what a record is seen as only for what widens; that skips the untyped records; that does not ask what it was built as; that closes the wrong set | refused at `answers_sound`, all four, and 1, 3, 1 and more cases fail |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |

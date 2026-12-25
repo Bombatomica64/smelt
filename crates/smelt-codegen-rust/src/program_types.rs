@@ -19,6 +19,7 @@ use crate::derive_impls::{
     emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
     emit_partial_eq_impl_for_value_class, interface_is_json_serializable, type_supports_partial_eq,
 };
+use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::{
     emit_record_from_smelt_unknown_impl, emit_record_into_smelt_unknown_impl,
 };
@@ -408,10 +409,12 @@ fn carried_type_param_idents(
             .type_params
             .iter()
             .map(|param| {
-                mir.symbols
+                let ident = mir
+                    .symbols
                     .get(param.name)
                     .map(|param_name| crate::names::type_param(param_name).into_string())
-                    .ok_or_else(|| EmitError::new("interface type parameter has unknown symbol"))
+                    .ok_or_else(|| EmitError::new("interface type parameter has unknown symbol"))?;
+                listed_param(mir, context, interface.name, param.name, ident)
             })
             .collect::<Result<Vec<_>, _>>()?,
     ))
@@ -451,10 +454,12 @@ fn emit_class_type(
             .type_params
             .iter()
             .map(|param| {
-                mir.symbols
+                let ident = mir
+                    .symbols
                     .get(param.name)
                     .map(|param_name| crate::names::type_param(param_name).into_string())
-                    .ok_or_else(|| EmitError::new("class type parameter has unknown symbol"))
+                    .ok_or_else(|| EmitError::new("class type parameter has unknown symbol"))?;
+                listed_param(mir, context, class.name, param.name, ident)
             })
             .collect::<Result<Vec<_>, _>>()?,
     );

@@ -352,7 +352,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Instantiate a declared call signature under an interface's type arguments.
-    fn instantiate_signature(
+    pub(in crate::lowering) fn instantiate_signature(
         &mut self,
         signature: &FunctionType,
         substitutions: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
