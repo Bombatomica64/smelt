@@ -1,0 +1,13 @@
+7 7,2,9 true 1
+a,10,b,2 { a: 10, b: 2 } 10
+[["a",11],["b",3]] true
+renamed { one: [ 'renamed', 11 ] }
+true false 1
+77
+78
+78 true
+85
+78 0 false
+7 true
+[ 'renamed', 5 ]
+2 2

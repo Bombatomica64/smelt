@@ -187,9 +187,9 @@ impl SmeltObject {
 //=     fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { let key = key.into(); /*@if regexp_origins*/if key == "lastIndex" && let SmeltUnknown::Number(index) = &value && let Some(regexp) = self.smelt_origin::<SmeltRegExp>() { *regexp.last_index.borrow_mut() = smelt_units_from_number(*index); } /*@end*//*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
 // @smelt:end
     fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
-    fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
-    fn keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries().iter().map(|entry| entry.key.clone()).collect() }
-    fn values(&self) -> Vec<SmeltUnknown> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| entry.value.clone()).collect() }
+    fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
+    fn keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()) }
+    fn values(&self) -> Vec<SmeltUnknown> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()) }
 // @smelt:if reference_origins
     //~ Record the live typed value this erased object is a view of.
     //~
@@ -200,7 +200,7 @@ impl SmeltObject {
     fn smelt_with_origin<T: 'static>(self, origin: T) -> Self { *self.store.origin_mut() = Some(Box::new(origin)); self }
     //~ The live typed value this erased object is a view of, when it is a `T`.
     #[allow(dead_code)]
-    fn smelt_origin<T: Clone + 'static>(&self) -> Option<T> { /*@if live_views*/if let Some(link) = self.store.live.borrow().as_ref() { return link.object.smelt_live_handle().downcast_ref::<T>().cloned(); } /*@end*/self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<T>()).cloned() }
+    fn smelt_origin<T: Clone + 'static>(&self) -> Option<T> { /*@if live_views*/if let Some(link) = self.store.live.borrow().as_ref() { return smelt_live_origin(&*link.object); } /*@end*/self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<T>()).cloned() }
 // @smelt:if live_views
     //~ An erased view of the typed record `record` (see `live_view.rs`): the
     //~ record stays the one object, and this view reads and writes it.
@@ -214,16 +214,39 @@ impl SmeltObject {
         smelt_object_prototype_adopt(id, || object.store.borrow_mut().smelt_liveness());
         object
     }
+    //~ Make this erased object the view of `instance`, a class instance: its
+    //~ data keys are the instance's own, read and written there, and the store
+    //~ holds only what the runtime keeps about the object (class marker,
+    //~ prototype members).
+    #[allow(dead_code)]
+    fn smelt_with_live<T: SmeltLiveObject + 'static>(self, instance: T) -> Self { *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(instance))); self }
     //~ Make this plain erased object a view of `record`, the typed record
     //~ just built from its properties, so the two are ONE object from here on:
     //~ they share an identity, either side's writes are the other's, and the
     //~ record keeps this object's own key order and undeclared properties.
-    //~ An object that already stands for a typed value (a record, a host
-    //~ value) or carries the runtime's own keys is left as it is.
+    //~ The view of a typed dictionary makes that dictionary the record's view
+    //~ (`smelt_live_become`). An object that already stands for another
+    //~ typed value (a record, a host value) or carries the runtime's own keys is left as it is. Where it
+    //~ stands for a record of another type, `record` is a copy of it, and
+    //~ the copy has its key order, undeclared properties and integrity level.
     #[allow(dead_code)]
     fn smelt_adopt<T: SmeltLiveObject + Clone + 'static>(&self, record: &T) {
-        if self.store.is_live() || self.store.origin().is_some() { return; }
-        let entries = { let store = self.store.borrow(); if store.has_internal_keys() { return; } store.entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>() };
+        let live = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object));
+        if let Some(object) = live {
+            if object.smelt_live_become(::std::rc::Rc::new(record.clone())) {
+                smelt_live_adopt(record, self.id, self.iter().collect());
+                return;
+            }
+            smelt_live_shape(record, self.iter().collect());
+// @smelt:if object_integrity
+            //~ Nobody can write to a frozen object, so a copy that refuses writes
+            //~ too is that object.
+            smelt_integrity_raise(Some(smelt_reference_object_identity(&record.smelt_live_cell())), smelt_integrity_level(Some(self.id)));
+// @smelt:end
+            return;
+        }
+        if !self.store.is_adoptable() { return; }
+        let entries = { let store = self.store.borrow(); store.entries().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>() };
         smelt_live_adopt(record, self.id, entries);
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(record.clone())));
     }
@@ -283,7 +306,7 @@ fn smelt_take_object_values(object: &SmeltObject) -> Option<Vec<SmeltUnknown>> {
 //=     let mut store = object.store.try_borrow_mut().ok()?;
 // @smelt:end
     if !store.entries.iter().any(|entry| entry.value.smelt_is_erased_container()) { return None; }
-    Some(::std::mem::take(&mut store.entries).into_iter().map(|entry| entry.value).collect())
+    Some(::std::mem::take(&mut store.entries).into_vec().into_iter().map(|entry| entry.value).collect())
 }
 
 //~ Drop `pending` and everything only it owns, depth-first on the heap.
@@ -306,7 +329,7 @@ fn smelt_drop_erased_values(mut pending: Vec<SmeltUnknown>) {
 impl<K, V> SmeltRecord<K, V> {
     //~ The live typed value this record's store is an erased view of, when it is a `T`.
     #[allow(dead_code)]
-    fn smelt_origin<T: Clone + 'static>(&self) -> Option<T> { /*@if live_views*/if let Some(link) = self.store.live.borrow().as_ref() { return link.object.smelt_live_handle().downcast_ref::<T>().cloned(); } /*@end*/self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<T>()).cloned() }
+    fn smelt_origin<T: Clone + 'static>(&self) -> Option<T> { /*@if live_views*/if let Some(link) = self.store.live.borrow().as_ref() { return smelt_live_origin(&*link.object); } /*@end*/self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<T>()).cloned() }
 }
 // @smelt:if live_views
 impl SmeltRecord<JsString, SmeltUnknown> {
@@ -323,8 +346,8 @@ impl<V: 'static> SmeltRecord<JsString, V> {
     //~ expected is then written by the callee, not copied for it.
     #[allow(dead_code)]
     fn smelt_adopt_typed<T: SmeltLiveObject + Clone + 'static>(&self, record: &T, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) {
-        if self.store.is_live() || self.store.origin().is_some() { return; }
-        let entries = { let store = self.store.borrow(); if store.has_internal_keys() { return; } store.entries().iter().map(|entry| (entry.key.clone(), unwrap(&entry.value))).collect::<Vec<_>>() };
+        if !self.store.is_adoptable() { return; }
+        let entries = { let store = self.store.borrow(); store.entries().map(|entry| (entry.key.clone(), unwrap(&entry.value))).collect::<Vec<_>>() };
         smelt_live_adopt(record, self.id, entries);
         *self.store.live.borrow_mut() = Some(SmeltLiveLink { object: ::std::rc::Rc::new(record.clone()), key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false/*@if strays*/, fits: None/*@end*/ });
     }

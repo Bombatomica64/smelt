@@ -23,7 +23,7 @@
     reason = "the converter is driven from the crate root and the span walk"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tsrs_ast::{self as ast, Symbol, SymbolFlags};
 use tsrs_checker::{
@@ -32,6 +32,7 @@ use tsrs_checker::{
 use tsrs_core::P;
 
 use crate::Spellings;
+use crate::missing_members::{Member, declared_members};
 use smelt_ts_model::model::{
     TsAlias, TsDeferredKind, TsIndexSignature, TsLocation, TsObjectType, TsParameter, TsProperty,
     TsSignature, TsSymbolRef, TsTupleElement, TsTupleElementKind, TsType, TsTypeId, TsTypeKind,
@@ -144,6 +145,50 @@ impl<'checker> Converter<'checker> {
             "a reserved type slot was never filled"
         );
         self.table
+    }
+
+    /// Marks the converted tuple types of `shared`.
+    pub(crate) fn mark_shared(&mut self, shared: &HashSet<P<Type>>) {
+        for ty in shared {
+            if let Some(&id) = self.seen.get(ty) {
+                self.table.mark_shared(id);
+            }
+        }
+    }
+
+    /// Every type converted so far.
+    pub(crate) fn converted_types(&self) -> impl Iterator<Item = P<Type>> {
+        self.seen.keys().copied()
+    }
+
+    /// Marks, in every converted object type, the properties one of `members`
+    /// declares: a value can lack those. A property a mapped type takes over
+    /// (`Pick<Options, "tags">`) keeps the declaration it is made from.
+    pub(crate) fn mark_missing(&mut self, members: &HashSet<Member>) {
+        for (&ty, &id) in &self.seen {
+            if !ty.flags().intersects(TypeFlags::Object) {
+                continue;
+            }
+            let expanded = matches!(
+                self.table.get(id).map(|converted| &converted.kind),
+                Some(TsTypeKind::Object(object)) if !object.properties.is_empty()
+            );
+            if !expanded {
+                continue;
+            }
+            let missing = self
+                .checker
+                .get_properties_of_type_exported(ty)
+                .iter()
+                .filter(|property| {
+                    declared_members(**property).any(|member| members.contains(&member))
+                })
+                .map(|property| model_property_name(property.name()))
+                .collect::<HashSet<_>>();
+            if !missing.is_empty() {
+                self.table.mark_missing(id, |name| missing.contains(name));
+            }
+        }
     }
 
     /// Runs `expand` one structural level deeper, or returns `None` at
@@ -391,6 +436,7 @@ impl<'checker> Converter<'checker> {
         TsTypeKind::Tuple {
             elements,
             readonly: tuple.is_readonly(),
+            shared: false,
         }
     }
 
@@ -479,6 +525,7 @@ impl<'checker> Converter<'checker> {
             name: model_property_name(symbol.name()),
             ty: self.convert(property_ty),
             optional,
+            may_be_missing: false,
             readonly: self.checker.is_readonly_symbol_exported(symbol),
         }
     }

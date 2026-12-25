@@ -65,9 +65,9 @@ fn new (FuncId(5)) -> Holder
   locals
     %0 user this: Holder
     %1 param slot: Slot<Bool, String, Float>
+    %2 temp: Slot<Bool, String, Float>
   bb0:
-    %0 = struct9 {}
-    %0.field11 = move %1
+    %0 = struct9 {field11: move %1}
     return move %0
 
 fn describe (FuncId(6)) -> String
@@ -169,7 +169,7 @@ fn main (FuncId(12)) -> None
     %6 = call fn6(copy %0) -> bb3
   bb3:
     %7 = copy %0.field11
-    %8 = call @console_log(move %6, copy %7.field6) -> bb4
+    %8 = call @console_log_format(move %6, copy %7.field6) -> bb4
   bb4:
     %9 = call fn0(copy %0.field11, "two") -> bb5
   bb5:
@@ -178,7 +178,7 @@ fn main (FuncId(12)) -> None
   bb6:
     %11 = call fn4(copy %1) -> bb7
   bb7:
-    %12 = call @console_log(move %10, move %11, copy %1.field6) -> bb8
+    %12 = call @console_log_format(move %10, move %11, copy %1.field6) -> bb8
   bb8:
     %13 = call fn7<#13 = type 3, #14 = type 4>("width", 42.0) -> bb9
   bb9:
@@ -187,14 +187,14 @@ fn main (FuncId(12)) -> None
   bb10:
     %15 = call fn9(copy %2) -> bb11
   bb11:
-    %16 = call @console_log(move %14, move %15) -> bb12
+    %16 = call @console_log_format(move %14, move %15) -> bb12
   bb12:
     %17 = call fn1(move %2) -> bb13
   bb13:
     %18 = call @console_log(move %17) -> bb14
   bb14:
     %19 = [false, true]
-    %20 = call fn10<#20 = type 7, #21 = type 22>(true, move %19) -> bb15
+    %20 = call fn10<#20 = type 7, #21 = type 21>(true, move %19) -> bb15
   bb15:
     %3 = move %20
     %21 = copy %3.field23

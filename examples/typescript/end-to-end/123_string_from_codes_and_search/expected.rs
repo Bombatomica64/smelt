@@ -772,6 +772,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -839,14 +840,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -995,6 +1005,15 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 impl Default for SmeltRegExp {
     fn default() -> Self {
@@ -1149,12 +1168,12 @@ fn main() {
     _smelt_tmp_16 = JsString::new();
     _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
-    escape_re = SmeltRegExp::new(JsString::from("[&<>'\"]"), JsString::new());
+    escape_re = smelt_regex!("[&<>'\"]", "");
     _smelt_tmp_20 = { let smelt_haystack = JsString::from("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     _smelt_tmp_21 = { let smelt_haystack = JsString::from("ab"); let smelt_regex = SmeltRegExp::new(JsString::from("b"), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_22 = SmeltRegExp::new(JsString::from("<"), JsString::new());
+    _smelt_tmp_22 = smelt_regex!("<", "");
     _smelt_tmp_23 = { let smelt_haystack = JsString::from("héllo<"); let smelt_regex = _smelt_tmp_22; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_24 = SmeltRegExp::new(JsString::from("y"), JsString::new());
+    _smelt_tmp_24 = smelt_regex!("y", "");
     _smelt_tmp_25 = { let smelt_haystack = JsString::from("x"); let smelt_regex = _smelt_tmp_24; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25))); };
     return;

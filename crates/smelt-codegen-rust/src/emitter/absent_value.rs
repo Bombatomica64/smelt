@@ -435,8 +435,13 @@ impl FunctionEmitter<'_> {
                 let absent = absence.js_text();
                 let present =
                     inspector_of(inner)?.map_or_else(own, |inspector| format!("({inspector})"));
+                let nothing = if self.context.demand().has(Need::InspectStyles) {
+                    format!("smelt_ctx.absent({absent:?}, smelt_depth)")
+                } else {
+                    format!("{absent:?}.to_owned()")
+                };
                 format!(
-                    "match smelt_value {{ Some(smelt_value) => {present}(smelt_value, smelt_ctx, smelt_depth), None => {absent:?}.to_owned() }}"
+                    "match smelt_value {{ Some(smelt_value) => {present}(smelt_value, smelt_ctx, smelt_depth), None => {nothing} }}"
                 )
             }
             Some(Type::List(item)) => format!(
@@ -477,7 +482,7 @@ impl FunctionEmitter<'_> {
                     })
                     .collect::<Result<Vec<_>, EmitError>>()?
                     .join(", ");
-                format!("smelt_inspect_array(smelt_ctx, smelt_depth, &[{entries}])")
+                format!("smelt_inspect_array(smelt_ctx, smelt_depth, None, &[{entries}])")
             }
             Some(Type::TypeParam { name }) => {
                 return Ok(params

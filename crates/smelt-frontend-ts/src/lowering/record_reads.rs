@@ -34,6 +34,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
+use super::presence_tested_locals::PresenceTest;
 use super::stdlib::present_callee::not_a_function_message;
 use super::support::source_spelling;
 use crate::context::{ObjectPosition, ObjectUse};
@@ -50,7 +51,7 @@ enum KeyPresence {
 }
 
 /// Map-key form of `span`.
-const fn source_span(span: Span) -> (FileId, u32, u32) {
+pub(in crate::lowering) const fn source_span(span: Span) -> (FileId, u32, u32) {
     (span.file, span.start, span.end)
 }
 
@@ -154,6 +155,11 @@ impl ModuleBuilder<'_> {
                 self.record_read_may_miss(body, *then_expr)
                     || self.record_read_may_miss(body, *else_expr)
             }
+            // An operand bound where it is evaluated, in front of the choice.
+            ExprKind::Block(block) => body
+                .block_at(*block)
+                .and_then(|block| block.tail)
+                .is_some_and(|tail| self.record_read_may_miss(body, tail)),
             _ => false,
         }
     }
@@ -215,6 +221,16 @@ impl ModuleBuilder<'_> {
                 .and_then(|id| self.literal_keys(id))
         });
         self.type_key_presence(receiver, keys.as_deref())
+    }
+
+    /// The texts the expression at `start..end` can be, when the checker types it as
+    /// literals.
+    pub(in crate::lowering) fn literal_texts_at(
+        &self,
+        start: u32,
+        end: u32,
+    ) -> Option<Vec<String>> {
+        self.literal_keys(self.ts_facts?.type_id_at(&self.path, start, end)?)
     }
 
     /// The keys a key expression of type `id` can be, when they are literals.
@@ -304,7 +320,7 @@ impl ModuleBuilder<'_> {
             object
                 .properties
                 .iter()
-                .any(|property| property.name == *key && !property.optional)
+                .any(|property| property.name == *key && !property.can_be_absent())
         };
         if !keys.is_empty() && keys.iter().all(required) {
             KeyPresence::Declared
@@ -313,6 +329,85 @@ impl ModuleBuilder<'_> {
         } else {
             KeyPresence::Undetermined
         }
+    }
+
+    /// Whether `test` of a value of type `ty` that may be absent gives another
+    /// answer for the type's Rust default than for `undefined`.
+    ///
+    /// A type with falsy inhabitants answers a truthiness test through its
+    /// default, but not `=== undefined`. An erased or generic type (`unknown`,
+    /// `T`) already represents `undefined` itself, and wrapping it in `Option`
+    /// would only add a second encoding of absence.
+    pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
+        !self.is_nullishable_type(ty)
+            && (self.type_is_always_truthy_object_surface(ty)
+                || matches!(
+                    test,
+                    PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
+                ) && matches!(
+                    self.ctx.krate.types.get(ty),
+                    Some(Type::String | Type::Bool)
+                )
+                || test >= PresenceTest::NullishComparison
+                    && matches!(
+                        self.ctx.krate.types.get(ty),
+                        Some(Type::String | Type::Float | Type::Int | Type::Bool)
+                    ))
+    }
+
+    /// The test the source puts the value of the expression at `span` to, when
+    /// that value may be absent although its type says it is present.
+    pub(in crate::lowering) fn presence_test_at(&self, span: Span) -> Option<PresenceTest> {
+        self.presence_tests
+            .observed
+            .get(&(span.start, span.end))
+            .copied()
+    }
+
+    /// Whether the source tests the optional value it asserts at `span` to be a
+    /// `present`, so that the assertion keeps it optional. A test that reads the
+    /// value directly takes it as it is; through a local, the local's type
+    /// decides ([`Self::test_needs_absence`]).
+    pub(in crate::lowering) fn keeps_tested_absence(&self, span: Span, present: TypeId) -> bool {
+        self.presence_tests
+            .in_place
+            .contains(&(span.start, span.end))
+            || self
+                .presence_test_at(span)
+                .is_some_and(|test| self.test_needs_absence(present, test))
+    }
+
+    /// `read`, a read of an element of a list, typed `T | undefined` where the
+    /// source tests whether there is one. Any other read is returned unchanged.
+    pub(in crate::lowering) fn tested_element_read(
+        &mut self,
+        read: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(expr) = body.expr_at(read) else {
+            return read;
+        };
+        let (span, ty) = (expr.span, expr.ty);
+        let ExprKind::Index { receiver, .. } = expr.kind else {
+            return read;
+        };
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if !matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::List(_))) {
+            return read;
+        }
+        let Some(test) = self.presence_test_at(span) else {
+            return read;
+        };
+        // A comparison with `undefined` reads the element itself as one that
+        // may be missing.
+        if test != PresenceTest::NullishComparison && self.test_needs_absence(ty, test) {
+            let widened = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
+            if let Some(slot) = body.expr_at_mut(read) {
+                slot.ty = widened;
+            }
+            self.note_asserted_present(read, body);
+        }
+        read
     }
 
     /// `read`, a read of a typed record, typed as the lookup it is: `V |
@@ -484,6 +579,115 @@ impl ModuleBuilder<'_> {
             .insert(source_span(span));
     }
 
+    /// Remember that the `number` local declared at `declaration` may hold the
+    /// number hole.
+    pub(in crate::lowering) fn note_hole_local(&mut self, declaration: Span) {
+        self.ctx
+            .record_reads
+            .hole_locals
+            .insert(source_span(declaration));
+    }
+
+    /// Remember that the source asserts the type of `value`, where that reads a
+    /// list element or a record entry.
+    pub(in crate::lowering) fn note_asserted_read(
+        &mut self,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) {
+        let read = Self::under_assertions(value, body);
+        if Self::reads_element(read, body) || self.record_read_may_miss(body, read) {
+            let span = source_span(Self::body_expr_span(body, read));
+            self.ctx.record_reads.asserted_reads.insert(span);
+        }
+    }
+
+    /// `value` for a slot of type `slot`, the declared type of a parameter, a
+    /// result, a field, a property or a list's element.
+    ///
+    /// JavaScript hands an absent value on. A slot whose type has no room for one
+    /// cannot take it, so handing it over is what throws: the `TypeError` names
+    /// what the source asserted present. A read nothing asserts keeps the value
+    /// its type gives a missing element, and one asserted to be `any` says
+    /// nothing about being present.
+    pub(in crate::lowering) fn present_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = slot
+            .filter(|_| self.record_read_may_miss(body, value))
+            .and_then(|slot| self.unnarrowed_at_slot(value, slot, body))
+            .unwrap_or(value);
+        let Some(slot) = slot.filter(|slot| !self.admits_absent(*slot)) else {
+            return value;
+        };
+        if matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Unknown)
+        ) {
+            return value;
+        }
+        let read = Self::under_assertions(value, body);
+        let span = Self::body_expr_span(body, read);
+        let hand_over = ObjectUse::HandOver(self.source_at(span));
+        self.check_asserted_present(value, &hand_over, body);
+        let asserted_read = self
+            .ctx
+            .record_reads
+            .asserted_reads
+            .contains(&source_span(span));
+        if asserted_read && Self::reads_element(read, body) {
+            self.require_element(value, &hand_over, body);
+        }
+        if asserted_read && read == value && self.record_read_may_miss(body, value) {
+            let lookup = self.record_lookup(value, body);
+            return self.checked_present(lookup, &hand_over, body);
+        }
+        let types = &self.ctx.krate.types;
+        if let Some(ExprKind::Local(local)) = body.expr_at(value).map(|expr| &expr.kind) {
+            let ty = Self::expr_ty(body, value);
+            let declaration = usize::try_from(local.0)
+                .ok()
+                .and_then(|index| body.locals.get(index))
+                .map(|decl| source_span(decl.span));
+            if matches!(types.get(ty), Some(Type::Float))
+                && declaration
+                    .is_some_and(|declared| self.ctx.record_reads.hole_locals.contains(&declared))
+            {
+                return body.push_expr(Expr {
+                    kind: ExprKind::PresentValue {
+                        value,
+                        message: hand_over.message(Absence::Undefined).into(),
+                    },
+                    ty,
+                    span,
+                });
+            }
+            if matches!(types.get(ty), Some(Type::Optional(..))) {
+                return self.present_value(value, &hand_over, body);
+            }
+        }
+        if matches!(types.get(slot), Some(Type::Class { .. } | Type::Dict(..))) {
+            self.present_value(value, &hand_over, body)
+        } else {
+            value
+        }
+    }
+
+    /// The source text at `span`, of this module.
+    fn source_at(&self, span: Span) -> String {
+        let bounds = usize::try_from(span.start)
+            .ok()
+            .zip(usize::try_from(span.end).ok());
+        bounds
+            .filter(|_| span.file == self.file_id)
+            .and_then(|(start, end)| self.source.get(start..end))
+            .unwrap_or("the value")
+            .to_owned()
+    }
+
     /// Record that the local declared at `declaration` may hold an absent value
     /// its source type does not admit.
     pub(in crate::lowering) fn note_absent_local(&mut self, declaration: Span) {
@@ -506,7 +710,216 @@ impl ModuleBuilder<'_> {
             return value;
         };
         self.check_asserted_present(value, object_use, body);
+        self.require_element(value, object_use, body);
         self.present_value(value, object_use, body)
+    }
+
+    /// `value` with the absence an assertion (`m.get(k)!`, `xs[i] as T`) or the
+    /// type of a list's elements hides, for a use that gives an absent value an
+    /// answer of its own. A `number` element carries its absence itself (the
+    /// number hole), and one nothing asserts keeps the value its type gives a
+    /// missing element, except where the type is a union: that value is one of
+    /// the first member, which no test may take it for.
+    ///
+    /// A read that flow analysis alone narrowed stays marked as such
+    /// ([`Body::push_flow_narrowing`]): the check of the narrowed type belongs to
+    /// a use that needs the type, and this one may not.
+    pub(in crate::lowering) fn absence_kept(
+        &mut self,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        if self.admits_absent(ty) {
+            return value;
+        }
+        let mut read = value;
+        let optional = loop {
+            let Some(expr) = body.expr_at(read) else {
+                return value;
+            };
+            match expr.kind {
+                ExprKind::TypeAssert { value: inner }
+                    if self
+                        .ctx
+                        .record_reads
+                        .asserted_present
+                        .contains(&source_span(expr.span)) =>
+                {
+                    if matches!(
+                        self.ctx.krate.types.get(Self::expr_ty(body, inner)),
+                        Some(Type::Optional(..))
+                    ) {
+                        break inner;
+                    }
+                    read = inner;
+                }
+                ExprKind::TypeAssert { value: inner } => read = inner,
+                ExprKind::Index { receiver, .. } => {
+                    let asserted = self
+                        .ctx
+                        .record_reads
+                        .asserted_reads
+                        .contains(&source_span(expr.span));
+                    let types = &self.ctx.krate.types;
+                    let hides = match types.get(expr.ty) {
+                        // An erased union's missing element is `undefined`.
+                        Some(Type::Union(_)) => self.union_arm_has_concrete_storage(expr.ty),
+                        Some(Type::Float) => false,
+                        _ => asserted,
+                    };
+                    let of_list = matches!(
+                        types.get(Self::expr_ty(body, receiver)),
+                        Some(Type::List(_))
+                    );
+                    if !hides || !of_list || self.admits_absent(expr.ty) {
+                        return value;
+                    }
+                    break self.optionalize_index_receiver(read, body);
+                }
+                _ => return value,
+            }
+        };
+        let optional_ty = Self::expr_ty(body, optional);
+        let (present, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, optional_ty);
+        if self.type_contains_unknown(present) {
+            return value;
+        }
+        if present == ty {
+            return optional;
+        }
+        let by_flow = self.narrowed_by_flow_alone(value, optional, body);
+        let ty = smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            ty,
+            undefined,
+            null,
+        );
+        let span = Self::body_expr_span(body, value);
+        if by_flow {
+            return body.push_flow_narrowing(optional, ty, span);
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: optional },
+            ty,
+            span,
+        })
+    }
+
+    /// Whether flow analysis alone gives `value` another type than the read it
+    /// asserts a type of, ending at `read` or at the read `read` was made from. A
+    /// written assertion that only says the value is there (`xs[0]!`) asks for no
+    /// type.
+    fn narrowed_by_flow_alone(
+        &self,
+        value: smelt_hir::ExprId,
+        read: smelt_hir::ExprId,
+        body: &Body,
+    ) -> bool {
+        let present = |of| {
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, Self::expr_ty(body, of))
+                .0
+        };
+        let mut asserted = value;
+        let mut by_flow = false;
+        while asserted != read
+            && let Some(&ExprKind::TypeAssert { value: inner }) =
+                body.expr_at(asserted).map(|expr| &expr.kind)
+        {
+            if body.flow_narrowed(asserted).is_some() {
+                by_flow = true;
+            } else if present(asserted) != present(inner) {
+                return false;
+            }
+            asserted = inner;
+        }
+        by_flow
+    }
+
+    /// Make `asserted`, an assertion that unwraps an optional, the check of a
+    /// value the program goes on to use at its asserted type. A place with a check
+    /// or an answer of its own for an absent value does not read it through the
+    /// assertion ([`Self::absence_kept`], [`Self::present_at_slot`]).
+    pub(in crate::lowering) fn require_asserted(
+        &self,
+        asserted: smelt_hir::ExprId,
+        body: &mut Body,
+    ) {
+        let Some(expr) = body.expr_at(asserted) else {
+            return;
+        };
+        let ExprKind::TypeAssert { value } = expr.kind else {
+            return;
+        };
+        let types = &self.ctx.krate.types;
+        let (present, undefined, _) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        if present == Self::expr_ty(body, value)
+            // A type parameter's own values may be absent ones.
+            || self.admits_absent(present)
+            || self.admits_absent(expr.ty)
+        {
+            return;
+        }
+        let read = Self::under_assertions(value, body);
+        let message = ObjectUse::HandOver(self.source_at(Self::body_expr_span(body, read)))
+            .message(if undefined {
+                Absence::Undefined
+            } else {
+                Absence::Null
+            });
+        body.required_elements.insert(asserted.0, message);
+    }
+
+    /// What `value` asserts a type of, or `value` itself.
+    fn under_assertions(value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        let mut read = value;
+        while let Some(ExprKind::TypeAssert { value: inner }) =
+            body.expr_at(read).map(|expr| &expr.kind)
+        {
+            read = *inner;
+        }
+        read
+    }
+
+    /// Whether `value` reads an element, under any assertion.
+    pub(in crate::lowering) fn reads_element(value: smelt_hir::ExprId, body: &Body) -> bool {
+        body.expr_at(Self::under_assertions(value, body))
+            .is_some_and(|expr| matches!(expr.kind, ExprKind::Index { .. }))
+    }
+
+    /// Where `value` reads an element of a list, under any assertion, make the
+    /// read the check of `object_use`: a list says nothing about which elements
+    /// it has. An element type that can hold `undefined` is checked as the
+    /// optional or erased value it is.
+    fn require_element(&self, value: smelt_hir::ExprId, object_use: &ObjectUse, body: &mut Body) {
+        let mut read = Self::under_assertions(value, body);
+        // The check of its own `null` is around the read already.
+        if let Some(&ExprKind::PresentValue { value: checked, .. }) =
+            body.expr_at(read).map(|expr| &expr.kind)
+        {
+            read = Self::under_assertions(checked, body);
+        }
+        let Some(expr) = body.expr_at(read) else {
+            return;
+        };
+        let ExprKind::Index { receiver, .. } = expr.kind else {
+            return;
+        };
+        let types = &self.ctx.krate.types;
+        // A `(T | null)[]` says which of its elements are `null`, never which
+        // ones are missing.
+        let (present, undefined, _) = smelt_hir::type_normalize::peel_optional(types, expr.ty);
+        if matches!(
+            types.get(Self::expr_ty(body, receiver)),
+            Some(Type::List(_))
+        ) && !undefined
+            && !self.admits_absent(present)
+        {
+            body.required_elements
+                .insert(read.0, object_use.message(Absence::Undefined));
+        }
     }
 
     /// Where `value` is an optional a source assertion unwrapped (`x!`, `x as
@@ -596,8 +1009,13 @@ impl ModuleBuilder<'_> {
 
     /// Whether `value` reads a property the source's type says is there, out of
     /// a record that may lack it: the result of `pick(user, keys)`, whose keys
-    /// only the run knows, has the property as an optional one.
-    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+    /// only the run knows, has the property as an optional one, and so has a
+    /// type a value was asserted to that lacks it (`{} as Options`).
+    pub(in crate::lowering) fn lacks_a_declared_property(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
         let Some(expr) = body.expr_at(value) else {
             return false;
         };
@@ -614,8 +1032,16 @@ impl ModuleBuilder<'_> {
         let object = facts
             .type_id_at(&self.path, holder.start, holder.end)
             .and_then(|id| facts.types.get(id));
-        let Some(TsTypeKind::Object(object)) = object.map(|ty| &ty.kind) else {
-            return false;
+        let object = match object.map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object)) => object,
+            // The members of a declared type are not listed; what the read
+            // itself holds says whether the source counts on it.
+            Some(TsTypeKind::Named { .. }) => {
+                return facts
+                    .type_id_at(&self.path, expr.span.start, expr.span.end)
+                    .is_some_and(|read| always_present(facts, read));
+            }
+            _ => return false,
         };
         object.properties.iter().any(|property| {
             property.name == name && !property.optional && always_present(facts, property.ty)
@@ -661,6 +1087,10 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
         Some(TsTypeKind::Union { members, .. }) => {
             members.iter().all(|member| always_present(facts, *member))
         }
+        // `T & {}`: one member that is never absent settles it.
+        Some(TsTypeKind::Intersection(members)) => {
+            members.iter().any(|member| always_present(facts, *member))
+        }
         Some(
             TsTypeKind::Any
             | TsTypeKind::Unknown
@@ -668,7 +1098,8 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
             | TsTypeKind::Void
             | TsTypeKind::Null
             | TsTypeKind::TypeParameter { .. }
-            | TsTypeKind::Deferred(_),
+            | TsTypeKind::Deferred(_)
+            | TsTypeKind::Truncated,
         )
         | None => false,
         Some(_) => true,

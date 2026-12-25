@@ -22,6 +22,8 @@ use crate::rust::RustType;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, Operand};
 
+use super::call::RenderedCall;
+use super::callback_signature::ParameterPassing;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::bound_traits::{BoundMemberKind, BoundTrait, MemberImpl};
 use crate::type_substitution::TypeSubstitution;
@@ -121,16 +123,27 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             .flatten()
             .map(|shape| {
                 let fields = crate::classes::effective_interface_fields(mir, shape);
-                crate::structural_views::accessor_names(mir, context, &fields)
+                crate::structural_views::accessor_names(mir, context, implementor.name, &fields)
                     .into_iter()
                     .map(|(field, accessors)| {
-                        (context.names().field_text(mir, field), accessors.get)
+                        (
+                            context.names().field_text(mir, field),
+                            accessors.read_call("self"),
+                        )
                     })
                     .collect()
             });
         out.push_str(&format!("impl {} for {type_name} {{\n", planned.trait_name));
         for (member, how) in planned.members.iter().zip(&implementor.members) {
-            let own_body = member_body(member, how, reference, view_getters.as_ref())?;
+            let accessor =
+                crate::accessor_prelude::is_accessor_field(mir, implementor.name, member.name);
+            let own_body = member_body(
+                member,
+                how,
+                &member_arguments(mir, context, member, how)?,
+                (reference, accessor),
+                view_getters.as_ref(),
+            )?;
             let body = match (how, &member.kind) {
                 (
                     MemberImpl::Method {
@@ -181,37 +194,109 @@ fn at_the_bound(
     })
 }
 
-/// The body of one member in one implementor's `impl`.
+/// The trait method's arguments, as the implementor's own function takes them:
+/// a parameter that function only borrows is lent, whether the function is a
+/// method or a value stored in a field.
+fn member_arguments(
+    mir: &Mir,
+    context: &EmitContext,
+    member: &crate::bound_traits::BoundMember,
+    how: &MemberImpl,
+) -> Result<String, EmitError> {
+    let BoundMemberKind::Method { params, .. } = &member.kind else {
+        return Ok(String::new());
+    };
+    let own = match how {
+        MemberImpl::Method { function, .. } => mir.function(*function),
+        MemberImpl::FunctionField { ty, .. } => {
+            return stored_function_arguments(mir, context, *ty);
+        }
+        MemberImpl::Field => None,
+    };
+    let Some(function) = own else {
+        let names = (0..params.len()).map(|index| format!("smelt_arg_{index}"));
+        return Ok(names.collect::<Vec<_>>().join(", "));
+    };
+    let emitter = FunctionEmitter::for_generated_item(
+        mir,
+        context,
+        function,
+        std::collections::HashSet::new(),
+    )?;
+    let lent = function
+        .params
+        .iter()
+        .skip(1)
+        .enumerate()
+        .map(|(index, param)| {
+            Ok(match emitter.parameter_passing(*param)? {
+                ParameterPassing::MutableReference => format!("&mut {{ smelt_arg_{index} }}"),
+                ParameterPassing::BorrowedCallback => format!("&*smelt_arg_{index}"),
+                ParameterPassing::Owned => format!("smelt_arg_{index}"),
+            })
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?;
+    Ok(lent.join(", "))
+}
+
+/// The trait method's arguments as a stored function of type `ty` takes them.
+fn stored_function_arguments(
+    mir: &Mir,
+    context: &EmitContext,
+    ty: TypeId,
+) -> Result<String, EmitError> {
+    let (Some(Type::Function(function)), Some(host)) = (mir.types.get(ty), mir.functions.first())
+    else {
+        return Ok(String::new());
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, std::collections::HashSet::new())?;
+    let lent = function.params.iter().enumerate().map(|(index, param)| {
+        if emitter.param_passed_by_mut_ref(function, index) {
+            format!("&mut {{ smelt_arg_{index} }}")
+        } else if emitter.callback_param_is_shared_reference(function, index, *param) {
+            format!("&smelt_arg_{index}")
+        } else {
+            format!("smelt_arg_{index}")
+        }
+    });
+    Ok(lent.collect::<Vec<_>>().join(", "))
+}
+
+/// The body of one member in one implementor's `impl`, given `args`
+/// ([`member_arguments`]).
 ///
 /// `reference` selects the handle representation (`self.0.borrow().x`) over the
-/// by-value struct (`self.x`); `view_getters` the accessors of a view target
+/// by-value struct (`self.x`), and `accessor` says that the field keeps a getter,
+/// which a read runs (`crate::accessor_prelude`); `view_getters` are the accessors
+/// of a view target
 /// (`(*self.0.x())`). A stored function is cloned out of the cell
 /// before it is called, so the call may borrow the instance again.
 fn member_body(
     member: &crate::bound_traits::BoundMember,
     how: &MemberImpl,
-    reference: bool,
+    args: &str,
+    (reference, accessor): (bool, bool),
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
+        // A view's accessor answers the value, and runs a getter itself.
         if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
-            format!("(*self.0.{getter}()).clone()")
-        } else if reference {
-            format!("self.0.borrow().{name}.clone()")
+            return format!("(*{getter}).clone()");
+        }
+        let slot = if reference {
+            format!("self.0.borrow().{name}")
         } else {
-            format!("self.{name}.clone()")
+            format!("self.{name}")
+        };
+        // The getter runs on a copy of the slot, so it may borrow the instance.
+        if accessor {
+            crate::accessor_prelude::read_shared_expr(&RustExpr::path(slot)).into_string()
+        } else {
+            format!("{slot}.clone()")
         }
     };
-    let (args, trait_throws) = match &member.kind {
-        BoundMemberKind::Method { params, throws, .. } => (
-            (0..params.len())
-                .map(|index| format!("smelt_arg_{index}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-            *throws,
-        ),
-        BoundMemberKind::Field { .. } => (String::new(), false),
-    };
+    let trait_throws = matches!(member.kind, BoundMemberKind::Method { throws: true, .. });
     let wrap = |call: String, impl_throws: bool| {
         if trait_throws && !impl_throws {
             format!("Ok({call})")
@@ -221,12 +306,10 @@ fn member_body(
     };
     Ok(match how {
         MemberImpl::Field => field_access(&member.field_name),
-        MemberImpl::FunctionField { throws } => wrap(
-            format!(
-                "let smelt_callable = {}; (smelt_callable)({args})",
-                field_access(&member.field_name)
-            ),
-            *throws,
+        MemberImpl::FunctionField { throws, .. } => format!(
+            "let smelt_callable = {}; {}",
+            field_access(&member.field_name),
+            wrap(format!("(smelt_callable)({args})"), *throws)
         ),
         MemberImpl::Method { throws, .. } => {
             // The implementor's method of this symbol: instance methods are
@@ -271,36 +354,14 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver_ty = self.operand_ty(receiver)?;
-        let receiver_text = self.bound_receiver_expr(receiver)?;
-        if let Some(member) = self.bound_trait_member(receiver_ty, bound, method)
-            && let BoundMemberKind::Method {
-                params,
-                ret,
-                throws,
-            } = &member.kind
-        {
-            let args_text = args
-                .iter()
-                .zip(params)
-                .map(|(arg, param)| self.value_at_type(arg, *param))
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ");
-            let suffix = if *throws { "?" } else { "" };
-            let call = RustExpr::opaque(format!(
-                "{receiver_text}.{}({args_text}){suffix}",
-                member.rust_name,
-                receiver_text = receiver_text.tight()
-            ));
-            return self.rendered_at_type(&call, *ret, dest_ty, &self.render_scope());
+        if let Some((call, ret)) = self.bound_trait_call(receiver, bound, method, args)? {
+            let value = call.into_expression();
+            return self.answer_at_type(&value, ret, dest_ty);
         }
         // The parameter erased here: look the method up on the erased value,
         // as JavaScript does, and call it through the erased call ABI.
-        let erased_args = args
-            .iter()
-            .map(|arg| self.erase_rendered(&self.operand_expr(arg)?, self.operand_ty(arg)?))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let erased_args = self.erased_bound_arguments(args)?;
         let method_name = self.symbol_name(method)?;
         let propagate = if self.function.can_throw && self.bound_method_may_throw(bound, method) {
             "?"
@@ -314,6 +375,76 @@ impl FunctionEmitter<'_> {
         //.
         let unknown_ty = self.type_id(Type::Unknown)?;
         self.rendered_at_type(&call, unknown_ty, dest_ty, &self.render_scope())
+    }
+
+    /// `receiver.method(args)` through the bound's trait, with the type it
+    /// answers; `None` where the receiver's parameter is erased.
+    fn bound_trait_call(
+        &self,
+        receiver: &Operand,
+        bound: Symbol,
+        method: Symbol,
+        args: &[Operand],
+    ) -> Result<Option<(RenderedCall, TypeId)>, EmitError> {
+        let Some(member) = self.bound_trait_member(self.operand_ty(receiver)?, bound, method)
+        else {
+            return Ok(None);
+        };
+        let BoundMemberKind::Method {
+            params,
+            ret,
+            throws,
+        } = &member.kind
+        else {
+            return Ok(None);
+        };
+        let args_text = args
+            .iter()
+            .zip(params)
+            .map(|(arg, param)| self.value_at_type(arg, *param))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
+        let call = RustExpr::opaque(format!(
+            "{receiver_text}.{}({args_text})",
+            member.rust_name,
+            receiver_text = self.bound_receiver_expr(receiver)?.tight()
+        ));
+        Ok(Some((RenderedCall::propagating_if(call, *throws), *ret)))
+    }
+
+    /// The arguments of a bound call through the erased call ABI.
+    fn erased_bound_arguments(&self, args: &[Operand]) -> Result<String, EmitError> {
+        Ok(args
+            .iter()
+            .map(|arg| self.erase_rendered(&self.operand_expr(arg)?, self.operand_ty(arg)?))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "))
+    }
+
+    /// A bound method call a `try` surrounds, and the type of its value.
+    ///
+    /// The callee's `Result` is kept apart from the call, because the `try`
+    /// matches on it: a `?` cannot stand in the closure that catches a panic.
+    pub(super) fn bound_method_attempt(
+        &self,
+        receiver: &Operand,
+        bound: Symbol,
+        method: Symbol,
+        args: &[Operand],
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        if let Some(call) = self.bound_trait_call(receiver, bound, method, args)? {
+            return Ok(call);
+        }
+        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let erased_args = self.erased_bound_arguments(args)?;
+        let method_name = self.symbol_name(method)?;
+        let call = RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+            "match smelt_get_unknown_field(&{receiver_text}, {method_name:?}) {{ SmeltUnknown::Function(smelt_method) => (smelt_method)(vec![{erased_args}]), _ => Ok(SmeltUnknown::Undefined) }}", receiver_text = receiver_text.tight()
+        )));
+        Ok((
+            RenderedCall::propagating(call),
+            self.type_id(Type::Unknown)?,
+        ))
     }
 
     /// Render `receiver.field` where the receiver's type is a bounded type

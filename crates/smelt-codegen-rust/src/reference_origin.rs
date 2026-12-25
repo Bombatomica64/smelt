@@ -113,6 +113,90 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     ))
 }
 
+/// The generated `bool` that says every function of an object came back as the
+/// typed function its record stores.
+const WHOLE: &str = "smelt_whole";
+
+/// Whether a handle of the reference record `class` holds its cell behind a
+/// trait (a view target, a polymorphic class), which answers it as `Rc<dyn Any>`.
+fn lends_opaque_cell(context: &crate::emitter::EmitContext, class: smelt_hir::Symbol) -> bool {
+    context.structural_views().is_target(class) || context.is_polymorphic_class(class)
+}
+
+/// The steps around the conversion of an erased object that may contain itself
+/// to the reference record `class` (`crate::self_holding`,
+/// `smelt-runtime/src/runtime/open_record.rs`).
+pub(crate) struct OpenRecord<'a> {
+    /// The program's emit context.
+    pub(crate) context: &'a crate::emitter::EmitContext,
+    /// The record converted to.
+    pub(crate) class: smelt_hir::Symbol,
+    /// Its Rust type.
+    pub(crate) record_type: &'a str,
+    /// The erased object's handle (an object or a record over its store).
+    pub(crate) object: &'a str,
+    /// Whether the record adopts the object (`emitter::live_view`).
+    pub(crate) adopts: bool,
+}
+
+impl OpenRecord<'_> {
+    /// The expression that opens the conversion: `Ok` of the open record, or
+    /// `Err` of the record the object is already being converted to.
+    pub(crate) fn open_text(&self) -> String {
+        let object = self.object;
+        let identify = if self.adopts {
+            format!("{object}.store.adopter()")
+        } else {
+            "None".to_owned()
+        };
+        format!(
+            "SmeltOpenRecord::<{}>::open({object}.id, {identify})",
+            self.record_type
+        )
+    }
+
+    /// The statement that gives `lent`, the empty record another visit of the
+    /// object was answered, the fields in the cell `built`.
+    fn fill_text(&self, lent: &str, built: &str) -> String {
+        if lends_opaque_cell(self.context, self.class) {
+            format!("smelt_fill_lent_cell(::std::rc::Rc::clone(&{lent}.0).smelt_any(), &{built});")
+        } else {
+            format!("{lent}.0.swap(&{built});")
+        }
+    }
+
+    /// The statement that ends the conversion with the finished `record`.
+    fn close_text(&self, record: &str) -> String {
+        if self.adopts {
+            format!(
+                "smelt_open.close_adopting(&{record}, &{}, |smelt_source, smelt_record| smelt_source.smelt_adopt(smelt_record));",
+                self.object
+            )
+        } else {
+            format!("smelt_open.close(&{record});")
+        }
+    }
+
+    /// The record converted from the object: the open one, or a new one with
+    /// the fields `inner`, a record of the handle type spelled `handle`.
+    pub(crate) fn convert_expr(&self, mir: &smelt_mir::Mir, handle: &str, inner: &str) -> RustExpr {
+        let kept = kept_strays(
+            mir,
+            self.context,
+            self.class,
+            "smelt_built",
+            "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+        )
+        .unwrap_or_default();
+        RustExpr::atom(format!(
+            "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({inner})); let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}(smelt_cell) }}; {kept} {close} smelt_built }} }}",
+            open = self.open_text(),
+            fill = self.fill_text("smelt_lent", "smelt_cell"),
+            close = self.close_text("smelt_built"),
+        ))
+    }
+}
+
 /// The statement that keeps beside the cell of `record`, just built from the
 /// erased `object`, each value its own type cannot hold where that type is only an
 /// absence (`crate::absent_properties`); `None` when `class` has no such property.
@@ -124,8 +208,7 @@ fn kept_strays(
     object: &str,
 ) -> Option<String> {
     let absent = crate::stray_storage::absent_fields_text(mir, context.strays(), class)?;
-    let cell = if context.structural_views().is_target(class) || context.is_polymorphic_class(class)
-    {
+    let cell = if lends_opaque_cell(context, class) {
         format!("::std::rc::Rc::clone(&{record}.0).smelt_any()")
     } else {
         format!("{record}.0.clone()")
@@ -205,18 +288,43 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     >,
     class: smelt_hir::Symbol,
     scoped_type_params: &std::collections::HashSet<smelt_hir::Symbol>,
-) {
+) -> Result<(), crate::EmitError> {
+    let functions = crate::emitter::record_coercion::function_field_texts(
+        mir,
+        context,
+        scoped_type_params,
+        Some(class),
+        fields,
+    )?;
+    let converted_accessors = crate::emitter::record_coercion::accessor_conversions(
+        mir,
+        context,
+        scoped_type_params,
+        Some(class),
+        fields,
+    )?;
     let mut assigns = Vec::new();
     // A live record adopts the plain object it is rebuilt from (see
     // `emitter::live_view`), but only when every property was carried over:
     // a field left at its `Default` would otherwise replace, in every view of
-    // that object, the value the object still holds.
+    // that object, the value the object still holds. What a property typed only
+    // `null` or `undefined` cannot hold is carried beside the cell
+    // ([`kept_strays`]); a value that is no function has no place in a function
+    // field, which only the running program knows ([`WHOLE`]).
     let adopts = live
         && fields.iter().all(|field| {
             !field.visibility.is_own_property()
+                || crate::emitter::record_coercion::is_callback_field(mir, field.ty)
                 || crate::emitter::record_coercion::field_recovers_from_unknown(
                     mir, context, field.ty,
                 )
+                || (context.strays().stores(class, field.name)
+                    && smelt_mir::stray_properties::only_absence(&mir.types, field.ty).is_some())
+        });
+    let asks_whole = adopts
+        && fields.iter().any(|field| {
+            field.visibility.is_own_property()
+                && crate::emitter::record_coercion::is_callback_field(mir, field.ty)
         });
     for field in fields {
         let presence = crate::presence_storage::is_presence_field(mir, class, field.name);
@@ -248,32 +356,61 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         // (`crate::structural_views`).
         let place = match view_accessors.and_then(|accessors| accessors.get(&field.name)) {
             Some(accessor) => {
-                accessor.write_call("result", context.strays().leaves(class, field.name))
+                accessor.write_call("smelt_result", context.strays().leaves(class, field.name))
             }
             None => crate::class_polymorphism::guard_field_place(
                 mir,
                 context,
                 class,
-                "result.0.borrow_mut()",
+                "smelt_result.0.borrow_mut()",
                 field.name,
                 true,
             ),
         };
-        // A callback comes back as the typed function its erasure stamped, as
-        // in the value-record recovery.
+        // A property that is a getter there stays one.
+        let accessor = converted_accessors.get(&field.name);
+        if let Some(conversions) = accessor {
+            let object = RustExpr::atom("&smelt_object");
+            let getter = crate::accessor_prelude::of_object_expr(&object, key, conversions);
+            let held;
+            let slot = if view_accessors.is_some() {
+                let cell = crate::accessor_prelude::own_cell_expr(
+                    "smelt_result",
+                    &format!("{name}Inner{type_args}"),
+                );
+                held = format!(
+                    "::std::cell::RefCell::borrow_mut(&{cell}).{}",
+                    context.names().field_text(mir, field.name)
+                );
+                &held
+            } else {
+                &place
+            };
+            assigns.push(format!(
+                "if let Some(smelt_live) = {} {{ {slot} = smelt_live; }} else {{",
+                getter.delimited()
+            ));
+        }
+        let close = accessor.map(|_| "}".to_owned());
         if is_callback {
             let mut restore = crate::rust::CodeWriter::new();
-            crate::emitter::record_coercion::emit_function_field_origin_restore(
-                &mut restore,
-                mir,
-                context,
-                scoped_type_params,
-                "smelt_object",
-                &place,
-                key,
-                field.ty,
-                presence,
-            );
+            if let Some(converted) = functions.get(&field.name) {
+                crate::emitter::record_coercion::emit_function_field(
+                    &mut restore,
+                    mir,
+                    "smelt_object",
+                    &place,
+                    key,
+                    field.ty,
+                    converted,
+                    crate::emitter::record_coercion::CallbackStorage::of(
+                        mir,
+                        Some(class),
+                        field.name,
+                    ),
+                    asks_whole.then_some(WHOLE),
+                );
+            }
             assigns.extend(restore.finish().lines().map(str::to_owned));
             if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(
                 mir, name, key, field.ty,
@@ -282,6 +419,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                     "if smelt_erased_member(&smelt_object, {key:?}).is_none() {{ {throw}; }}"
                 ));
             }
+            assigns.extend(close);
             continue;
         }
         // A presence field keeps a present `undefined`, which the member read
@@ -291,9 +429,15 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         } else {
             format!("smelt_erased_member(&smelt_object, {key:?})")
         };
+        let converted = if crate::emitter::record_coercion::is_int32_property(mir, field.ty) {
+            format!("SmeltFromUnknown::smelt_from_property(smelt_field, {key:?})")
+        } else {
+            "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
         ));
+        assigns.extend(close);
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");
     writer.line("/// when the value is an erasure of one, else a fresh object rebuilt from it.");
@@ -306,7 +450,12 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 if !carried.is_empty() {
                     fn_writer.line(carried);
                 }
-                fn_writer.line(format!("let SmeltUnknown::Object(smelt_object) = value.clone() else {{ smelt_throw_not_a_record({name:?}, &value) }};"));
+                if let Some(keys) = crate::emitter::record_coercion::builtin_member_keys(mir, fields) {
+                    let source = crate::emitter::record_coercion::record_source_expr(context, name, "&value", &keys);
+                    fn_writer.line(format!("let smelt_object = {source};"));
+                } else {
+                    fn_writer.line(format!("let SmeltUnknown::Object(smelt_object) = value.clone() else {{ smelt_throw_not_a_record({name:?}, &value) }};"));
+                }
                 fn_writer.line("if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }");
                 // A polymorphic handle also takes back an erased instance of a
                 // subclass, as the same object (`crate::class_polymorphism`).
@@ -322,18 +471,56 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                         "if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<{subclass}>() {{ {answer} }}"
                     ));
                 }
-                fn_writer.line("let result = Self::default();");
+                let open = context.is_self_holding_record(class).then_some(OpenRecord {
+                    context,
+                    class,
+                    record_type: "Self",
+                    object: "smelt_object",
+                    adopts,
+                });
+                if let Some(opened) = &open {
+                    fn_writer.line(format!("let smelt_open = match {} {{ Err(smelt_met) => return smelt_met, Ok(smelt_open) => smelt_open }};", opened.open_text()));
+                }
+                fn_writer.line("let smelt_result = Self::default();");
+                if asks_whole {
+                    fn_writer.line(format!("let mut {WHOLE} = true;"));
+                }
                 for assign in &assigns {
                     fn_writer.line(assign);
                 }
-                if let Some(kept) = kept_strays(mir, context, class, "result", "&smelt_object") {
+                if let Some(opened) = &open {
+                    let fill = opened.fill_text("smelt_lent", "smelt_cell");
+                    let cell = if lends_opaque_cell(context, class) {
+                        format!("if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_result.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>() {{ {fill} }}")
+                    } else {
+                        opened.fill_text("smelt_lent", "smelt_result.0")
+                    };
+                    fn_writer.line(format!("let smelt_result = if let Some(smelt_lent) = smelt_open.lent() {{ {cell} smelt_lent }} else {{ smelt_result }};"));
+                }
+                if let Some(kept) = kept_strays(mir, context, class, "smelt_result", "&smelt_object") {
                     fn_writer.line(kept);
                 }
-                if adopts {
-                    fn_writer.line("smelt_object.smelt_adopt(&result);");
+                if let Some(opened) = &open {
+                    if asks_whole {
+                        let apart = OpenRecord { adopts: false, ..*opened };
+                        fn_writer.line(format!(
+                            "if {WHOLE} {{ {} }} else {{ {} }}",
+                            opened.close_text("smelt_result"),
+                            apart.close_text("smelt_result")
+                        ));
+                    } else {
+                        fn_writer.line(opened.close_text("smelt_result"));
+                    }
+                } else if asks_whole {
+                    fn_writer.line(format!(
+                        "if {WHOLE} {{ smelt_object.smelt_adopt(&smelt_result); }}"
+                    ));
+                } else if adopts {
+                    fn_writer.line("smelt_object.smelt_adopt(&smelt_result);");
                 }
-                fn_writer.line("result");
+                fn_writer.line("smelt_result");
             });
         },
     );
+    Ok(())
 }

@@ -90,7 +90,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #71: Uint8ClampedArray = typed_array_new Uint8ClampedArray #70
     #72: Float = 0.0
     #73: Unknown = #71[#72]
-    #74: None = @5(console_log)
+    #74: None = @5(console_format)
     #75: None = call #74(#63, #68, #73)
     #76: Float = 1.0
     #77: Float = 2.0
@@ -115,7 +115,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #96: Uint8Array = %0
     #97: Float = 3.0
     #98: Unknown = #96[#97]
-    #99: None = @7(console_log)
+    #99: None = @7(console_format)
     #100: None = call #99(#95, #98)
     #101: Uint8Array = %0
     #102: Float = 1.0
@@ -132,7 +132,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #113: Unknown = #111[#112]
     #114: Uint8Array = %7
     #115: Float = byte_array_byte_offset #114
-    #116: None = @8(console_log)
+    #116: None = @8(console_format)
     #117: None = call #116(#110, #113, #115)
     #118: Uint8Array = %0
     #119: Float = 0.0
@@ -150,7 +150,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #131: Unknown = #129[#130]
     #132: Uint8Array = %8
     #133: Float = byte_array_length #132
-    #134: None = @9(console_log)
+    #134: None = @9(console_format)
     #135: None = call #134(#128, #131, #133)
     #136: Float = 4.0
     #137: Uint8Array = typed_array_new Uint8Array #136
@@ -170,7 +170,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #151: Uint8Array = %9
     #152: Float = 2.0
     #153: Unknown = #151[#152]
-    #154: None = @10(console_log)
+    #154: None = @10(console_format)
     #155: None = call #154(#147, #150, #153)
     #156: Uint8Array = %9
     #157: Float = 7.0
@@ -185,12 +185,12 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #166: Uint8Array = %9
     #167: Float = 3.0
     #168: Unknown = #166[#167]
-    #169: None = @11(console_log)
+    #169: None = @11(console_format)
     #170: None = call #169(#162, #165, #168)
     #171: Uint8Array = %0
     #172: Bool = instanceof #171, class0
     #173: Uint8Array = %0
-    #174: Bool = instanceof #173, class10
+    #174: Bool = instanceof #173, class2
     #175: None = @12(console_log)
     #176: None = call #175(#172, #174)
     #177: ArrayBuffer = %2
@@ -396,7 +396,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     s33: #205
     s34: let %10: List<Float> = #206
     s35: #211
-    s36: for %11 in #208 BlockId(1)
+    s36: for %11 in #208 BlockId(24)
     s37: #216
     s38: #222
     s39: #228
@@ -427,20 +427,23 @@ interned types
   t1 = List<Float>
   t2 = Uint8Array
   t3 = ArrayBuffer
-  t4 = Unknown
-  t5 = Int8Array
-  t6 = Uint32Array
-  t7 = TextEncoder
-  t8 = Float64Array
-  t9 = None
-  t10 = Uint8ClampedArray
-  t11 = Bool
-  t12 = String
-  t13 = List<String>
-  t14 = (String, Float)
-  t15 = List<(String, Float)>
-  t16 = Int
-  t17 = fn((String, Float), Int, List<(String, Float)>) -> String
-  t18 = Int16Array
-  t19 = Dict<String, Uint8Array>
-  t20 = TextDecoder
+  t4 = Uint8Array<ArrayBuffer>
+  t5 = Float64Array<ArrayBuffer>
+  t6 = Int8Array
+  t7 = Uint32Array
+  t8 = Uint32Array<ArrayBuffer>
+  t9 = TextEncoder
+  t10 = Float64Array
+  t11 = None
+  t12 = Unknown
+  t13 = Uint8ClampedArray
+  t14 = Bool
+  t15 = String
+  t16 = List<String>
+  t17 = (String, Float)
+  t18 = List<(String, Float)>
+  t19 = Int
+  t20 = fn((String, Float), Int, List<(String, Float)>) -> String
+  t21 = Int16Array
+  t22 = Dict<String, Uint8Array>
+  t23 = TextDecoder

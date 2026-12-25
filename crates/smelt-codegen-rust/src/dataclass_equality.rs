@@ -25,6 +25,7 @@ use crate::EmitError;
 use crate::class_polymorphism::{concrete_classes, descendant_binding};
 use crate::classes::{effective_class_fields, find_class, type_param_idents};
 use crate::emitter::EmitContext;
+use crate::emitter::record_absence::listed_param;
 
 /// The fields `==` compares of two instances of exactly `class`: those of the
 /// nearest dataclass of its method resolution order that generates an
@@ -128,7 +129,12 @@ pub(crate) fn polymorphic_bounds(
     }
     let bounds: Vec<String> = params
         .iter()
-        .map(|param| format!("{param}: PartialEq"))
+        .map(|listed| {
+            let ident = listed
+                .split_once(", ")
+                .map_or(listed.as_str(), |(ident, _)| ident);
+            format!("{ident}: PartialEq")
+        })
         .collect();
     format!(" where {}", bounds.join(", "))
 }
@@ -146,7 +152,10 @@ fn concrete_args(
     let Some(found) = find_class(mir, class) else {
         return Ok(None);
     };
-    let idents = type_param_idents(mir, &found.type_params, "class")?;
+    let idents = type_param_idents(mir, &found.type_params, "class")?
+        .into_iter()
+        .map(|(name, ident)| listed_param(mir, context, class, name, ident))
+        .collect::<Result<Vec<_>, _>>()?;
     let sources = if concrete == class {
         (0..idents.len()).collect()
     } else {
@@ -157,7 +166,7 @@ fn concrete_args(
     };
     let args: Vec<String> = sources
         .iter()
-        .filter_map(|source| idents.get(*source).map(|(_, ident)| ident.clone()))
+        .filter_map(|source| idents.get(*source).cloned())
         .collect();
     let kept = context.type_param_elision().retain_carried(concrete, args);
     Ok(Some(if kept.is_empty() {

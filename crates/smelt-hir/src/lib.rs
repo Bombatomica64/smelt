@@ -61,6 +61,9 @@ pub mod op_table;
 pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
+pub mod record_views;
+/// The records a value cannot be without.
+mod required_records;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
 /// Symbol interning and original-name tracking.
@@ -92,20 +95,21 @@ pub use erasure::{
     ErasureSeverity, line_col, normalize_erasures,
 };
 pub use expr::{
-    AbortSignalOp, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp, ByteArrayOp,
-    CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, CryptoOp, DatePart, DateStringStyle,
-    DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, Expr, ExprKind, FormDataOp,
-    FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp, HeadersOp, HostModuleOp,
-    HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp,
-    ListSpliceItem, ListWalk, Literal, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp,
-    NumericRoundOp, NumericUnaryFuncOp, Param, PathOp, PrimitiveCastOp, PropertyLookup,
-    PyCollectionCtor, PyCollectionMethod, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp,
-    PyValueOp, PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember,
-    RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp,
-    SetRemoveOp, SqliteOp, StaticMember, StringAffixOp, StringCaseOp, StringNormalizeForm,
-    StringPadOp, StringPredicateOp, StringReplaceOp, StringSearchOp, StringSliceKind,
-    StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnaryOp, UnboundRead, UnknownKind,
-    UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, bin_op_text, regex_replace_args_text,
+    AbortSignalOp, AccessorHalf, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp,
+    ByteArrayOp, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, ConsoleDirective, CryptoOp,
+    DatePart, DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp,
+    Expr, ExprKind, FormDataOp, FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp,
+    HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp,
+    ListProjectionOp, ListSearchOp, ListSpliceItem, ListWalk, Literal, NumericExtremaOp,
+    NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp, Param, PathOp,
+    PrimitiveCastOp, PropertyLookup, PyCollectionCtor, PyCollectionMethod, PyInstanceTarget,
+    PyMemoCache, PyNumericOp, PyStrOp, PyValueOp, PythonDivisionOp, RecordMerge, RegexMatchOp,
+    RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp,
+    SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp, StaticMember, StringAffixOp,
+    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
+    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
+    UnaryOp, UnboundRead, UnknownKind, UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp,
+    bin_op_text, regex_replace_args_text,
 };
 pub use format::{format_compact, function_signature, string_units_text, type_display};
 pub use ids::{
@@ -119,10 +123,12 @@ pub use item::{
     TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
-    CONSOLE_LOG_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module, PANIC_THROW_SYMBOL,
-    PlannedTest, SourceFile, TestPlan, TestScope,
+    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL,
+    CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
+    CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate,
+    Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, SourceFile, TestPlan, TestScope,
 };
+pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.
 pub use smelt_stdlib::TypedArrayElement;

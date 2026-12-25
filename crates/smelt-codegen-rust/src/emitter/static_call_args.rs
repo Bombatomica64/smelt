@@ -41,20 +41,6 @@ use super::*;
 use crate::generic_bindings::{CalleeTypeParamBindings, substitution_matches};
 use crate::type_substitution::TypeSubstitution;
 
-/// What the callee's type parameters stand for in the type of a borrowed
-/// callback argument.
-#[derive(Clone)]
-pub(super) enum CallbackBindings {
-    /// Nothing: the type is substituted already, or spells none.
-    Substituted,
-    /// What the call pins.
-    Call,
-    /// The type arguments of the receiver, for a method of its own class that
-    /// pins nothing itself: `keep: &dyn Fn(&T) -> bool` takes the item by
-    /// reference whatever `T` is, which the substituted type no longer says.
-    Receiver(CalleeTypeParamBindings),
-}
-
 /// The single outcome that renders one argument of a static call.
 ///
 /// The variants are listed in PRECEDENCE order: when an argument satisfies the
@@ -111,8 +97,17 @@ pub(super) enum StaticArgumentKind {
     BorrowedCallback {
         /// The callback type the argument is adapted to (a `Type::Function`).
         target_ty: TypeId,
-        /// What the type parameters `target_ty` still spells stand for.
-        bindings: CallbackBindings,
+        /// Whether `target_ty` still spells the callee's type parameters, to be
+        /// read through this call's bindings.
+        under_bindings: bool,
+    },
+    /// 3a. A borrowed callback parameter that spells type parameters of the
+    ///     receiver's class.
+    MemberCallback {
+        /// The callback type the member called emits.
+        target_ty: TypeId,
+        /// The type parameters `target_ty` spells, at this call.
+        bindings: CalleeTypeParamBindings,
     },
     /// 4. A `&mut` value parameter: the callee mutates it through a mutable
     ///    reference, so a reference must be passed, not a value.
@@ -326,7 +321,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                bindings: CallbackBindings::Call,
+                under_bindings: true,
             });
         }
         // Seam 4 (`emitter::seam_assertions`): reaching here means the
@@ -549,16 +544,16 @@ impl FunctionEmitter<'_> {
             }
             StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                bindings,
+                under_bindings,
             } => self.borrowed_function_argument_expr(
                 arg,
                 *target_ty,
-                match bindings {
-                    CallbackBindings::Substituted => None,
-                    CallbackBindings::Call => callee_bindings,
-                    CallbackBindings::Receiver(receiver) => Some(receiver),
-                },
+                callee_bindings.filter(|_| *under_bindings),
             )?,
+            StaticArgumentKind::MemberCallback {
+                target_ty,
+                bindings,
+            } => self.borrowed_function_argument_expr(arg, *target_ty, Some(bindings))?,
             StaticArgumentKind::ClassCallback {
                 target_ty,
                 bindings,
@@ -611,7 +606,11 @@ impl FunctionEmitter<'_> {
             // its slot; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                if let Some(record) = self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                if let Some(record) = self.function_record_expr(
+                    function_name::FunctionValue::Operand(arg),
+                    source_ty,
+                    *target_ty,
+                )? {
                     record
                 } else if let Some(wrapped) = self.callable_interface_from_function_expr(
                     Some(arg),
@@ -654,10 +653,17 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type parameters a `&mut` parameter's type may spell at a call.
-    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+    pub(super) fn mutable_target_scope(
+        &self,
+        function: &MirFunction,
+        caller_side: bool,
+    ) -> HashSet<Symbol> {
         if caller_side {
             self.current_function_type_params()
-        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+        } else if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
             self.callee_class_type_params(function)
         } else {
             self.callee_free_function_type_params(function)
@@ -832,7 +838,7 @@ impl FunctionEmitter<'_> {
         {
             StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                bindings: CallbackBindings::Substituted,
+                under_bindings: false,
             }
         } else if self.parameter_needs_mutable_reference_in(function, param) {
             StaticArgumentKind::MutableReference {

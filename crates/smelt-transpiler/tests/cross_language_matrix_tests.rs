@@ -25,8 +25,8 @@ use std::process::Command;
 
 use common::{
     PYTHON_ORACLE, SharedDepsCrate, TempProject, TestResult, cargo_run_shared, ensure_eq,
-    node_runs_typescript, node_typescript_stdout, output_within, program_run_limit,
-    python_runs_corpus, smelt, utf8_path, workspace_root,
+    hold_print_flusher_back, node_runs_typescript, node_typescript_stdout, output_within,
+    program_run_limit, python_runs_corpus, smelt, utf8_path, workspace_root,
 };
 use smelt_specialize::prereq::missing_prerequisite;
 
@@ -125,6 +125,12 @@ fn ensure_oracle_agrees(case: &str, oracle: &Path, entry: &str, expected: &str) 
 
 /// Runs matrix case `case`: the oracle check, then the Smelt build and run.
 fn verify_case(case: &str) -> TestResult {
+    verify_edited_case(case, |_| Ok(()))
+}
+
+/// [`verify_case`] with `edit` made to the generated crate (its directory)
+/// before it is compiled.
+fn verify_edited_case(case: &str, edit: impl FnOnce(&Path) -> TestResult) -> TestResult {
     let fixture = workspace_root()?
         .join("crates/smelt-transpiler/tests/fixtures/cross-language")
         .join(case);
@@ -161,6 +167,7 @@ build = false
     )?;
     let manifest = utf8_path(&root.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest, "build"])?;
+    edit(&root.join("dist"))?;
     let stdout = cargo_run_shared(&root.join("dist/Cargo.toml"), &shared)?;
     ensure_eq(&stdout, &expected, format!("{case}: generated Rust stdout"))
 }
@@ -170,6 +177,14 @@ build = false
 #[test]
 fn ts_imports_py_functions() -> TestResult {
     verify_case("ts_imports_py_functions")
+}
+
+/// Python's `print` and TypeScript's `console.log` in one program, each in a
+/// burst: the lines come out in program order. The thread that would also write
+/// Python's lines is held back, so the order is the program's own doing.
+#[test]
+fn ts_imports_py_printing() -> TestResult {
+    verify_edited_case("ts_imports_py_printing", hold_print_flusher_back)
 }
 
 /// TypeScript constructs a Python class, calls its methods and reads and
@@ -252,6 +267,19 @@ fn py_imports_ts_mutating_generics() -> TestResult {
 #[test]
 fn py_imports_ts_errors() -> TestResult {
     verify_case("py_imports_ts_errors")
+}
+
+/// A tuple TypeScript writes under two names beside a Python module that keys
+/// sets and dictionaries by tuples, which stay values.
+#[test]
+fn ts_imports_py_tuples() -> TestResult {
+    verify_case("ts_imports_py_tuples")
+}
+
+/// A tuple TypeScript changes reaches Python as a tuple, which equals by value.
+#[test]
+fn py_imports_ts_tuples() -> TestResult {
+    verify_case("py_imports_ts_tuples")
 }
 
 /// Python awaits a TypeScript async function.

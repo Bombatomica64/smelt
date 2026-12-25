@@ -124,20 +124,20 @@ module examples/typescript/end-to-end/75_callback_block_return_type/input.ts (Mo
     s18: #86
 
 interned types
-  t0 = Unknown
-  t1 = String
-  t2 = List<String>
-  t3 = Int
-  t4 = Bool
-  t5 = fn(String, Int, List<String>) -> String
-  t6 = Float
-  t7 = List<Float>
+  t0 = String
+  t1 = List<String>
+  t2 = Float
+  t3 = List<Float>
+  t4 = Int
+  t5 = Bool
+  t6 = Unknown
+  t7 = fn(String, Int, List<String>) -> String
   t8 = fn(Float, Int, List<Float>) -> Float
   t9 = fn(List<String>) -> List<String>
   t10 = fn(List<String>) -> List<Float>
-  t11 = fn(List<String>) -> List<String>
-  t12 = fn(List<String>) -> List<Float>
-  t13 = List<Unknown>
-  t14 = fn(String, Int, List<String>) -> Float
-  t15 = None
+  t11 = List<Unknown>
+  t12 = fn(String, Int, List<String>) -> Float
+  t13 = fn(List<String>) -> List<String>
+  t14 = None
+  t15 = fn(List<String>) -> List<Float>
   t16 = fn(Float, Float, Int, List<Float>) -> Float

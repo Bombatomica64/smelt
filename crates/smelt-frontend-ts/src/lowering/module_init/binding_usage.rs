@@ -132,6 +132,16 @@ impl ModuleBuilder<'_> {
         collector.into_free_names()
     }
 
+    /// The free names of the functions written inside `expression`.
+    pub(super) fn nested_functions_free_names(expression: &Expression<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = FunctionReadCollector {
+            names: HashSet::new(),
+        };
+        collector.visit_expression(expression);
+        collector.names
+    }
+
     /// Collect every module binding read from a body lowered SEPARATELY from
     /// the module body, closed over module-slot initializers.
     ///
@@ -329,29 +339,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Every identifier the program uses as a call's callee (`name(..)`).
-    pub(super) fn collect_called_identifiers(program: &Program<'_>) -> HashSet<String> {
-        use oxc::ast_visit::Visit;
-        /// AST visitor recording identifier callees.
-        struct CalledNames {
-            /// The collected callee names.
-            names: HashSet<String>,
-        }
-        impl<'a> Visit<'a> for CalledNames {
-            fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
-                if let Expression::Identifier(callee) = call.callee.without_parentheses() {
-                    self.names.insert(callee.name.to_string());
-                }
-                oxc::ast_visit::walk::walk_call_expression(self, call);
-            }
-        }
-        let mut collector = CalledNames {
-            names: HashSet::new(),
-        };
-        collector.visit_program(program);
-        collector.names
-    }
-
     /// Collect every name the program reads as a VALUE whose identity can be
     /// observed, anywhere (module body and items alike).
     ///
@@ -394,8 +381,12 @@ impl ModuleBuilder<'_> {
     /// const item): it must read the binding through a slot that exists from
     /// the start. JavaScript resolves the name when the body RUNS, so where
     /// the body stands says nothing about the value it reads; only Smelt's
-    /// source-ordered lowering makes the position matter.
-    pub(super) fn collect_reads_above_declarations(program: &Program<'_>) -> HashSet<String> {
+    /// source-ordered lowering makes the position matter. The module's import of
+    /// its own export names the declaration too.
+    pub(super) fn collect_reads_above_declarations(
+        &self,
+        program: &Program<'_>,
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut declared_at: HashMap<&str, usize> = HashMap::new();
         for (index, statement) in program.body.iter().enumerate() {
@@ -441,21 +432,23 @@ impl ModuleBuilder<'_> {
                 }
                 _ => continue,
             }
-            Self::declared_below(collector, &declared_at, index, &mut above);
+            let mut names = collector.into_free_names();
+            self.add_self_import_targets(&mut names);
+            Self::declared_below(names, &declared_at, index, &mut above);
         }
         above
     }
 
-    /// The free reads `collector` gathered at statement `index` whose
-    /// top-level declaration comes after it.
+    /// The `names` read at statement `index` whose top-level declaration comes
+    /// after it.
     fn declared_below(
-        collector: ReadNameCollector,
+        names: HashSet<String>,
         declared_at: &HashMap<&str, usize>,
         index: usize,
         above: &mut HashSet<String>,
     ) {
         #[expect(clippy::iter_over_hash_type, reason = "set union")]
-        for name in collector.into_free_names() {
+        for name in names {
             if declared_at.get(name.as_str()).is_some_and(|at| *at > index) {
                 above.insert(name);
             }
@@ -782,6 +775,41 @@ impl<'a> oxc::ast_visit::Visit<'a> for ReadNameCollector {
 
     fn visit_block_statement(&mut self, block: &oxc::ast::ast::BlockStatement<'a>) {
         self.in_own_scope(|this| oxc::ast_visit::walk::walk_block_statement(this, block));
+    }
+}
+
+/// Collects the free names of each outermost function it meets.
+struct FunctionReadCollector {
+    /// The names those functions read and do not bind.
+    names: HashSet<String>,
+}
+
+impl FunctionReadCollector {
+    /// Add what `visit` leaves free.
+    fn read_by(&mut self, visit: impl FnOnce(&mut ReadNameCollector)) {
+        let mut reads = ReadNameCollector {
+            names: HashSet::new(),
+            bound: HashSet::new(),
+        };
+        visit(&mut reads);
+        self.names.extend(reads.into_free_names());
+    }
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for FunctionReadCollector {
+    fn visit_function(
+        &mut self,
+        function: &oxc::ast::ast::Function<'a>,
+        flags: oxc::semantic::ScopeFlags,
+    ) {
+        self.read_by(|reads| reads.visit_function(function, flags));
+    }
+
+    fn visit_arrow_function_expression(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
+    ) {
+        self.read_by(|reads| reads.visit_arrow_function_expression(arrow));
     }
 }
 

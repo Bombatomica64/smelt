@@ -11,6 +11,9 @@
     reason = "tests assert on checker output and use `?` for setup failures"
 )]
 
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
 use oxc::allocator::Allocator;
 use oxc::ast::ast::Expression;
 use oxc::ast_visit::{Visit, walk};
@@ -486,6 +489,7 @@ fn const_tuple_keeps_literal_elements() -> Result<(), String> {
     let TsTypeKind::Tuple {
         elements,
         readonly: true,
+        shared: false,
     } = &ty.kind
     else {
         return Err(format!("expected a readonly tuple, got {:?}", ty.kind));
@@ -1174,5 +1178,550 @@ const { [/*l*/NAME]: size, [/*m*/either]: other } = shape;
     assert_eq!(key("/*m*/", "either")?, None, "two keys");
     assert_eq!(key("/*n*/", "open[\"constructor\"]")?, None, "inherited");
     assert_eq!(key("/*o*/", "shape[\"toString\"]")?, None, "inherited");
+    Ok(())
+}
+
+/// The members of `source`, each named once with a `m_` prefix, that a value
+/// can lack although its type requires it, in the order they are declared.
+fn missing(source: &str) -> Result<Vec<String>, String> {
+    let facts = facts(source)?;
+    let mut declared: Vec<(usize, &str)> = Vec::new();
+    for (start, _) in source.match_indices("m_") {
+        let name = source[start..]
+            .split(|character: char| !character.is_alphanumeric() && character != '_')
+            .next()
+            .unwrap_or_default();
+        if !declared.iter().any(|(_, known)| *known == name) {
+            declared.push((start, name));
+        }
+    }
+    Ok(declared
+        .into_iter()
+        .filter(|(start, _)| {
+            // A quoted name starts at its quote.
+            let quoted = source[..*start].ends_with('\'');
+            u32::try_from(start.saturating_sub(usize::from(quoted)))
+                .is_ok_and(|position| facts.member_may_be_missing(FILE, position))
+        })
+        .map(|(_, name)| name.to_owned())
+        .collect())
+}
+
+/// Only the required members an asserted literal leaves out can be missing, in
+/// every form a literal takes in the asserted value.
+#[test]
+fn members_an_asserted_literal_leaves_out_can_be_missing() -> Result<(), String> {
+    let source = r"
+interface Inner { m_innerKept: number; m_innerLeft: number }
+interface Item { m_itemKept: number; m_itemLeft: number }
+interface Late {
+  m_name: string; m_tags: string[]; m_loose?: number;
+  m_inner: Inner; m_items: Item[]; ['m_quoted']: number;
+}
+interface Untouched { m_untouched: string }
+type Chosen = { m_chosen: number } | { m_other: string; m_otherLeft: string }
+declare function take(late: Late | null): void
+declare function choose(chosen: Chosen): void
+take({ m_name: 'n', m_inner: { m_innerKept: 1 }, m_items: [{ m_itemKept: 1 }] } as Late)
+choose({ m_other: 'o' } as Chosen)
+function inline(): object {
+  const value = { m_a: 1 } as { m_a: number; m_b: number }
+  return [value].map((held) => held)
+}
+const whole: Untouched = { m_untouched: '' } as Untouched
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_innerLeft",
+            "m_itemLeft",
+            "m_tags",
+            "m_quoted",
+            "m_otherLeft",
+            "m_b"
+        ]
+    );
+    Ok(())
+}
+
+/// A literal filled in before it is used as a whole lacks nothing, one only
+/// looked at never becomes its type, and a type parameter declares no member.
+#[test]
+fn a_completed_or_only_inspected_literal_lacks_nothing() -> Result<(), String> {
+    let source = r"
+interface Filled { m_first: string; m_second: number }
+interface Early { m_early: string; m_after: number }
+interface Seen { m_seen: string }
+interface Whole<T> { m_whole: T }
+function fill(): Filled {
+  const filled = {} as Filled
+  filled.m_first = 'f'
+  filled.m_second = 2
+  return filled
+}
+declare function use(early: Early): void
+function early(): void {
+  const value = {} as Early
+  value.m_early = 'e'
+  use(value)
+  value.m_after = 1
+}
+function look(): boolean {
+  const seen = {} as Seen
+  return 'm_seen' in seen
+}
+interface Sent { m_sent: string }
+declare function send(value: unknown): void
+const sent = {} as Sent
+send(sent)
+function make<T extends Whole<number>>(): T { return {} as T }
+make<Whole<number>>()
+";
+    assert_eq!(missing(source)?, ["m_after"]);
+    Ok(())
+}
+
+/// What a value lacks goes with it to the other types it is used at.
+#[test]
+fn a_missing_member_follows_the_value_to_other_types() -> Result<(), String> {
+    let source = r"
+interface Apart { m_apart: number }
+interface Half { m_half: number; m_shared: number }
+interface Shares { m_shared: number }
+declare function apart(value: Apart): void
+declare function share(value: Shares): void
+declare function wrap(value: () => { m_shared: number }): void
+const half = { m_half: 1 } as Half
+share(half)
+wrap(() => half)
+apart({ m_apart: 1 })
+";
+    let facts = facts(source)?;
+    let at = |text: &str, inside: &str| -> Result<bool, String> {
+        let line = source.find(text).ok_or("no such declaration")?;
+        let offset = source[line..].find(inside).ok_or("no such member")?;
+        let start = u32::try_from(line + offset).map_err(|error| error.to_string())?;
+        Ok(facts.member_may_be_missing(FILE, start))
+    };
+    assert!(at("interface Half", "m_shared")?);
+    assert!(at("interface Shares", "m_shared")?);
+    assert!(at("function wrap", "m_shared")?);
+    assert!(!at("interface Half", "m_half")?);
+    assert!(!at("interface Apart", "m_apart")?);
+    Ok(())
+}
+
+/// A member that admits `undefined` can be missing from a value the checker did
+/// not check against its type: an unchecked one at any depth, one that fills a
+/// type parameter or passes a type predicate, one asserted from a type without
+/// the member, and one the program deletes it from.
+#[test]
+fn an_unchecked_value_can_lack_a_member_holding_undefined() -> Result<(), String> {
+    let source = r"
+interface Inner { m_inner: number | undefined }
+interface Read { m_read: string | undefined; m_text: string; m_nested: Inner[]; m_loose?: number }
+interface Filled { m_filled: number | undefined }
+interface Guarded { m_guarded: number | undefined }
+interface Cast { m_cast: number | undefined; m_had: number | undefined }
+interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
+interface Onward { m_cut: number | undefined }
+interface Unrelated { m_kept: number | undefined }
+interface Annotated { m_annotated: number | undefined }
+interface Held<T> { m_held: T; m_maybe: T | undefined }
+interface Looked { m_looked: number | undefined }
+interface Written { m_written: number | undefined }
+declare function read(value: Read): void
+declare function onward(value: Onward): void
+declare function each(run: (value: any) => void): void
+declare const text: string
+function parse<T>(): T { return JSON.parse(text) as T }
+function guards(value: unknown): value is Guarded { return value !== null }
+read(JSON.parse(text))
+const held: Held<number | undefined> = JSON.parse(text)
+const filled = parse<Filled>()
+const cast = ({ m_had: 1 } as { m_had: number }) as Cast
+const cut: Cut = { m_cut: 1, m_uncut: undefined }
+delete cut.m_cut
+onward(cut)
+each((value: Annotated) => value)
+const looked = 'm_looked' in ({} as Looked)
+const written: Written = { m_written: undefined }
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_inner",
+            "m_read",
+            "m_filled",
+            "m_guarded",
+            "m_cast",
+            "m_cut",
+            "m_annotated",
+            "m_maybe",
+            "m_looked",
+        ]
+    );
+    Ok(())
+}
+
+/// A member is found however deep an assertion or a use at another type brings
+/// it, and where a generic type holds ever larger instances of itself, every
+/// member that admits `undefined` counts: what lies deeper was not looked at.
+#[test]
+fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
+    let nested = |name: &str, levels: usize, member: &str| {
+        let open = "{ next: ".repeat(levels);
+        format!(
+            "type {name} = {open}{{ {member} }}{}\n",
+            " }".repeat(levels)
+        )
+    };
+    let asserted = [5, 23].map(|levels| {
+        [
+            nested("Own", levels, "a?: number"),
+            nested("Deep", levels, "a?: number; m_deep: number | undefined"),
+            "declare const own: Own\nexport const deep = own as Deep\n".to_owned(),
+        ]
+        .concat()
+    });
+    // The member asked about is the first one of its name.
+    let used = [
+        nested("Seen", 5, "m_same: number | undefined"),
+        nested("Cast", 5, "m_same: number | undefined"),
+        "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
+         const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n"
+            .to_owned(),
+    ]
+    .concat();
+    let endless = "interface Grow<T> { m_value: T | undefined; more: Grow<Grow<T>> }\n\
+         interface Other { m_other: number | undefined; m_plain: number }\n\
+         declare const text: string\nexport const grown = JSON.parse(text) as Grow<number>\n";
+    for source in &asserted {
+        assert_eq!(missing(source)?, ["m_deep"], "{source}");
+    }
+    assert_eq!(missing(&used)?, ["m_same"]);
+    assert_eq!(missing(endless)?, ["m_value", "m_other"]);
+    Ok(())
+}
+
+/// How a test over a file of shared cases ends.
+type CaseResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
+/// each as a program whose types declare `tag`, use one another's values, take
+/// an unchecked one and delete the property.
+#[test]
+fn a_member_is_lacked_as_the_proof_says() -> CaseResult {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/keys.json"
+    )))?;
+    let texts = |list: &serde_json::Value| -> Vec<String> {
+        let items = list.as_array().into_iter().flatten();
+        items
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect()
+    };
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let (members, plain) = (texts(&case["members"]), texts(&case["plain"]));
+        let mut source = String::new();
+        for name in &members {
+            let ty = if plain.contains(name) {
+                "number"
+            } else {
+                "number | undefined"
+            };
+            writeln!(
+                source,
+                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void"
+            )?;
+        }
+        for pair in case["uses"].as_array().into_iter().flatten() {
+            let names = texts(pair);
+            let [from, to] = names.as_slice() else {
+                return Err("a use is a pair".into());
+            };
+            writeln!(source, "to{to}(a{from} as {to})")?;
+        }
+        for name in texts(&case["unchecked"]) {
+            writeln!(source, "to{name}(JSON.parse(''))")?;
+        }
+        if case["deleted"] == true {
+            writeln!(
+                source,
+                "delete a{}.tag",
+                members.last().ok_or("no members")?
+            )?;
+        }
+        let facts = facts(&source)?;
+        let mut lacked = Vec::new();
+        for name in &members {
+            let declared = format!("interface {name} {{ ");
+            let start = source.find(&declared).ok_or("no such type")? + declared.len();
+            if facts.member_may_be_missing(FILE, u32::try_from(start)?) {
+                lacked.push(name.clone());
+            }
+        }
+        assert_eq!(lacked, texts(&case["lacked"]), "{}\n{source}", case["name"]);
+    }
+    Ok(())
+}
+
+/// The tuple types of `source`, each written once after a `/*name*/`, that have
+/// a shared value.
+fn shared(facts: &TsTypeFacts, source: &str) -> Vec<String> {
+    source
+        .match_indices("*/[")
+        .filter(|(end, _)| {
+            u32::try_from(end.saturating_add(2))
+                .is_ok_and(|start| facts.tuple_is_shared(FILE, start))
+        })
+        .filter_map(|(end, _)| Some(source[..end].rsplit_once("/*")?.1.to_owned()))
+        .collect()
+}
+
+/// `toBe` compares by identity, behind a modifier too.
+#[test]
+fn a_tuple_an_expectation_compares_is_shared() -> Result<(), String> {
+    let source = r"
+declare function expect(value: unknown): Matchers;
+interface Matchers { not: Matchers; toBe(value: unknown): void; toEqual(value: unknown): void }
+const same: /*same*/[number, 1] = [1, 1]; expect(same).toBe(same)
+const other: /*other*/[number, 2] = [1, 2]; expect(other).not.toBe(other)
+const equal: /*equal*/[number, 3] = [1, 3]; expect(equal).not.toEqual(equal)
+";
+    assert_eq!(shared(&facts(source)?, source), ["same", "other"]);
+    Ok(())
+}
+
+/// The pattern of an assignment has the type of what it takes apart, not the one
+/// of the literal it is spelled as.
+#[test]
+fn an_assignment_pattern_has_the_type_of_its_value() -> Result<(), String> {
+    let source = r"
+declare let n: number | null;
+declare let s: string;
+declare let rest: (string | number)[];
+declare const rows: (number | null)[][];
+declare const nested: [[string, number], [string, number]?];
+[n = 0] = [null] as (number | null)[];
+for ([n = 1] of rows) n;
+[[s, n]] = nested;
+[, [s, n = 2] = ['d', 5]] = nested;
+[...[s, n = 3]] = nested[0];
+({ a: [s, n = 4] } = { a: nested[0] });
+[s, ...rest] = nested[0];
+const written = [n = 6];
+";
+    let facts = facts(source)?;
+    let pair = "[string, number]";
+    for (pattern, expected) in [
+        ("[n = 0]", "(number | null)[]"),
+        ("[n = 1]", "(number | null)[]"),
+        (
+            "[[s, n]]",
+            "[[string, number], ([string, number] | undefined)?]",
+        ),
+        ("[s, n]", pair),
+        ("[s, n = 2]", pair),
+        ("[s, n = 3]", pair),
+        ("[s, n = 4]", pair),
+        ("[s, ...rest]", pair),
+        ("[n = 6]", "number[]"),
+    ] {
+        assert_eq!(
+            type_of(&facts, source, pattern, 0)?.display.as_deref(),
+            Some(expected),
+            "{pattern}"
+        );
+    }
+    Ok(())
+}
+
+/// A write, an identity test and a computed index share the tuple type they
+/// see, and every type its values come from; a value only read stays one.
+#[test]
+fn a_tuple_the_program_can_tell_from_a_copy_is_shared() -> Result<(), String> {
+    let source = r"
+const written: /*written*/[number, 1] = [1, 1]; written[0] = 2
+const compared: /*compared*/[number, 2] = [1, 2]; const same = compared === compared
+const chosen: /*switched*/[number, 3] = [1, 3]; switch (chosen) { case chosen: break }
+const key: /*key*/[number, 4] = [1, 4]; new Map([[key, 1]]).get(key)
+const at: /*indexed*/[number, 5] = [1, 5]; let i = 0; const item = at[1 - i]
+const patterned: /*patterned*/[number, 6] = [1, 6]; [patterned[0]] = [2]
+const loose: /*erased*/[number, 7] = [1, 7]; const any: any = loose; any[0] = 2
+const list: /*list*/[number, 8] = [1, 8]; const all: number[] = list; all.push(3)
+function change(items: number[]): void { items.sort() }
+const cut: /*cut*/[number, 11] = [1, 11]; cut.length = 2
+const passed: /*passed*/[number, 9] = [1, 9]; change(passed)
+const read: /*read*/[number, 10] = [1, 10]; const [a, b] = read; const sum = a + b + read[0]
+const numbers: number[] = read; const first = numbers[0]
+for (const [name, value] of Object.entries({ a: 1 })) console.log(name, value)
+";
+    assert_eq!(
+        shared(&facts(source)?, source),
+        [
+            "written",
+            "compared",
+            "switched",
+            "key",
+            "indexed",
+            "patterned",
+            "erased",
+            "list",
+            "cut",
+            "passed"
+        ]
+    );
+    Ok(())
+}
+
+/// A tuple of different elements one of which is a type parameter stays a
+/// value, and so does one a module exports to Python.
+#[test]
+fn a_tuple_no_list_holds_stays_a_value() -> Result<(), String> {
+    let generic = r"
+function tag<T>(item: T): void { const made: /*generic*/[T, number] = [item, 0]; made[1] = 5 }
+function both<T>(item: T): void { const made: /*one*/[T, T] = [item, item]; made[1] = item }
+";
+    assert_eq!(shared(&facts(generic)?, generic), ["one"]);
+    let exported = r"
+export function grown(): /*exported*/[number, 1] { const span: /*same*/[number, 1] = [1, 1]; span[0] = 2; return span }
+function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
+";
+    assert_eq!(
+        shared(&facts(exported)?, exported),
+        ["exported", "same", "own"]
+    );
+    let read = analyze(vec![SourceInput::new(FILE, exported).read_by_python(true)])
+        .map_err(|error| error.to_string())?;
+    assert_eq!(shared(&read, exported), ["own"]);
+    Ok(())
+}
+
+/// The kind (`tuple` or `list`) of a type of `proofs/cases/tuples.json`, and
+/// the types it holds.
+type CaseShape<'case> = (&'case str, &'case [serde_json::Value]);
+
+/// The shape of a type that is not a plain name.
+fn case_shape(ty: &serde_json::Value) -> Option<CaseShape<'_>> {
+    let (kind, held) = ty.as_array()?.split_first()?;
+    Some((kind.as_str()?, held))
+}
+
+/// The TypeScript text of a type of `proofs/cases/tuples.json`.
+fn case_type(ty: &serde_json::Value) -> String {
+    let Some((kind, held)) = case_shape(ty) else {
+        return ty.as_str().unwrap_or_default().to_owned();
+    };
+    let texts: Vec<String> = held.iter().map(case_type).collect();
+    if kind == "tuple" {
+        format!("[{}]", texts.join(", "))
+    } else {
+        format!("({})[]", texts.join(" | "))
+    }
+}
+
+/// `value` where `path` says inside a new value of the case's type `ty`:
+/// `[[value]]` for `[0][0]`, with the other positions of a tuple left unset.
+fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
+    let Some((index, inner)) = path.split_first() else {
+        return value.to_owned();
+    };
+    let (kind, held) = case_shape(ty).unwrap_or(("any", &[]));
+    let (at, after) = if kind == "tuple" {
+        (*index, held.len().saturating_sub(index.saturating_add(1)))
+    } else {
+        (0, 0)
+    };
+    let element_ty = held.get(at).unwrap_or(&serde_json::Value::Null);
+    let unset = "undefined as never".to_owned();
+    let elements: Vec<String> = std::iter::repeat_n(unset.clone(), *index)
+        .chain([wrapped(value, inner, element_ty)])
+        .chain(std::iter::repeat_n(unset, after))
+        .collect();
+    format!("[{}]", elements.join(", "))
+}
+
+/// One case as a program: `flows` hands a value from place to place, and
+/// `writes` writes into one.
+fn case_program(case: &serde_json::Value) -> String {
+    let mut program = String::new();
+    let places = &case["places"];
+    for (name, ty) in places.as_object().into_iter().flatten() {
+        let spelled = case_type(ty);
+        let _ = writeln!(
+            program,
+            "let {name}: /*{name}*/{spelled} = undefined as never"
+        );
+    }
+    for flow in case["flows"].as_array().into_iter().flatten() {
+        let end = |at: usize| flow.get(at).and_then(|place| place.as_str());
+        let source = end(0).unwrap_or_default();
+        let target = end(1).unwrap_or_default();
+        let (name, steps) = target.split_once('[').unwrap_or((target, ""));
+        let path: Vec<usize> = steps
+            .split(['[', ']'])
+            .filter_map(|index| index.parse().ok())
+            .collect();
+        let value = wrapped(
+            source,
+            &path,
+            places.get(name).unwrap_or(&serde_json::Value::Null),
+        );
+        let _ = writeln!(program, "{name} = {value}");
+    }
+    for place in case["writes"].as_array().into_iter().flatten() {
+        let place_text = place.as_str().unwrap_or_default();
+        let _ = writeln!(program, "{place_text}[0] = undefined as never");
+    }
+    program
+}
+
+/// The cases that the model of this rule answers too
+/// (`proofs/src/Tuples.antt`), each as a program.
+#[test]
+fn a_tuple_is_shared_as_its_proof_says() -> Result<(), String> {
+    let text = include_str!("../../../proofs/cases/tuples.json");
+    let cases: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let mut answers = BTreeSet::new();
+    let mut wrong = Vec::new();
+    let listed = cases.get("cases").and_then(serde_json::Value::as_array);
+    for case in listed.into_iter().flatten() {
+        let program = case_program(case);
+        let asked = case["ask"].as_str().unwrap_or_default();
+        let is_shared = shared(&facts(&program)?, &program)
+            .iter()
+            .any(|name| name == asked);
+        let answer = if is_shared { "shared" } else { "value" };
+        if case["answer"].as_str() != Some(answer) {
+            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        }
+        answers.insert(answer);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(answers, BTreeSet::from(["shared", "value"]));
+    Ok(())
+}
+
+/// A type that grows with every step has no end to compare: some flow is not
+/// known, so every tuple is shared.
+#[test]
+fn a_type_without_an_end_shares_every_tuple() -> Result<(), String> {
+    let source = r"
+interface Nest<T> { held: T; inner: Nest<T[]> }
+interface Twin<T> { held: T; inner: Twin<T[]> }
+declare let from: Nest<number>
+declare let to: Twin<string | number>
+to = from
+const read: /*read*/[number, number] = [1, 2]
+console.log(read[0])
+";
+    assert_eq!(shared(&facts(source)?, source), ["read"]);
     Ok(())
 }

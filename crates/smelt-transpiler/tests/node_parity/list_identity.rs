@@ -1,7 +1,7 @@
 //! Typed lists that cross into erased generics, and lists lent `&mut`.
 
 use crate::common::{TestResult, ensure};
-use crate::{build_fixture, run_in_zone, verified_program};
+use crate::{build_fixture, run_in_zone, verified_program, verify_node_parity};
 
 /// Behaviour, against Node: a typed list passed to a generic function that
 /// keeps its type parameter erased is the caller's array (`crate::list_links`):
@@ -413,4 +413,28 @@ fn record_list_compared_through_unknown() -> TestResult {
         program.contains("source: SmeltList<Person>"),
         format!("`source` stays a list of `Person`:\n{program}"),
     )
+}
+
+/// Behaviour, against Node: a typed list given to a generic function that is a
+/// value (`const add = <T>(list: T[], item: T) => ..` in a block) is the caller's
+/// array there too, also when the value is kept in a list or called in a `try`.
+///
+/// Type preservation, on the same source: the caller's list keeps its element type.
+#[test]
+fn a_generic_function_value_writes_the_callers_list() -> TestResult {
+    let program = verified_program("generic_function_value_list", &[])?;
+    ensure(
+        program.contains("numbers: SmeltList<f64>"),
+        "the caller's list holds numbers",
+    )
+}
+
+/// Behaviour, against Node: an array, `Map`, `Set`, dictionary or tuple inside
+/// other containers is the same object through `any`, however deep it is. Before,
+/// the second one inside an array was a copy, and a write to it was lost.
+#[test]
+fn a_container_inside_another_is_the_same_through_any() -> TestResult {
+    verify_node_parity("nested_containers_as_any")?;
+    verify_node_parity("nested_containers_through_generic")?;
+    verify_node_parity("shared_tuple_nested")
 }

@@ -164,7 +164,7 @@ fn main (FuncId(5)) -> None throws
   bb16:
     %16 = call fn1("YWJj") -> bb17
   bb17:
-    %17 = call @console_log(move %14, move %15, move %16) -> bb18
+    %17 = call @console_log_format(move %14, move %15, move %16) -> bb18
   bb18:
     %18 = call fn1("aGVsbG8") -> bb19
   bb19:

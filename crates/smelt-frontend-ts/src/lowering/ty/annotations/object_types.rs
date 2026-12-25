@@ -301,7 +301,7 @@ impl ModuleBuilder<'_> {
                 && let Some(annotation) = &property.type_annotation
             {
                 let value_ty = self.ts_type_to_hir(&annotation.type_annotation)?;
-                member_tys.push(if property.optional {
+                member_tys.push(if self.member_is_optional(property) {
                     self.ctx
                         .krate
                         .types
@@ -395,11 +395,11 @@ impl ModuleBuilder<'_> {
     /// known record the structural merge is: the union of their keys (always
     /// `String`) against the per-field union of their value types -- which
     /// collapses to the shared value type when the members agree and to
-    /// `Unknown` when they do not.
+    /// `Unknown` when they do not. Members that all declare their properties one
+    /// by one never get here: they are a struct (module `record_intersections`).
     ///
-    /// A `Class` member is object-shaped but names no members here, so it
-    /// contributes the erased value type -- keeping the record spelling this
-    /// arm has always produced for a class intersection.
+    /// A `Class` member beside a dictionary is object-shaped but names no
+    /// members here, so it contributes the erased value type.
     ///
     /// A MODELED host class (`Response`, `Request`, `Headers`, ... -- one the
     /// stdlib registry gives its own Rust representation) intersected with

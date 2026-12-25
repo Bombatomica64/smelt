@@ -117,12 +117,30 @@ pub enum PrimitiveCastOp {
     ToJsNumber,
     /// Convert to string.
     ToString,
+    /// JavaScript `ToPrimitive` of an erased value under the `default` hint, as
+    /// `+` applies it: an object with a `[Symbol.toPrimitive]`, `valueOf` or
+    /// `toString` of its own answers that member's primitive. Any other value
+    /// is unchanged. MIR lowering drops it where no object of the program
+    /// declares such a member.
+    ToPrimitive,
+    /// [`Self::ToPrimitive`] under the `number` hint, as `Number(x)`, `x * y`
+    /// and `x < y` apply it.
+    ToNumericPrimitive,
     /// `String.fromCharCode(...codes)`: the operand is a list of numbers, each
     /// taken through `ToUint16` as one UTF-16 code unit.
     FromCharCodes,
     /// `String.fromCodePoint(...points)`: the operand is a list of numbers,
     /// each one Unicode code point.
     FromCodePoints,
+}
+
+impl PrimitiveCastOp {
+    /// Whether the cast only asks an object for its primitive, and leaves every
+    /// other value unchanged.
+    #[must_use]
+    pub const fn converts_objects(self) -> bool {
+        matches!(self, Self::ToPrimitive | Self::ToNumericPrimitive)
+    }
 }
 
 /// A JavaScript `bigint` operation that can THROW a catchable error.
@@ -1719,6 +1737,24 @@ impl DateZone {
     }
 }
 
+/// The half of an accessor property a function is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccessorHalf {
+    /// `get x() {..}`.
+    Get,
+    /// `set x(value) {..}`.
+    Set,
+}
+
+impl std::fmt::Display for AccessorHalf {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Get => "get",
+            Self::Set => "set",
+        })
+    }
+}
+
 /// An object integrity operation (ECMA-262 `SetIntegrityLevel`,
 /// `TestIntegrityLevel`, and the strict-mode property changes they refuse).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1754,6 +1790,57 @@ impl IntegrityOp {
             Self::PreventExtensions | Self::IsSealed | Self::Add => 1,
             Self::Seal | Self::IsFrozen | Self::Delete => 2,
             Self::Freeze => 3,
+        }
+    }
+}
+
+/// How a directive of a `console` format writes the argument it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConsoleDirective {
+    /// `%s`: a string or number as the console prints it, an object that has a
+    /// `toString` of its own by calling it, any other drawn one level deep.
+    Text,
+    /// `%d`: `Number(value)`.
+    Number,
+    /// `%i`: `parseInt(value)`.
+    Integer,
+    /// `%f`: `parseFloat(value)`.
+    Float,
+    /// `%j`: `JSON.stringify(value)`.
+    Json,
+    /// `%O`: `util.inspect(value)`.
+    Object,
+    /// `%o`: `util.inspect(value)` four levels deep, with hidden properties.
+    Hidden,
+}
+
+impl ConsoleDirective {
+    /// The directive a format spells with `letter` after its `%`.
+    #[must_use]
+    pub const fn of_letter(letter: char) -> Option<Self> {
+        Some(match letter {
+            's' => Self::Text,
+            'd' => Self::Number,
+            'i' => Self::Integer,
+            'f' => Self::Float,
+            'j' => Self::Json,
+            'O' => Self::Object,
+            'o' => Self::Hidden,
+            _ => return None,
+        })
+    }
+
+    /// The letter a format spells it with.
+    #[must_use]
+    pub const fn letter(self) -> char {
+        match self {
+            Self::Text => 's',
+            Self::Number => 'd',
+            Self::Integer => 'i',
+            Self::Float => 'f',
+            Self::Json => 'j',
+            Self::Object => 'O',
+            Self::Hidden => 'o',
         }
     }
 }

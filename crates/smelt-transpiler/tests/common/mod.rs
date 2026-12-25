@@ -532,6 +532,30 @@ pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String,
     run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
 }
 
+/// Replaces `from`, which must be there once, in the generated `main.rs` of
+/// the crate in `dist`.
+pub(crate) fn edit_generated_main(dist: &Path, from: &str, to: &str) -> TestResult {
+    let main = dist.join("src/main.rs");
+    let text = fs::read_to_string(&main)?;
+    ensure_eq(
+        &text.matches(from).count(),
+        &1,
+        format!("`{from}` in {}", main.display()),
+    )?;
+    fs::write(main, text.replacen(from, to, 1))?;
+    Ok(())
+}
+
+/// Makes the thread that writes waiting Python prints sleep for a minute, so
+/// that a print the program itself should have written stays unwritten.
+pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
+    edit_generated_main(
+        dist,
+        "::std::time::Duration = ::std::time::Duration::from_millis(1);",
+        "::std::time::Duration = ::std::time::Duration::from_secs(60);",
+    )
+}
+
 /// Builds the generated crate `manifest` and hands the path of its binary to
 /// `check`, for a test that runs it in more than one way.
 pub(crate) fn with_generated_binary(
@@ -1467,10 +1491,13 @@ fn generated_rust_sections(dist_src: &Path, project_root: &Path) -> TestResult<S
 }
 
 /// Verifies the compiled output for a single end-to-end example fixture.
+///
+/// What it writes and what it prints are both checked, so that a text that is
+/// out of date hides no wrong output.
 pub(crate) fn verify_end_to_end_example(name: &str) -> TestResult {
     let example = example_dir(name)?;
     let input = example.join("input.ts");
-    verify_example_dumps(name, &example, &input)?;
+    let dumps = verify_example_dumps(name, &example, &input);
 
     let project = TempProject::new()?;
     let project_path = project.path();
@@ -1512,27 +1539,37 @@ build = false
     // golden still passing.
     let golden_path = example.join("expected.rs");
     let actual_rs = generated_rust_sections(&project_path.join("dist/src"), project_path)?;
-    if update_example_rust() {
+    let text = if update_example_rust() {
         fs::write(&golden_path, &actual_rs)?;
+        Ok(())
     } else {
         let expected_rs = fs::read_to_string(&golden_path)?;
         ensure_eq(
             &actual_rs,
             &expected_rs,
             format!("Rust mismatch for {name}"),
-        )?;
-    }
+        )
+    };
 
     let expected_stdout = fs::read_to_string(example.join("expected.stdout"))?;
     let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-    ensure_eq(
+    let output = ensure_eq(
         &actual_stdout,
         &expected_stdout,
         format!("runtime stdout mismatch for {name}"),
-    )?;
+    );
     // The golden itself must be Node's answer, or the comparison above only
     // proves Smelt agrees with an earlier Smelt.
     let source = fs::read_to_string(&input)?;
-    ensure_node_agrees(&[("main.ts", &source)], "main.ts", &expected_stdout, name)?;
-    Ok(())
+    let node = ensure_node_agrees(&[("main.ts", &source)], "main.ts", &expected_stdout, name);
+    every_failure([dumps, text, output, node])
+}
+
+/// One error that names every failure of `results`, after all of them have run.
+pub(crate) fn every_failure(results: impl IntoIterator<Item = TestResult>) -> TestResult {
+    let failures: Vec<String> = results
+        .into_iter()
+        .filter_map(|result| result.err().map(|error| error.to_string()))
+        .collect();
+    ensure(failures.is_empty(), failures.join("\n"))
 }

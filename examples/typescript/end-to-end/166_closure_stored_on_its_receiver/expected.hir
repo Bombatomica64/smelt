@@ -48,7 +48,7 @@ module examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.t
     s1: let %1: Float = #1
     s2: #5 = #10
     s3: #11 = #13
-    s4: while #4 BlockId(1) update-block BlockId(2)
+    s4: while #4 BlockId(1) update-block BlockId(3)
     s5: let %2: fn(String) -> String = #15
     s6: let %3: fn() -> String = #17
     s7: #25
@@ -60,15 +60,14 @@ interned types
   t2 = fn(String) -> String
   t3 = fn() -> fn() -> String
   t4 = Float
-  t5 = Unknown
+  t5 = fn(String) -> String
   t6 = fn(Float) -> String
-  t7 = fn(String) -> String
-  t8 = fn() -> fn(String) -> String
-  t9 = fn() -> String
-  t10 = fn() -> fn(String) -> String
-  t11 = fn() -> fn() -> String
-  t12 = Ctx
-  t13 = None
-  t14 = Sub
-  t15 = Bool
-  t16 = fn(Float) -> String
+  t7 = fn() -> fn(String) -> String
+  t8 = fn() -> String
+  t9 = Ctx
+  t10 = None
+  t11 = Sub
+  t12 = Bool
+  t13 = fn(Float) -> String
+  t14 = fn() -> fn(String) -> String
+  t15 = fn() -> fn() -> String

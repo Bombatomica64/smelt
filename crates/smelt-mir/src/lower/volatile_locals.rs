@@ -32,20 +32,27 @@
 //! `Object.assign` can write any field of a receiver of the target's type (of
 //! any receiver when the target is wholly erased). A member read of an erased
 //! value throws when the value is absent, and does so before the sibling runs, so
-//! it is snapshotted whatever its name.
+//! it is snapshotted whatever its name. So does a call through a field nothing has
+//! set yet (`this.q.f(g())`), and only a record made of a further one of its kind
+//! has such a field ([`passes::unset_fields`](super::passes::unset_fields)).
 //! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as
 //! running code. It is snapshotted ahead of a later sibling that runs code or reads
 //! state a getter can write, and does so before the operation:
 //! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote. A
 //! constant or `"a" + n` after it is the same whenever it is made.
-//! Two such reads side by side stay in place, where they run in order.
+//! Two such reads side by side stay in place, where they run in order. One whose
+//! value a statement discards (`level.value;`) is snapshotted too: no operation
+//! would read the place. So do a read that can throw and a read of an untyped value
+//! after it (`a.x === b.x`), when both answer untyped values: an operation takes
+//! such an operand once, in order.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
 //! fact). A field read of a value of that receiver's type is snapshotted when a
 //! LATER sibling contains such an op on a value of the same type:
 //! `log(re.lastIndex, re.test(s))`. The rule is keyed by type, as the field
-//! write rule is, and touches no other read.
+//! write rule is, and touches no other read. A function that contains such an op
+//! writes the fields of that type, like one that assigns them.
 //!
 //! `a && b` and `a || b` between booleans evaluate `b` only when `a` does not
 //! decide. As one operation they evaluate both, which nothing can tell while `b`
@@ -64,12 +71,14 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId, Span,
-    Stmt, Type, TypeInterner,
+    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId,
+    PrimitiveCastOp, Span, Stmt, Symbol, Type, TypeId, TypeInterner, UnaryOp,
+    collect_required_records, leads_back_to_itself,
 };
 
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
+use crate::getter_names::ReadKey;
 use crate::getters::Getters;
 
 /// The volatile locals of every HIR body; see the module docs.
@@ -86,14 +95,18 @@ pub(super) struct VolatileLocals {
     branches: HashMap<BodyId, HashSet<ExprId>>,
     /// The types whose members are read off an erased value.
     erased: ErasedReceivers,
+    /// The members a getter can answer.
+    getters: Getters,
 }
 
 impl VolatileLocals {
     /// Computes the volatile locals of every body of `krate`, whose files are in
-    /// the language `language` names.
+    /// the language `language` names. `converting` is
+    /// [`crate::Mir::objects_convert_themselves`].
     pub(super) fn of(
         krate: &smelt_hir::Crate,
         language: impl Fn(Span) -> smelt_hir::Language,
+        converting: bool,
     ) -> Self {
         let bodies: HashMap<BodyId, &Body> =
             krate.bodies.iter().map(|body| (body.id, body)).collect();
@@ -121,7 +134,12 @@ impl VolatileLocals {
         let groups: HashMap<BodyId, OperandGroups> = krate
             .bodies
             .iter()
-            .map(|body| (body.id, operand_groups(body, &language)))
+            .map(|body| {
+                (
+                    body.id,
+                    operand_groups(&krate.types, body, &language, converting),
+                )
+            })
             .collect();
         let no_groups = OperandGroups::new();
         let groups_of = |body: &Body| groups.get(&body.id).unwrap_or(&no_groups);
@@ -129,6 +147,7 @@ impl VolatileLocals {
         let getters = GetterReads {
             types: &krate.types,
             getters: Getters::of_hir(krate),
+            converting,
         };
         let mut replaced = HashMap::new();
         for body in &krate.bodies {
@@ -139,6 +158,7 @@ impl VolatileLocals {
         }
         let assigned_fields = assigned_fields(krate);
         let erased = ErasedReceivers::of_hir(krate);
+        let endless = endless_records(krate);
         let no_locals = HashSet::new();
         let early_reads = krate
             .bodies
@@ -148,8 +168,13 @@ impl VolatileLocals {
                     groups: groups_of(body),
                     volatile: by_body.get(&body.id).unwrap_or(&no_locals),
                 };
-                let reads =
-                    early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
+                let rules = ReadRules {
+                    assigned_fields: &assigned_fields,
+                    erased: &erased,
+                    endless: &endless,
+                };
+                let mut reads = early_reads(body, siblings, krate, rules, &getters);
+                reads.extend(discarded_getters(body, &krate.types, &getters, &erased));
                 (body.id, reads)
             })
             .collect();
@@ -164,7 +189,13 @@ impl VolatileLocals {
             replaced,
             branches,
             erased,
+            getters: getters.getters,
         }
+    }
+
+    /// The members a getter can answer.
+    pub(super) const fn getters(&self) -> &Getters {
+        &self.getters
     }
 
     /// The types whose members are read off an erased value.
@@ -277,7 +308,7 @@ fn is_checked_read(
 }
 
 /// The type of the expression at `id` of `body`.
-fn expr_type(body: &Body, id: ExprId) -> Option<smelt_hir::TypeId> {
+fn expr_type(body: &Body, id: ExprId) -> Option<TypeId> {
     body.exprs
         .get(usize::try_from(id.0).ok()?)
         .map(|expr| expr.ty)
@@ -316,6 +347,7 @@ fn can_run_code(
     let kids = children(kind);
     let answer = kind.runs_code_or_stores()
         || getters.may_run(body, kind)
+        || getters.may_convert_object(body, kind)
         || (!matches!(
             kind,
             ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::TupleLit(_)
@@ -354,6 +386,22 @@ fn is_read_in_place(
     } else {
         is_settled(id)
     }
+}
+
+/// Whether `id` reads a member of an erased value, or of a record of them, and
+/// its answer is held erased too.
+fn is_erased_read(body: &Body, types: &TypeInterner, erased: &ErasedReceivers, id: ExprId) -> bool {
+    let is_erased = |ty: TypeId| erased.member_read_can_throw(types, ty);
+    let Some(ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) =
+        expr_kind(body, id)
+    else {
+        return false;
+    };
+    expr_type(body, id).is_some_and(is_erased)
+        && expr_type(body, *receiver).is_some_and(|ty| {
+            is_erased(ty)
+                || matches!(types.get(ty), Some(Type::Dict(_, value)) if is_erased(*value))
+        })
 }
 
 /// Whether the value of `id` depends on something a getter can write: a volatile
@@ -407,7 +455,7 @@ fn reads_state(
 }
 
 /// Whether a value of type `ty` never changes once it is made.
-fn is_immutable(types: &TypeInterner, ty: smelt_hir::TypeId) -> bool {
+fn is_immutable(types: &TypeInterner, ty: TypeId) -> bool {
     match types.get(ty) {
         Some(Type::Optional(inner, _)) => is_immutable(types, *inner),
         Some(Type::Union(members)) => members.iter().all(|member| is_immutable(types, *member)),
@@ -436,7 +484,7 @@ struct FieldWrites {
     /// Receiver types a write whose field is not known statically
     /// (`o[key] = v`, `Object.assign(o, src)`) can reach: any field of a value
     /// of such a type can change.
-    any_field_of: HashSet<smelt_hir::TypeId>,
+    any_field_of: HashSet<TypeId>,
     /// Such a write into a wholly erased value, which can be any object.
     any_field_of_anything: bool,
 }
@@ -444,7 +492,7 @@ struct FieldWrites {
 impl FieldWrites {
     /// Whether the field named `name` of a receiver of type `receiver` can be
     /// written.
-    fn may_write(&self, types: &TypeInterner, receiver: smelt_hir::TypeId, name: &str) -> bool {
+    fn may_write(&self, types: &TypeInterner, receiver: TypeId, name: &str) -> bool {
         self.any_field_of_anything
             || self.names.contains(name)
             || self.any_field_of.contains(&receiver)
@@ -459,7 +507,7 @@ impl FieldWrites {
     }
 
     /// Records a write of unknown field into a receiver of type `receiver`.
-    fn any_field(&mut self, types: &TypeInterner, receiver: smelt_hir::TypeId) {
+    fn any_field(&mut self, types: &TypeInterner, receiver: TypeId) {
         if matches!(
             types.get(receiver),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
@@ -471,7 +519,8 @@ impl FieldWrites {
     }
 }
 
-/// Every field a statement or `Object.assign` of the crate can write.
+/// Every field a statement, an `Object.assign` or a runtime-modelled op of the
+/// crate can write.
 fn assigned_fields(krate: &smelt_hir::Crate) -> FieldWrites {
     let mut writes = FieldWrites::default();
     let ty_of = |body: &Body, id: ExprId| {
@@ -514,6 +563,14 @@ fn assigned_fields(krate: &smelt_hir::Crate) -> FieldWrites {
             {
                 writes.any_field(&krate.types, ty);
             }
+            // `re.test(s)` writes `re.lastIndex`, in whatever function it is.
+            if let Some(ty) = expr
+                .kind
+                .state_updated_receiver()
+                .and_then(|receiver| ty_of(body, receiver))
+            {
+                writes.any_field_of.insert(ty);
+            }
         }
     }
     writes
@@ -533,8 +590,8 @@ fn receiver_has_fields(body: &Body, types: &TypeInterner, receiver: ExprId) -> b
 fn state_updated_types(
     body: &Body,
     id: ExprId,
-    memo: &mut HashMap<ExprId, HashSet<smelt_hir::TypeId>>,
-) -> HashSet<smelt_hir::TypeId> {
+    memo: &mut HashMap<ExprId, HashSet<TypeId>>,
+) -> HashSet<TypeId> {
     if let Some(known) = memo.get(&id) {
         return known.clone();
     }
@@ -561,22 +618,49 @@ struct GetterReads<'hir> {
     types: &'hir TypeInterner,
     /// The getters.
     getters: Getters,
+    /// Whether an object of the program may convert itself to a primitive.
+    converting: bool,
 }
 
 impl GetterReads<'_> {
+    /// Whether the expression `kind` of `body` takes a value to a primitive or
+    /// to its text, and that value may be an object with a member of the
+    /// program to call for it.
+    fn may_convert_object(&self, body: &Body, kind: &ExprKind) -> bool {
+        let converts = matches!(
+            kind,
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToString
+                    | PrimitiveCastOp::ToPrimitive
+                    | PrimitiveCastOp::ToNumericPrimitive
+                    | PrimitiveCastOp::ToJsNumber,
+                ..
+            } | ExprKind::UnaryOp {
+                op: UnaryOp::Neg,
+                ..
+            }
+        ) || matches!(kind, ExprKind::BinOp { op, .. }
+            if !op.is_equality() && !matches!(op, BinOp::And | BinOp::Or));
+        self.converting
+            && converts
+            && kind.child_exprs().into_iter().any(|operand| {
+                expr_type(body, operand).is_none_or(|ty| !is_immutable(self.types, ty))
+            })
+    }
+
     /// Whether the expression `kind` of `body` is a read that can run a getter.
     fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
-        let (receiver, member) = if let ExprKind::Field { receiver, field }
+        let (receiver, key) = if let ExprKind::Field { receiver, field }
         | ExprKind::OptionalField { receiver, field } = kind
         {
-            (*receiver, Some(*field))
-        } else if let ExprKind::Index { receiver, .. } = kind {
-            (*receiver, None)
+            (*receiver, ReadKey::Named(*field))
+        } else if let ExprKind::Index { receiver, index } = kind {
+            let key = ReadKey::of_index(self.types, expr_type(body, *index));
+            (*receiver, key)
         } else {
             return false;
         };
-        expr_type(body, receiver)
-            .is_some_and(|ty| self.getters.read_may_run(self.types, ty, member))
+        expr_type(body, receiver).is_some_and(|ty| self.getters.read_may_run(self.types, ty, key))
     }
 }
 
@@ -589,13 +673,133 @@ struct Siblings<'a> {
     volatile: &'a HashSet<LocalId>,
 }
 
+/// What decides that a field read cannot wait for a later sibling.
+#[derive(Clone, Copy)]
+struct ReadRules<'a> {
+    /// The fields the program writes.
+    assigned_fields: &'a FieldWrites,
+    /// The types whose members are read off an erased value.
+    erased: &'a ErasedReceivers,
+    /// The records whose fields can be read before they are set.
+    endless: &'a HashSet<Symbol>,
+}
+
+/// The classes and interfaces of `krate` made of a further one of their kind.
+#[expect(clippy::wildcard_enum_match_arm, reason = "no other item has fields")]
+fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
+    let mut required: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+    for item in &krate.items {
+        let (name, bases, fields) = match item {
+            smelt_hir::Item::Class(class) => {
+                let bases = class.base.into_iter().chain(class.extra_bases.clone());
+                (class.name, bases.collect(), &class.fields)
+            }
+            smelt_hir::Item::Interface(interface) => {
+                (interface.name, Vec::new(), &interface.fields)
+            }
+            _ => continue,
+        };
+        let found = required.entry(name).or_insert(bases);
+        for field in fields.iter().filter(|field| !field.optional) {
+            collect_required_records(&krate.types, field.ty, found);
+        }
+    }
+    let of = |record: Symbol| required.get(&record).cloned().unwrap_or_default();
+    let records = required.keys().copied();
+    records
+        .filter(|record| leads_back_to_itself(*record, of))
+        .collect()
+}
+
+/// The reads whose value may go unused, when they can run a getter: a statement
+/// of its own (`level.value;`), an arm of one (`on ? a.value : b.value;`), and
+/// `!level.value` or `level.value === undefined` over an object, whose answer is
+/// known without it. One of a type held erased is looked at.
+fn discarded_getters<'a>(
+    body: &'a Body,
+    types: &'a TypeInterner,
+    getters: &'a GetterReads<'_>,
+    erased: &'a ErasedReceivers,
+) -> impl Iterator<Item = ExprId> + 'a {
+    let mut statements = Vec::new();
+    let mut ahead: Vec<ExprId> = body
+        .stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Expr(discarded) => Some(*discarded),
+            _ => None,
+        })
+        .collect();
+    while let Some(expr) = ahead.pop() {
+        if let Some(ExprKind::Conditional {
+            then_expr,
+            else_expr,
+            ..
+        }) = expr_kind(body, expr)
+        {
+            ahead.extend([*then_expr, *else_expr]);
+        } else {
+            statements.push(expr);
+        }
+    }
+    let is_object = |value: ExprId| {
+        usize::try_from(value.0)
+            .ok()
+            .and_then(|index| body.exprs.get(index))
+            .is_some_and(|expr| {
+                !erased.member_read_can_throw(types, expr.ty)
+                    && matches!(
+                        types.get(expr.ty),
+                        Some(
+                            Type::Class { .. }
+                                | Type::Function(_)
+                                | Type::List(_)
+                                | Type::Set(_)
+                                | Type::Dict(..)
+                                | Type::JsMap(..)
+                                | Type::Tuple(_)
+                        )
+                    )
+            })
+    };
+    let tested = body.exprs.iter().flat_map(move |expr| {
+        let operands = if let ExprKind::UnaryOp {
+            op: UnaryOp::Not,
+            operand,
+        } = expr.kind
+        {
+            [Some(operand), None]
+        } else if let ExprKind::BinOp { op, lhs, rhs } = expr.kind
+            && op.is_equality()
+        {
+            [Some(lhs), Some(rhs)]
+        } else {
+            [None, None]
+        };
+        operands
+            .into_iter()
+            .flatten()
+            .filter(move |operand| is_object(*operand))
+    });
+    statements.into_iter().chain(tested).filter_map(|unused| {
+        let mut read = unused;
+        while let Some(ExprKind::TypeAssert { value }) = expr_kind(body, read) {
+            read = *value;
+        }
+        expr_kind(body, read)
+            .is_some_and(|kind| getters.may_run(body, kind))
+            .then_some(read)
+    })
+}
+
 /// The field and element reads of `body` followed by a sibling that can run code,
+/// the discarded ones that can run a getter,
 /// and those that run a getter ahead of one that runs code or reads state.
 fn early_reads(
     body: &Body,
     siblings: Siblings<'_>,
     krate: &smelt_hir::Crate,
-    (assigned_fields, erased): (&FieldWrites, &ErasedReceivers),
+    rules: ReadRules<'_>,
     getters: &GetterReads<'_>,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
@@ -610,8 +814,9 @@ fn early_reads(
     let mut reads = HashSet::new();
     for operands in siblings.groups {
         let mut later_runs_code = false;
+        let mut later_runs_beyond_reads = false;
         let mut later_sees_getter = false;
-        let mut later_updates_state: HashSet<smelt_hir::TypeId> = HashSet::new();
+        let mut later_updates_state: HashSet<TypeId> = HashSet::new();
         for &child in operands.iter().rev() {
             let is_lazy_read = match expr_kind(body, child) {
                 Some(ExprKind::Field { receiver, field }) => {
@@ -620,9 +825,14 @@ fn early_reads(
                         .and_then(|index| body.exprs.get(index))
                         .map(|receiver_expr| receiver_expr.ty);
                     // One that can throw throws before the later sibling runs.
-                    receiver_ty.is_some_and(|ty| erased.member_read_can_throw(types, ty))
+                    receiver_ty.is_some_and(|ty| rules.erased.member_read_can_throw(types, ty))
+                        || expr_type(body, child).is_some_and(|ty| {
+                            matches!(types.get(ty), Some(Type::Class { name, .. })
+                                if rules.endless.contains(name))
+                        })
                         || krate.symbols.get(*field).is_some_and(|name| {
-                            receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
+                            receiver_ty
+                                .is_some_and(|ty| rules.assigned_fields.may_write(types, ty, name))
                         })
                 }
                 Some(ExprKind::Index { .. }) => true,
@@ -634,7 +844,13 @@ fn early_reads(
                 .ok()
                 .and_then(|index| body.exprs.get(index))
                 .is_some_and(|read| matches!(types.get(read.ty), Some(Type::Function(_))));
-            if later_runs_code && is_lazy_read && !is_callable {
+            let is_erased = is_erased_read(body, types, rules.erased, child);
+            let overtaken = if is_erased {
+                later_runs_beyond_reads
+            } else {
+                later_runs_code
+            };
+            if overtaken && is_lazy_read && !is_callable {
                 reads.insert(child);
             }
             // A getter runs where it is read, ahead of what a later sibling does
@@ -655,7 +871,9 @@ fn early_reads(
                 reads.insert(child);
             }
             let runs_code = can_run_code(body, getters, child, &mut memo);
-            later_sees_getter |= !is_read_in_place(body, child, siblings.volatile, &reads)
+            let in_place = is_read_in_place(body, child, siblings.volatile, &reads);
+            later_runs_beyond_reads |= runs_code && !(is_erased && in_place);
+            later_sees_getter |= !in_place
                 && (runs_code
                     || reads_state(body, types, siblings.volatile, child, &mut seen_memo));
             later_runs_code |= runs_code;

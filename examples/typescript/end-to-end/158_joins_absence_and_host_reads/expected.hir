@@ -26,7 +26,7 @@ module examples/typescript/end-to-end/158_joins_absence_and_host_reads/input.ts 
     #17: String = ""
     #18: fn(String, String, String) -> String = @0(pick)
     #19: String = call #18(#15, #16, #17)
-    #20: None = @7(console_log)
+    #20: None = @7(console_format)
     #21: None = call #20(#4, #9, #14, #19)
     #22: String = "a"
     #23: String = ""
@@ -47,7 +47,7 @@ module examples/typescript/end-to-end/158_joins_absence_and_host_reads/input.ts 
     #38: Float = 5.0
     #39: fn(List<String>, Float) -> String = @1(label_of)
     #40: String = call #39(#37, #38)
-    #41: None = @8(console_log)
+    #41: None = @8(console_format)
     #42: None = call #41(#28, #35, #40)
     #43: Float = 8080.0
     #44: List<Float> = [#43]

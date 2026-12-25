@@ -32,7 +32,7 @@ fn new (FuncId(2)) -> ListRouter<T>
     %1 temp: List<T>
   bb0:
     %0 = struct0 {}
-    %0.field24 = "list"
+    %0.field23 = "list"
     %1 = []
     %0.field7 = move %1
     return move %0
@@ -43,12 +43,14 @@ fn new (FuncId(3)) -> App<E>
     %1 param options: Options<E>
     %2 temp: Optional<Router<String>>
     %3 temp: Bool
-    %4 temp: Optional<Router<String>>
+    %4 temp: Router<String>
     %5 temp: ListRouter<String>
-    %6 temp: fn(String) -> String
-    %7 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
+    %6 temp: Router<String>
+    %7 temp: fn(String) -> String
+    %8 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
+    %9 temp: Router<String>
+    %10 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
   bb0:
-    %0 = struct8 {}
     %2 = copy %1.field11
     %3 = copy %2 == none
     switch move %3 ? bb1 : bb2
@@ -61,10 +63,10 @@ fn new (FuncId(3)) -> App<E>
     %4 = move %5
     goto bb4
   bb4:
-    %0.field11 = move %4
-    %6 = closure ClosureId(0) []
-    %7 = copy %1.field13 ?? move %6
-    %0.field13 = move %7
+    %7 = closure ClosureId(0) []
+    %8 = copy %1.field13 ?? move %7
+    %10 = move %8
+    %0 = struct8 {field11: move %4, field13: move %10}
     return move %0
 
 fn clone (FuncId(4)) -> App<E>
@@ -108,7 +110,7 @@ fn main (FuncId(5)) -> None throws
     %9 = copy %0.field11
     %10 = closure_call copy %9.field6("GET", "/x")
     %11 = string_join move %10, ","
-    %12 = call @console_log(move %8, move %11) -> bb3
+    %12 = call @console_log_format(move %8, move %11) -> bb3
   bb3:
     return undefined
 

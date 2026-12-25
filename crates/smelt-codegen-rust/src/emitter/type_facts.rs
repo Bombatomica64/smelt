@@ -50,9 +50,10 @@ impl FunctionEmitter<'_> {
     ///
     /// `HashSet` is used only for value-equality primitives (`bool`, `i64`,
     /// `String`) where Rust `Eq + Hash` both exists and matches JavaScript
-    /// SameValueZero, and for a Python program's tuples of them. Every other element type — `f64` (no `Eq`), generated
-    /// unions and generic type parameters (no `Eq + Hash` bound), and
-    /// object-like values whose JS equality is by reference, not structure —
+    /// SameValueZero, and for a Python program's tuples of them. Every other
+    /// element type — `f64` (no `Eq`), generated unions and generic type
+    /// parameters (no `Eq + Hash` bound), promises and other values whose JS
+    /// equality is by reference, not structure —
     /// routes through the `SmeltJsSet` runtime container instead, which
     /// projects each element through its `IntoSmeltUnknown` erasure for
     /// SameValueZero membership and preserves insertion order.
@@ -281,13 +282,16 @@ impl FunctionEmitter<'_> {
     /// (`(*smelt_capture_x.borrow())`). Both guards live to the end of the
     /// enclosing statement, so a caller that would run arbitrary code in that
     /// same statement — invoking the value it just read — must bind the read to
-    /// a local first.
+    /// a local first. A read that ends its own borrow holds none
+    /// ([`Self::read_is_released`]).
     pub(super) fn operand_reads_through_ref_cell(&self, operand: &Operand) -> bool {
         let place = match operand {
             Operand::Copy(place) | Operand::Move(place) => place,
             Operand::Const(_) => return false,
         };
-        self.place_is_reference_class_field(place) || self.place_reads_through_shared_capture(place)
+        !self.read_is_released(place)
+            && (self.place_is_reference_class_field(place)
+                || self.place_reads_through_shared_capture(place))
     }
 
     /// Returns whether an index read already produces an owned value.

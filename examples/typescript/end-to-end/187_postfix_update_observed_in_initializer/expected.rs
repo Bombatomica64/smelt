@@ -141,6 +141,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -198,17 +199,12 @@ struct Echo {
 
 fn main() {
     let top: f64;
-    let _smelt_tmp_22: f64;
-    let _smelt_tmp_23: f64;
-    let _smelt_tmp_24: f64;
-    let mut g: usize = 5;
-    let __smelt_update_tmp: usize = g;
-    g = g + 1;
+    let mut g: f64 = 5.0;
+    let __smelt_update_tmp: f64 = g;
+    g = g + 1.0;
     let _smelt_tmp_4: Echo = Echo::new();
-    _smelt_tmp_22 = g as f64;
-    let _smelt_tmp_5: f64 = _smelt_tmp_4.m(_smelt_tmp_22);
-    _smelt_tmp_23 = __smelt_update_tmp as f64;
-    top = _smelt_tmp_23 + _smelt_tmp_5;
+    let _smelt_tmp_5: f64 = _smelt_tmp_4.m(g);
+    top = __smelt_update_tmp + _smelt_tmp_5;
     let _smelt_tmp_7: f64 = later_call_argument(5.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7))); };
     let _smelt_tmp_9: f64 = later_read(5.0);
@@ -217,14 +213,13 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
     let _smelt_tmp_13: f64 = callee_reads_captured_variable(5.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
-    let _smelt_tmp_15: f64 = indexed_read(1.0);
+    let _smelt_tmp_15: f64 = indexed_read(1);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: f64 = later_element_read(5.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19: f64 = trailing_update_still_defers(5.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
-    _smelt_tmp_24 = g as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(top), smelt_console_number(_smelt_tmp_24))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(top), smelt_console_number(g))); };
     return;
 }
 
@@ -304,14 +299,15 @@ pub(crate) fn callee_reads_captured_variable(n: f64) -> f64 {
     return _smelt_tmp_11;
 }
 
-pub(crate) fn indexed_read(n: f64) -> f64 {
+pub(crate) fn indexed_read(n: usize) -> f64 {
     let values: Vec<f64> = vec![10.0, 20.0, 30.0, 40.0];
-    let mut i: f64 = n;
-    let __smelt_update_tmp: f64 = i;
-    i = i + 1.0;
-    let v: f64 = values.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + values.get({ let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
+    let mut i: usize = n;
+    let __smelt_update_tmp: usize = i;
+    i = i + 1;
+    let v: f64 = values.get(__smelt_update_tmp).cloned().unwrap_or_else(|| smelt_number_hole()) + values.get(i).cloned().unwrap_or_else(|| smelt_number_hole());
     let _smelt_tmp_8: f64 = v * 100.0;
-    let _smelt_tmp_9: f64 = _smelt_tmp_8 + i;
+    let _smelt_tmp_10: f64 = i as f64;
+    let _smelt_tmp_9: f64 = _smelt_tmp_8 + _smelt_tmp_10;
     return _smelt_tmp_9;
 }
 

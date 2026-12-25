@@ -144,6 +144,25 @@ impl HandlerMarks {
             .all(|(_, handler)| handler.is_none())
     }
 
+    /// Follows a statement put before the one at `position` of `block`. It runs
+    /// under that one's handler.
+    pub(super) fn inserted(&mut self, block: BlockId, position: usize) {
+        for (start, _) in self.blocks.get_mut(&block).into_iter().flatten() {
+            if *start > position {
+                *start = start.saturating_add(1);
+            }
+        }
+    }
+
+    /// Follows the removal of the statement at `position` of `block`.
+    pub(super) fn removed(&mut self, block: BlockId, position: usize) {
+        for (start, _) in self.blocks.get_mut(&block).into_iter().flatten() {
+            if *start > position {
+                *start = start.saturating_sub(1);
+            }
+        }
+    }
+
     /// Follows a split of `block` at `position`: what stood there now starts
     /// block `tail`, and the blocks made from `first_new` up to it hold only a
     /// terminator that runs under the position's handler.

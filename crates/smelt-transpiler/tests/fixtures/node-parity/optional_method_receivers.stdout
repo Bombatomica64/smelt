@@ -1,0 +1,12 @@
+/a 1 undefined 1 10 undefined 1 undefined
+v caught box 1 undefined
+1 undefined 1 10 undefined 1 undefined
+v caught box 1 undefined
+/a/b caught A undefined caught A 20 undefined caught A undefined
+v caught box 2 undefined
+caught A undefined caught A 20 undefined caught A undefined
+v caught box 2 undefined
+/a/b/c caught A undefined caught A caught B undefined caught A undefined
+v caught box 3 undefined
+caught A undefined caught A caught B undefined caught A undefined
+v caught box 3 undefined

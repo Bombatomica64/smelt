@@ -461,7 +461,11 @@ fn body_only_moves(
             // concrete value claimed to be a `T`, not a container of `T`.
             let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
                 && statement_destination_is_bare(mir, locals, statement, name);
-            if operates_on_bare || builds_bare {
+            // The primitive of a value holding a `T` leaves in an erased slot,
+            // which is no hand-off either: a missing `T` has none to give.
+            let converts = matches!(value, Rvalue::PrimitiveCast { op, operand }
+                if op.converts_objects() && mentions(operand));
+            if operates_on_bare || builds_bare || converts {
                 return false;
             }
             if rvalue_preserves_opacity(value)
@@ -824,8 +828,10 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::IsEmpty { .. }
-            | Rvalue::CollectionLen { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.
@@ -1203,14 +1209,20 @@ pub(crate) fn type_param_refusal(
 /// through its `SmeltToPropKey` bound. The record such a key indexes
 /// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
 /// sees a carrier touch in every such body.
+///
+/// A parameter in `lifted` whose bound names members reads them through the
+/// bound's generated trait and nothing else (`bounded_type_param_liftable`), so
+/// a body that erases some other value (a caught error) says nothing about it.
 pub(crate) fn type_params_stay_opaque(
     mir: &Mir,
     function: &MirFunction,
+    lifted: &HashSet<Symbol>,
     facts: &LiftingFacts,
 ) -> bool {
     !function.type_params.is_empty()
         && function.type_params.iter().all(|type_param| {
-            crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
+            (lifted.contains(&type_param.name)
+                || crate::bound_traits::constraint_names_no_member(mir, type_param.constraint))
                 && type_param_only_moved(mir, function, type_param.name, facts)
                 && !facts.blocked_by_map_key(mir, function, type_param.name)
         })
@@ -1364,6 +1376,22 @@ fn callback_only_params_are_pinned_at_every_call_site(
     true
 }
 
+/// Whether the type of a value parameter of `function` pins its type parameter
+/// `name`.
+fn spelled_by_a_parameter(
+    mir: &Mir,
+    function: &MirFunction,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    function.params.iter().any(|param| {
+        id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|index| function.locals.get(index))
+            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
+    })
+}
+
 /// Whether `name`, a type parameter of `function`, is inferable ONLY through
 /// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`]):
 /// no value parameter spells it, and neither a borrowed `&F{n}` callback nor an
@@ -1385,13 +1413,7 @@ fn inferable_only_through_owned_callback(
     elision: &TypeParamElision,
     name: Symbol,
 ) -> bool {
-    let directly = function.params.iter().any(|param| {
-        id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| function.locals.get(index))
-            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
-    });
-    !directly
+    !spelled_by_a_parameter(mir, function, elision, name)
         && callback_position_of(
             mir,
             function,
@@ -1413,12 +1435,48 @@ fn inferable_only_through_owned_callback(
         .is_some()
 }
 
+/// Whether the only place `function` infers `name` from is a callback that takes
+/// the rest of its arguments as a list of a type parameter
+/// (`(...args: T[]) => R`).
+fn inferable_only_through_rest_callback(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    let ty_of = |param: &LocalId| {
+        let index = id_index(param.0, "local index does not fit usize").ok()?;
+        function.locals.get(index).map(|local| local.ty)
+    };
+    if spelled_by_a_parameter(mir, function, elision, name) {
+        return false;
+    }
+    let shapes = CallbackShapes::BorrowedOrOwned;
+    callback_position_of(mir, function, owned, elision, name, shapes)
+        .and_then(|index| function.params.get(index))
+        .and_then(ty_of)
+        .is_some_and(|ty| {
+            let Some(Type::Function(callback)) = mir.types.get(ty) else {
+                return false;
+            };
+            let rest = callback.rest.and_then(|slot| callback.params.get(slot));
+            matches!(
+                rest.and_then(|slot| mir.types.get(*slot)),
+                Some(Type::List(item))
+                    if matches!(mir.types.get(*item), Some(Type::TypeParam { .. }))
+            )
+        })
+}
+
 /// Whether the lift of `lifted`, the parameters of `function` the gate passed,
 /// is judged per parameter by MIR opacity rather than by the body-cleanliness
 /// trial: a partial lift (the parameters that did not lift put erased tokens in
 /// the body by design), one with a parameter only an owned callback infers
-/// ([`inferable_only_through_owned_callback`]), or one with a parameter whose
-/// bound names no member (`T extends object`, `K extends PropertyKey`, see
+/// ([`inferable_only_through_owned_callback`]) or one over a list of a type
+/// parameter ([`inferable_only_through_rest_callback`]: `R` of
+/// `(...args: T[]) => R`, which must not take `T` down with it when the body
+/// leaves holes in an `R[]`), or one with a parameter whose bound names no member (`T extends object`, `K extends PropertyKey`, see
 /// [`crate::bound_traits::constraint_names_no_member`]). That last one
 /// erased whole before such bounds lifted, so its OTHER parameters were
 /// already judged as a partial lift; the trial would now demote them all
@@ -1434,9 +1492,10 @@ pub(crate) fn lift_judged_by_mir_opacity(
     lifted: &HashSet<Symbol>,
 ) -> bool {
     lifted.len() < function.type_params.len()
-        || lifted
-            .iter()
-            .any(|&name| inferable_only_through_owned_callback(mir, function, owned, elision, name))
+        || lifted.iter().any(|&name| {
+            inferable_only_through_owned_callback(mir, function, owned, elision, name)
+                || inferable_only_through_rest_callback(mir, function, owned, elision, name)
+        })
         || function.type_params.iter().any(|param| {
             param.constraint.is_some()
                 && lifted.contains(&param.name)
@@ -1805,6 +1864,18 @@ fn body_uses_bound_only_through_trait(
             {
                 return false;
             }
+            let mut projected = false;
+            value.reads(|operand| {
+                if operand_projects(operand) {
+                    projected = true;
+                }
+            });
+            if projected {
+                return false;
+            }
+        }
+        // In a `try` such a call ends its block.
+        for value in block.values() {
             if let Rvalue::BoundMethod {
                 receiver,
                 bound,
@@ -1822,15 +1893,6 @@ fn body_uses_bound_only_through_trait(
                         .planned
                         .is_none_or(|planned| planned.member(*member).is_none()))
             {
-                return false;
-            }
-            let mut projected = false;
-            value.reads(|operand| {
-                if operand_projects(operand) {
-                    projected = true;
-                }
-            });
-            if projected {
                 return false;
             }
         }
@@ -1991,6 +2053,9 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     if bare_type_param_positions.is_empty() {
         return false;
     }
+    if closure_passes_a_bare_function(mir, function, &bare_type_param_positions) {
+        return true;
+    }
 
     for caller in mir.static_callers(function.id) {
         for block in &caller.blocks {
@@ -2076,6 +2141,35 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         }
     }
     false
+}
+
+/// Whether a call of `function` inside a closure passes, at one of `positions`,
+/// a value no lifted type parameter can hold ([`holds_bare_function`]).
+fn closure_passes_a_bare_function(mir: &Mir, function: &MirFunction, positions: &[usize]) -> bool {
+    mir.static_closure_callers(function.id).any(|caller| {
+        caller.blocks.iter().any(|block| {
+            let Some(Terminator::Call {
+                callee: smelt_mir::Callee::Static(target, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                return false;
+            };
+            *target == function.id
+                && positions.iter().any(|position| {
+                    args.get(*position).is_some_and(|arg| {
+                        generic_bindings::operand_type_in(
+                            mir,
+                            &caller.locals,
+                            function.language,
+                            arg,
+                        )
+                        .is_ok_and(|ty| holds_bare_function(mir, ty))
+                    })
+                })
+        })
+    })
 }
 
 /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a

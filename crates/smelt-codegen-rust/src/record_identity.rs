@@ -48,7 +48,7 @@ use smelt_mir::{
     BasicBlock, Callee, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
 };
 
-use crate::classify::{is_record_type_symbol, record_field_type, strip_optionals};
+use crate::classify::{is_record_type_symbol, property_read_type, strip_optionals};
 use crate::function_identity::{block_operations, identity_operands};
 use crate::generic_inspection::absent_only_locals;
 
@@ -364,7 +364,7 @@ fn compares_identity(operation: &Rvalue, language: Language) -> bool {
     }
 }
 
-/// The type `operand` reads at, through the field or element it names.
+/// The type `operand` reads at, through the property or element it names.
 pub(crate) fn operand_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
     let local_type = |local: LocalId| {
         locals
@@ -376,7 +376,7 @@ pub(crate) fn operand_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -
         Place::Field { base, field } => {
             let base_ty = strip_optionals(mir, local_type(*base)?);
             match mir.types.get(base_ty) {
-                Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                Some(Type::Class { name, .. }) => property_read_type(mir, *name, *field),
                 _ => element_type(mir, base_ty),
             }
         }

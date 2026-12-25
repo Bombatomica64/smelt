@@ -314,11 +314,11 @@ fn new (FuncId(26)) -> Holder
   locals
     %0 user this: Holder
     %1 temp: Stack
+    %2 temp: Stack
   bb0:
-    %0 = struct36 {}
     %1 = call fn25() -> bb1
   bb1:
-    %0.field37 = move %1
+    %0 = struct36 {field37: move %1}
     return move %0
 
 fn smelt_global_init__s__0 (FuncId(27)) -> Stack
@@ -430,7 +430,7 @@ fn main (FuncId(28)) -> None
   bb8:
     %15 = call fn8(copy %0, true) -> bb9
   bb9:
-    %16 = call @console_log(move %11, move %13, move %14, move %15) -> bb10
+    %16 = call @console_log_format(move %11, move %13, move %14, move %15) -> bb10
   bb10:
     %17 = call fn9(copy %0) -> bb11
   bb11:

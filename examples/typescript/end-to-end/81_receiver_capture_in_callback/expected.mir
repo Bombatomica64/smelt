@@ -7,7 +7,7 @@ fn add (FuncId(0)) -> None
     %2 temp: Dict<String, Bool>
   bb0:
     %2 = copy %0.field7
-    %2[copy %1] = true
+    %2[move %1] = true
     return undefined
 
 fn keep (FuncId(1)) -> List<String>

@@ -6,7 +6,8 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use indexmap::IndexMap;
-use oxc::ast::ast::{TSSignature, TSType, TSTypeName};
+use oxc::ast::ast::{TSPropertySignature, TSSignature, TSType, TSTypeName};
+use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, Field, Type, Visibility};
 
 impl ModuleBuilder<'_> {
@@ -148,6 +149,14 @@ impl ModuleBuilder<'_> {
             if let Some(fields) = self.types.alias_fields(symbol).cloned() {
                 return Ok(self.substituted_fields(&fields, &substitutions));
             }
+            // An alias that names a record has the record's properties.
+            let named = self.substitute_type_params(alias.ty, &substitutions);
+            let span = self.span(reference.span.start, reference.span.end);
+            if self.is_record(named)
+                && let Some(record) = self.record_source(named, span)?
+            {
+                return Ok(record.fields);
+            }
         }
         Ok(self.types.alias_fields(symbol).cloned().unwrap_or_default())
     }
@@ -220,6 +229,19 @@ impl ModuleBuilder<'_> {
         Ok(out)
     }
 
+    /// Whether the field `property` declares can hold nothing: it is written
+    /// `name?`, or a value can lack it although the type requires it
+    /// (`TsTypeFacts::member_may_be_missing`).
+    pub(in crate::lowering) fn member_is_optional(
+        &self,
+        property: &TSPropertySignature<'_>,
+    ) -> bool {
+        property.optional
+            || self.ts_facts.is_some_and(|facts| {
+                facts.member_may_be_missing(&self.path, property.key.span().start)
+            })
+    }
+
     /// Extract named fields from a TypeScript type literal.
     pub(in crate::lowering) fn type_literal_fields(
         &mut self,
@@ -249,7 +271,7 @@ impl ModuleBuilder<'_> {
                 name,
                 ty,
                 visibility: Visibility::Public,
-                optional: prop.optional,
+                optional: self.member_is_optional(prop),
                 span: self.span(prop.span.start, prop.span.end),
             });
         }

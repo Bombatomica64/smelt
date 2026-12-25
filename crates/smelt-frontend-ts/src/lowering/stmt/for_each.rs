@@ -5,7 +5,6 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use crate::lowering::stmt::control_flow::CollectionWalk;
 use crate::lowering::support::arrow_block_statements;
 use oxc::ast::ast::{Argument, BindingPattern, Expression, Statement};
 use oxc::span::GetSpan;
@@ -14,7 +13,73 @@ use smelt_hir::{
     Stmt, Type,
 };
 
+/// What a [`ModuleBuilder::for_each_walk`] walks.
+struct ForEachWalk {
+    /// The local holding the collection ([`ModuleBuilder::evaluated_once`]).
+    source: smelt_hir::LocalId,
+    /// Which part of an entry each item is.
+    op: DictProjectionOp,
+    /// The name of the local that holds an item.
+    item_name: smelt_hir::Symbol,
+    /// The type of an item.
+    item_ty: smelt_hir::TypeId,
+    /// The span of the call.
+    span: smelt_hir::Span,
+    /// The span of the callback's body.
+    body_span: smelt_hir::Span,
+}
+
 impl ModuleBuilder<'_> {
+    /// The loop of a `forEach` over a `Set`, a `Map` or a record: a `for` over
+    /// the collection's live iterator, as `for...of` is. `fill` lowers the call
+    /// into the loop's block, given the local that holds the current item.
+    fn for_each_walk(
+        &mut self,
+        walk: &ForEachWalk,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+        fill: impl FnOnce(
+            &mut Self,
+            smelt_hir::LocalId,
+            &mut Body,
+            smelt_hir::BlockId,
+        ) -> Result<(), SmeltError>,
+    ) -> Result<(), SmeltError> {
+        let &ForEachWalk {
+            source,
+            op,
+            item_name,
+            item_ty,
+            span,
+            body_span,
+        } = walk;
+        let collection = body.push_expr(Expr {
+            kind: ExprKind::Local(source),
+            ty: Self::local_ty(body, source),
+            span,
+        });
+        let iter = self.collection_iterator(op, collection, span, body);
+        let item = body.push_local(LocalDecl {
+            name: Some(item_name),
+            ty: item_ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(item));
+        let loop_body = body.push_block(body_span);
+        fill(self, item, body, loop_body)?;
+        body.push_stmt_to_block(
+            block,
+            Stmt::For {
+                pat,
+                iter,
+                body: loop_body,
+                walk: smelt_hir::ListWalk::Iterator,
+            },
+        );
+        Ok(())
+    }
+
     /// The key type (`None` for a `Set`) and the value type of a collection
     /// whose `forEach` walks its entries live; `None` for any other receiver.
     fn walked_entry_types(
@@ -80,31 +145,15 @@ impl ModuleBuilder<'_> {
         } else {
             (DictProjectionOp::Values, value_ty)
         };
-        let walk = CollectionWalk {
-            collection: source,
+        let walk = ForEachWalk {
+            source,
             op,
-            set,
+            item_name: self.ctx.krate.symbols.intern("__for_each_entry"),
             item_ty,
             span,
             body_span: span,
         };
-        self.collection_positional_loop(&walk, body, outer, |this, item, arena, inner| {
-            let item_symbol = this.ctx.krate.symbols.intern("__for_each_entry");
-            let item_local = arena.push_local(LocalDecl {
-                name: Some(item_symbol),
-                ty: item_ty,
-                mutable: false,
-                span,
-            });
-            let item_pat = arena.push_pattern(Pattern::Binding(item_local));
-            arena.push_stmt_to_block(
-                inner,
-                Stmt::Let {
-                    pat: item_pat,
-                    ty: item_ty,
-                    value: Some(item),
-                },
-            );
+        self.for_each_walk(&walk, body, outer, |this, item_local, arena, inner| {
             let mut read =
                 |kind: ExprKind, ty: smelt_hir::TypeId| arena.push_expr(Expr { kind, ty, span });
             let mut part = |index: usize, ty: smelt_hir::TypeId| {
@@ -195,8 +244,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower `collection.forEach((value, key, collection) => { ... })` over a
-    /// `Set`, a `Map` or a record as the live positional loop `for...of` over it
-    /// is: JavaScript visits an entry the callback adds and not one it deletes.
+    /// `Set`, a `Map` or a record as the live walk `for...of` over it is:
+    /// JavaScript visits an entry the callback adds and not one it deletes.
     ///
     /// The loop reads only what the callback names: the values when it takes one
     /// parameter, the entries when it takes the key as well. A `Set` hands its
@@ -226,10 +275,24 @@ impl ModuleBuilder<'_> {
             (DictProjectionOp::Values, value_ty)
         };
         let source = self.evaluated_once("__smelt_collection", collection, span, body, block);
-        let walk = CollectionWalk {
-            collection: source,
+        // A callback that takes the item alone names it: the loop's local is
+        // that parameter.
+        let named_item = match arrow.params.items.as_slice() {
+            [only] => match &only.pattern {
+                BindingPattern::BindingIdentifier(binding) => Some(binding),
+                _ => None,
+            },
+            _ => None,
+        };
+        let item_name = if let Some(binding) = named_item {
+            self.intern_source_name(binding.name.as_str())
+        } else {
+            self.ctx.krate.symbols.intern("__for_each_entry")
+        };
+        let walk = ForEachWalk {
+            source,
             op,
-            set,
+            item_name,
             item_ty,
             span,
             body_span: self.arrow_body_span(arrow),
@@ -242,28 +305,11 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|name| (name.clone(), self.scope.lookup(name)))
             .collect::<Vec<_>>();
-        self.collection_positional_loop(&walk, body, block, |this, item, arena, inner| {
-            let shared = arrow.params.items.len() >= 2;
-            // The item is read once a turn, whatever the callback makes of it.
-            let item_local = shared.then(|| {
-                let symbol = this.ctx.krate.symbols.intern("__for_each_entry");
-                let local = arena.push_local(LocalDecl {
-                    name: Some(symbol),
-                    ty: item_ty,
-                    mutable: false,
-                    span,
-                });
-                let pat = arena.push_pattern(Pattern::Binding(local));
-                arena.push_stmt_to_block(
-                    inner,
-                    Stmt::Let {
-                        pat,
-                        ty: item_ty,
-                        value: Some(item),
-                    },
-                );
-                local
-            });
+        self.for_each_walk(&walk, body, block, |this, item_local, arena, inner| {
+            if let Some(binding) = named_item {
+                this.scope.bind(binding.name.to_string(), item_local);
+                return this.for_each_callback_body(arrow, arena, inner);
+            }
             for (position, param) in arrow.params.items.iter().take(3).enumerate() {
                 let (value, ty) = if position == 2 {
                     let read = arena.push_expr(Expr {
@@ -273,12 +319,10 @@ impl ModuleBuilder<'_> {
                     });
                     (read, collection_ty)
                 } else {
-                    let read = item_local.map_or(item, |local| {
-                        arena.push_expr(Expr {
-                            kind: ExprKind::Local(local),
-                            ty: item_ty,
-                            span,
-                        })
+                    let read = arena.push_expr(Expr {
+                        kind: ExprKind::Local(item_local),
+                        ty: item_ty,
+                        span,
                     });
                     if keyed {
                         // Entries are `[key, value]`; the callback takes the
@@ -804,7 +848,7 @@ impl ModuleBuilder<'_> {
         if self.try_lower_negative_bracket_write_statement(assign, body, block)? {
             return Ok(());
         }
-        if self.array_destructuring_assignment_statement(assign, body, block)? {
+        if self.destructuring_assignment_statement(assign, body, block)? {
             return Ok(());
         }
         let (target, value) = self.assignment_parts(assign, body)?;

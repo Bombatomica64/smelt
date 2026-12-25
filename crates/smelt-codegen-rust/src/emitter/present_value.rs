@@ -18,6 +18,13 @@ impl FunctionEmitter<'_> {
         message: &smelt_hir::AbsentMessage,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // `null` or `undefined` itself, whatever type the source asserts of it.
+        if let Operand::Const(Constant::None | Constant::Undefined) = value {
+            return Ok(RustExpr::atom(format!(
+                "smelt_throw_absent({:?})",
+                message.of(smelt_hir::Absence::Null)
+            )));
+        }
         let mut present_ty = self.operand_ty(value)?;
         // A record's entry: the lookup answers whether there is one.
         if let Some(entry) = self.optional_element_read_expr(value, present_ty)? {
@@ -44,7 +51,15 @@ impl FunctionEmitter<'_> {
             );
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
-        let mut present = self.operand_expr(value)?;
+        // A missing element read as a `number` is the number hole.
+        if self.mir.types.get(present_ty) == Some(&Type::Float) && present_ty == dest_ty {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_value: f64 = {}; if smelt_is_number_hole(smelt_value) {{ smelt_throw_absent({:?}) }} smelt_value }}",
+                self.operand_expr(value)?.delimited(),
+                message.of(smelt_hir::Absence::Undefined)
+            )));
+        }
+        let mut present = self.callable_at_substituted_abi(value)?;
         while let Some(Type::Optional(inner, absence)) = self.mir.types.get(present_ty)
             && present_ty != dest_ty
         {

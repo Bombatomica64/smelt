@@ -133,7 +133,7 @@ async fn get_key__module_main (FuncId(1)) -> CryptoKey
   bb3:
     %8 = global_get #0
     %9 = ["sign", "verify"]
-    %10 = crypto_import_key "raw", move %1, copy %8.field9, copy %8.field10, false, move %9
+    %10 = crypto_import_key "raw", move %1, copy %8.field20, copy %8.field21, false, move %9
     %11 = await move %10
     return move %11
 
@@ -160,7 +160,7 @@ async fn sign__module_main (FuncId(2)) -> String throws
     %6 = global_get #0
     %7 = text_encoder_new
     %8 = text_encoder_encode move %7 move %0
-    %9 = crypto_sign copy %6.field9, move %2, move %8
+    %9 = crypto_sign copy %6.field20, move %2, move %8
     %3 = await move %9
     %11 = typed_array_new Uint8Array move %3
     %12 = primitive_cast_from_char_codes move %11
@@ -189,13 +189,13 @@ async fn verify__module_main (FuncId(3)) -> Bool
     %4 = global_get #0
     %5 = text_encoder_new
     %6 = text_encoder_encode move %5 move %1
-    %7 = crypto_sign copy %4.field9, copy %2, move %6
+    %7 = crypto_sign copy %4.field20, copy %2, move %6
     %3 = await move %7
     %9 = global_get #0
     %10 = typed_array_new Uint8Array move %3
     %11 = text_encoder_new
     %12 = text_encoder_encode move %11 move %0
-    %13 = crypto_verify copy %9.field9, move %2, move %10, move %12
+    %13 = crypto_verify copy %9.field20, move %2, move %10, move %12
     %14 = await move %13
     return move %14
 
@@ -213,7 +213,6 @@ async fn cleanup_after__module_main (FuncId(4)) -> String
     %1 = "no"
     goto bb1
   bb1:
-    %2 = undefined
     %3 = false
     goto bb4
   bb2:
@@ -245,7 +244,7 @@ async fn failing__module_main (FuncId(5)) -> None throws
 fn rethrow_through__module_main (FuncId(6)) -> String
   locals
     %0 param kind: Float
-    %1 user ran: usize
+    %1 user ran: Float
     %2 user smelt_pending_thrown: Unknown
     %3 temp: Bool
     %4 temp: Bool
@@ -253,34 +252,26 @@ fn rethrow_through__module_main (FuncId(6)) -> String
     %6 temp: String
     %7 temp: String
     %8 temp: String
-    %9 temp: Float
   bb0:
-    %1 = 0
+    %1 = 0.0
     goto bb1
   bb1:
-    %2 = undefined
     goto bb3
   bb2:
     %6 = "kind " + move %0
     %7 = move %6 + " caught, finally ran "
-    %9 = primitive_cast_float copy %1
-    %8 = move %7 + move %9
+    %8 = move %7 + move %1
     return move %8
   bb3:
-    %4 = copy %0 == 0.0
-    switch move %4 ? bb6 : bb7
+    goto bb6
   bb4:
-    %1 = move %1 + 1
-    goto bb8
+    %1 = move %1 + 1.0
+    goto bb7
   bb5:
     goto bb4
   bb6:
-    %2 = "first"
     goto bb5
   bb7:
-    %2 = "second"
-    goto bb5
-  bb8:
     goto bb2
 
 fn smelt_global_init__algorithm__0 (FuncId(7)) -> Dict<String, String>

@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/input.ts (ModuleId(0))
   body BodyId(8)
   items
-    class Bag fields [Public items: List<Float>] constructor Some(ItemId(6)) methods [ItemId(2), ItemId(3), ItemId(5)] implements []
+    class Bag fields [Public items: List<Float>] constructor Some(ItemId(8)) methods [ItemId(4), ItemId(5), ItemId(7)] implements []
     interface Label fields [Public __smelt_call: fn(String, Optional<String>) -> String] methods []
     interface Entry fields [Public key: String, Public value: Nullable<String>] methods []
     fn show owner Module
@@ -60,18 +60,18 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #41: String = "b"
     #42: String = "c"
     #43: List<String> = [#40, #41, #42]
-    #44: fn(String, ...List<String>) -> String = @4(join)
+    #44: fn(String, ...List<String>) -> String = @6(join)
     #45: String = call #44(#39, #43)
     #46: String = "+"
     #47: List<String> = []
-    #48: fn(String, ...List<String>) -> String = @4(join)
+    #48: fn(String, ...List<String>) -> String = @6(join)
     #49: String = call #48(#46, #47)
     #50: String = "x"
     #51: String = "y"
     #52: List<String> = [#50, #51]
     #53: String = "/"
     #54: String = string_join #52, #53
-    #55: None = @11(console_log)
+    #55: None = @11(console_format)
     #56: None = call #55(#45, #49, #54)
     #57: String = "a"
     #58: (String) = (#57)
@@ -85,86 +85,84 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #66: (String) = %5
     #67: Int = 0
     #68: String = #66[#67]
-    #69: String = closure_call #64(#68)
-    #70: Bag = %0
-    #71: Label = #70.label
-    #72: Bag = %0
-    #73: (String) = %2
-    #74: (String) = %6
-    #75: Int = 0
-    #76: String = #74[#75]
-    #77: fn(String, Optional<String>) -> String = assert_type #71
-    #78: String = closure_call #77(#76)
-    #79: Label = %4
-    #80: fn(String, Optional<String>) -> String = assert_type #79
-    #81: List<String> = %3
-    #82: List<String> = %3
+    #69: String = block BlockId(4)
+    #70: String = closure_call #64(#69)
+    #71: Bag = %0
+    #72: Label = #71.label
+    #73: Bag = %0
+    #74: (String) = %2
+    #75: (String) = %6
+    #76: Int = 0
+    #77: String = #75[#76]
+    #78: String = block BlockId(5)
+    #79: fn(String, Optional<String>) -> String = assert_type #72
+    #80: String = closure_call #79(#78)
+    #81: Label = %4
+    #82: fn(String, Optional<String>) -> String = assert_type #81
     #83: List<String> = %3
-    #84: Int = 0
-    #85: String = #83[#84]
-    #86: List<String> = %3
-    #87: Int = 1
-    #88: String = #86[#87]
-    #89: String = closure_call #80(#85, #88)
-    #90: Bag = %0
-    #91: Label = #90.label
+    #84: List<String> = %3
+    #85: List<String> = %3
+    #86: Int = 0
+    #87: String = #85[#86]
+    #88: List<String> = %3
+    #89: Int = 1
+    #90: String = #88[#89]
+    #91: String = closure_call #82(#87, #90)
     #92: Bag = %0
-    #93: List<String> = %3
-    #94: List<String> = %3
+    #93: Label = #92.label
+    #94: Bag = %0
     #95: List<String> = %3
-    #96: Int = 0
-    #97: String = #95[#96]
-    #98: List<String> = %3
-    #99: Int = 1
-    #100: String = #98[#99]
-    #101: fn(String, Optional<String>) -> String = assert_type #91
-    #102: String = closure_call #101(#97, #100)
-    #103: None = @12(console_log)
-    #104: None = call #103(#69, #78, #89, #102)
-    #105: None = none
-    #106: String = "key"
-    #107: String = "a"
-    #108: String = "value"
-    #109: None = none
-    #110: Entry = {#106: #107, #108: #109}
-    #111: fn(Entry) -> String = @0(show)
-    #112: String = call #111(#110)
-    #113: String = "key"
-    #114: String = "b"
-    #115: String = "value"
-    #116: String = "x"
-    #117: Entry = {#113: #114, #115: #116}
-    #118: fn(Entry) -> String = @0(show)
-    #119: String = call #118(#117)
-    #120: None = @13(console_log)
-    #121: None = call #120(#112, #119)
-    #122: None = none
-    #123: fn(Nullable<String>) -> String = @1(describe)
-    #124: String = call #123(#122)
-    #125: String = "y"
-    #126: fn(Nullable<String>) -> String = @1(describe)
-    #127: String = call #126(#125)
-    #128: Nullable<String> = %7
-    #129: String = "null"
-    #130: String = #128 ?? #129
+    #96: List<String> = %3
+    #97: List<String> = %3
+    #98: Int = 0
+    #99: String = #97[#98]
+    #100: List<String> = %3
+    #101: Int = 1
+    #102: String = #100[#101]
+    #103: fn(String, Optional<String>) -> String = assert_type #93
+    #104: String = closure_call #103(#99, #102)
+    #105: None = @12(console_format)
+    #106: None = call #105(#70, #80, #91, #104)
+    #107: None = none
+    #108: String = "key"
+    #109: String = "a"
+    #110: String = "value"
+    #111: None = none
+    #112: Entry = {#108: #109, #110: #111}
+    #113: fn(Entry) -> String = @0(show)
+    #114: String = call #113(#112)
+    #115: String = "key"
+    #116: String = "b"
+    #117: String = "value"
+    #118: String = "x"
+    #119: Entry = {#115: #116, #117: #118}
+    #120: fn(Entry) -> String = @0(show)
+    #121: String = call #120(#119)
+    #122: None = @13(console_format)
+    #123: None = call #122(#114, #121)
+    #124: None = none
+    #125: fn(Nullable<String>) -> String = @1(describe)
+    #126: String = call #125(#124)
+    #127: String = "y"
+    #128: fn(Nullable<String>) -> String = @1(describe)
+    #129: String = call #128(#127)
+    #130: Nullable<String> = %7
     #131: String = "key"
     #132: String = "c"
     #133: String = "value"
     #134: None = none
     #135: Entry = {#131: #132, #133: #134}
     #136: String = json_stringify #135
-    #137: None = @14(console_log)
-    #138: None = call #137(#124, #127, #130, #136)
+    #137: None = @14(console_format)
+    #138: None = call #137(#126, #129, #130, #136)
     #139: Nullable<String> = %7
     #140: String = "done"
     #141: String = %7
     #142: Headers = headers_new
     #143: String = "missing"
     #144: Nullable<String> = headers_get #142, #143
-    #145: String = "null"
-    #146: String = #144 ?? #145
-    #147: None = @15(console_log)
-    #148: None = call #147(#141, #146)
+    #145: None = @15(console_format)
+    #146: None = call #145(#141, #144)
   stmts
     s0: let %0: Bag = #0
     s1: let %1: List<Float> = #3
@@ -174,13 +172,13 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     s5: let %3: List<String> = #60
     s6: let %4: Label = #62
     s7: let %5: (String) = #65
-    s8: let %6: (String) = #73
-    s9: #104
-    s10: let %7: Nullable<String> = #105
-    s11: #121
+    s8: let %6: (String) = #74
+    s9: #106
+    s10: let %7: Nullable<String> = #107
+    s11: #123
     s12: #138
     s13: #139 = #140
-    s14: #148
+    s14: #146
 
 interned types
   t0 = Float

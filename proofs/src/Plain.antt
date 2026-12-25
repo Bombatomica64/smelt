@@ -1,0 +1,178 @@
+-- Can the first text of a `console` call hold a `%`? If it cannot, it is no format and the call prints it as
+-- it is.
+--
+-- A program is read as definitions: a variable takes a text that is made of others. `Definitions::plain` in
+-- plain_text.rs starts with every variable and takes out, round by round, those with a definition that may
+-- hold a `%` as far as the others are known. The theorem is about any set that is closed under the
+-- definitions, so the number of rounds needs no trust: `closed` checks the set. It holds for every order in
+-- which the assignments run, any number of times.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- a text is its UTF-16 code units; 37 is `%`
+abbrev pub Text : Type 0
+Text = List ℕ
+
+unfoldable pub has : Text → Bool
+has [] = false
+has (c ∷ cs) = eqb c 37 || has cs
+
+-- what a definition makes its text of
+pub data Made : Type 0 where
+  text : Text → Made         -- one written in the program
+  name : ℕ → Made            -- the text of a variable
+  both : Made → Made → Made  -- one after the other
+  part : Made → Made         -- characters of it: a slice, a trimmed or repeated text, another case
+  opaque : Made              -- a text from elsewhere
+
+-- the texts such a definition can give while the variables hold σ
+pub data Value (σ : ℕ → Text) : Made → Text → Type 0 where
+  written : {t : Text} → Value σ (text t) t
+  read : {x : ℕ} → Value σ (name x) (σ x)
+  joined : {a b : Made} {t u : Text} → Value σ a t → Value σ b u → Value σ (both a b) (t ++ u)
+  taken : {a : Made} {t u : Text} → Value σ a t → (has u ≡ true → has t ≡ true) → Value σ (part a) u
+  given : {t : Text} → Value σ opaque t
+
+abbrev pub Program : Type 0
+Program = List (ℕ × Made)
+
+unfoldable pub put : (ℕ → Text) → ℕ → Text → ℕ → Text
+put σ x t y = cond (eqb y x) t (σ y)
+
+-- what the variables can hold after some of the assignments ran, in any order
+pub data Runs (p : Program) : (ℕ → Text) → Type 0 where
+  start : Runs p (λ x. [])
+  assign : {σ : ℕ → Text} {x : ℕ} {m : Made} {t : Text}
+    → Runs p σ → In (x, m) p → Value σ m t → Runs p (put σ x t)
+
+-- is a text made so free of `%`, if the variables of s are?
+unfoldable pub free : (ℕ → Bool) → Made → Bool
+free s (text t) = not (has t)
+free s (name x) = s x
+free s (both a b) = free s a && free s b
+free s (part a) = free s a
+free s opaque = false
+
+unfoldable pub closed : (ℕ → Bool) → Program → Bool
+closed s [] = true
+closed s (d ∷ ds) = (not (s d.0) || free s d.1) && closed s ds
+
+-- is every definition of x free of `%`?
+unfoldable pub kept : (ℕ → Bool) → Program → ℕ → Bool
+kept s [] x = true
+kept s (d ∷ ds) x = (not (eqb d.0 x) || free s d.1) && kept s ds x
+
+-- the variables that are left after so many rounds
+unfoldable pub left : ℕ → Program → ℕ → Bool
+left zero p x = true
+left (suc n) p x = left n p x && kept (left n p) p x
+
+pub data Answer : Type 0 where
+  printed : Answer
+  formatted : Answer
+
+unfoldable pub plan : ℕ → Program → ℕ → Answer
+plan n p x = cond (left n p x && closed (left n p) p) printed formatted
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b e = (refl, e)
+split false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+negated : (a : Bool) → not a ≡ true → a ≡ false
+negated true e = absurd (grind_qf e)
+negated false e = refl
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b = (eqb-eq-true_iff a b).0
+
+after : (t u : Text) → has t ≡ false → has u ≡ false → has (t ++ u) ≡ false
+unfolding has
+after [] u h k = k
+after (c ∷ t) u h k = go (eqb c 37) refl (λ i. after t u i k)
+  where
+    go : (b : Bool) → eqb c 37 ≡ b → (has t ≡ false → has (t ++ u) ≡ false)
+        → has ((c ∷ t) ++ u) ≡ false
+    go true e rest = absurd (grind_qf (e, h))
+    go false e rest = grind_qf (e, h, rest (grind_qf (e, h)))
+
+-- a definition of a variable of s is free
+member : (s : ℕ → Bool) (p : Program) (d : ℕ × Made)
+    → closed s p ≡ true → In d p → s d.0 ≡ true → free s d.1 ≡ true
+unfolding closed
+member s [] d c i h = absurd i
+member s (e ∷ es) d c (inl q) h =
+    subst (λ y. free s y.1 ≡ true) q
+      (implied (s e.0) (free s e.1) (split (not (s e.0) || free s e.1) (closed s es) c).0
+        (subst (λ y. s y.0 ≡ true) (sym q) h))
+member s (e ∷ es) d c (inr i) h =
+    member s es d (split (not (s e.0) || free s e.1) (closed s es) c).1 i h
+
+-- a text made of free ones is free
+pub free_sound : (s : ℕ → Bool) (σ : ℕ → Text)
+    → ((x : ℕ) → s x ≡ true → has (σ x) ≡ false)
+    → (m : Made) (t : Text) → free s m ≡ true → Value σ m t → has t ≡ false
+unfolding free
+free_sound s σ i m t f (written {t = u}) = negated (has u) f
+free_sound s σ i m t f (read {x = x}) = i x f
+free_sound s σ i m t f (joined {a = a} {b = b} {t = u} {u = v} l r) =
+    let q = split (free s a) (free s b) f in
+    after u v (free_sound s σ i a u q.0 l) (free_sound s σ i b v q.1 r)
+free_sound s σ i m t f (taken {a = a} {t = u} v w) =
+    go (has t) refl (free_sound s σ i a u f v)
+  where
+    go : (b : Bool) → has t ≡ b → has u ≡ false → has t ≡ false
+    go false e k = e
+    go true e k = absurd (grind_qf (w e, k))
+free_sound s σ i m t f given = absurd (grind_qf f)
+
+invariant : (s : ℕ → Bool) (p : Program) → closed s p ≡ true
+    → (σ : ℕ → Text) → Runs p σ → (x : ℕ) → s x ≡ true → has (σ x) ≡ false
+unfolding has put
+invariant s p c σ start x h = refl
+invariant s p c σ (assign {σ = τ} {x = y} {m = m} {t = t} r i v) x h =
+    go (eqb x y) refl (invariant s p c τ r)
+  where
+    go : (b : Bool) → eqb x y ≡ b → ((z : ℕ) → s z ≡ true → has (τ z) ≡ false)
+        → has (cond b t (τ x)) ≡ false
+    go false e old = old x h
+    go true e old =
+        free_sound s τ old m t (member s p (y, m) c i (subst (λ z. s z ≡ true) (same x y e) h)) v
+
+-- where the plan answers `printed`, the variable holds no `%` at any point of any run
+pub plain_sound : (n : ℕ) (p : Program) (x : ℕ) → plan n p x ≡ printed
+    → (σ : ℕ → Text) → Runs p σ → has (σ x) ≡ false
+unfolding plan
+plain_sound n p x e σ r = go (left n p x && closed (left n p) p) refl e
+  where
+    go : (b : Bool) → (left n p x && closed (left n p) p) ≡ b → cond b printed formatted ≡ printed
+        → has (σ x) ≡ false
+    go false h k = absurd (grind_qf k)
+    go true h k =
+        let q = split (left n p x) (closed (left n p) p) h in
+        invariant (left n p) p q.1 σ r x q.0
+
+-- a slice is a part: a `%` in it is one of the whole
+pub slice_taken : (a b c : Text) → has b ≡ true → has (a ++ (b ++ c)) ≡ true
+unfolding has
+slice_taken [] [] c h = absurd (grind_qf h)
+slice_taken [] (u ∷ b) c h = go (eqb u 37) refl (slice_taken [] b c)
+  where
+    go : (k : Bool) → eqb u 37 ≡ k → (has b ≡ true → has (b ++ c) ≡ true)
+        → has ((u ∷ b) ++ c) ≡ true
+    go true e rest = grind_qf e
+    go false e rest = grind_qf (e, h, rest (grind_qf (e, h)))
+slice_taken (u ∷ a) b c h = grind_qf (slice_taken a b c h)
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding has free closed kept left plan
+runs = tt

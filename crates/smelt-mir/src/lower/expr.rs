@@ -10,10 +10,11 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
-    BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
+    BuiltinFn, Callee, ConsoleArgs, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 use super::context::LoweringCtx;
@@ -25,9 +26,31 @@ use super::{
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
+use crate::getter_names::ReadKey;
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
+
+/// Whether every value of the type `shape` is there: it has no absence, and is
+/// neither erased nor a type parameter or a union, which may have one.
+const fn has_no_absence(shape: Option<&Type>) -> bool {
+    matches!(
+        shape,
+        Some(
+            Type::Bool
+                | Type::Int
+                | Type::Float
+                | Type::String
+                | Type::List(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Tuple(_)
+                | Type::Class { .. }
+                | Type::Function(_)
+        )
+    )
+}
 
 impl LoweringCtx<'_> {
     /// Lowers a HIR expression to an operand, allocating temporaries as needed.
@@ -106,8 +129,7 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let lhs_operand = self.lower_expr(*lhs)?;
-                let rhs_operand = self.lower_expr(*rhs)?;
+                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
@@ -115,6 +137,24 @@ impl LoweringCtx<'_> {
                         op: *op,
                         lhs: lhs_operand,
                         rhs: rhs_operand,
+                    },
+                )?
+            }
+            ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
+                self.lower_object_conversion(*op, *operand, &expr)?
+            }
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            } => {
+                let value = self.number_conversion_operand(*operand)?;
+                let lowered_operand = self.lower_expr(value)?;
+                self.assign_temp(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PrimitiveCast {
+                        op: PrimitiveCastOp::ToJsNumber,
+                        operand: lowered_operand,
                     },
                 )?
             }
@@ -182,7 +222,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 let receiver_operand = match self.erased_optional_field_base(*receiver)? {
                     Some(stored) => stored,
@@ -190,7 +232,7 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    return self.place_source_call_op(
+                    let read = self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundField {
@@ -198,14 +240,20 @@ impl LoweringCtx<'_> {
                             bound,
                             field: *field,
                         },
-                    );
+                    )?;
+                    // The getter runs once for all the uses of the expression.
+                    if self.may_run_accessor(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Field {
+                let place = Place::Field {
                     base,
                     field: *field,
-                })
+                };
+                Operand::Copy(place)
             }
             ExprKind::Index { receiver, index } => {
                 let IndexedReceiver {
@@ -219,9 +267,9 @@ impl LoweringCtx<'_> {
                     .krate
                     .keyed_record_reads
                     .contains(&(self.hir_expr(*receiver)?.ty, expr.ty));
-                if !names_a_field
-                    && matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)))
-                {
+                let optional = matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)));
+                let required = self.body.required_elements.contains_key(&expr_id.0);
+                if !names_a_field && optional && !required {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(
                         self.negative_index_policy(expr.span),
@@ -235,17 +283,31 @@ impl LoweringCtx<'_> {
                             from_end,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let read = Operand::Copy(Place::Local(dest));
+                    if self.may_run_untold_getter(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Index {
+                let place = Place::Index {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
-                    bounds: crate::IndexBounds::Total,
-                })
+                    bounds: self.element_bounds(expr_id),
+                };
+                // An optional element is read before the check of its own absence.
+                if place.requires_element()
+                    && (optional || self.current_exception_handler().is_some())
+                {
+                    Operand::Copy(Place::Local(
+                        self.read_place_into_temp(&place, expr.ty, expr.span)?,
+                    ))
+                } else {
+                    Operand::Copy(place)
+                }
             }
             // A record lookup asserted present is one read of the entry, not a
             // lookup held in a temporary and then checked.
@@ -277,40 +339,25 @@ impl LoweringCtx<'_> {
                 method,
                 type_args,
                 args,
-            } => {
-                if let Some(result) = self.lower_optional_method_with_unwind(
-                    &super::optional_call::OptionalMethodCall {
-                        receiver: *receiver,
-                        method: *method,
-                        type_args,
-                        args,
-                        result_ty: expr.ty,
-                        span: expr.span,
-                    },
-                )? {
-                    self.exprs.insert(expr_id, result.clone());
-                    return Ok(result);
-                }
-                let receiver_operand = self.lower_expr(*receiver)?;
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| self.lower_expr(*arg))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::OptionalMethod {
-                        receiver: receiver_operand,
-                        method: *method,
-                        type_args: type_args.clone(),
-                        args: lowered_args,
-                    },
-                )?
-            }
+            } => self.lower_optional_method(
+                *receiver,
+                &super::optional_call::MethodCall {
+                    method: *method,
+                    type_args,
+                    args,
+                    returns: expr.ty,
+                    span: expr.span,
+                },
+            )?,
             ExprKind::OptionalCoalesce { optional, fallback } => {
-                let lowered_optional = self.lower_expr(*optional)?;
+                let element = self.lower_tested_element(*optional, *fallback)?;
+                let is_element = element.is_some();
+                let lowered_optional = match element {
+                    Some(read) => read,
+                    None => self.lower_expr(*optional)?,
+                };
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional, is_element),
                     *fallback,
                     &Constant::None,
                     &expr,
@@ -329,9 +376,14 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::OptionalDefault { optional, fallback } => {
-                let lowered_optional = self.lower_expr(*optional)?;
+                let element = self.lower_tested_element(*optional, *fallback)?;
+                let is_element = element.is_some();
+                let lowered_optional = match element {
+                    Some(read) => read,
+                    None => self.lower_expr(*optional)?,
+                };
                 if let Some(result) = self.lower_short_circuit_coalesce(
-                    &lowered_optional,
+                    (*optional, &lowered_optional, is_element),
                     *fallback,
                     &Constant::Undefined,
                     &expr,
@@ -349,17 +401,22 @@ impl LoweringCtx<'_> {
                     )?
                 }
             }
+            // The optional it unwraps may be absent whatever the source asserts.
+            ExprKind::TypeAssert { value }
+                if let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
+            {
+                let present = self.lower_expr(*value)?;
+                self.place_callback_op(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PresentValue {
+                        value: present,
+                        message: message.into(),
+                    },
+                )?
+            }
             ExprKind::TypeAssert { value } => {
-                let source = self.hir_expr(*value)?;
-                let source_ty = source.ty;
-                // A read of a member, or the value a compound write stored there.
-                let reads_member = matches!(
-                    source.kind,
-                    ExprKind::Field { .. }
-                        | ExprKind::Index { .. }
-                        | ExprKind::Block(_)
-                        | ExprKind::GlobalSet { .. }
-                );
+                let source_ty = self.hir_expr(*value)?.ty;
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
@@ -376,8 +433,8 @@ impl LoweringCtx<'_> {
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
                 };
-                if reads_member
-                    && drops_arm
+                if drops_arm
+                    && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
                 {
                     self.narrowed_reads.push((temp, source_ty));
@@ -505,6 +562,36 @@ impl LoweringCtx<'_> {
                     Rvalue::ListReverse { list: list_operand },
                     writeback,
                 )?
+            }
+            ExprKind::ListFill {
+                list,
+                value,
+                start,
+                end,
+            } => {
+                let (receiver, writeback) = self.lower_mutation_receiver(*list)?;
+                let fill = Rvalue::ListFill {
+                    list: receiver,
+                    value: self.lower_expr(*value)?,
+                    start: start.map(|from| self.lower_expr(from)).transpose()?,
+                    end: end.map(|to| self.lower_expr(to)).transpose()?,
+                };
+                self.assign_temp_with_writeback(expr.ty, expr.span, fill, writeback)?
+            }
+            ExprKind::ListCopyWithin {
+                list,
+                target,
+                start,
+                end,
+            } => {
+                let (receiver, writeback) = self.lower_mutation_receiver(*list)?;
+                let copy = Rvalue::ListCopyWithin {
+                    list: receiver,
+                    target: self.lower_expr(*target)?,
+                    start: self.lower_expr(*start)?,
+                    end: end.map(|to| self.lower_expr(to)).transpose()?,
+                };
+                self.assign_temp_with_writeback(expr.ty, expr.span, copy, writeback)?
             }
             ExprKind::ListClear { list } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
@@ -676,73 +763,18 @@ impl LoweringCtx<'_> {
             } => {
                 let receiver_operand = self.lower_expr(*receiver)?;
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
-                if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    let lowered_args = args
-                        .iter()
-                        .map(|arg| self.lower_expr(*arg))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    self.assign_temp(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::BoundMethod {
-                            receiver: receiver_operand,
-                            bound,
-                            method: *method,
-                            type_args: type_args.clone(),
-                            args: lowered_args,
-                        },
-                    )?
-                } else if matches!(self.krate.types.get(receiver_ty), Some(Type::Union(_))) {
-                    let lowered_args = args
-                        .iter()
-                        .map(|arg| self.lower_expr(*arg))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    // Each arm runs a method body, so inside `try` the call needs
-                    // an unwind edge, as a callback op does.
-                    self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::UnionMethod {
-                            receiver: receiver_operand,
-                            method: *method,
-                            type_args: type_args.clone(),
-                            args: lowered_args,
-                        },
-                    )?
-                } else {
-                    let base = self.materialize_operand_local(
-                        receiver_operand.clone(),
-                        receiver_ty,
-                        expr.span,
-                    )?;
-                    let materialized_receiver_ty = self.mir_local(base)?.ty;
-                    let callee_id =
-                        self.resolve_method(materialized_receiver_ty, *method, expr.span)?;
-                    // A getter-backed receiver is evaluated once, into `base`
-                    // (see `receiver_reads_through_getter`).
-                    let receiver_arg = if self.receiver_reads_through_getter(*receiver) {
-                        Operand::Copy(Place::Local(base))
-                    } else {
-                        receiver_operand
-                    };
-                    let mut lowered_args = vec![receiver_arg];
-                    lowered_args.extend(
-                        args.iter()
-                            .map(|arg| self.lower_expr(*arg))
-                            .collect::<Result<Vec<_>, _>>()?,
-                    );
-                    let dest = self.push_temp(expr.ty, expr.span);
-                    let target = self.function.push_block(expr.span);
-                    self.terminate(Terminator::Call {
-                        callee: Callee::Static(callee_id, type_args.clone()),
-                        args: lowered_args,
-                        dest,
-                        target,
-                        unwind: self.current_exception_handler(),
-                    })?;
-                    self.switch_to(target);
-                    Operand::Copy(Place::Local(dest))
-                }
+                self.lower_method_call(
+                    &super::optional_call::MethodCall {
+                        method: *method,
+                        type_args,
+                        args,
+                        returns: expr.ty,
+                        span: expr.span,
+                    },
+                    receiver_operand,
+                    receiver_ty,
+                    self.receiver_reads_through_getter(*receiver),
+                )?
             }
             ExprKind::New {
                 class,
@@ -766,7 +798,9 @@ impl LoweringCtx<'_> {
                             args: lowered_args,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let instance = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, instance.clone());
+                    return Ok(instance);
                 };
                 let dest = self.push_temp(expr.ty, expr.span);
                 let target = self.function.push_block(expr.span);
@@ -917,7 +951,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest,
@@ -948,11 +984,14 @@ impl LoweringCtx<'_> {
             transcribed_op_pattern!() => self.lower_transcribed_op(&expr)?,
         };
 
-        // A place operand is read by whatever consumes it, after every sibling.
+        // A place operand is read by whatever consumes it, after every sibling
+        // and as often as the consumer spells it. One that may run a getter is
+        // read here, once.
         let operand = if matches!(
             operand.place(),
             Some(Place::Field { .. } | Place::Index { .. })
-        ) && self.volatile_locals.is_early_read(self.body.id, expr_id)
+        ) && (self.volatile_locals.is_early_read(self.body.id, expr_id)
+            || self.may_run_accessor(&expr.kind)?)
         {
             self.assign_temp(expr.ty, expr.span, Rvalue::Use(operand))?
         } else {
@@ -1146,10 +1185,20 @@ impl LoweringCtx<'_> {
         let Some(name) = self.krate.symbols.get(function.name) else {
             return Err(self.error("callee has an unknown symbol", Some(expr.span)));
         };
-        if name == smelt_hir::CONSOLE_LOG_SYMBOL || name == smelt_hir::CONSOLE_ERROR_SYMBOL {
+        let console = match name {
+            smelt_hir::CONSOLE_LOG_SYMBOL => Some((false, ConsoleArgs::Printed)),
+            smelt_hir::CONSOLE_ERROR_SYMBOL => Some((true, ConsoleArgs::Printed)),
+            smelt_hir::CONSOLE_FORMAT_SYMBOL => Some((false, ConsoleArgs::Format)),
+            smelt_hir::CONSOLE_ERROR_FORMAT_SYMBOL => Some((true, ConsoleArgs::Format)),
+            smelt_hir::CONSOLE_SPREAD_SYMBOL => Some((false, ConsoleArgs::Spread)),
+            smelt_hir::CONSOLE_ERROR_SPREAD_SYMBOL => Some((true, ConsoleArgs::Spread)),
+            _ => None,
+        };
+        if let Some((stderr, args)) = console {
             Ok(Callee::Builtin(BuiltinFn::ConsoleLog {
                 absent: AbsentSpelling::of(self.source_language(expr.span)),
-                stderr: name == smelt_hir::CONSOLE_ERROR_SYMBOL,
+                stderr,
+                args,
             }))
         } else if name == smelt_hir::CONSOLE_WRITE_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleWrite))
@@ -1338,7 +1387,7 @@ impl LoweringCtx<'_> {
         None
     }
 
-    fn receiver_reads_through_getter(&self, receiver: ExprId) -> bool {
+    pub(super) fn receiver_reads_through_getter(&self, receiver: ExprId) -> bool {
         let Ok(receiver_expr) = self.hir_expr(receiver) else {
             return false;
         };
@@ -1419,7 +1468,7 @@ impl LoweringCtx<'_> {
     ///
     /// A member access on such a receiver is typed by the bound in HIR and
     /// lowers to `Rvalue::BoundField` / `Rvalue::BoundMethod`.
-    fn type_param_bound(&self, receiver_ty: TypeId) -> Option<Symbol> {
+    pub(super) fn type_param_bound(&self, receiver_ty: TypeId) -> Option<Symbol> {
         let Some(Type::TypeParam { name }) = self.krate.types.get(receiver_ty) else {
             return None;
         };
@@ -1496,33 +1545,44 @@ impl LoweringCtx<'_> {
     /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
     /// value, or the value as is). Where the result is wider than `T` (the union
     /// `T | F`), it reads the `T` first, which then enters the result as itself.
-    /// An element read whose absence is not an `Option` keeps the eager form.
+    /// An element whose type has no absence is read as an optional one
+    /// ([`Self::lower_tested_element`]). A value of a type that has none is tested
+    /// where it is stored: only a hole of a `number[]` is missing.
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
-    /// `undefined` for a parameter default.
+    /// `undefined` for a parameter default. `selected` is the operand tested, as
+    /// written and as lowered, and whether it is such an element.
     fn lower_short_circuit_coalesce(
         &mut self,
-        optional: &Operand,
+        selected: (ExprId, &Operand, bool),
         fallback: ExprId,
         absent: &Constant,
         expr: &Expr,
     ) -> Result<Option<Operand>, LowerError> {
         let (ty, span) = (expr.ty, expr.span);
-        if self.hir_expr_is_eager_safe(fallback)? {
+        let (written, optional, is_element) = selected;
+        if !is_element && self.fallback_can_run_early(written, fallback)? {
             return Ok(None);
         }
         // The present arm of an erased result erases the value it reads.
         let erases = self.krate.types.get(ty) == Some(&Type::Unknown);
-        // Only a local is read twice (by the test and by an arm) for free.
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = optional
-        else {
-            return Ok(None);
+        // Only a stored value is read twice (by the test and by an arm) for free,
+        // and so never moved.
+        let (read, optional_ty) = match optional {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => (
+                Operand::Copy(Place::Local(*local)),
+                self.mir_local(*local)?.ty,
+            ),
+            Operand::Copy(Place::Field { .. }) => (optional.clone(), self.hir_expr(written)?.ty),
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => return Ok(None),
         };
-        let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
         // The type the present arm reads before the value enters a wider result.
         let mut narrowed = None;
-        if let Some(Type::Optional(inner, _)) = optional_shape {
+        if is_element {
+            let element_ty = self.hir_expr(written)?.ty;
+            narrowed = (element_ty != ty && !erases).then_some(element_ty);
+        } else if let Some(Type::Optional(inner, _)) = optional_shape {
             if !(*inner == ty || optional_ty == ty || erases) {
                 let base =
                     smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
@@ -1531,11 +1591,11 @@ impl LoweringCtx<'_> {
                 }
                 narrowed = (base != ty).then_some(base);
             }
-        } else if optional_shape != Some(&Type::Unknown) || !erases {
+        } else if !has_no_absence(optional_shape)
+            && (optional_shape != Some(&Type::Unknown) || !erases)
+        {
             return Ok(None);
         }
-        // Read by both the test and an arm, so never moved.
-        let read = Operand::Copy(Place::Local(*local));
         let bool_ty = self.loop_bool_ty;
         let cond = self.assign_temp(
             bool_ty,
@@ -1595,6 +1655,60 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
+    /// Whether nothing tells when `fallback` is evaluated, after `selected` was.
+    fn fallback_can_run_early(
+        &self,
+        selected: ExprId,
+        fallback: ExprId,
+    ) -> Result<bool, LowerError> {
+        let passed = self.checks_passed_by(selected)?;
+        self.hir_expr_is_eager_safe_after(fallback, &passed)
+    }
+
+    /// The element `selected` names, read as an optional value, when its own type
+    /// has no absence and `fallback` has to wait for the test of it.
+    ///
+    /// `counts[key]` is a `number` whether the key is there or not. Held in a
+    /// temporary of that type a missing one is a `0`, which no test can tell from a
+    /// stored `0`.
+    fn lower_tested_element(
+        &mut self,
+        selected: ExprId,
+        fallback: ExprId,
+    ) -> Result<Option<Operand>, LowerError> {
+        let element = self.hir_expr(selected)?.clone();
+        let ExprKind::Index { receiver, index } = element.kind else {
+            return Ok(None);
+        };
+        let Some(optional_ty) = self.element_absences.get(&element.ty).copied() else {
+            return Ok(None);
+        };
+        let receiver_ty = self.hir_expr(receiver)?.ty;
+        let names_a_field = self
+            .krate
+            .keyed_record_reads
+            .contains(&(receiver_ty, element.ty));
+        let is_held = self.volatile_locals.is_early_read(self.body.id, selected);
+        if names_a_field || !is_held && self.fallback_can_run_early(selected, fallback)? {
+            return Ok(None);
+        }
+        let read = self.lower_indexed_receiver(receiver, index)?;
+        let from_end = matches!(
+            self.negative_index_policy(element.span),
+            NegativeIndex::FromEnd
+        );
+        self.assign_temp(
+            optional_ty,
+            element.span,
+            Rvalue::OptionalIndex {
+                receiver: read.receiver,
+                index: read.index,
+                from_end,
+            },
+        )
+        .map(Some)
+    }
+
     /// The value of `expr`, which is that of the first of `arms` where `cond`
     /// holds and of the second where it does not. An arm without an expression
     /// answers `cond` itself.
@@ -1651,13 +1765,63 @@ impl LoweringCtx<'_> {
     /// method, a construction, a block) counts as work that a short-circuiting
     /// operator must not perform when its operand is not selected.
     fn hir_expr_is_eager_safe(&self, expr_id: ExprId) -> Result<bool, LowerError> {
+        self.hir_expr_is_eager_safe_after(expr_id, &[])
+    }
+
+    /// The locals whose presence evaluating `expr_id` has always checked: the `m`
+    /// of `m![k]`, where `k` calls nothing that could replace it.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every expression kind not named here checks no local for certain"
+    )]
+    fn checks_passed_by(&self, expr_id: ExprId) -> Result<Vec<smelt_hir::LocalId>, LowerError> {
+        let mut passed = Vec::new();
+        let mut next = Some(expr_id);
+        while let Some(at) = next {
+            next = match self.hir_expr(at)?.kind {
+                ExprKind::TypeAssert { value } | ExprKind::PresentValue { value, .. } => {
+                    if let ExprKind::Local(local) = self.hir_expr(value)?.kind {
+                        passed.push(local);
+                    }
+                    Some(value)
+                }
+                ExprKind::Field { receiver, .. } => Some(receiver),
+                ExprKind::Index {
+                    receiver, index, ..
+                } if self.hir_expr_is_eager_safe(index)? => Some(receiver),
+                _ => None,
+            };
+        }
+        Ok(passed)
+    }
+
+    /// [`Self::hir_expr_is_eager_safe`] where the presence of each of `passed` was
+    /// checked just before: asserting it again cannot fail.
+    fn hir_expr_is_eager_safe_after(
+        &self,
+        expr_id: ExprId,
+        passed: &[smelt_hir::LocalId],
+    ) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
+        // A getter is code of the program, which runs only where it is read.
+        if self.may_run_accessor(&kind)? || self.may_run_untold_getter(&kind)? {
+            return Ok(false);
+        }
+        let checked = |value: ExprId| -> Result<bool, LowerError> {
+            Ok(
+                matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)),
+            )
+        };
+        if let ExprKind::PresentValue { value, .. } = kind {
+            return checked(value);
+        }
         // An assertion that narrows an absent or erased value (`b!`, `x as T`
         // over `unknown`) is a runtime check that can fail, not a free read.
         if let ExprKind::TypeAssert { value } = kind {
             let from = self.hir_expr(value)?.ty;
             if from != expr.ty
+                && !checked(value)?
                 && matches!(
                     self.krate.types.get(from),
                     Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
@@ -1712,7 +1876,7 @@ impl LoweringCtx<'_> {
             Ok::<_, ()>(child)
         }));
         for child in children {
-            if !self.hir_expr_is_eager_safe(child)? {
+            if !self.hir_expr_is_eager_safe_after(child, passed)? {
                 return Ok(false);
             }
         }
@@ -1843,12 +2007,7 @@ impl LoweringCtx<'_> {
         place: &Place,
     ) -> Result<LocalId, LowerError> {
         let ExprKind::PresentValue { value, message } = &receiver.kind else {
-            let local = self.push_temp(receiver.ty, receiver.span);
-            self.block_mut()?.statements.push(Statement::Assign {
-                dest: local,
-                value: Rvalue::Use(Operand::Copy(place.clone())),
-            });
-            return Ok(local);
+            return self.read_place_into_temp(place, receiver.ty, receiver.span);
         };
         let held = if self.is_record_entry(place) {
             place.clone()
@@ -1943,6 +2102,13 @@ impl LoweringCtx<'_> {
             let value = match conversion {
                 ReadConversion::Never if is_shared => break,
                 ReadConversion::ThroughView if is_shared => Rvalue::StoreBack(copy),
+                // The program did not write the property: a setter does not
+                // run, and a getter answered a value of its own.
+                ReadConversion::Never | ReadConversion::ThroughView | ReadConversion::Always
+                    if self.target_may_have_accessor(&target) =>
+                {
+                    Rvalue::StoreBack(copy)
+                }
                 ReadConversion::Never | ReadConversion::ThroughView | ReadConversion::Always => {
                     Rvalue::Use(copy)
                 }
@@ -1968,6 +2134,63 @@ impl LoweringCtx<'_> {
             self.commit_copy(target, copy, Rvalue::Use(Operand::Copy(Place::Local(copy))))?;
         }
         self.write_back_place_receivers(writebacks)
+    }
+
+    /// Whether the expression `kind` reads a declared property a getter may
+    /// answer.
+    pub(super) fn may_run_accessor(&self, kind: &ExprKind) -> Result<bool, LowerError> {
+        let (ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field }) =
+            kind
+        else {
+            return Ok(false);
+        };
+        let receiver_ty = self.hir_expr(*receiver)?.ty;
+        Ok(self.volatile_locals.getters().declared_read_may_run(
+            &self.krate.types,
+            receiver_ty,
+            *field,
+        ))
+    }
+
+    /// Whether the expression `kind` reads a property whose getter its
+    /// receiver's type does not tell of.
+    fn may_run_untold_getter(&self, kind: &ExprKind) -> Result<bool, LowerError> {
+        let (receiver, key) = if let ExprKind::Field { receiver, field }
+        | ExprKind::OptionalField { receiver, field } = kind
+        {
+            (*receiver, ReadKey::Named(*field))
+        } else if let ExprKind::Index { receiver, index }
+        | ExprKind::OptionalIndex {
+            receiver, index, ..
+        } = kind
+        {
+            let index_ty = self.hir_expr(*index)?.ty;
+            (
+                *receiver,
+                ReadKey::of_index(&self.krate.types, Some(index_ty)),
+            )
+        } else {
+            return Ok(false);
+        };
+        Ok(self.volatile_locals.getters().may_run_untold_getter(
+            &self.krate.types,
+            self.hir_expr(receiver)?.ty,
+            key,
+        ))
+    }
+
+    /// Whether `target` is a property an accessor may answer.
+    fn target_may_have_accessor(&self, target: &super::WritebackTarget) -> bool {
+        let super::WritebackTarget::Place(Place::Field { base, field }) = target else {
+            return false;
+        };
+        self.function.locals.get(base.index()).is_some_and(|decl| {
+            self.volatile_locals.getters().member_may_be_accessor(
+                &self.krate.types,
+                decl.ty,
+                *field,
+            )
+        })
     }
 
     /// How reading `target` handed out the copy that commits to it.
@@ -2119,9 +2342,16 @@ impl LoweringCtx<'_> {
                 .is_none_or(|decl| decl.ty != present)
         });
         if is_converted {
+            let copy = Operand::Copy(Place::Local(local));
+            let target = super::WritebackTarget::Place(place.clone());
+            let value = if self.target_may_have_accessor(&target) {
+                Rvalue::StoreBack(copy)
+            } else {
+                Rvalue::Use(copy)
+            };
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
-                value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+                value,
             });
             return self.commit_assignment(&place, outer);
         }

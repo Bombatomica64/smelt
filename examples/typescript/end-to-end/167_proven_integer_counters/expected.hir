@@ -64,7 +64,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     #42: List<Float> = [#40, #41]
     #43: fn(List<Float>) -> String = @3(step_two)
     #44: String = call #43(#42)
-    #45: None = @14(console_log)
+    #45: None = @14(console_format)
     #46: None = call #45(#36, #39, #44)
     #47: String = "hello"
     #48: fn(String) -> String = @4(chars)
@@ -72,7 +72,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     #50: String = ""
     #51: fn(String) -> String = @4(chars)
     #52: String = call #51(#50)
-    #53: None = @15(console_log)
+    #53: None = @15(console_format)
     #54: None = call #53(#49, #52)
     #55: Float = 1.0
     #56: Float = 2.0
@@ -183,9 +183,9 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     s7: let %0: Float = #101
     s8: #121
     s9: #122 = #124
-    s10: while #104 BlockId(1) update-block BlockId(2)
+    s10: while #104 BlockId(8) update-block BlockId(10)
     s11: #131
-    s12: while #127 BlockId(3)
+    s12: while #127 BlockId(11)
     s13: #134
     s14: let %1: Float = #135
     s15: let %2: Float = #136
@@ -193,7 +193,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     s17: #143 = #146
     s18: #149
     s19: #150 = #152
-    s20: while #139 BlockId(4) update-block BlockId(5)
+    s20: while #139 BlockId(13) update-block BlockId(15)
 
 interned types
   t0 = Float
@@ -210,15 +210,16 @@ interned types
   t11 = fn() -> Float
   t12 = fn(Float, List<Float>) -> Float
   t13 = Bool
-  t14 = Int
-  t15 = Unknown
-  t16 = None
-  t17 = fn(Float, Int, List<Float>) -> None
-  t18 = fn(List<Float>) -> Float
-  t19 = fn(List<String>) -> Float
-  t20 = fn(List<Float>) -> String
-  t21 = fn(String) -> String
-  t22 = fn(List<List<Float>>) -> Float
-  t23 = fn(Float) -> Float
-  t24 = fn() -> Float
-  t25 = fn(Float, List<Float>) -> Float
+  t14 = Optional<List<Float>>
+  t15 = Int
+  t16 = Unknown
+  t17 = None
+  t18 = fn(Float, Int, List<Float>) -> None
+  t19 = fn(List<Float>) -> Float
+  t20 = fn(List<String>) -> Float
+  t21 = fn(List<Float>) -> String
+  t22 = fn(String) -> String
+  t23 = fn(List<List<Float>>) -> Float
+  t24 = fn(Float) -> Float
+  t25 = fn() -> Float
+  t26 = fn(Float, List<Float>) -> Float

@@ -13,6 +13,7 @@ use smelt_mir::{
     Terminator,
 };
 
+use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
 use crate::{EmitError, emitter::EmitContext, generic_bindings};
 
 /// The trait bounds every generated type parameter carries in a program with
@@ -79,10 +80,7 @@ pub(crate) fn class_type_params_text(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<String, EmitError> {
-    let params = type_param_idents(mir, &class.type_params, "class")?
-        .into_iter()
-        .map(|(_, ident)| ident)
-        .collect();
+    let params = listed_params(mir, context, class.name, &class.type_params, "class")?;
     Ok(carried_generics_text(context, class.name, params))
 }
 
@@ -106,6 +104,21 @@ pub(crate) fn type_param_idents(
                     EmitError::new(format!("{owner_kind} type parameter has unknown symbol"))
                 })
         })
+        .collect()
+}
+
+/// The declared type parameters of `owner` as its struct lists them: each
+/// identifier, with the policy of its absent values when it has one.
+fn listed_params(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Symbol,
+    type_params: &[smelt_hir::TypeParamDef],
+    owner_kind: &str,
+) -> Result<Vec<String>, EmitError> {
+    type_param_idents(mir, type_params, owner_kind)?
+        .into_iter()
+        .map(|(name, ident)| listed_param(mir, context, owner, name, ident))
         .collect()
 }
 
@@ -135,10 +148,13 @@ pub(crate) fn interface_type_params_text(
     context: &EmitContext,
     interface: &MirInterface,
 ) -> Result<String, EmitError> {
-    let params = type_param_idents(mir, &interface.type_params, "interface")?
-        .into_iter()
-        .map(|(_, ident)| ident)
-        .collect();
+    let params = listed_params(
+        mir,
+        context,
+        interface.name,
+        &interface.type_params,
+        "interface",
+    )?;
     Ok(carried_generics_text(context, interface.name, params))
 }
 
@@ -154,14 +170,15 @@ pub(crate) fn interface_impl_generics_text(
             // The same field-driven key bound a class carries
             // (`map_key_bounds`): an object-shaped record with
             // a `Record<P, V>` field stores a `SmeltJsMap<P, V>`.
-            let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
+            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
             if let Some(key_bounds) = map_key_bounds(mir, context, &interface.fields, name) {
                 bound.push_str(" + ");
                 bound.push_str(key_bounds);
             }
-            bound
+            let listed = listed_param(mir, context, interface.name, name, ident)?;
+            Ok(bounded_param(&listed, &bound))
         })
-        .collect();
+        .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, interface.name, params))
 }
 
@@ -193,16 +210,27 @@ pub(crate) fn class_type_args_text(
 fn map_key_bounds(
     mir: &Mir,
     context: &EmitContext,
-    fields: &[smelt_mir::MirField],
+    fields: &[MirField],
     name: Symbol,
 ) -> Option<&'static str> {
     if context.record_keys().contains(name) {
         return Some(crate::record_keys::KEY_BOUNDS);
     }
-    fields
-        .iter()
-        .any(|field| type_param_in_dict_key(mir, field.ty, name))
-        .then_some("SmeltJsKeyEq")
+    keys_js_map(mir, context, fields, name).then_some("SmeltJsKeyEq")
+}
+
+/// Whether the type parameter `name` of a class or interface storing `fields`
+/// keys a map compared by `SmeltJsKeyEq`.
+pub(crate) fn keys_js_map(
+    mir: &Mir,
+    context: &EmitContext,
+    fields: &[MirField],
+    name: Symbol,
+) -> bool {
+    !context.record_keys().contains(name)
+        && fields
+            .iter()
+            .any(|field| type_param_in_dict_key(mir, field.ty, name))
 }
 
 /// The class declared under `name`.
@@ -252,10 +280,14 @@ pub(crate) fn default_impl_generics_text(
                 .get(name)
                 .map(crate::names::type_param)
                 .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))?;
+            let listed = listed_param(mir, context, owner, name, ident.into_string())?;
             Ok(if context.record_keys().contains(name) {
-                format!("{ident}: {bounds} + {}", crate::record_keys::KEY_BOUNDS)
+                bounded_param(
+                    &listed,
+                    &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                )
             } else {
-                format!("{ident}: {bounds}")
+                bounded_param(&listed, bounds)
             })
         })
         .collect::<Result<Vec<_>, EmitError>>()?;
@@ -277,14 +309,15 @@ pub(crate) fn class_impl_generics_text(
     let params = type_param_idents(mir, &class.type_params, "class")?
         .into_iter()
         .map(|(name, ident)| {
-            let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
+            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
             if let Some(key_bounds) = map_key_bounds(mir, context, &class.fields, name) {
                 bound.push_str(" + ");
                 bound.push_str(key_bounds);
             }
-            bound
+            let listed = listed_param(mir, context, class.name, name, ident)?;
+            Ok(bounded_param(&listed, &bound))
         })
-        .collect();
+        .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, class.name, params))
 }
 
@@ -590,7 +623,7 @@ impl<V: Copy> ClassMemberMemo<V> {
 }
 
 /// The method names `class` answers, its own and inherited.
-fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
+pub(crate) fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
     effective_class_methods(mir, class)
         .into_iter()
         .filter_map(|method| mir.functions.get(usize::try_from(method.0).ok()?))
@@ -634,6 +667,31 @@ fn chain_type_substitutions(mir: &Mir, chain: &[&MirClass]) -> Vec<HashMap<Symbo
         levels.push(map);
     }
     levels
+}
+
+/// The type at which a generic base of `owner` declares the property `field` that
+/// `owner` inherits, with the arguments of that base's type parameters in
+/// `owner`'s scope. `None` for a property no generic base declares.
+///
+/// `storing` is the base whose record holds the property when a nested layout
+/// decided it (`FunctionEmitter::nested_slot_level`): a method that `owner`
+/// overrides is one of its own fields too, but its slot is the base's.
+pub(crate) fn inherited_generic_slot(
+    mir: &Mir,
+    owner: Symbol,
+    storing: Option<Symbol>,
+    field: Symbol,
+) -> Option<(TypeId, HashMap<Symbol, TypeId>)> {
+    let declared_by = |name: Symbol| {
+        let class = find_class(mir, name)?;
+        let slot = class.fields.iter().find(|own| own.name == field)?;
+        Some((name, slot.ty))
+    };
+    let (declaring, slot) = storing
+        .and_then(declared_by)
+        .or_else(|| mir.class_mro(owner).into_iter().find_map(declared_by))?;
+    let arguments = inherited_type_substitution(mir, owner, declaring);
+    (declaring != owner && !arguments.is_empty()).then_some((slot, arguments))
 }
 
 /// The type parameters of `declaring`, mapped to their arguments in `owner`'s
@@ -1001,6 +1059,33 @@ pub(crate) fn effective_class_methods(mir: &Mir, class: &MirClass) -> Vec<FuncId
     methods
 }
 
+/// Whether an instance of `class` answers the property `name` by a member of the
+/// class or of one it extends: a field of any visibility, an accessor or a
+/// method, abstract ones included.
+pub(crate) fn class_declares(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
+    let method = |id: &FuncId| {
+        usize::try_from(id.0)
+            .ok()
+            .and_then(|index| mir.functions.get(index))
+            .and_then(class_method_name)
+            == Some(name)
+    };
+    effective_class_fields(mir, class)
+        .iter()
+        .any(|field| field.name == name)
+        || effective_class_methods(mir, class).iter().any(method)
+        || std::iter::successors(Some(class.name), |own| find_class(mir, *own)?.base)
+            // An `extends` cycle is refused earlier; the bound keeps this total.
+            .take(mir.classes.len())
+            .chain(mir.class_mro(class.name))
+            .filter_map(|own| find_class(mir, own))
+            .any(|own| {
+                own.descriptors.iter().any(|found| found.name == name)
+                    || own.own_methods.iter().any(|found| found.name == name)
+                    || own.abstract_methods.iter().any(|found| found.name == name)
+            })
+}
+
 /// The class `class` directly extends, when it extends one this crate declares.
 fn base_class<'mir>(mir: &'mir Mir, class: &MirClass) -> Option<&'mir MirClass> {
     let base = class.base?;
@@ -1080,6 +1165,12 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     fields
 }
 
+/// The field `name` of [`effective_interface_fields`], without the others: a
+/// literal asks for each of its properties.
+pub(crate) fn interface_field(interface: &MirInterface, name: Symbol) -> Option<&MirField> {
+    interface.fields.iter().rfind(|field| field.name == name)
+}
+
 /// The name of the copy of the ancestor method `function` that a `super` call
 /// reaches on a subclass, whose own method of that name is the override.
 ///
@@ -1142,7 +1233,7 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
     for (locals, blocks) in bodies {
         for block in blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(function, _),
+                callee: Callee::Static(function, _),
                 args,
                 ..
             }) = &block.terminator
@@ -1268,10 +1359,7 @@ pub(crate) fn inherited_static_slots(mir: &Mir, class: &MirClass) -> Vec<Inherit
 /// The type the accessor of the static `field` returns: what its storage holds,
 /// which for a Python class attribute given by a store alone is an optional,
 /// absent until then.
-pub(crate) fn static_accessor_ty(
-    mir: &Mir,
-    field: &smelt_mir::MirStaticField,
-) -> smelt_hir::TypeId {
+pub(crate) fn static_accessor_ty(mir: &Mir, field: &smelt_mir::MirStaticField) -> TypeId {
     field
         .global
         .filter(|_| field.inherited.is_none())
@@ -1359,13 +1447,16 @@ pub(crate) fn static_methods_impl_args(
     }
     let carried = context
         .type_param_elision()
-        .retain_carried(class.name, class.type_params.iter().collect::<Vec<_>>())
-        .len();
-    if carried == 0 {
+        .retain_carried(class.name, class.type_params.iter().collect::<Vec<_>>());
+    if carried.is_empty() {
         return None;
     }
     let placeholder = if needs_unknown { "SmeltUnknown" } else { "()" };
-    Some(format!("<{}>", vec![placeholder; carried].join(", ")))
+    let args: Vec<String> = carried
+        .into_iter()
+        .map(|param| listed_placeholder(context, class.name, param.name, placeholder))
+        .collect();
+    Some(format!("<{}>", args.join(", ")))
 }
 
 /// Whether the static methods of `class` are emitted outside its generic

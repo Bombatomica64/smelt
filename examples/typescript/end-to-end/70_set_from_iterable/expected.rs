@@ -729,6 +729,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -746,10 +747,248 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// How many values a removal still closes up by shifting.
+const SMELT_SLOT_SHIFT_LIMIT: usize = 12;
+
+/// Values in insertion order, each at a position that never changes.
+#[derive(Clone)]
+pub struct SmeltSlots<T> {
+    values: Vec<T>,
+    places: SmeltSlotPlaces<T>,
+}
+
+/// The position each slot of a `SmeltSlots` holds.
+#[derive(Clone)]
+enum SmeltSlotPlaces<T> {
+    Plain,
+    Near { first: usize, kept: u64 },
+    Far(Box<SmeltMovedSlots<T>>),
+}
+
+/// The places of a `SmeltSlots` with a hole, or whose positions are too far
+/// apart for one word.
+#[derive(Clone)]
+struct SmeltMovedSlots<T> {
+    holed: Vec<Option<T>>,
+    live: usize,
+    leading: usize,
+    runs: Vec<SmeltSlotRun>,
+    end: usize,
+}
+
+/// Consecutive slots holding consecutive positions, up to the next run.
+#[derive(Clone, Copy)]
+struct SmeltSlotRun { slot: usize, position: usize }
+
+/// How a removal renumbered the remaining slots.
+enum SmeltSlotMoves {
+    None,
+    Shifted(usize),
+    Closed(Vec<usize>),
+}
+
+impl SmeltSlotMoves {
+    const fn is_none(&self) -> bool { matches!(self, Self::None) }
+    fn of(&self, slot: usize) -> usize { match self { Self::None => slot, Self::Shifted(removed) => slot - usize::from(slot > *removed), Self::Closed(slots) => slots[slot] } }
+}
+
+impl<T> SmeltMovedSlots<T> {
+    fn runs_of(positions: impl Iterator<Item = usize>) -> Vec<SmeltSlotRun> {
+        let mut runs: Vec<SmeltSlotRun> = Vec::new();
+        for (slot, position) in positions.enumerate() {
+            if runs.last().is_none_or(|run| run.position + (slot - run.slot) != position) { runs.push(SmeltSlotRun { slot, position }); }
+        }
+        runs
+    }
+    fn position(&self, slot: usize) -> usize { let run = self.runs[self.runs.partition_point(|run| run.slot <= slot) - 1]; run.position + (slot - run.slot) }
+    fn slot(&self, position: usize, count: usize) -> usize {
+        let next = self.runs.partition_point(|run| run.position <= position);
+        let end = self.runs.get(next).map_or(count, |run| run.slot);
+        if next == 0 { return end; }
+        let run = self.runs[next - 1];
+        end.min(run.slot + (position - run.position))
+    }
+    fn truncate(&mut self, count: usize) { while self.runs.last().is_some_and(|run| run.slot >= count) { self.runs.pop(); } }
+}
+
+const fn smelt_dense_slots(count: usize) -> u64 { u64::MAX >> (63 - count) }
+const fn smelt_top_slot(kept: u64) -> usize { 63 - kept.leading_zeros() as usize }
+fn smelt_slot_bit(mut kept: u64, slot: usize) -> usize { for _ in 0..slot { kept &= kept - 1; } kept.trailing_zeros() as usize }
+
+impl<T> SmeltSlotPlaces<T> {
+    fn near(first: usize, kept: u64) -> Self {
+        let leading = kept.trailing_zeros();
+        let kept = kept >> leading;
+        Self::Near { first: first + leading as usize, kept: if kept & kept.wrapping_add(1) == 0 { 0 } else { kept } }
+    }
+    #[inline]
+    fn end(&self, count: usize) -> usize { match self { Self::Plain => count, Self::Near { first, kept: 0 } => first + count, Self::Near { first, kept } => first + smelt_top_slot(*kept), Self::Far(moved) => moved.end } }
+    fn position(&self, slot: usize) -> usize { match self { Self::Plain => slot, Self::Near { first, kept: 0 } => first + slot, Self::Near { first, kept } => first + smelt_slot_bit(*kept, slot), Self::Far(moved) => moved.position(slot) } }
+    fn forget(&mut self, slot: usize, count: usize) {
+        if let Self::Far(moved) = self && slot + 1 == count { moved.truncate(slot); return; }
+        if matches!(self, Self::Plain) { *self = Self::Near { first: 0, kept: 0 }; }
+        let left = match &*self {
+            Self::Near { first, kept } if *kept != 0 || count < 64 => {
+                let kept = if *kept == 0 { smelt_dense_slots(count) } else { *kept };
+                Self::near(*first, kept & !(1 << smelt_slot_bit(kept, slot)))
+            }
+            places => {
+                let end = places.end(count);
+                let positions = || (0..count).filter(|other| *other != slot).map(|other| places.position(other));
+                match positions().next() {
+                    None => Self::Near { first: end, kept: 0 },
+                    Some(first) if end - first < 64 => Self::near(first, positions().fold(1 << (end - first), |kept, position| kept | 1 << (position - first))),
+                    Some(_) => Self::Far(Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs: SmeltMovedSlots::<T>::runs_of(positions()), end })),
+                }
+            }
+        };
+        *self = left;
+    }
+    fn far(&mut self, count: usize) -> &mut SmeltMovedSlots<T> {
+        if !matches!(self, Self::Far(_)) {
+            let runs = SmeltMovedSlots::<T>::runs_of((0..count).map(|slot| self.position(slot)));
+            *self = Self::Far(Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs, end: self.end(count) }));
+        }
+        match self { Self::Far(moved) => moved, Self::Plain | Self::Near { .. } => unreachable!("the places were just written as runs") }
+    }
+}
+
+impl<T> SmeltSlots<T> {
+    const fn new() -> Self { Self { values: Vec::new(), places: SmeltSlotPlaces::Plain } }
+    fn with_capacity(capacity: usize) -> Self { Self { values: Vec::with_capacity(capacity), ..Self::new() } }
+    #[inline]
+    fn holed(&self) -> Option<&SmeltMovedSlots<T>> { match &self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => Some(moved), _ => None } }
+    #[inline]
+    fn holed_mut(&mut self) -> Option<&mut SmeltMovedSlots<T>> { match &mut self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => Some(moved), _ => None } }
+    #[inline]
+    fn len(&self) -> usize { match self.values.len() { 0 => self.holed().map_or(0, |moved| moved.live), held => held } }
+    #[inline]
+    fn is_empty(&self) -> bool { self.len() == 0 }
+    #[inline]
+    fn slot_count(&self) -> usize { match self.values.len() { 0 => self.holed().map_or(0, |moved| moved.holed.len()), held => held } }
+    #[inline]
+    fn get(&self, slot: usize) -> Option<&T> { match self.values.get(slot) { None => self.holed_value(slot), value => value } }
+    #[cold]
+    fn holed_value(&self, slot: usize) -> Option<&T> { self.holed()?.holed.get(slot)?.as_ref() }
+    #[inline]
+    fn get_mut(&mut self, slot: usize) -> Option<&mut T> { if self.values.is_empty() { self.holed_mut()?.holed.get_mut(slot)?.as_mut() } else { self.values.get_mut(slot) } }
+    fn last_value(&self) -> Option<&T> { self.get(self.slot_count().checked_sub(1)?) }
+    #[inline]
+    fn iter(&self) -> impl Iterator<Item = &T> { self.values.iter().chain(self.holed().into_iter().flat_map(|moved| moved.holed.iter().flatten())) }
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        let holed = match &mut self.places { SmeltSlotPlaces::Far(moved) => Some(moved.holed.iter_mut().flatten()), SmeltSlotPlaces::Plain | SmeltSlotPlaces::Near { .. } => None };
+        self.values.iter_mut().chain(holed.into_iter().flatten())
+    }
+    fn collect_with<R>(&self, read: impl FnMut(&T) -> R) -> Vec<R> { match self.holed() { None => self.values.iter().map(read).collect(), Some(moved) => moved.holed.iter().flatten().map(read).collect() } }
+    #[inline]
+    fn find_slot(&self, mut matches: impl FnMut(&T) -> bool) -> Option<usize> { match self.values.iter().position(&mut matches) { None if self.values.is_empty() => self.holed()?.holed.iter().position(|value| value.as_ref().is_some_and(&mut matches)), found => found } }
+    fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
+    fn into_vec(self) -> Vec<T> { match self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
+
+    #[inline]
+    fn push(&mut self, value: T) {
+        match &mut self.places {
+            SmeltSlotPlaces::Plain | SmeltSlotPlaces::Near { kept: 0, .. } => self.values.push(value),
+            SmeltSlotPlaces::Near { kept, .. } if *kept >> 63 == 0 => { *kept |= 2 << smelt_top_slot(*kept); self.values.push(value); }
+            _ => self.push_far(value),
+        }
+    }
+    fn push_far(&mut self, value: T) {
+        let slot = self.slot_count();
+        let moved = self.places.far(slot);
+        if moved.runs.last().is_none_or(|run| run.position + (slot - run.slot) != moved.end) { moved.runs.push(SmeltSlotRun { slot, position: moved.end }); }
+        moved.end += 1;
+        if moved.holed.is_empty() { self.values.push(value); } else { moved.holed.push(Some(value)); moved.live += 1; }
+    }
+    fn take(&mut self, slot: usize) -> (T, SmeltSlotMoves) {
+        if self.holed().is_none() {
+            let count = self.values.len();
+            let last = slot + 1 == count;
+            if last || count <= SMELT_SLOT_SHIFT_LIMIT {
+                self.places.forget(slot, count);
+                return (self.values.remove(slot), if last { SmeltSlotMoves::None } else { SmeltSlotMoves::Shifted(slot) });
+            }
+            let moved = self.places.far(count);
+            moved.holed = ::std::mem::take(&mut self.values).into_iter().map(Some).collect();
+            moved.live = count;
+            moved.leading = 0;
+        }
+        let moved = self.holed_mut().expect("the slots have a hole, or are about to");
+        let value = moved.holed[slot].take().expect("the slot of an entry holds it");
+        moved.live -= 1;
+        while moved.holed.last().is_some_and(Option::is_none) { moved.holed.pop(); }
+        moved.truncate(moved.holed.len());
+        while moved.holed.get(moved.leading).is_some_and(Option::is_none) { moved.leading += 1; }
+        let crowded = moved.holed.len() > moved.live * 2;
+        (value, if crowded { self.close_holes() } else { SmeltSlotMoves::None })
+    }
+    fn close_holes(&mut self) -> SmeltSlotMoves {
+        let Some(moved) = self.holed_mut() else { return SmeltSlotMoves::None };
+        let mut next = 0;
+        let slots = moved.holed.iter().map(|value| { let slot = next; next += usize::from(value.is_some()); slot }).collect::<Vec<_>>();
+        moved.runs = SmeltMovedSlots::<T>::runs_of(moved.holed.iter().enumerate().filter(|(_, value)| value.is_some()).map(|(slot, _)| moved.position(slot)));
+        let values = ::std::mem::take(&mut moved.holed).into_iter().flatten().collect();
+        self.values = values;
+        SmeltSlotMoves::Closed(slots)
+    }
+    #[allow(dead_code)]
+    fn with_inserted(self, value: T, before: impl FnMut(&T) -> bool) -> Self {
+        let end = self.end();
+        let mut values = self.into_vec();
+        values.insert(values.partition_point(before), value);
+        let first = end + 1 - values.len();
+        Self { values, places: SmeltSlotPlaces::Near { first, kept: 0 } }
+    }
+    fn clear(&mut self) {
+        self.places = SmeltSlotPlaces::Near { first: self.end(), kept: 0 };
+        self.values.clear();
+    }
+
+    fn end(&self) -> usize { self.places.end(self.values.len()) }
+    #[inline]
+    fn next_position(&self, from: usize) -> usize {
+        match &self.places {
+            SmeltSlotPlaces::Plain => if from < self.values.len() { from } else { usize::MAX },
+            SmeltSlotPlaces::Near { first, kept: 0 } => { let position = from.max(*first); if position - first < self.values.len() { position } else { usize::MAX } }
+            SmeltSlotPlaces::Near { first, kept } => {
+                let from = from.saturating_sub(*first).min(smelt_top_slot(*kept));
+                let bit = from + (kept >> from).trailing_zeros() as usize;
+                if bit == smelt_top_slot(*kept) { usize::MAX } else { first + bit }
+            }
+            SmeltSlotPlaces::Far(moved) => self.next_far_position(moved, from),
+        }
+    }
+    #[cold]
+    fn next_far_position(&self, moved: &SmeltMovedSlots<T>, from: usize) -> usize {
+        let count = self.slot_count();
+        let mut slot = moved.slot(from, count);
+        if !moved.holed.is_empty() {
+            slot = slot.max(moved.leading);
+            while moved.holed.get(slot).is_some_and(Option::is_none) { slot += 1; }
+        }
+        if slot < count { moved.position(slot) } else { usize::MAX }
+    }
+    #[inline]
+    fn at(&self, position: usize) -> Option<&T> {
+        match &self.places {
+            SmeltSlotPlaces::Plain => self.values.get(position),
+            SmeltSlotPlaces::Near { first, kept: 0 } => self.values.get(position.checked_sub(*first)?),
+            SmeltSlotPlaces::Near { first, kept } => self.values.get((kept & !(u64::MAX << position.checked_sub(*first).filter(|bit| *bit < 64)?)).count_ones() as usize),
+            SmeltSlotPlaces::Far(moved) => self.far_value(moved, position),
+        }
+    }
+    #[cold]
+    fn far_value(&self, moved: &SmeltMovedSlots<T>, position: usize) -> Option<&T> { self.get(moved.slot(position, self.slot_count())) }
+}
+
+impl<T> Default for SmeltSlots<T> { fn default() -> Self { Self::new() } }
+impl<T> From<Vec<T>> for SmeltSlots<T> { fn from(values: Vec<T>) -> Self { Self { values, ..Self::new() } } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltSlots<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_list().entries(self.iter()).finish() } }
+
 #[derive(Debug, Clone)]
 pub struct SmeltPrimSetStore<T> {
-    entries: Vec<T>,
-    index: ::std::collections::HashSet<T>,
+    entries: SmeltSlots<T>,
+    index: ::std::collections::HashMap<T, usize>,
 }
 
 pub struct SmeltPrimSet<T> {
@@ -759,23 +998,26 @@ pub struct SmeltPrimSet<T> {
 
 impl<T> SmeltPrimSet<T> {
     #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries.len() }
+    #[inline]
+    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
-    fn smelt_member_at(&self, index: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(index).cloned() }
+    #[inline]
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
     #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(index).map(|member| (member.clone(), member)) }
+    #[inline]
+    fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
-    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: Vec::new(), index: ::std::collections::HashSet::new() })) } }
+    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
 
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.clone().into_iter() }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains(value) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains(&value) { return false; } store.index.insert(value.clone()); store.entries.push(value); true }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { let mut store = self.store.borrow_mut(); if !store.index.remove(value) { return false; } store.entries.retain(|entry| entry != value); true }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
+    fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains_key(value) }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
@@ -792,8 +1034,8 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPrimSet<T> { fn fmt(&self,
 impl<T> Default for SmeltPrimSet<T> { fn default() -> Self { Self::new() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash, const N: usize> From<[T; N]> for SmeltPrimSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> ::std::iter::FromIterator<T> for SmeltPrimSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
-impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_iter(), Err(store) => store.borrow().entries.clone().into_iter() } } }
-impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.clone().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
+impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> PartialEq for SmeltPrimSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 #[inline]
@@ -899,13 +1141,13 @@ fn main() {
     let reg_exp_meta_chars: SmeltPrimSet<JsString> = _smelt_tmp_6.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     let _smelt_tmp_8: f64 = reg_exp_meta_chars.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
-    _smelt_tmp_10 = reg_exp_meta_chars.clone().contains(&JsString::from("*"));
+    _smelt_tmp_10 = reg_exp_meta_chars.contains(&JsString::from("*"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    _smelt_tmp_12 = reg_exp_meta_chars.clone().contains(&JsString::from("$"));
+    _smelt_tmp_12 = reg_exp_meta_chars.contains(&JsString::from("$"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    _smelt_tmp_14 = reg_exp_meta_chars.clone().contains(&JsString::from("("));
+    _smelt_tmp_14 = reg_exp_meta_chars.contains(&JsString::from("("));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    _smelt_tmp_16 = reg_exp_meta_chars.clone().contains(&JsString::from("a"));
+    _smelt_tmp_16 = reg_exp_meta_chars.contains(&JsString::from("a"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = Into::<SmeltList<_>>::into(reg_exp_meta_chars.into_iter().collect::<Vec<_>>());
     _smelt_tmp_19 = JsString::join(_smelt_tmp_18.borrow().iter(), &JsString::new());

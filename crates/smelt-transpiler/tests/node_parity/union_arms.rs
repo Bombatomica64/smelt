@@ -49,19 +49,31 @@ fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
     )
 }
 
-/// An object that TypeScript assigns to an arm, but whose storage has no place
-/// for a property that arm declares, stops with an error that says so: entering
-/// as a copy, it would lose `b.extra = 4` without a word. NOT what Node does
-/// (it prints `{"k":"s","w":"a!","extra":4}`). Making the two types share the
-/// object removes this error and this test.
+/// Behaviour, against Node: an object enters an arm that declares an optional
+/// property its type does not as itself, and keeps what is written there.
+///
+/// Type preservation: its record gets no field for it.
 #[test]
-fn an_object_that_would_be_copied_says_so() -> TestResult {
+fn an_object_enters_an_arm_with_a_property_it_lacks() -> TestResult {
+    let program = verified_program("union_arm_lacks_a_property", &[])?;
+    ensure(
+        program.contains("struct S1Inner {\n    k: JsString,\n    w: JsString,\n}"),
+        "`S1` stores what it declares",
+    )
+}
+
+/// An object that TypeScript assigns to an arm, but that was built with a
+/// property of that arm at another type, enters as a copy, as it does alone in a
+/// slot of that arm's type: what the callee writes stays in the copy. NOT what
+/// Node does (it prints `{"k":"s","w":"a!","extra":4}`).
+#[test]
+fn an_object_with_a_property_at_another_type_enters_as_a_copy() -> TestResult {
     let (_, project) = build_fixture("union_arm_would_copy", &[])?;
     run_in_zone(
         &project,
         "union_arm_would_copy",
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        "{\"k\":\"n\",\"v\":1}\nTypeError Smelt union cast: S1 would have to be copied to become N | S2: S1 has no property extra\n",
+        "{\"k\":\"n\",\"v\":1}\n{\"k\":\"s\",\"w\":\"a\",\"extra\":\"x\"}\n",
     )
 }
 
@@ -129,6 +141,22 @@ fn present_receivers_of_in() -> TestResult {
         ensure(
             !text.contains("SmeltUnknown") && !text.contains("smelt_has_property"),
             format!("`{name}` asks an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// An interface among the arms of its own list type, or one declared further
+/// down, stands beside `null` and `undefined` as any other arm does. Type
+/// preservation: the list holds an optional union; before, naming the interface
+/// before it was declared erased the list.
+#[test]
+fn an_interface_is_an_arm_of_its_own_nullable_list() -> TestResult {
+    let program = verified_program("recursive_null_unions", &[])?;
+    for field in ["items", "later"] {
+        ensure(
+            program.contains(&format!("    {field}: SmeltList<Option<SmeltUnion")),
+            format!("`{field}` is a list of an optional union"),
         )?;
     }
     Ok(())

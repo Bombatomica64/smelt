@@ -5,7 +5,9 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::{HostGlobal, ValueBinding};
-use crate::lowering::{ConstCollectionItem, ConstCollectionValue, ModuleBuilder, ambient_globals};
+use crate::lowering::{
+    ConstCollectionItem, ConstCollectionValue, InitializerLowering, ModuleBuilder, ambient_globals,
+};
 use crate::{SmeltError, camel_to_snake};
 use oxc::ast::ast::{Expression, Statement};
 use oxc::span::GetSpan;
@@ -404,10 +406,6 @@ impl ModuleBuilder<'_> {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "imported value");
                 return self.module_global_expression(name, ty, start, end, body);
             }
-            if self.source_contains_forward_callable(name) {
-                let ty = self.erase_with(ErasureReason::ByName, "forward callable");
-                return self.module_global_expression(name, ty, start, end, body);
-            }
             if self.allows_unknown_index_access() {
                 let ty = self.erase_with(ErasureReason::ByName, "unresolved global");
                 return Ok(body.push_expr(Expr {
@@ -470,7 +468,7 @@ impl ModuleBuilder<'_> {
         // value instead (see `lowering::assertion_views`).
         let ty = self
             .narrowed_type(name)
-            .or_else(|| self.scope.assertion_view(local, name))
+            .or_else(|| self.assertion_view(local, body))
             .unwrap_or(base_ty);
         let local_expr = body.push_expr(Expr {
             kind: ExprKind::Local(local),
@@ -2068,11 +2066,6 @@ impl ModuleBuilder<'_> {
     /// A value read of the const item `item`, named `name`: its shared slot
     /// when the value is an object (see `identity_slots`), else the
     /// initializer.
-    ///
-    /// A value whose source annotation is itself erased (`unknown[]`) keeps its
-    /// per-read rebuild (see the known gap in `identity_slots`); the item's own
-    /// type cannot tell, as a folded literal may lower to an erased record
-    /// whatever its annotation (a date-fns `Locale`).
     pub(in crate::lowering) fn const_item_value_read(
         &mut self,
         name: &str,
@@ -2082,14 +2075,7 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let source_erased =
-            crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
-                .is_some_and(|text| {
-                    self.ctx
-                        .source_erased_consts
-                        .contains(&(const_item.span.file, text.to_owned()))
-                });
-        if self.has_reference_identity(const_item.ty) && !source_erased {
+        if self.has_reference_identity(const_item.ty) {
             let span = self.span(start, end);
             return self.identity_slot_read(
                 IdentitySlotKey::Item(item),
@@ -2434,8 +2420,24 @@ impl ModuleBuilder<'_> {
             let span = self.span(start, end);
             return self.const_collection_read(name, &collection, span, body);
         }
-        if let Some(Type::Function(function)) = self.ctx.krate.types.get(ty).cloned() {
-            return self.module_global_function_expression(&function, ty, start, end, body);
+        if self.module_globals.contains_key(name)
+            && !self.ambient_value_declarations.contains(name)
+            && self.imports.import_source(name).is_none()
+        {
+            if self.initializer_lowering == InitializerLowering::TypeOnly {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::UnmodeledImport,
+                    ty,
+                    span: self.span(start, end),
+                }));
+            }
+            return Err(SmeltError::unsupported(
+                self.span(start, end),
+                format!(
+                    "the module binding `{name}` is read where Smelt has neither a slot nor an \
+                     item for its value"
+                ),
+            ));
         }
         // A CLASS INSTANCE has no meaningful default. Fabricating one here —
         // an empty erased record cast to the class — silently discarded the
@@ -2553,268 +2555,7 @@ impl ModuleBuilder<'_> {
                     span,
                 })
             }
-            ConstCollectionValue::UnknownArray => {
-                // not a new erasure: the const collection item was erased when it was registered
-                let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
-                let list_ty = self.ctx.krate.types.intern(Type::List(unknown_ty));
-                let array = body.push_expr(Expr {
-                    kind: ExprKind::ListLit(Vec::new()),
-                    ty: list_ty,
-                    span,
-                });
-                body.push_expr(Expr {
-                    kind: ExprKind::UnknownCast {
-                        value: array,
-                        target: item.ty,
-                    },
-                    ty: item.ty,
-                    span,
-                })
-            }
-            ConstCollectionValue::UnknownObject => {
-                let key_ty = self.ctx.krate.types.intern(Type::String);
-                // not a new erasure: the const collection item was erased when it was registered
-                let value_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
-                let dict_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
-                let object = body.push_expr(Expr {
-                    kind: ExprKind::DictLit(Vec::new()),
-                    ty: dict_ty,
-                    span,
-                });
-                body.push_expr(Expr {
-                    kind: ExprKind::UnknownCast {
-                        value: object,
-                        target: item.ty,
-                    },
-                    ty: item.ty,
-                    span,
-                })
-            }
-            ConstCollectionValue::UnknownFunction => {
-                let param_ty = self.ctx.krate.types.intern(Type::List(item.ty));
-                let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: vec![param_ty],
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: item.ty,
-                    is_async: false,
-                    may_throw: false,
-                }));
-                let function = FunctionType {
-                    params: vec![param_ty],
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: item.ty,
-                    is_async: false,
-                    may_throw: false,
-                };
-                match self.module_global_function_expression(
-                    &function,
-                    function_ty,
-                    span.start,
-                    span.end,
-                    body,
-                ) {
-                    Ok(function_value) => body.push_expr(Expr {
-                        kind: ExprKind::UnknownCast {
-                            value: function_value,
-                            target: item.ty,
-                        },
-                        ty: item.ty,
-                        span,
-                    }),
-                    Err(_) => body.push_expr(Expr {
-                        kind: ExprKind::Literal(Literal::None),
-                        ty: self.ctx.krate.types.intern(Type::UNDEFINED),
-                        span,
-                    }),
-                }
-            }
         }
-    }
-
-    /// Synthesize a callable value for a known module-level function constant.
-    ///
-    /// Date-fns stores helper callbacks in non-exported top-level `const`
-    /// bindings and then reads those bindings while building exported locale
-    /// objects. The module body owns the real closure, while exported constant
-    /// lowering only needs a callable value with the same public type.
-    pub(in crate::lowering) fn module_global_function_expression(
-        &mut self,
-        function: &FunctionType,
-        ty: smelt_hir::TypeId,
-        start: u32,
-        end: u32,
-        outer_body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let span = self.span(start, end);
-        let mut body = Body::new(None, span);
-        let mut params = Vec::new();
-        for (index, param_ty) in function.params.iter().copied().enumerate() {
-            let name = self.intern_source_name(&format!("arg_{index}"));
-            let local = body.push_local(LocalDecl {
-                name: Some(name),
-                ty: param_ty,
-                mutable: false,
-                span,
-            });
-            body.params.push(local);
-            params.push(Param {
-                name,
-                local,
-                ty: param_ty,
-                span,
-            });
-        }
-        let value = self.default_module_global_value(function.return_ty, span, &mut body)?;
-        body.push_stmt(Stmt::Return(Some(value)));
-        let body_id = self.ctx.krate.push_body(body);
-        Ok(outer_body.push_expr(Expr {
-            kind: ExprKind::Closure(smelt_hir::ClosureExpr {
-                params,
-                rest: None,
-                required_params: None,
-                return_ty: function.return_ty,
-                captures: Vec::new(),
-                body: body_id,
-                name: None,
-                length: None,
-                function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
-                span,
-            }),
-            ty,
-            span,
-        }))
-    }
-
-    /// Build a conservative default expression for synthesized module globals.
-    pub(in crate::lowering) fn default_module_global_value(
-        &mut self,
-        ty: smelt_hir::TypeId,
-        span: Span,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let kind = match self.ctx.krate.types.get(ty).cloned() {
-            Some(Type::None(_)) => ExprKind::Literal(Literal::None),
-            Some(Type::Bool) => ExprKind::Literal(Literal::Bool(false)),
-            Some(Type::Int) => ExprKind::Literal(Literal::Int(0)),
-            Some(Type::Float) => ExprKind::Literal(Literal::Float(0.0)),
-            Some(Type::String) => ExprKind::Literal(Literal::String(String::new())),
-            Some(Type::List(_)) => ExprKind::ListLit(Vec::new()),
-            Some(Type::Dict(_, _) | Type::JsMap(_, _)) => ExprKind::DictLit(Vec::new()),
-            Some(Type::Optional(..)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
-                    ty: none_ty,
-                    span,
-                }));
-            }
-            Some(Type::Future(_)) => {
-                let duration = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::Float(0.0)),
-                    ty: self.ctx.krate.types.intern(Type::Float),
-                    span,
-                });
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::AsyncOp {
-                        op: AsyncOp::Sleep,
-                        args: vec![duration],
-                    },
-                    ty,
-                    span,
-                }));
-            }
-            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_)) => {
-                let key_ty = self.ctx.krate.types.intern(Type::String);
-                let value_ty = self.erase_with(ErasureReason::ByName, "module global default");
-                let dict_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
-                let value = body.push_expr(Expr {
-                    kind: ExprKind::DictLit(Vec::new()),
-                    ty: dict_ty,
-                    span,
-                });
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::UnknownCast { value, target: ty },
-                    ty,
-                    span,
-                }));
-            }
-            // A function declared to return `never` cannot return a value at
-            // all, so a stub for it must not try: the honest body is a throw.
-            // This is the same shape an absent global lowers to, and it is
-            // reached whenever such a closure is forward-referenced.
-            Some(Type::Never) => {
-                let string_ty = self.ctx.krate.types.intern(Type::String);
-                let message = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(
-                        "TypeError: a function declared `never` was called".to_owned(),
-                    )),
-                    ty: string_ty,
-                    span,
-                });
-                body.push_stmt(Stmt::Throw(message));
-                // The throw is the body's terminator, but the caller appends a
-                // `return`, so an expression of the declared type is still
-                // needed as the (unreachable) operand. `None` is the smallest
-                // one that type-checks and can never be observed.
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
-                    ty: none_ty,
-                    span,
-                }));
-            }
-            // A union's default is the default of the arm that has one. `None`
-            // wins when the union admits it (`T | undefined` defaults to
-            // `undefined`, which is what JavaScript would answer); otherwise
-            // the first arm with a representable default is used, so a
-            // `string | number` stub answers `""` rather than blocking.
-            Some(Type::Union(arms)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                if arms.contains(&none_ty) {
-                    return Ok(body.push_expr(Expr {
-                        kind: ExprKind::Literal(Literal::None),
-                        ty: none_ty,
-                        span,
-                    }));
-                }
-                for arm in arms {
-                    if let Ok(value) = self.default_module_global_value(arm, span, body) {
-                        return Ok(value);
-                    }
-                }
-                return Err(SmeltError::unsupported(
-                    span,
-                    "module-level function returns a union with no representable default value",
-                ));
-            }
-            Some(Type::Set(_)) => ExprKind::SetLit(Vec::new()),
-            // Each element gets its own default, recursively.
-            Some(Type::Tuple(element_tys)) => {
-                let mut elements = Vec::with_capacity(element_tys.len());
-                for element_ty in element_tys {
-                    elements.push(self.default_module_global_value(element_ty, span, body)?);
-                }
-                ExprKind::TupleLit(elements)
-            }
-            // Naming the type is the difference between a blocker someone can
-            // act on and one that needs a debugger to reproduce; the round-1
-            // `JSON.stringify` diagnostic taught the same lesson.
-            other => {
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "module-level function return type needs a supported default value \
-                         (got {other:?})"
-                    ),
-                ));
-            }
-        };
-        Ok(body.push_expr(Expr { kind, ty, span }))
     }
 
     /// Inline an importable HIR const item into the current expression body.

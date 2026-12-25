@@ -1,19 +1,21 @@
 fn chunk (FuncId(0)) -> List<List<T>>
   locals
     %0 param arr: List<T>
-    %1 param size: Float
+    %1 param size: usize
     %2 user out: List<List<T>>
-    %3 user i: Float
+    %3 user i: usize
     %4 temp: List<List<T>>
-    %5 temp: Float
+    %5 temp: usize
     %6 temp: Bool
-    %7 temp: Float
+    %7 temp: usize
     %8 temp: List<T>
     %9 temp: Float
     %10 temp: Float
+    %11 temp: Float
+    %12 temp: Float
   bb0:
     %2 = []
-    %3 = 0.0
+    %3 = 0
     goto bb1
   bb1:
     %5 = len copy %0
@@ -21,7 +23,9 @@ fn chunk (FuncId(0)) -> List<List<T>>
     switch move %6 ? bb2 : bb4
   bb2:
     %7 = copy %3 + copy %1
-    %8 = list_slice copy %0, copy %3, move %7
+    %11 = primitive_cast_float copy %3
+    %12 = primitive_cast_float move %7
+    %8 = list_slice copy %0, move %11, move %12
     %9 = list_push copy %2, move %8
     goto bb3
   bb3:
@@ -134,34 +138,34 @@ fn main (FuncId(3)) -> None
     %52 temp: None
   bb0:
     %7 = [1.0, 2.0, 3.0, 4.0, 5.0]
-    %8 = call fn0<#2 = type 1>(move %7, 2.0) -> bb1
+    %8 = call fn0<#2 = type 0>(move %7, 2) -> bb1
   bb1:
     %0 = move %8
     %9 = len copy %0
-    %10 = copy %0[2.0]
+    %10 = copy %0[2.0]!req
     %11 = copy %10[0.0] + 1.0
     %12 = call @console_log(move %9, move %11) -> bb2
   bb2:
     %13 = ["a", "b", "c"]
-    %14 = call fn0<#2 = type 2>(move %13, 2.0) -> bb3
+    %14 = call fn0<#2 = type 3>(move %13, 2) -> bb3
   bb3:
     %1 = move %14
-    %15 = string_join copy %1[0.0], "+"
-    %16 = string_join copy %1[1.0], "+"
-    %17 = call @console_log(move %15, move %16) -> bb4
+    %15 = string_join copy %1[0.0]!req, "+"
+    %16 = string_join copy %1[1.0]!req, "+"
+    %17 = call @console_log_format(move %15, move %16) -> bb4
   bb4:
     %18 = (7.0, "seven")
-    %19 = call fn1<#4 = type 1, #5 = type 2>(move %18) -> bb5
+    %19 = call fn1<#4 = type 0, #5 = type 3>(move %18) -> bb5
   bb5:
     %2 = tuple_index copy %19, 0
     %3 = tuple_index move %19, 1
     %22 = string_upper move %2
     %23 = move %3 + 1.0
-    %24 = call @console_log(move %22, move %23) -> bb6
+    %24 = call @console_log_format(move %22, move %23) -> bb6
   bb6:
     %25 = [5.0, 12.0, 8.0, 20.0]
     %26 = closure ClosureId(0) []
-    %27 = call fn2<#7 = type 1>(move %25, move %26) -> bb7
+    %27 = call fn2<#7 = type 0>(move %25, move %26) -> bb7
   bb7:
     %28 = string_join move %27, ","
     %29 = call @console_log(move %28) -> bb8
@@ -190,7 +194,7 @@ fn main (FuncId(3)) -> None
     %49 = json_stringify move %48
     %50 = list_flat move %6, inf
     %51 = len move %50
-    %52 = call @console_log(move %47, move %49, move %51) -> bb11
+    %52 = call @console_log_format(move %47, move %49, move %51) -> bb11
   bb11:
     return undefined
 
@@ -215,12 +219,12 @@ closure ClosureId(1) -> Float | String
     %1 = unknown_is Number copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast move %0 as t1
+    %3 = unknown_cast move %0 as t0
     %4 = move %3 + 1.0
     %2 = move %4
     goto bb3
   bb2:
-    %5 = unknown_cast move %0 as t2
+    %5 = unknown_cast move %0 as t3
     %6 = move %5 + "!"
     %2 = move %6
     goto bb3

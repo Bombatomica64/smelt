@@ -210,23 +210,27 @@ fn main_ (FuncId(10)) -> None
     %65 temp: Float
     %66 temp: None
     %67 temp: List<Named>
-    %68 temp: List<Named>
+    %68 temp: Optional<Named>
     %69 temp: Named
-    %70 temp: Bool
-    %71 temp: None
-    %72 temp: Reading
-    %73 temp: Sample
-    %74 temp: None
-    %75 temp: Reading
-    %76 temp: Bool
-    %77 temp: None
-    %78 temp: String
-    %79 temp: None
-    %80 temp: Named
-    %81 temp: Named
-    %82 temp: Bool
-    %83 temp: String
-    %84 temp: None
+    %70 temp: List<Named>
+    %71 temp: Optional<Named>
+    %72 temp: Optional<Point>
+    %73 temp: Optional<Named>
+    %74 temp: Bool
+    %75 temp: None
+    %76 temp: Reading
+    %77 temp: Sample
+    %78 temp: None
+    %79 temp: Reading
+    %80 temp: Bool
+    %81 temp: None
+    %82 temp: String
+    %83 temp: None
+    %84 temp: Named
+    %85 temp: Named
+    %86 temp: Bool
+    %87 temp: String
+    %88 temp: None
   bb0:
     %11 = ["first"]
     %0 = {"x": 1.0, "label": "a", "tags": move %11}
@@ -237,7 +241,7 @@ fn main_ (FuncId(10)) -> None
   bb2:
     %0.field2 = "later"
     %15 = global_get #0
-    %16 = call @console_log(copy %15.field2, copy %1.field2) -> bb3
+    %16 = call @console_log_format(copy %15.field2, copy %1.field2) -> bb3
   bb3:
     %17 = global_get #0
     %17.field2 = "through"
@@ -252,7 +256,7 @@ fn main_ (FuncId(10)) -> None
     %24 = call fn9(copy %0) -> bb6
   bb6:
     %25 = json_stringify copy %1
-    %26 = call @console_log(move %24, move %25) -> bb7
+    %26 = call @console_log_format(move %24, move %25) -> bb7
   bb7:
     %27 = call fn1(copy %0, 4.0) -> bb8
   bb8:
@@ -297,7 +301,7 @@ fn main_ (FuncId(10)) -> None
   bb18:
     %4 = move %52
     %53 = move %4 == move %1
-    %54 = call @console_log(copy %0.field2, move %53) -> bb19
+    %54 = call @console_log_format(copy %0.field2, move %53) -> bb19
   bb19:
     %55 = []
     %56 = {"x": 1.0, "label": "p", "tags": move %55}
@@ -306,9 +310,9 @@ fn main_ (FuncId(10)) -> None
     %5 = [move %56, move %58]
     %60 = call fn5(copy %5) -> bb20
   bb20:
-    %61 = copy %5[0.0]
-    %62 = copy %5[1.0]
-    %63 = call @console_log(copy %61.field2, copy %62.field2) -> bb21
+    %61 = copy %5[0.0]!req
+    %62 = copy %5[1.0]!req
+    %63 = call @console_log_format(copy %61.field2, copy %62.field2) -> bb21
   bb21:
     %64 = call fn6(copy %0) -> bb22
   bb22:
@@ -317,33 +321,35 @@ fn main_ (FuncId(10)) -> None
     %66 = call @console_log(move %64, move %65) -> bb24
   bb24:
     %67 = global_get #2
-    %6 = copy %67[0.0]
+    %6 = copy %67[0.0]!req
     %6.field2 = "enrolled"
-    %68 = global_get #2
-    %69 = copy %5[0.0]
-    %70 = copy %68[1.0] == move %69
-    %71 = call @console_log(copy %0.field2, move %70) -> bb25
+    %70 = global_get #2
+    %71 = move %70?.[1.0]
+    %72 = move %5?.[0.0]
+    %73 = move %72
+    %74 = move %71 == move %73
+    %75 = call @console_log_format(copy %0.field2, move %74) -> bb25
   bb25:
     %7 = {"value": 20.0, "unit": "C"}
-    %73 = call fn7(copy %7) -> bb26
+    %77 = call fn7(copy %7) -> bb26
   bb26:
-    %8 = move %73
-    %74 = call fn8(copy %8) -> bb27
+    %8 = move %77
+    %78 = call fn8(copy %8) -> bb27
   bb27:
-    %75 = copy %8
-    %76 = move %75 == copy %7
-    %77 = call @console_log(copy %7.field7, copy %7.field8, move %76) -> bb28
+    %79 = copy %8
+    %80 = move %79 == copy %7
+    %81 = call @console_log(copy %7.field7, copy %7.field8, move %80) -> bb28
   bb28:
-    %78 = json_stringify move %8
-    %79 = call @console_log(move %78) -> bb29
+    %82 = json_stringify move %8
+    %83 = call @console_log(move %82) -> bb29
   bb29:
     %9 = {"label": "own"}
-    %81 = call fn0(copy %9, "mine") -> bb30
+    %85 = call fn0(copy %9, "mine") -> bb30
   bb30:
-    %10 = move %81
-    %82 = move %10 == copy %9
-    %83 = json_stringify copy %9
-    %84 = call @console_log(copy %9.field2, move %82, move %83, copy %0.field2) -> bb31
+    %10 = move %85
+    %86 = move %10 == copy %9
+    %87 = json_stringify copy %9
+    %88 = call @console_log_format(copy %9.field2, move %86, move %87, copy %0.field2) -> bb31
   bb31:
     return undefined
 
@@ -409,7 +415,7 @@ fn main (FuncId(15)) -> None
     %1.field11 = "again"
     %11 = move %1 == copy %0
     %12 = json_stringify copy %0
-    %13 = call @console_log(copy %0.field11, move %11, move %12) -> bb4
+    %13 = call @console_log_format(copy %0.field11, move %11, move %12) -> bb4
   bb4:
     return undefined
 

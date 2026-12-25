@@ -281,6 +281,9 @@ pub(crate) struct CellImpl {
     /// upcast method name and the trait object it answers, both in the
     /// implementing class's scope.
     pub(crate) upcasts: Vec<(String, String)>,
+    /// The method that says whether a closure stored on the instance is shared,
+    /// for a class with such closures (`emitter::weak_receiver`).
+    pub(crate) closure_check: Option<String>,
     /// In a multiple-inheritance hierarchy, the `impl <A>SmeltFields for
     /// <C>Inner` the trait's field view needs ([`fields_impl_text`]).
     pub(crate) fields_impl: Option<String>,
@@ -481,22 +484,23 @@ pub(crate) fn ancestor_args_text(
     scoped: &HashSet<Symbol>,
 ) -> Result<String, crate::EmitError> {
     let substitution = crate::classes::inherited_type_substitution(mir, class, ancestor.name);
-    let mut rendered = Vec::new();
-    for param in &ancestor.type_params {
-        let Some(ty) = substitution.get(&param.name) else {
-            return Err(crate::EmitError::new(
+    let given = ancestor
+        .type_params
+        .iter()
+        .map(|param| substitution.get(&param.name).copied())
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            crate::EmitError::new(
                 "a polymorphic ancestor's type parameter has no argument in a subclass",
-            ));
-        };
-        rendered.push(
-            crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
-                mir,
-                context,
-                *ty,
-                &crate::type_substitution::TypeSubstitution::lexical(scoped),
-            )?,
-        );
-    }
+            )
+        })?;
+    let rendered = crate::emitter::record_absence::listed_args(
+        mir,
+        context,
+        ancestor.name,
+        &given,
+        &crate::type_substitution::TypeSubstitution::lexical(scoped),
+    )?;
     let args = context
         .type_param_elision()
         .retain_carried(ancestor.name, rendered);
@@ -594,6 +598,11 @@ pub(crate) fn class_layout(
                 format!("{trait_type}Inner{trait_args}")
             },
             upcasts,
+            closure_check: crate::emitter::weak_receiver::closure_check_impl(
+                mir,
+                context,
+                (trait_class, class.name),
+            ),
             fields_impl,
         });
     }
@@ -641,6 +650,9 @@ pub(crate) fn cell_trait_declaration(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
         "fn smelt_class_name(&self) -> &'static str;".to_owned(),
     ];
+    methods.extend(crate::emitter::weak_receiver::closure_check_declaration(
+        mir, context, class.name,
+    ));
     if needs_unknown {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -733,6 +745,7 @@ pub(crate) fn cell_impl_text(
         trait_ref,
         inner_view,
         upcasts,
+        closure_check,
         fields_impl: _,
     } = cell_impl;
     let mut methods = vec![
@@ -755,6 +768,7 @@ pub(crate) fn cell_impl_text(
                 .replace("RefCell::borrow(&self)", "RefCell::borrow(self)")
         ),
     ];
+    methods.extend(closure_check.clone());
     if let Some(erase_call) = erase {
         methods.push(format!(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {}{erase_call} }}",
@@ -885,10 +899,12 @@ pub(crate) fn subclass_origins(
         .type_params
         .iter()
         .map(|param| {
-            mir.symbols
+            let name = mir
+                .symbols
                 .get(param.name)
                 .map(|name| crate::names::type_param(name).into_string())
-                .ok_or_else(|| crate::EmitError::new("class type parameter has unknown symbol"))
+                .ok_or_else(|| crate::EmitError::new("class type parameter has unknown symbol"))?;
+            crate::emitter::record_absence::listed_param(mir, context, class.name, param.name, name)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let generic = !class.type_params.is_empty();
@@ -1197,8 +1213,9 @@ pub(crate) fn redeclared_field_storage(
 }
 
 /// The roots of the class hierarchies whose runtime class name the program
-/// reads: an `instanceof`/`isinstance` test names one of their classes. Only
-/// those handles get [`class_name_method`].
+/// reads: an `instanceof`/`isinstance` test names one of their classes, or a
+/// write through an interface can be refused by a getter a subclass overrides,
+/// and the error names its class. Only those handles get [`class_name_method`].
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
     let statements = mir
@@ -1216,6 +1233,9 @@ pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
             roots.insert(crate::class_identity::hierarchy_root(mir, *class));
         }
     }
+    crate::class_getter_slots::for_each_refusing_hierarchy(mir, |class| {
+        roots.insert(crate::class_identity::hierarchy_root(mir, class));
+    });
     roots
 }
 

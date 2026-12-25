@@ -4,6 +4,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{
     BinOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern,
     PropertyLookup, Span, Type, UnknownKind,
@@ -32,7 +33,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let lhs = self.argument(left_arg, body)?;
-        let rhs = self.argument_with_hint(right_arg, body, Some(Self::expr_ty(body, lhs)))?;
+        let rhs = self.compared_argument(right_arg, body, Some(Self::expr_ty(body, lhs)))?;
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::BinOp {
@@ -829,6 +830,7 @@ impl ModuleBuilder<'_> {
                 let span = self.span(call.span.start, call.span.end);
                 value = self.array_from_elements(value, entries_ty, false, span, body);
             }
+            value = self.shared_entries_elements(value, argument.span(), body);
             match self
                 .ctx
                 .krate

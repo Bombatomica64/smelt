@@ -103,9 +103,10 @@ impl ModuleBuilder<'_> {
         // is a ternary in ARGUMENT position (`console.log(first ? first.join(',')
         // : ..)`).
         let then_narrowing = self.guard_narrowing(&conditional.test, body);
+        let then_hint = type_hint.and_then(|hint| self.operand_hint(&conditional.consequent, hint));
         let then_expr = self.with_narrowing(then_narrowing, |this| {
             this.lower_conditional_arm(body, arm_span, |slf, body| {
-                slf.expression_with_hint(&conditional.consequent, body, type_hint)
+                slf.expression_with_hint(&conditional.consequent, body, then_hint)
             })
         });
         let then_expr = then_expr?;
@@ -149,13 +150,13 @@ impl ModuleBuilder<'_> {
             || then_is_primitive
             || number_view.is_some()
         {
-            type_hint
+            type_hint.and_then(|hint| self.operand_hint(&conditional.alternate, hint))
         } else if self.match_array_absences(then_ty).is_some() {
             // An array literal beside a match is the match's array view, not
             // a match.
             Some(self.match_array_view_type())
         } else {
-            Some(then_ty)
+            self.operand_hint(&conditional.alternate, then_ty)
         };
         let else_narrowing = self.inverse_guard_narrowing(&conditional.test, body);
         let else_expr = self.with_narrowing(else_narrowing, |this| {
@@ -266,6 +267,50 @@ impl ModuleBuilder<'_> {
             then_undefined || else_undefined,
             then_null || else_null,
         ))
+    }
+
+    /// Whether `ty` is a promise, or a union one of whose members is.
+    fn has_promise_arm(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Future(_)) => true,
+            Some(Type::Union(members)) => members
+                .iter()
+                .any(|member| self.future_inner_type(*member).is_some()),
+            _ => false,
+        }
+    }
+
+    /// The join of a promise with an arm of another type: `c ? 1 : load()` is
+    /// `number | Promise<number>`.
+    ///
+    /// The position the conditional is in does not say so when it takes what
+    /// the promise settles with (`return c ? 1 : load()` in an `async` body
+    /// asks for a `number`), so only a hint that holds a promise is used.
+    ///
+    /// `None` when neither arm is a promise, or an arm is erased.
+    fn promise_arm_join(
+        &mut self,
+        then_ty: smelt_hir::TypeId,
+        else_ty: smelt_hir::TypeId,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Option<smelt_hir::TypeId> {
+        let erased = |ty: smelt_hir::TypeId| {
+            matches!(
+                self.ctx.krate.types.get(ty),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+            )
+        };
+        if !(self.has_promise_arm(then_ty) || self.has_promise_arm(else_ty))
+            || erased(then_ty)
+            || erased(else_ty)
+        {
+            return None;
+        }
+        Some(
+            type_hint
+                .filter(|hint| self.has_promise_arm(*hint))
+                .unwrap_or_else(|| self.union_of_branch_types(then_ty, else_ty)),
+        )
     }
 
     /// Whether `ty` is a function type whose declared return is `never`.
@@ -517,6 +562,8 @@ impl ModuleBuilder<'_> {
             unified
         } else if let Some(joined) = self.optional_class_arm_join(then_ty, else_ty) {
             joined
+        } else if let Some(joined) = self.promise_arm_join(then_ty, else_ty, type_hint) {
+            joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
@@ -527,6 +574,13 @@ impl ModuleBuilder<'_> {
         } else if matches!(self.ctx.krate.types.get(else_ty), Some(Type::Union(items)) if items.contains(&then_ty))
         {
             else_ty
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            strings
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
@@ -578,13 +632,15 @@ impl ModuleBuilder<'_> {
             // counts a bare type parameter as string-compatible (for `+`),
             // which joined the two to `String` and converted the `T` arm.
             joined
-        } else if self.is_string_compatible_type(then_ty)
-            && (self.is_string_compatible_type(else_ty)
-                || self.union_has_string_compatible_member(else_ty))
-            || self.is_string_compatible_type(else_ty)
-                && self.union_has_string_compatible_member(then_ty)
+        } else if let Some(strings) =
+            self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
         {
-            self.ctx.krate.types.intern(Type::String)
+            strings
+        } else if self.is_string_compatible_type(then_ty) && self.is_string_compatible_type(else_ty)
+        {
+            // An erased value, a type parameter or a union with one string arm
+            // beside another such: either can be something else than a string.
+            self.either_type(then_ty, else_ty)
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Dict(_, _)))
             && matches!(self.ctx.krate.types.get(else_ty), Some(Type::Dict(_, _)))
         {
@@ -608,6 +664,9 @@ impl ModuleBuilder<'_> {
             self.erased_join(&[then_ty, else_ty])
         } else if let Some(hint) = type_hint
             && !self.concrete_type_requires_never_value(hint)
+            // The hint is only the other operand's type under `??` and `||`.
+            && !self.cannot_hold(hint, then_ty)
+            && !self.cannot_hold(hint, else_ty)
         {
             hint
         } else if self.erased_or_union_surface(then_ty)
@@ -732,6 +791,8 @@ impl ModuleBuilder<'_> {
             // to `Optional<unified-inner>` so the optional surface is preserved
             // instead of aborting because a bare and an optional numeric differ.
             Ok(unified)
+        } else if let Some(joined) = self.promise_arm_join(then_ty, else_ty, type_hint) {
+            Ok(joined)
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             Ok(then_ty)
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
@@ -753,6 +814,13 @@ impl ModuleBuilder<'_> {
             // `unknown`.
             let item_ty = self.unify_conditional_list_item_type(then_item, else_item);
             Ok(self.ctx.krate.types.intern(Type::List(item_ty)))
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            Ok(strings)
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)

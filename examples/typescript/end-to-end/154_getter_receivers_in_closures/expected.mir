@@ -70,8 +70,8 @@ fn new (FuncId(6)) -> Context
     %1 param raw: Map<String, String>
   bb0:
     %0 = struct7 {}
-    %0.field16 = 0.0
-    %0.field18 = move %1
+    %0.field14 = 0.0
+    %0.field19 = move %1
     return move %0
 
 fn __smelt_get_req (FuncId(7)) -> Request
@@ -82,17 +82,17 @@ fn __smelt_get_req (FuncId(7)) -> Request
     %3 temp: Bool
     %4 temp: Request
   bb0:
-    %2 = copy %0.field16 + 1.0
-    %0.field16 = move %2
-    %3 = copy %0.field17 == none
+    %2 = copy %0.field14 + 1.0
+    %0.field14 = move %2
+    %3 = copy %0.field18 == none
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = call fn2(copy %0.field18) -> bb3
+    %4 = call fn2(copy %0.field19) -> bb3
   bb2:
-    return copy %0.field17
+    return copy %0.field18
   bb3:
     %1 = move %4
-    %0.field17 = move %1
+    %0.field18 = move %1
     goto bb2
 
 fn text (FuncId(8)) -> String
@@ -138,12 +138,12 @@ fn main (FuncId(9)) -> None
   bb2:
     %6 = call @console_log(move %5) -> bb3
   bb3:
-    %7 = call @console_log(copy %1.field16) -> bb4
+    %7 = call @console_log(copy %1.field14) -> bb4
   bb4:
     %8 = closure_call move %0(copy %1)
     %9 = call @console_log(move %8) -> bb5
   bb5:
-    %10 = call @console_log(copy %1.field16) -> bb6
+    %10 = call @console_log(copy %1.field14) -> bb6
   bb6:
     %11 = ["accept", "x-missing", "content-type"]
     %12 = call fn1(copy %1, move %11) -> bb7
@@ -151,7 +151,7 @@ fn main (FuncId(9)) -> None
     %13 = string_join move %12, ","
     %14 = call @console_log(move %13) -> bb8
   bb8:
-    %15 = call @console_log(copy %1.field16) -> bb9
+    %15 = call @console_log(copy %1.field14) -> bb9
   bb9:
     %16 = copy %1.field10
     %17 = call fn4(move %16) -> bb10
@@ -159,7 +159,7 @@ fn main (FuncId(9)) -> None
     %18 = string_join move %17, ","
     %19 = call @console_log(move %18) -> bb11
   bb11:
-    %20 = call @console_log(copy %1.field16) -> bb12
+    %20 = call @console_log(copy %1.field14) -> bb12
   bb12:
     return undefined
 

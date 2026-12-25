@@ -180,9 +180,11 @@ impl ModuleBuilder<'_> {
         for statement in &program.body {
             match statement {
                 Statement::FunctionDeclaration(function) => {
-                    if function.declare
-                        || is_implemented_overload_signature(function, implemented_functions)
-                    {
+                    if function.declare {
+                        self.declare_ambient_function(function);
+                        continue;
+                    }
+                    if is_implemented_overload_signature(function, implemented_functions) {
                         continue;
                     }
                     self.collect_forward_function_type(function);
@@ -191,9 +193,11 @@ impl ModuleBuilder<'_> {
                     let Declaration::FunctionDeclaration(function) = &export.declaration else {
                         continue;
                     };
-                    if function.declare
-                        || is_implemented_overload_signature(function, implemented_functions)
-                    {
+                    if function.declare {
+                        self.declare_ambient_function(function);
+                        continue;
+                    }
+                    if is_implemented_overload_signature(function, implemented_functions) {
                         continue;
                     }
                     self.collect_forward_function_type(function);
@@ -201,6 +205,27 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// Record `declare function f(..)`: like `declare const f`, it says the host
+    /// provides `f`, so `f` is read from the global object at its declared type.
+    ///
+    /// The type of a generic or overloaded one is not one function type, and
+    /// its value is called as it is.
+    fn declare_ambient_function(&mut self, function: &oxc::ast::ast::Function<'_>) {
+        let Some(id) = &function.id else {
+            return;
+        };
+        let name = id.name.as_str();
+        let overloaded = !self.ambient_value_declarations.insert(name.to_owned());
+        let declared = (!overloaded && function.type_parameters.is_none())
+            .then(|| self.forward_function_type(function, name).ok())
+            .flatten();
+        let ty = match declared {
+            Some((_, ty, _)) => ty,
+            None => self.erase_with(ErasureReason::ByName, "ambient function"),
+        };
+        self.module_globals.insert(name.to_owned(), ty);
     }
 
     /// Collect one function declaration signature for hoisted callback references.

@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/120_forward_arrow_after_class/input.ts (ModuleId(0))
   body BodyId(5)
   items
-    class Request fields [Private headers: Dict<String, String>] constructor Some(ItemId(3)) methods [ItemId(1), ItemId(2)] implements []
+    class Request fields [Private headers: Dict<String, String>] constructor Some(ItemId(4)) methods [ItemId(2), ItemId(3)] implements []
     fn without_length owner Module
     fn report owner Module
   locals
@@ -16,7 +16,7 @@ module examples/typescript/end-to-end/120_forward_arrow_after_class/input.ts (Mo
     #6: None = call #5(#4)
     #7: Request = %0
     #8: Bool = false
-    #9: async fn(Request, Bool) -> Future<Float> = @6(without_length)
+    #9: async fn(Request, Bool) -> Future<Float> = @1(without_length)
     #10: Future<Float> = call #9(#7, #8)
     #11: Float = await #10
     #12: None = @8(console_log)

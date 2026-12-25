@@ -41,12 +41,14 @@
 use std::collections::BTreeSet;
 
 use super::call_decision::for_each_emitted_body;
+use super::record_absence::{collect_record_instances, declared_records, shared_with_bases};
 use super::*;
 use crate::classify::for_each_operand_flow;
 use crate::generic_bindings::{TypeParamBinding, type_param_occurs};
+use crate::type_substitution::TypeSubstitution;
 
 /// The policy for a value whose Rust type reads its absence right.
-const OWN_ABSENCE: &str = "SmeltOwnAbsence";
+pub(super) const OWN_ABSENCE: &str = "SmeltOwnAbsence";
 
 /// The type parameters that carry a policy, and the policies the program
 /// defines for them.
@@ -55,33 +57,45 @@ pub(crate) struct AbsencePolicies {
     /// The type parameters of each function that have one, in the order the
     /// function declares them.
     carried: HashMap<FuncId, Vec<Symbol>>,
+    /// The type parameters of each class and interface that have one, in the
+    /// order the record declares them.
+    records: HashMap<Symbol, Vec<Symbol>>,
     /// The types a call hands a policy of the program's own for
     /// (`SmeltAbsence<n>`): those no runtime policy reads.
     defined: BTreeSet<u32>,
     /// The type parameters given a `null` by some call that no body of their
     /// function was found to observe. Erasing one is a defect of this analysis.
-    unobserved: HashSet<(FuncId, Symbol)>,
+    unobserved: HashSet<Param>,
     /// The type parameters that some call gives a type whose value can be
     /// `null` or `undefined` itself: a `Some(value)` of an `Option<T>` can then
     /// hold an absent value.
-    absent: HashSet<(FuncId, Symbol)>,
+    absent: HashSet<Param>,
 }
 
-/// A type parameter of a function.
-type Param = (FuncId, Symbol);
+/// What declares a type parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Owner {
+    /// A function or a method.
+    Function(FuncId),
+    /// A class or an interface.
+    Record(Symbol),
+}
+
+/// A type parameter, by its declaration.
+pub(super) type Param = (Owner, Symbol);
 
 /// What the bodies of a program do with its type parameters.
 #[derive(Default)]
-struct Uses {
+pub(super) struct Uses {
     /// The parameters a body observes itself.
-    observed: HashSet<Param>,
+    pub(super) observed: HashSet<Param>,
     /// The parameters some call gives a type with a `null` of its own.
-    given_null: HashSet<Param>,
+    pub(super) given_null: HashSet<Param>,
     /// The parameters some call gives a type that can be absent.
-    given_absent: HashSet<Param>,
+    pub(super) given_absent: HashSet<Param>,
     /// `(caller's, callee's)`: a call gives the callee's a type that mentions
     /// the caller's.
-    handed: Vec<(Param, Param)>,
+    pub(super) handed: Vec<(Param, Param)>,
 }
 
 /// Every parameter `from` reaches along `edges`.
@@ -122,7 +136,10 @@ fn shared_with_overrides(mir: &Mir) -> Vec<(Param, Param)> {
                         continue;
                     }
                     for (left, right) in own.type_params.iter().zip(&overridden.type_params) {
-                        let pair = ((own.id, left.name), (overridden.id, right.name));
+                        let pair = (
+                            (Owner::Function(own.id), left.name),
+                            (Owner::Function(overridden.id), right.name),
+                        );
                         shared.extend([pair, (pair.1, pair.0)]);
                     }
                 }
@@ -152,7 +169,9 @@ impl AbsencePolicies {
         for_each_emitted_body(mir, context, |emitter, owner| {
             emitter.collect_uses(owner, &mut uses)
         })?;
-        let shared = shared_with_overrides(mir);
+        collect_record_instances(mir, context, &mut uses)?;
+        let mut shared = shared_with_overrides(mir);
+        shared.extend(shared_with_bases(mir));
         let given: Vec<_> = uses.handed.iter().chain(&shared).copied().collect();
         let asked: Vec<_> = uses
             .handed
@@ -172,7 +191,7 @@ impl AbsencePolicies {
                 .iter()
                 .map(|param| param.name)
                 .filter(|name| {
-                    let key = (function.id, *name);
+                    let key = (Owner::Function(function.id), *name);
                     lifted.contains(name) && nullable.contains(&key) && observed.contains(&key)
                 })
                 .collect();
@@ -180,8 +199,24 @@ impl AbsencePolicies {
                 carried.insert(function.id, names);
             }
         }
+        let mut records = HashMap::new();
+        for (record, params) in declared_records(mir) {
+            let names: Vec<Symbol> = context
+                .type_param_elision()
+                .retain_carried(record, params.iter().map(|param| param.name).collect())
+                .into_iter()
+                .filter(|name| {
+                    let key = (Owner::Record(record), *name);
+                    nullable.contains(&key) && observed.contains(&key)
+                })
+                .collect();
+            if !names.is_empty() {
+                records.insert(record, names);
+            }
+        }
         Ok(Self {
             carried,
+            records,
             defined: BTreeSet::new(),
             unobserved: nullable.difference(&observed).copied().collect(),
             absent,
@@ -190,20 +225,48 @@ impl AbsencePolicies {
 
     /// Whether the program has any.
     pub(super) fn is_empty(&self) -> bool {
-        self.carried.is_empty()
+        self.carried.is_empty() && self.records.is_empty()
     }
 
     /// The type parameters of `function` whose value can be absent itself.
     fn absent_in(&self, function: FuncId) -> impl Iterator<Item = Symbol> {
         self.absent
             .iter()
-            .filter(move |(owner, _)| *owner == function)
+            .filter(move |(owner, _)| *owner == Owner::Function(function))
             .map(|(_, name)| *name)
+    }
+
+    /// Whether the type parameter `name` of a class or an interface can be
+    /// absent itself.
+    pub(super) fn absent_in_a_record(&self, name: Symbol) -> bool {
+        self.absent
+            .iter()
+            .any(|(owner, param)| matches!(owner, Owner::Record(_)) && *param == name)
     }
 
     /// The type parameters of `function` that carry one.
     pub(crate) fn carried_by(&self, function: FuncId) -> &[Symbol] {
         self.carried.get(&function).map_or(&[], Vec::as_slice)
+    }
+
+    /// The type parameters of the class or interface `record` that carry one.
+    pub(crate) fn carried_by_record(&self, record: Symbol) -> &[Symbol] {
+        self.records.get(&record).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether a class or an interface has one.
+    pub(super) fn has_records(&self) -> bool {
+        !self.records.is_empty()
+    }
+
+    /// Whether the type parameter `name` of a class or an interface has one.
+    pub(super) fn is_of_a_record(&self, name: Symbol) -> bool {
+        self.records.values().any(|names| names.contains(&name))
+    }
+
+    /// Whether the type parameter `name` has one, whatever declares it.
+    pub(super) fn names_a_policy(&self, name: Symbol) -> bool {
+        self.is_of_a_record(name) || self.carried.values().any(|names| names.contains(&name))
     }
 
     /// These policies with the ones the program itself defines, found by
@@ -227,6 +290,10 @@ impl AbsencePolicies {
             }
             Ok(())
         })?;
+        if let Some(host) = mir.functions.first() {
+            FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?
+                .define_record_policies(&mut defined)?;
+        }
         self.defined = defined;
         Ok(self)
     }
@@ -249,7 +316,7 @@ fn keeps_type_param(mir: &Mir, slot: TypeId) -> bool {
 
 /// The Rust name of the policy of the type parameter `name`. The emitter's
 /// prefix keeps it apart from every source name.
-fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError> {
+pub(super) fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError> {
     mir.symbols
         .get(name)
         .map(|text| format!("SmeltAbsence{}", crate::names::type_param(text)))
@@ -257,7 +324,7 @@ fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError> {
 }
 
 /// The Rust name of the policy the program defines for `ty`.
-fn defined_policy(ty: TypeId) -> String {
+pub(super) fn defined_policy(ty: TypeId) -> String {
     format!("SmeltAbsence{}", ty.0)
 }
 
@@ -270,12 +337,21 @@ impl FunctionEmitter<'_> {
         if let emit_role::EmitRole::Closure(scope) = &self.role {
             return scope.absence_params.clone();
         }
-        self.context
-            .absences
+        let absences = &self.context.absences;
+        let mut params: HashSet<Symbol> = absences
             .carried_by(self.function.id)
             .iter()
             .copied()
-            .collect()
+            .collect();
+        if absences.has_records() {
+            let declared = self.current_function_type_params();
+            params.extend(
+                declared
+                    .into_iter()
+                    .filter(|name| absences.is_of_a_record(*name)),
+            );
+        }
+        params
     }
 
     /// The type parameters in scope here that some call gives a type whose
@@ -284,7 +360,14 @@ impl FunctionEmitter<'_> {
         if let emit_role::EmitRole::Closure(scope) = &self.role {
             return scope.absent_params.clone();
         }
-        self.context.absences.absent_in(self.function.id).collect()
+        let absences = &self.context.absences;
+        let mut params: HashSet<Symbol> = absences.absent_in(self.function.id).collect();
+        params.extend(
+            self.current_function_type_params()
+                .into_iter()
+                .filter(|name| absences.absent_in_a_record(*name)),
+        );
+        params
     }
 
     /// Whether a value of `ty` is a type parameter's that can be absent itself.
@@ -318,6 +401,17 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         value: &RustExpr,
     ) -> Result<Option<RustExpr>, EmitError> {
+        if self.context.absences.has_records()
+            && let Some(bound) = self.inherited_bound(name)
+        {
+            let scope = self.current_function_type_params();
+            let policy = self.with_inherited_bound(|| {
+                let lexical = TypeSubstitution::lexical(&scope);
+                self.policy_in(bound, &lexical, &mut BTreeSet::new())
+            })?;
+            return Ok((policy != OWN_ABSENCE)
+                .then(|| RustExpr::atom(format!("{policy}::erase({})", value.delimited()))));
+        }
         if !self.absence_params().contains(&name) {
             // A closure or a generated item has no parameters of its function's.
             let own_body = !matches!(self.role, emit_role::EmitRole::Closure(_));
@@ -327,7 +421,7 @@ impl FunctionEmitter<'_> {
                         .context
                         .absences
                         .unobserved
-                        .contains(&(self.function.id, name))),
+                        .contains(&(Owner::Function(self.function.id), name))),
                 "a generic body erases a type parameter it was not found to observe"
             );
             return Ok(None);
@@ -545,7 +639,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type parameters `ty` mentions, in a fixed order.
-    fn params_of(&self, ty: TypeId) -> Vec<Symbol> {
+    pub(super) fn params_of(&self, ty: TypeId) -> Vec<Symbol> {
         let mut names = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(self.mir, ty, &mut names);
         let mut ordered: Vec<Symbol> = names.into_iter().collect();
@@ -623,6 +717,31 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The type parameters a body of `owner` can name: its own, and those of the
+    /// class it is a member of.
+    fn params_in_scope_of(&self, owner: FuncId) -> Vec<Param> {
+        let Some(function) = self.mir.function(owner) else {
+            return Vec::new();
+        };
+        let own = function
+            .type_params
+            .iter()
+            .map(|param| (Owner::Function(owner), param.name));
+        let class = match function.origin {
+            HirOrigin::ClassMethod { class, .. } | HirOrigin::ClassConstructor { class, .. } => {
+                crate::classes::find_class(self.mir, class)
+            }
+            HirOrigin::ClassStaticMethod { .. } | HirOrigin::Body(_) => None,
+        };
+        let of_class = class.into_iter().flat_map(|found| {
+            found
+                .type_params
+                .iter()
+                .map(|param| (Owner::Record(found.name), param.name))
+        });
+        own.chain(of_class).collect()
+    }
+
     /// Record what this body, part of `owner`, does with the type parameters of
     /// `owner`: what its calls hand on, and the ones it observes itself.
     fn collect_uses(&self, owner: FuncId, uses: &mut Uses) -> Result<(), EmitError> {
@@ -632,22 +751,15 @@ impl FunctionEmitter<'_> {
             given_absent,
             handed,
         } = uses;
-        let own: Vec<Symbol> = self
-            .mir
-            .function(owner)
-            .map_or_default(|function| function.type_params.iter())
-            .map(|param| param.name)
-            .collect();
-        let mentions = |ty: TypeId| -> Vec<Symbol> {
+        let own = self.params_in_scope_of(owner);
+        let mentions = |ty: TypeId| -> Vec<Param> {
             own.iter()
                 .copied()
-                .filter(|name| type_param_occurs(self.mir, ty, *name))
+                .filter(|(_, name)| type_param_occurs(self.mir, ty, *name))
                 .collect()
         };
         let mut observe = |ty: Option<TypeId>| {
-            for name in ty.map_or_default(&mentions) {
-                observed.insert((owner, name));
-            }
+            observed.extend(ty.map_or_default(&mentions));
         };
         for call in self.static_calls()? {
             let pinned = self.call_monomorphization(call)?;
@@ -656,21 +768,17 @@ impl FunctionEmitter<'_> {
                 if let Some(TypeParamBinding::Concrete(ty)) =
                     pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
                 {
-                    let target = (call.function.id, *name);
+                    let target = (Owner::Function(call.function.id), *name);
                     if self.own_reading_differs(ty, 0) {
                         given_null.insert(target);
                     }
                     if self.can_be_absent(ty) {
                         given_absent.insert(target);
                     }
-                    handed.extend(
-                        mentions(ty)
-                            .into_iter()
-                            .map(|given| ((owner, given), target)),
-                    );
+                    handed.extend(mentions(ty).into_iter().map(|given| (given, target)));
                 } else {
                     // The call passes erased values.
-                    given_absent.insert((call.function.id, *name));
+                    given_absent.insert((Owner::Function(call.function.id), *name));
                 }
             }
             for (index, arg) in call.args.iter().enumerate() {
@@ -707,6 +815,11 @@ impl FunctionEmitter<'_> {
                 }
                 let mut read = Vec::new();
                 value.reads(|operand| read.extend(self.operand_ty(operand).ok()));
+                // A default asks whether the value it replaces is `undefined`.
+                if let Rvalue::OptionalDefault { optional, .. } = value {
+                    observe(self.operand_ty(optional).ok());
+                    return;
+                }
                 let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
                     dest.is_some_and(|ty| !holds_unknown(self.mir, ty))
@@ -800,6 +913,7 @@ pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<
         let erased = emitter.erase_rendered(&RustExpr::path("value"), ty)?;
         output.push_str(&format!(
             "/// How a `{target}` is read where a generic function erases it.\n\
+             #[derive(Clone, Debug, Default, PartialEq)]\n\
              pub struct {name}{arguments}{marker};\n\
              impl{header} SmeltAbsence<{target}> for {name}{arguments} {{\n    \
              fn erase(value: {target}) -> SmeltUnknown {{ {erased} }}\n}}\n\n",

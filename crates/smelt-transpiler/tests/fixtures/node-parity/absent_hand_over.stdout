@@ -1,0 +1,31 @@
+argument element true none[0] is undefined where a value is required
+argument cast true none[0] is undefined where a value is required
+argument map.get true byName.get("z") is undefined where a value is required
+argument find true none.find((p) => p.name === "z") is undefined where a value is required
+argument pop true none.pop() is undefined where a value is required
+argument entry true entries["z"] is undefined where a value is required
+argument local true p is undefined where a value is required
+return element true none[i] is undefined where a value is required
+return cast true none[i] is undefined where a value is required
+return arrow true byName.get(k) is undefined where a value is required
+constructor true none[0] is undefined where a value is required
+field true byName.get("z") is undefined where a value is required
+member true none[0] is undefined where a value is required
+list element true none[0] is undefined where a value is required
+list cast true none[0] is undefined where a value is required
+list find true none.find(() => false) is undefined where a value is required
+push true none.pop() is undefined where a value is required
+map.set true none[0] is undefined where a value is required
+number argument true numbers[0] is undefined where a value is required
+number member true numbers[3] is undefined where a value is required
+number list true numbers[0] is undefined where a value is required
+text argument true words[0] is undefined where a value is required
+text list true words[0] is undefined where a value is required
+optional parameter went on
+nullable parameter went on
+optional member went on
+list with room went on
+absent
+asked parameter went on
+present went on
+plain read went on

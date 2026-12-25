@@ -1,0 +1,5 @@
+[ 'p', 'q' ] 2
+held! held
+6 true 3 4 3 4 -3
+0 truthy false
+6 7 {"seven":7}

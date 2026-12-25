@@ -2,16 +2,15 @@
 //!
 //! # The cost this removes
 //!
-//! Erasing a reference record (a class lifted to `Rc<RefCell<Inner>>`, see
-//! `reference_origin`) builds an erased object holding a snapshot of every
+//! Erasing a reference record that is not a live view of itself
+//! (`emitter::live_view`; a class of a Python program is one) builds an erased object holding a snapshot of every
 //! own field, its prototype members and its markers, then stamps the live
 //! handle into the store's `origin` slot. Very often the erased value is only
 //! carried across an erased ABI and narrowed straight back, and narrowing reads
-//! the origin, never the snapshot. Hono shows the shape on every request: a
-//! route handler is stored as `unknown`, so `handler(c, next)` erases the
-//! `Context` — about twenty fields, most of them class-field arrows that each
-//! become an erased adapter registered in the callable table — and the
-//! handler's own adapter immediately recovers the same `Context` from the
+//! the origin, never the snapshot. Hono showed the cost on every request before
+//! its classes became live views: a route handler is stored as `unknown`, so
+//! `handler(c, next)` erased the `Context`, about twenty fields, and the
+//! handler's own adapter immediately recovered the same `Context` from the
 //! origin. Building that snapshot was ~13% of a request.
 //!
 //! # The representation

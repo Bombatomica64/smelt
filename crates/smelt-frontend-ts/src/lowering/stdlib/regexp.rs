@@ -6,7 +6,9 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::resolve::ValueBinding;
+use oxc::allocator::Allocator;
 use oxc::ast::ast::{Argument, CallExpression, Expression};
+use oxc::regular_expression::{LiteralParser, Options};
 use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal,
@@ -32,6 +34,14 @@ fn regexp_construction<'e, 'a>(
         )),
         _ => None,
     }
+}
+
+/// Whether `pattern` and `flags` are ones the parser accepts in a regex literal.
+fn is_valid_regexp(pattern: &str, flags: &str) -> bool {
+    let allocator = Allocator::default();
+    LiteralParser::new(&allocator, pattern, Some(flags), Options::default())
+        .parse()
+        .is_ok()
 }
 
 /// Whether a `replace` argument can be a replacer function: anything but a text
@@ -173,7 +183,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The initializer of a local that is never assigned again.
-    fn const_initializer(body: &Body, local: smelt_hir::LocalId) -> Option<smelt_hir::ExprId> {
+    pub(in crate::lowering) fn const_initializer(
+        body: &Body,
+        local: smelt_hir::LocalId,
+    ) -> Option<smelt_hir::ExprId> {
         let declared = body.locals.get(usize::try_from(local.0).ok()?)?;
         (!declared.mutable)
             .then(|| Self::local_initializer(body, local))
@@ -1087,16 +1100,19 @@ impl ModuleBuilder<'_> {
                 span: self.span(construction_span.start, construction_span.end),
             })
         };
-        // A pattern and flags that are both source literals are known when the
-        // program is written, exactly like a `/re/` literal, and keep the
-        // infallible construction. Anything computed is compiled at RUN time
-        // through the fallible builtin, so a malformed pattern throws the
-        // catchable `SyntaxError` JavaScript throws at construction.
-        let is_literal = |id: smelt_hir::ExprId| {
-            body.expr_at(id)
-                .is_some_and(|expr| matches!(expr.kind, ExprKind::Literal(Literal::String(_))))
+        // A pattern and flags that are both source literals, and that the
+        // parser accepts as it accepts a `/re/` literal, cannot throw. Anything
+        // else is compiled at RUN time through the fallible builtin, so a
+        // malformed pattern throws the catchable `SyntaxError` JavaScript
+        // throws at construction.
+        let literal_text = |id: smelt_hir::ExprId| match body.expr_at(id).map(|expr| &expr.kind) {
+            Some(ExprKind::Literal(Literal::String(text))) => Some(text.as_str()),
+            _ => None,
         };
-        if !is_literal(pattern) || !is_literal(flags) {
+        let is_valid_literal = literal_text(pattern)
+            .zip(literal_text(flags))
+            .is_some_and(|(pattern, flags)| is_valid_regexp(pattern, flags));
+        if !is_valid_literal {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::RegExpCompile { pattern, flags },
                 ty: self.regexp_type(),

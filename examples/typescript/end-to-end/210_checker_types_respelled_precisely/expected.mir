@@ -65,7 +65,7 @@ fn tally (FuncId(4)) -> Dict<String, Float>
     switch move %6 ? bb2 : bb4
   bb2:
     %2 = copy %0[copy %4]!inb
-    entry_update %1[copy %2] ?? 0.0 as %7 = move %7 + 1.0
+    entry_update %1[move %2] ?? 0.0 as %7 = move %7 + 1.0
     goto bb3
   bb3:
     %4 = copy %4 + 1
@@ -122,9 +122,9 @@ fn run (FuncId(5)) -> None
     %13 = call fn3<#5 = type 4>("hi") -> bb8
   bb8:
     %0 = {"label": move %12, "loud": move %13, "size": 2.0}
-    %15 = copy %0.field25 + 1.0
-    %0.field25 = move %15
-    %16 = call @console_log(copy %0.field23, copy %0.field24, copy %0.field25) -> bb9
+    %15 = copy %0.field26 + 1.0
+    %0.field26 = move %15
+    %16 = call @console_log_format(copy %0.field24, copy %0.field25, copy %0.field26) -> bb9
   bb9:
     %17 = ["x", "y", "x"]
     %18 = call fn4(move %17) -> bb10

@@ -4,7 +4,6 @@ use super::super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use oxc::span::GetSpan;
 use smelt_hir::{
     Absence, AsyncOp, BinOp, Body, ErasureReason, Expr, ExprKind, Literal, Type, type_normalize,
 };
@@ -45,9 +44,21 @@ impl ModuleBuilder<'_> {
         // produce a future of that value.
         let awaited_hint = type_hint.map(|hint| self.ctx.krate.types.intern(Type::Future(hint)));
         let awaited = self.expression_with_hint(&await_expr.argument, body, awaited_hint)?;
+        let span = self.span(await_expr.span.start, await_expr.span.end);
+        self.awaited_value(awaited, type_hint, span, body)
+    }
+
+    /// `await awaited`, for an operand already lowered (see
+    /// [`Self::await_expression`]).
+    pub(in crate::lowering) fn awaited_value(
+        &mut self,
+        awaited: smelt_hir::ExprId,
+        type_hint: Option<smelt_hir::TypeId>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let awaited_ty = Self::expr_ty(body, awaited);
         if self.optional_future(awaited_ty) {
-            let span = self.span(await_expr.span.start, await_expr.span.end);
             return self.lower_in_place(body, span, |this, arena| {
                 Ok(this.await_optional_future(awaited, span, arena))
             });
@@ -81,24 +92,20 @@ impl ModuleBuilder<'_> {
                 let future = body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: awaited },
                     ty: future_ty,
-                    span: self.span(
-                        await_expr.argument.span().start,
-                        await_expr.argument.span().end,
-                    ),
+                    span: Self::body_expr_span(body, awaited),
                 });
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::Await(future),
                     ty: resolved_ty,
-                    span: self.span(await_expr.span.start, await_expr.span.end),
+                    span,
                 }));
             }
-            let span = self.span(await_expr.span.start, await_expr.span.end);
             return Ok(self.await_settled(awaited, awaited_ty, span, body));
         };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Await(awaited),
             ty,
-            span: self.span(await_expr.span.start, await_expr.span.end),
+            span,
         }))
     }
 

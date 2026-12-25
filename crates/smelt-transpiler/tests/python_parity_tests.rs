@@ -120,6 +120,27 @@ fn verified_source(name: &str, source: &str, expected: &str) -> TestResult<Strin
 fn built_source(name: &str, source: &str, expected: &str, run: BuildAndRun) -> TestResult<String> {
     let project = TempProject::new()?;
     let root = project.path();
+    build_python_source(source, root)?;
+    let stdout = run(&root.join("dist/Cargo.toml"))?;
+    ensure_eq(
+        &stdout.as_str(),
+        &expected,
+        format!("{name}: generated Rust stdout"),
+    )?;
+    Ok(fs::read_dir(root.join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n"))
+}
+
+/// Generate the crate of fixture `name` in `<root>/dist`.
+fn build_python_fixture(name: &str, root: &std::path::Path) -> TestResult {
+    let source = fs::read_to_string(python_fixtures()?.join(format!("{name}.py")))?;
+    build_python_source(&source, root)
+}
+
+/// Generate the crate of the program `source` in `<root>/dist`.
+fn build_python_source(source: &str, root: &std::path::Path) -> TestResult {
     fs::create_dir_all(root.join("src"))?;
     fs::write(root.join("src/main.py"), source)?;
     fs::write(
@@ -138,16 +159,7 @@ build = false
 "#,
     )?;
     smelt_in(root, &["build"])?;
-    let stdout = run(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout.as_str(),
-        &expected,
-        format!("{name}: generated Rust stdout"),
-    )?;
-    Ok(fs::read_dir(root.join("dist/src"))?
-        .map(|entry| fs::read_to_string(entry?.path()))
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n"))
+    Ok(())
 }
 
 /// `print` spells booleans and `None` the Python way.

@@ -43,7 +43,7 @@
 //!   lowers to).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
@@ -57,11 +57,12 @@ use smelt_ts_model::model::{
     TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
     TsTupleElementKind, TsType,
 };
-use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 
+use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
-use super::{ModuleBuilder, TypeOrigin};
-use crate::context::ModuleKey;
+use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
+use crate::context::{ModuleKey, ObjectUse};
 
 pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotFile, SlotUse};
@@ -178,7 +179,9 @@ impl ModuleBuilder<'_> {
     /// concatenated text. The checker's type at the read is the narrowed one;
     /// when it lowers to an arm of the declared union (or a union of some of its
     /// arms), the read is that type through the same checked assertion `l.n as
-    /// number` lowers to. Any other answer (no narrowing, a type that does not
+    /// number` lowers to, marked as a flow narrowing: the place may hold another
+    /// arm by now, and a use that takes any of them reads it
+    /// (`smelt_mir`'s `passes::wide_reads`). Any other answer (no narrowing, a type that does not
     /// lower, a type outside the union) leaves the read as it was.
     ///
     /// The absence of an optional declared type is the read's own: it is dropped
@@ -213,14 +216,14 @@ impl ModuleBuilder<'_> {
             return read;
         };
         let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
-        if own_type == Some(id) {
+        if own_type.as_ref().is_some_and(|own| own.is(facts, id)) {
             return read;
         }
         // No test of a record entry rules out a key that is missing, unless
         // TypeScript types the absence too.
         let may_miss = declared != present
             && self.record_read_may_miss(body, read)
-            && own_type.is_some_and(|own| !checker_type_admits_undefined(facts, own));
+            && own_type.is_none_or(|own| !own.undefined);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.respell_and_lower(facts, id, span.start, span.end);
         let is_clean = self.ctx.krate.erasures.len() == records_before;
@@ -240,54 +243,457 @@ impl ModuleBuilder<'_> {
         let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
+        // An absence can be an arm of the union as well, and leaving it out alone
+        // is no narrowing there either.
+        let present_arms = |ty| {
+            self.arms_of(ty)
+                .into_iter()
+                .filter(|arm| !matches!(self.ctx.krate.types.get(*arm), Some(Type::None(_))))
+                .count()
+        };
+        if present_arms(narrowed) == present_arms(present) {
+            return read;
+        }
         let ty = if may_miss {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
         } else {
             narrowed
         };
+        body.push_flow_narrowing(read, ty, self.span(span.start, span.end))
+    }
+
+    /// Whether the type written at `span` is a tuple type, however it is stored.
+    pub(in crate::lowering) fn annotates_tuple(&self, span: oxc::span::Span) -> bool {
+        self.ts_facts.is_some_and(|facts| {
+            facts
+                .type_node_id_at(&self.path, span.start, span.end)
+                .and_then(|id| facts.types.get(id))
+                .is_some_and(|ty| is_tuple_type(facts, ty))
+        })
+    }
+
+    /// Whether the checker types the expression or pattern at `span` as a tuple,
+    /// however it is stored.
+    pub(in crate::lowering) fn checker_types_as_tuple(&self, span: oxc::span::Span) -> bool {
+        self.ts_facts.is_some_and(|facts| {
+            facts
+                .type_at(&self.path, span.start, span.end)
+                .is_some_and(|ty| is_tuple_type(facts, ty))
+        })
+    }
+
+    /// The type of the element at the static `position` of a tuple stored as a
+    /// list, which types its elements as one union: `p[1]` of a shared
+    /// `[string, number]` is a `number`.
+    ///
+    /// The element is checked where it is read, as `p[1] as number` is: a
+    /// tuple can hold something else there once it was changed as an array.
+    pub(in crate::lowering) fn checker_tuple_element_read(
+        &mut self,
+        span: oxc::span::Span,
+        receiver_span: oxc::span::Span,
+        read: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let Some(facts) = self.ts_facts else {
+            return read;
+        };
+        let item = Self::expr_ty(body, read);
+        let used = facts.tuple_read(&self.path, span.end);
+        // A missing number is `NaN` to arithmetic, and says itself that it is
+        // missing where any value goes.
+        if used != Some(TupleRead::Member)
+            && matches!(self.ctx.krate.types.get(item), Some(Type::Float))
+        {
+            return read;
+        }
+        if used == Some(TupleRead::Anything) {
+            self.admit_missing(read, item, body);
+            return read;
+        }
+        if !facts
+            .type_at(&self.path, receiver_span.start, receiver_span.end)
+            .is_some_and(|receiver| is_tuple_type(facts, receiver))
+        {
+            return read;
+        }
+        let position = facts
+            .type_id_at(&self.path, span.start, span.end)
+            .and_then(|id| self.tuple_position(facts, id, span, item));
+        self.tuple_element_at(read, item, position, false, body)
+    }
+
+    /// `element`, what the array pattern at `pattern` reads at `position` of a
+    /// tuple stored as a list, with the type that position has: the `v` of
+    /// `const [k, v] = pair` is a `number`. A position with a default
+    /// (`has_default`) or an optional one may be missing, as in a list; one that
+    /// is missing although its type requires it throws, unless every use of the
+    /// name takes any value (`name_end` is where the name ends).
+    pub(in crate::lowering) fn checker_tuple_pattern_element(
+        &mut self,
+        pattern: oxc::span::Span,
+        position: usize,
+        has_default: bool,
+        name_end: u32,
+        element: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let (Some(Type::Optional(item, _)), Some(facts)) = (
+            self.ctx
+                .krate
+                .types
+                .get(Self::expr_ty(body, element))
+                .cloned(),
+            self.ts_facts,
+        ) else {
+            return element;
+        };
+        let Some(TsTypeKind::Tuple { elements, .. }) = facts
+            .type_at(&self.path, pattern.start, pattern.end)
+            .map(|tuple| &tuple.kind)
+        else {
+            return element;
+        };
+        let Some(own) = elements.get(position) else {
+            return element;
+        };
+        if facts.tuple_read(&self.path, name_end) == Some(TupleRead::Anything) {
+            self.admit_missing(element, item, body);
+            return element;
+        }
+        // After elements of any number, a position says nothing of the element.
+        let fixed = elements
+            .iter()
+            .take(position.saturating_add(1))
+            .all(|fixed_element| {
+                matches!(
+                    fixed_element.kind,
+                    TsTupleElementKind::Required | TsTupleElementKind::Optional
+                )
+            });
+        let may_miss = has_default || own.kind != TsTupleElementKind::Required;
+        let own = fixed
+            .then(|| self.tuple_position(facts, own.ty, pattern, item))
+            .flatten();
+        self.tuple_element_at(element, item, own, may_miss, body)
+    }
+
+    /// The checker type `id` of a position of a tuple whose elements are stored
+    /// as `item`, when it is one or some of its arms.
+    fn tuple_position(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        span: oxc::span::Span,
+        item: TypeId,
+    ) -> Option<TypeId> {
+        let records_before = self.ctx.krate.erasures.len();
+        let position = self.respell_and_lower(facts, id, span.start, span.end);
+        self.ctx.krate.erasures.truncate(records_before);
+        let types = &self.ctx.krate.types;
+        let [whole, own] =
+            [item, position?].map(|ty| smelt_hir::type_normalize::peel_optional(types, ty).0);
+        let arms = |ty| match types.get(ty) {
+            Some(Type::Union(arms)) => arms.clone(),
+            _ => vec![ty],
+        };
+        let stored = arms(whole);
+        arms(own)
+            .iter()
+            .all(|arm| stored.contains(arm))
+            .then_some(position?)
+    }
+
+    /// `read`, an element of a tuple whose elements are stored as `item`, at the
+    /// type `position` of its place in the tuple.
+    ///
+    /// The element is checked where it is read: a tuple changed as an array can
+    /// hold a value of another place there, or nothing. With `may_miss`, nothing
+    /// is `undefined`; otherwise it throws a `TypeError`, as a value of another
+    /// type does.
+    fn tuple_element_at(
+        &mut self,
+        read: smelt_hir::ExprId,
+        item: TypeId,
+        position: Option<TypeId>,
+        may_miss: bool,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let types = &mut self.ctx.krate.types;
+        let (whole, undefined, null) = smelt_hir::type_normalize::peel_optional(types, item);
+        let erased = matches!(types.get(whole), Some(Type::Unknown));
+        let (own, own_undefined, own_null) = match position {
+            Some(position) if !erased => smelt_hir::type_normalize::peel_optional(types, position),
+            _ => (whole, undefined, null),
+        };
+        let own_undefined = own_undefined || may_miss;
+        let wanted =
+            smelt_hir::type_normalize::rebuild_optional(types, own, own_undefined, own_null);
+        // An erased element says itself that it is missing.
+        if wanted == item && (erased || own_undefined || own_null) {
+            if let Some(expr) = body.expr_at_mut(read) {
+                expr.ty = item;
+            }
+            return read;
+        }
+        self.admit_missing(read, item, body);
+        let from = if own_undefined || own_null {
+            read
+        } else {
+            self.present_tuple_element(read, body)
+        };
+        if Self::expr_ty(body, from) == wanted {
+            return from;
+        }
+        let span = Self::body_expr_span(body, read);
         body.push_expr(smelt_hir::Expr {
-            kind: smelt_hir::ExprKind::TypeAssert { value: read },
+            kind: smelt_hir::ExprKind::TypeAssert { value: from },
+            ty: wanted,
+            span,
+        })
+    }
+
+    /// Lets `read`, an element stored as `item`, answer `undefined` where the
+    /// tuple is too short. An erased element does already.
+    fn admit_missing(&mut self, read: smelt_hir::ExprId, item: TypeId, body: &mut smelt_hir::Body) {
+        let types = &mut self.ctx.krate.types;
+        let ty = if matches!(types.get(item), Some(Type::Unknown)) {
+            item
+        } else {
+            smelt_hir::type_normalize::admit_undefined(types, item)
+        };
+        if let Some(expr) = body.expr_at_mut(read) {
+            expr.ty = ty;
+        }
+    }
+
+    /// `read`, an optional element of a shared tuple, without its absent case: a
+    /// tuple that got too short for it throws a `TypeError`.
+    fn present_tuple_element(
+        &self,
+        read: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let object_use = self
+            .object_position(Self::body_expr_span(body, read))
+            .cloned()
+            .unwrap_or_else(|| {
+                ObjectUse::Other("expected an element of a tuple, got undefined".to_owned())
+            });
+        self.checked_present(read, &object_use, body)
+    }
+
+    /// [`Self::checker_tuple_pattern_element`] for the list `rest` of what the
+    /// pattern leaves from `position` on.
+    pub(in crate::lowering) fn checker_tuple_pattern_rest(
+        &mut self,
+        pattern: oxc::span::Span,
+        position: usize,
+        rest: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let Some(Type::List(whole)) = self.ctx.krate.types.get(Self::expr_ty(body, rest)).cloned()
+        else {
+            return rest;
+        };
+        let Some(own) = self.tuple_positions_from(pattern, position, whole) else {
+            return rest;
+        };
+        let ty = self.ctx.krate.types.intern(Type::List(own));
+        let span = Self::body_expr_span(body, rest);
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::TypeAssert { value: rest },
+            ty,
+            span,
+        })
+    }
+
+    /// The type of the positions from `from` on of the tuple the array pattern at
+    /// `pattern` takes apart, when it is some of the arms of the union `whole` of
+    /// all its positions.
+    fn tuple_positions_from(
+        &mut self,
+        pattern: oxc::span::Span,
+        from: usize,
+        whole: TypeId,
+    ) -> Option<TypeId> {
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(whole).cloned() else {
+            return None;
+        };
+        let facts = self.ts_facts?;
+        let tuple = facts.type_at(&self.path, pattern.start, pattern.end)?;
+        let TsTypeKind::Tuple { elements, .. } = &tuple.kind else {
+            return None;
+        };
+        // After elements of any number, a position says nothing of the element.
+        if elements.iter().take(from).any(|element| {
+            matches!(
+                element.kind,
+                TsTupleElementKind::Rest | TsTupleElementKind::Variadic
+            )
+        }) {
+            return None;
+        }
+        let positions = elements
+            .iter()
+            .skip(from)
+            .map(|element| element.ty)
+            .collect::<Vec<_>>();
+        let records_before = self.ctx.krate.erasures.len();
+        let mut own = Vec::new();
+        for id in positions {
+            let ty = self.respell_and_lower(facts, id, pattern.start, pattern.end);
+            self.ctx.krate.erasures.truncate(records_before);
+            let ty = match self.ctx.krate.types.get(ty?) {
+                Some(Type::Optional(present, _)) => *present,
+                _ => ty?,
+            };
+            match self.ctx.krate.types.get(ty) {
+                Some(Type::Union(kept)) => own.extend(kept.iter().copied()),
+                _ => own.push(ty),
+            }
+        }
+        let mut seen = HashSet::new();
+        own.retain(|ty| seen.insert(*ty));
+        if own.is_empty() || own.len() >= arms.len() || !own.iter().all(|ty| arms.contains(ty)) {
+            return None;
+        }
+        Some(match own.as_slice() {
+            [only] => *only,
+            _ => self.ctx.krate.types.intern(Type::Union(own)),
+        })
+    }
+
+    /// `value`, a tuple stored as a list because the program shares it, as the
+    /// plain tuple of its elements, for a use that only reads them. Every other
+    /// value is answered as it is.
+    pub(in crate::lowering) fn shared_tuple_elements(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            // Erased elements say nothing about their positions.
+            Some(Type::List(element))
+                if !matches!(self.ctx.krate.types.get(*element), Some(Type::Unknown)) => {}
+            _ => return value,
+        }
+        let Some(facts) = self.ts_facts else {
+            return value;
+        };
+        let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
+            return value;
+        };
+        let Some(ty) = self.plain_tuple_type(facts, id, span) else {
+            return value;
+        };
+        self.asserted_copy(value, ty, span, body)
+    }
+
+    /// [`Self::shared_tuple_elements`] for each element of the list `entries`,
+    /// drained from the iterable written at `span`.
+    pub(in crate::lowering) fn shared_entries_elements(
+        &mut self,
+        entries: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let Some(Type::List(entry_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, entries))
+        else {
+            return entries;
+        };
+        if !self.is_list(*entry_ty) {
+            return entries;
+        }
+        let Some(facts) = self.ts_facts else {
+            return entries;
+        };
+        let entry = facts
+            .type_at(&self.path, span.start, span.end)
+            .and_then(|iterable| match &iterable.kind {
+                TsTypeKind::Array { element, .. } => Some(*element),
+                TsTypeKind::Named { type_arguments, .. } => type_arguments.first().copied(),
+                _ => None,
+            });
+        let Some(plain) = entry.and_then(|entry| self.plain_tuple_type(facts, entry, span)) else {
+            return entries;
+        };
+        let ty = self.ctx.krate.types.intern(Type::List(plain));
+        self.asserted_copy(entries, ty, span, body)
+    }
+
+    /// Whether `ty` is a list.
+    fn is_list(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::List(_)))
+    }
+
+    /// The tuple type of the elements of the shared tuple type `id`.
+    fn plain_tuple_type(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        span: oxc::span::Span,
+    ) -> Option<TypeId> {
+        let TsTypeKind::Tuple {
+            elements,
+            readonly,
+            shared: true,
+        } = &facts.types.get(id)?.kind
+        else {
+            return None;
+        };
+        let text = Respeller {
+            builder: self,
+            facts,
+            annotation: (span.start, span.end),
+            records: false,
+        }
+        .tuple(elements, *readonly, false, 0)?;
+        self.lower_respelled_annotation(&text, span.start, span.end)
+    }
+
+    /// `value` converted to `ty`.
+    fn asserted_copy(
+        &self,
+        value: smelt_hir::ExprId,
+        ty: TypeId,
+        span: oxc::span::Span,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::TypeAssert { value },
             ty,
             span: self.span(span.start, span.end),
         })
     }
 
-    /// The type `member` is declared with on the checker's type of its receiver:
-    /// a property's, when its presence is certain, an array's element's, or a
-    /// tuple's at a written index.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "objects, arrays and tuples declare members; every other kind declares none"
-    )]
-    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<TsTypeId> {
-        let object_type =
-            self.ts_facts?
-                .type_at(&self.path, member.receiver.start, member.receiver.end)?;
-        match &object_type.kind {
-            TsTypeKind::Object(object) => {
-                let own = member.name.as_deref().and_then(|name| {
-                    object
-                        .properties
-                        .iter()
-                        .find(|candidate| candidate.name == name)
-                });
-                match (own, object.index_signatures.as_slice()) {
-                    (Some(property), _) => (!property.optional).then_some(property.ty),
-                    (None, [signature]) => Some(signature.value),
-                    (None, _) => None,
-                }
-            }
-            TsTypeKind::Array { element, .. } => Some(*element),
-            TsTypeKind::Tuple { elements, .. } => {
-                let index = member.name.as_deref()?.parse::<usize>().ok()?;
-                elements
-                    .iter()
-                    .take(index.saturating_add(1))
-                    .all(|element| element.kind == TsTupleElementKind::Required)
-                    .then(|| elements.get(index).map(|element| element.ty))?
-            }
-            _ => None,
-        }
+    /// Whether `expression` is a member the checker gives another type where it is
+    /// read than its receiver declares it with.
+    pub(in crate::lowering) fn checker_narrows_member(&self, expression: &Expression<'_>) -> bool {
+        let Some(member) = expression.without_parentheses().as_member_expression() else {
+            return false;
+        };
+        let span = member.span();
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        facts
+            .type_id_at(&self.path, span.start, span.end)
+            .is_some_and(|id| {
+                self.checker_declared_member_type(&MemberRead::of_target(member))
+                    .is_none_or(|own| !own.is(facts, id))
+            })
+    }
+
+    /// The type `member` is declared with on the checker's type of its receiver.
+    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<DeclaredMember> {
+        let facts = self.ts_facts?;
+        let receiver = facts.type_id_at(&self.path, member.receiver.start, member.receiver.end)?;
+        let mut declared = DeclaredMember::default();
+        declared
+            .collect(facts, receiver, member)
+            .then_some(declared)
     }
 
     /// The arms of a union that checker type `id` leaves, when it is an object
@@ -565,11 +971,12 @@ impl ModuleBuilder<'_> {
     /// the method's key), tried in that order.
     ///
     /// Generators keep their own carrier inference (`inferred_generator_type`)
-    /// and get `None`, as does a return naming a type parameter
-    /// ([`Self::without_type_params`]) and any answer
-    /// `checker_function_return_type` declines: the checker's `any` (a recursive function is `any` until
+    /// and get `None`, as does any answer `checker_function_return_type`
+    /// declines: the checker's `any` (a recursive function is `any` until
     /// annotated, and `tsc` itself rejects that under `noImplicitAny`),
     /// `unknown`, a generic signature, or a type that does not re-spell here.
+    /// A return naming a type parameter of the class or the function is taken
+    /// like any other: each call substitutes it, as it does an annotated one.
     pub(in crate::lowering) fn checker_declaration_return_type(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -582,37 +989,10 @@ impl ModuleBuilder<'_> {
             Some((function.span.start, function.span.end)),
             name.map(|span| (span.start, span.end)),
         ];
-        let records_before = self.ctx.krate.erasures.len();
-        let found = spans
+        spans
             .into_iter()
             .flatten()
-            .find_map(|(start, end)| self.checker_function_return_type(start, end));
-        self.without_type_params(found, records_before)
-    }
-
-    /// `ty`, unless it mentions a type parameter; then `None`, dropping the
-    /// erasure records made since `records_before`.
-    ///
-    /// A declaration's inferred return that names its class's or its own
-    /// type parameters (`Record<string, Matcher<T>>`) would be substituted
-    /// at each call by the class instantiation, and a call on a generic
-    /// class expression substituted it differently from the emitted method
-    /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken. The type
-    /// parameters of the class inside its own `this` type do not count: a call
-    /// puts the receiver's type in its place.
-    pub(in crate::lowering) fn without_type_params(
-        &mut self,
-        ty: Option<TypeId>,
-        records_before: usize,
-    ) -> Option<TypeId> {
-        match ty {
-            Some(ty) if self.mentions_type_param_beside_this(ty) => {
-                self.ctx.krate.erasures.truncate(records_before);
-                None
-            }
-            other => other,
-        }
+            .find_map(|(start, end)| self.checker_function_return_type(start, end))
     }
 
     /// The return an unannotated class METHOD takes from the checker: the
@@ -643,7 +1023,7 @@ impl ModuleBuilder<'_> {
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);
                 }
-                self.without_type_params(lowered, records_before)
+                lowered
             }
             // One rule, read three ways off the checker's inferred result: a
             // generator's `Generator<Y, R, N>` (`checker_method_generator_type`),
@@ -1489,7 +1869,9 @@ impl ModuleBuilder<'_> {
                     } else {
                         string_literal(&property.name)
                     };
-                    let optional = if property.optional { "?" } else { "" };
+                    let can_be_absent =
+                        property.optional || facts.member_may_be_missing(path, property.key);
+                    let optional = if can_be_absent { "?" } else { "" };
                     Some(format!("{key}{optional}: {ty};"))
                 })
                 .collect::<Option<Vec<_>>>()?
@@ -1594,7 +1976,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .zip(&target_fields)
             .all(|(property, field)| {
-                if property.optional
+                if property.can_be_absent()
                     || field.optional
                     || self.ctx.krate.symbols.source(field.name) != Some(property.name.as_str())
                 {
@@ -2649,7 +3031,11 @@ impl Respeller<'_, '_> {
                     if *readonly { "readonly " } else { "" }
                 ))
             }
-            TsTypeKind::Tuple { elements, readonly } => self.tuple(elements, *readonly, depth),
+            TsTypeKind::Tuple {
+                elements,
+                readonly,
+                shared,
+            } => self.tuple(elements, *readonly, *shared, depth),
             TsTypeKind::Named {
                 symbol,
                 type_arguments,
@@ -2762,7 +3148,7 @@ impl Respeller<'_, '_> {
                     Some(primitive) => primitive.to_owned(),
                     None => self.property_type(property, &key, depth)?,
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2838,8 +3224,15 @@ impl Respeller<'_, '_> {
         self.builder.types.param_type(name).map(|_| name.to_owned())
     }
 
-    /// `[A, B?, ...C[]]`, optionally `readonly`.
-    fn tuple(&self, elements: &[TsTupleElement], readonly: bool, depth: usize) -> Option<String> {
+    /// `[A, B?, ...C[]]`, optionally `readonly`; [`SHARED_TUPLE`] of it when the
+    /// program shares it (`TsTypeKind::Tuple`).
+    fn tuple(
+        &self,
+        elements: &[TsTupleElement],
+        readonly: bool,
+        shared: bool,
+        depth: usize,
+    ) -> Option<String> {
         let parts = elements
             .iter()
             .map(|element| {
@@ -2852,11 +3245,14 @@ impl Respeller<'_, '_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(format!(
-            "{}[{}]",
-            if readonly { "readonly " } else { "" },
-            parts.join(", ")
-        ))
+        let tuple = format!("[{}]", parts.join(", "));
+        Some(if shared {
+            format!("{SHARED_TUPLE}<{tuple}>")
+        } else if readonly {
+            format!("readonly {tuple}")
+        } else {
+            tuple
+        })
     }
 
     /// A plain-data structural type (named properties only), as a type literal.
@@ -2882,7 +3278,7 @@ impl Respeller<'_, '_> {
             .map(|property| {
                 let key = Self::property_key(property)?;
                 let ty = self.property_type(property, &key, depth)?;
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -2989,7 +3385,7 @@ impl Respeller<'_, '_> {
                         .collect::<Vec<_>>()
                         .join(" | ")
                 };
-                let optional = if property.optional { "?" } else { "" };
+                let optional = if property.can_be_absent() { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -3292,6 +3688,20 @@ fn signature_parameter(
         .map(|parameter| parameter.ty)
 }
 
+/// Whether `ty` is a tuple type, or a union of tuple types.
+fn is_tuple_type(facts: &TsTypeFacts, ty: &TsType) -> bool {
+    match &ty.kind {
+        TsTypeKind::Tuple { .. } => true,
+        TsTypeKind::Union { members, .. } => members.iter().all(|member| {
+            matches!(
+                facts.types.get(*member).map(|member| &member.kind),
+                Some(TsTypeKind::Tuple { .. })
+            )
+        }),
+        _ => false,
+    }
+}
+
 /// Whether a record value handed to a slot the checker types `ty` is the
 /// caller's object there.
 ///
@@ -3487,6 +3897,100 @@ fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, dept
     checker_type_children(facts, id)
         .into_iter()
         .any(|child| checker_type_has_placeholder_property(facts, child, depth + 1))
+}
+
+/// The type the checker's type of a receiver declares a member with: a
+/// property's, an array element's, or a tuple's at a written index; on a union,
+/// what any of its members declares.
+#[derive(Default)]
+struct DeclaredMember {
+    /// Its union members, or its one type, without the absences.
+    present: BTreeSet<TsTypeId>,
+    /// Whether it says the member can be `undefined`.
+    undefined: bool,
+}
+
+impl DeclaredMember {
+    /// Whether the type `id` has every present value of the declared type. A
+    /// test that rules out an absence alone leaves the member as it is declared.
+    fn is(&self, facts: &TsTypeFacts, id: TsTypeId) -> bool {
+        let mut read = Self::default();
+        read.admit(facts, id);
+        read.present == self.present
+    }
+
+    /// Adds the values of the type `id`.
+    fn admit(&mut self, facts: &TsTypeFacts, id: TsTypeId) {
+        match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Union { members, .. }) => {
+                for member in members {
+                    self.admit(facts, *member);
+                }
+            }
+            Some(TsTypeKind::Undefined | TsTypeKind::Void) => self.undefined = true,
+            Some(TsTypeKind::Null) => {}
+            _ => {
+                self.present.insert(id);
+            }
+        }
+    }
+
+    /// Adds what `receiver` declares `member` with; `false` when it does not say.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "objects, arrays and tuples declare members; every other kind declares none"
+    )]
+    fn collect(
+        &mut self,
+        facts: &TsTypeFacts,
+        receiver: TsTypeId,
+        member: &MemberRead<'_>,
+    ) -> bool {
+        let Some(kind) = facts.types.get(receiver).map(|ty| &ty.kind) else {
+            return false;
+        };
+        let declared = match kind {
+            TsTypeKind::Union { members, .. } => {
+                return members.iter().all(|own| self.collect(facts, *own, member));
+            }
+            // An optional chain reads nothing there.
+            TsTypeKind::Undefined | TsTypeKind::Null => return true,
+            TsTypeKind::Object(object) => {
+                let own = member.name.as_deref().and_then(|name| {
+                    object
+                        .properties
+                        .iter()
+                        .find(|candidate| candidate.name == name)
+                });
+                match (own, object.index_signatures.as_slice()) {
+                    (Some(property), _) => {
+                        self.undefined |= property.optional;
+                        Some(property.ty)
+                    }
+                    (None, [signature]) => Some(signature.value),
+                    (None, _) => None,
+                }
+            }
+            TsTypeKind::Array { element, .. } => Some(*element),
+            TsTypeKind::Tuple { elements, .. } => member
+                .name
+                .as_deref()
+                .and_then(|name| name.parse::<usize>().ok())
+                .filter(|index| {
+                    elements
+                        .iter()
+                        .take(index.saturating_add(1))
+                        .all(|element| element.kind == TsTupleElementKind::Required)
+                })
+                .and_then(|index| elements.get(index))
+                .map(|element| element.ty),
+            _ => None,
+        };
+        if let Some(ty) = declared {
+            self.admit(facts, ty);
+        }
+        declared.is_some()
+    }
 }
 
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.

@@ -163,8 +163,8 @@ impl LoweringCtx<'_> {
     }
 
     /// Places an op that cannot throw by itself: an assignment, unless it runs a
-    /// function value, asserts a value present or checks a `repeat` count inside
-    /// a `try`. A throw leaves through such an op, so there it takes a call
+    /// function value, asserts a value present, checks a `repeat` count or
+    /// prints inside a `try`. A throw leaves through such an op, so there it takes a call
     /// terminator for the handler's unwind edge.
     pub(super) fn place_callback_op(
         &mut self,
@@ -177,6 +177,11 @@ impl LoweringCtx<'_> {
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
+                    | Rvalue::PyWrite { .. }
+                    | Rvalue::Use(Operand::Copy(Place::Index {
+                        bounds: crate::IndexBounds::Required(_),
+                        ..
+                    }))
                     | Rvalue::ListResize {
                         length_checked: true,
                         ..

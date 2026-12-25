@@ -133,10 +133,10 @@ pub(crate) fn emit_default_impl_for_storage_type(
     let mut field_defaults = Vec::with_capacity(fields.len());
     for field in fields {
         let field_name = context.names().field(mir, field.name).into_string();
-        let default_value = FunctionEmitter::default_value_for_with_scoped_type_params(
+        let default_value = FunctionEmitter::absent_member_value_for(
             mir,
             context,
-            field.ty,
+            field,
             &TypeSubstitution::lexical(scoped_type_params),
         )
         .unwrap_or_else(|_| RustExpr::atom("Default::default()").delegating_default());
@@ -169,13 +169,13 @@ pub(crate) fn emit_default_impl_for_storage_type(
             field_defaults.push((
                 field_name,
                 RustType::raw(accessor_prelude::storage_type_text(field_type.as_str())),
-                accessor_prelude::constant_expr(&default_value),
+                accessor_prelude::stored_expr(mir, field, &default_value),
                 true,
             ));
             continue;
         }
-        // A presence field defaults to an absent key, which needs nothing of
-        // its value type.
+        // A presence field defaults to an absent key, or to a class field no
+        // value was written to; neither needs anything of its value type.
         if presence_owner
             .is_some_and(|owner| crate::presence_storage::is_presence_field(mir, owner, field.name))
         {
@@ -188,7 +188,7 @@ pub(crate) fn emit_default_impl_for_storage_type(
             field_defaults.push((
                 field_name,
                 RustType::raw(crate::presence_storage::storage_type_text(stored.as_str())),
-                RustExpr::path(crate::presence_storage::ABSENT),
+                RustExpr::path(crate::presence_storage::unwritten(mir, presence_owner)),
                 true,
             ));
             continue;

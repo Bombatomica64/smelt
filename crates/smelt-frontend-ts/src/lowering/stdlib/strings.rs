@@ -632,11 +632,12 @@ impl ModuleBuilder<'_> {
         // accessors instead of the erased `SmeltUnknown` boundary.
         let match_ty = self.match_result_type();
         let ty = self.ctx.krate.types.intern(Type::List(match_ty));
-        Ok(Some(body.push_expr(Expr {
+        let matches = body.push_expr(Expr {
             kind: ExprKind::RegexMatchAll { regex, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(self.snapshot_iterator(matches, body)))
     }
 
     /// Lower direct TypeScript literal string replacement.
@@ -1036,17 +1037,14 @@ impl ModuleBuilder<'_> {
             let separator = call.arguments.get(1);
             return self.finish_string_join_call(call, items, separator, body);
         }
-        let items = self.present_builtin_receiver(&member.object, body)?;
         let separator = match call.arguments.as_slice() {
             [] => None,
             [separator_argument] => Some(separator_argument),
-            _ => {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    "array join supports zero or one string separator argument",
-                ));
-            }
+            // The checker admits more only where the receiver is no array: a
+            // `join` of its own, reached through `any`.
+            _ => return Ok(None),
         };
+        let items = self.present_builtin_receiver(&member.object, body)?;
         self.finish_string_join_call(call, items, separator, body)
     }
 
@@ -1123,14 +1121,9 @@ impl ModuleBuilder<'_> {
                 "array join requires an array receiver",
             ));
         };
-        // Items of a class with a `toString` of its own join as the strings
-        // it answers: `join` takes each non-nullish element through
-        // `ToString`, which calls that method (as `${p}` and `String(p)` do).
-        if matches!(
-            self.ctx.krate.types.get(element_ty),
-            Some(Type::Class { .. })
-        ) && self.declares_to_string(element_ty)
-        {
+        // `join` takes each present element through `ToString`, which calls the
+        // members of an object that converts itself (as `${p}` does).
+        if self.element_converts_itself(element_ty) {
             items = self.list_items_to_string(items, element_ty, call.span, body);
         }
         let joined_ty = Self::expr_ty(body, items);
@@ -1174,98 +1167,6 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// `items.map(item => item.toString())` over a list of class instances
-    /// whose class declares a zero-argument `toString`: the list of the
-    /// strings `ToString` gives its elements, typed as that method returns.
-    pub(in crate::lowering) fn list_items_to_string(
-        &mut self,
-        items: smelt_hir::ExprId,
-        item_ty: smelt_hir::TypeId,
-        source_span: oxc::span::Span,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let span = self.span(source_span.start, source_span.end);
-        let method = self.intern_source_name("toString");
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let return_ty = self
-            .resolve_method(item_ty, method, source_span)
-            .map_or(string_ty, |(return_ty, _)| return_ty);
-        let item_name = self.intern_synthesized_name("__smelt_item");
-        let mut closure_body = Body::new(None, span);
-        let item_local = closure_body.push_local(smelt_hir::LocalDecl {
-            name: Some(item_name),
-            ty: item_ty,
-            mutable: false,
-            span,
-        });
-        closure_body.params.push(item_local);
-        let item = closure_body.push_expr(Expr {
-            kind: ExprKind::Local(item_local),
-            ty: item_ty,
-            span,
-        });
-        let text = closure_body.push_expr(Expr {
-            kind: ExprKind::Method {
-                receiver: item,
-                method,
-                args: Vec::new(),
-                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
-            },
-            ty: return_ty,
-            span,
-        });
-        closure_body.push_stmt(smelt_hir::Stmt::Return(Some(text)));
-        let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Function(smelt_hir::FunctionType {
-                params: vec![item_ty],
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
-                // MIR marks a closure whose body can throw (a throwing
-                // `toString`), as it does for every lowered arrow.
-                may_throw: false,
-            }));
-        let callback = body.push_expr(Expr {
-            kind: ExprKind::Closure(smelt_hir::ClosureExpr {
-                params: vec![smelt_hir::Param {
-                    name: item_name,
-                    local: item_local,
-                    ty: item_ty,
-                    span,
-                }],
-                rest: None,
-                required_params: None,
-                return_ty,
-                captures: Vec::new(),
-                body: body_id,
-                name: None,
-                length: None,
-                function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
-                span,
-            }),
-            ty: closure_ty,
-            span,
-        });
-        let ty = self.ctx.krate.types.intern(Type::List(return_ty));
-        body.push_expr(Expr {
-            kind: ExprKind::ListCallback {
-                op: smelt_hir::ListCallbackOp::Map,
-                walk: smelt_hir::ListWalk::Method,
-                list: items,
-                callback,
-            },
-            ty,
-            span,
-        })
-    }
-
     /// The elements of a tuple receiver as a list `join` can take, or `None`
     /// when an element type is not one `join` supports. See
     /// [`Self::finish_string_join_call`].
@@ -1286,7 +1187,7 @@ impl ModuleBuilder<'_> {
             && !elements.iter().all(|element| {
                 matches!(
                     self.ctx.krate.types.get(*element),
-                    Some(Type::Bool | Type::String | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::String | Type::Int | Type::FixedInt(_) | Type::Float)
                 )
             })
         {
@@ -1349,6 +1250,7 @@ impl ModuleBuilder<'_> {
                 Type::Bool
                 | Type::String
                 | Type::Int
+                | Type::FixedInt(_)
                 | Type::Float
                 | Type::Unknown
                 | Type::TypeParam { .. }
@@ -1368,34 +1270,12 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.array_join_item_type_supported(*item)),
-            // A set, a map and a plain record stringify as their tags. A class
-            // instance does too unless its class has a `toString` of its own,
-            // which the element rule does not call.
-            Some(Type::Set(_) | Type::JsMap(_, _) | Type::Dict(_, _)) => true,
-            Some(Type::Class { .. }) => !self.declares_to_string(item_ty),
+            // A set, a map and an object stringify as their tags. (An object
+            // that converts itself is converted before the join, or by the
+            // erased rule inside a union.)
+            Some(Type::Set(_) | Type::JsMap(_, _) | Type::Dict(_, _) | Type::Class { .. }) => true,
             _ => false,
         }
-    }
-
-    /// Whether values of `ty` (a class, or a type parameter bounded by one)
-    /// have a zero-argument `toString` method of their own or inherited, which
-    /// JavaScript's `ToString` calls instead of answering `[object Object]`.
-    pub(in crate::lowering) fn declares_to_string(&self, ty: smelt_hir::TypeId) -> bool {
-        let ty = self.type_param_constraint_or_self(ty);
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        let mut class = Some(*name);
-        for _ in 0_u32..64 {
-            let Some(symbol) = class else {
-                return false;
-            };
-            if self.class_symbol_declares_to_string(symbol) {
-                return true;
-            }
-            class = self.class_symbol_base(symbol);
-        }
-        false
     }
 
     /// Whether `ty` is a source class that inherits `Error.prototype.toString`:
@@ -1458,7 +1338,10 @@ impl ModuleBuilder<'_> {
 
     /// The base class of the class `symbol`, from this module's registry or
     /// the class item.
-    fn class_symbol_base(&self, symbol: smelt_hir::Symbol) -> Option<smelt_hir::Symbol> {
+    pub(in crate::lowering) fn class_symbol_base(
+        &self,
+        symbol: smelt_hir::Symbol,
+    ) -> Option<smelt_hir::Symbol> {
         if let Some((base, _)) = self.classes.base_of_symbol(symbol) {
             return Some(*base);
         }
@@ -1688,7 +1571,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));

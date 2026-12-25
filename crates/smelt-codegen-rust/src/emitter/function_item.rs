@@ -70,12 +70,11 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visibility: FreeFunctionVisibility,
     ) -> Result<(), EmitError> {
-        let name = self.symbol_name(self.function.name)?;
         // A test is not a libtest `#[test]` itself: its module's test runner
         // calls it, and the `#[test]` libtest finds is the runner's report
         // stub of the same name (`crate::test_plan`).
         let visibility_text = visibility.text();
-        if !self.function.is_test && name == "main" && self.function.return_ty == self.none_ty {
+        if self.is_program_main() {
             // An async module body ends by running the event loop until the
             // program may exit, and that drain is lowered as the body's last
             // statement rather than wrapped around it here -- see
@@ -110,6 +109,7 @@ impl FunctionEmitter<'_> {
             } else {
                 out.push_str(&format!("{visibility_text}fn main() {{\n"));
             }
+            out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
             }
@@ -184,12 +184,29 @@ impl FunctionEmitter<'_> {
             self.return_type(self.function.return_ty)?
         ));
         if self.function.is_generator {
-            self.emit_generator_wrapper(&body, out);
+            self.emit_generator_wrapper(&body, out)?;
         } else {
             out.push_str(&body);
         }
         out.push_str("}\n");
         Ok(())
+    }
+
+    /// Whether this function is the program's `main`.
+    fn is_program_main(&self) -> bool {
+        !self.function.is_test
+            && matches!(self.function.origin, HirOrigin::Body(_))
+            && self.function.return_ty == self.none_ty
+            && self.mir.symbols.get(self.function.name) == Some("main")
+    }
+
+    /// The statement before a `return` that ends the program with no error.
+    pub(super) fn program_end(&self) -> &'static str {
+        if self.is_program_main() {
+            crate::startup::print_end(self.context)
+        } else {
+            ""
+        }
     }
 
     /// Emit a free function's body (parameter preludes, block, and fallthrough
@@ -270,8 +287,12 @@ impl FunctionEmitter<'_> {
 
     /// Wraps a generator's rendered `body` in the `genawaiter` producer and the
     /// `SmeltGenerator` or `SmeltAsyncGenerator` handle a call returns.
-    fn emit_generator_wrapper(&self, body: &str, out: &mut String) {
-        // The receiver is taken at the call, then moved into the producer.
+    fn emit_generator_wrapper(&self, body: &str, out: &mut String) -> Result<(), EmitError> {
+        // The receiver and the rest list are taken at the call, then moved into
+        // the producer.
+        if let Some(own) = self.own_rest_list_prologue()? {
+            out.push_str(&format!("    {own}\n"));
+        }
         if let Some(prologue) = self.this_frame_prologue() {
             out.push_str(&format!("    {prologue}\n"));
         }
@@ -288,6 +309,7 @@ impl FunctionEmitter<'_> {
             let resume = FunctionEmitter::sync_generator_resume_closure(self.function.can_throw);
             out.push_str(&format!("    SmeltGenerator::new({resume})\n"));
         }
+        Ok(())
     }
 
     /// The declarations of this function's parameters after the first `skip`,
@@ -314,13 +336,20 @@ impl FunctionEmitter<'_> {
             .join(", "))
     }
 
-    /// Emits shared cells for parameters mutated through lexical closures.
+    /// Takes the rest list as this frame's own (`rest_list`), then emits shared
+    /// cells for parameters mutated through lexical closures.
     ///
     /// Parameters already exist at function entry, so their shared binding
     /// must be created before statements can observe it. A value class's
     /// receiver is the one exception: it is borrowed from the caller, and no
     /// closure shares it.
     fn emit_shared_parameter_preludes(&self, out: &mut String) -> Result<(), EmitError> {
+        // A generator takes it when CALLED, in its wrapper.
+        if !self.function.is_generator
+            && let Some(own) = self.own_rest_list_prologue()?
+        {
+            out.push_str(&format!("    {own}\n"));
+        }
         for local in &self.function.params {
             let borrowed_receiver = matches!(self.function.origin, HirOrigin::ClassMethod { .. })
                 && self.function.params.first() == Some(local)
@@ -359,6 +388,7 @@ impl FunctionEmitter<'_> {
         // so the structural tail is terminated either way.
         self.flow.record(flow_state::Flow::Diverges);
         let return_ty = self.body_return_ty();
+        out.push_str(self.program_end());
         if self.function.can_throw {
             self.binding_uses.record_early_return();
             out.push_str(&format!(
@@ -415,7 +445,11 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let decl = self.local_decl(local)?;
-            if matches!(self.mir.types.get(decl.ty), Some(Type::Future(_))) {
+            // A promise written once is declared where it is made. One that
+            // both branches of a conditional make outlives either branch.
+            if matches!(self.mir.types.get(decl.ty), Some(Type::Future(_)))
+                && !self.local_written_beyond(local, 1)
+            {
                 continue;
             }
             if matches!(self.mir.types.get(decl.ty), Some(Type::Class { .. }))
@@ -671,7 +705,7 @@ impl FunctionEmitter<'_> {
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
-            self.emit_generator_wrapper(&body, out);
+            self.emit_generator_wrapper(&body, out)?;
         } else {
             self.emit_shared_parameter_preludes(out)?;
             // A method body needs the same function-scope declarations a free

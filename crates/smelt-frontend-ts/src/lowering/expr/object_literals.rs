@@ -10,7 +10,7 @@ use crate::lowering::{
     ModuleBuilder, ObjectPropertyKind, PropertyKey, PropertyKind, SmeltError, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::{ErasureReason, RecordMerge};
+use smelt_hir::{AccessorHalf, ErasureReason, RecordMerge};
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
@@ -121,8 +121,42 @@ impl ModuleBuilder<'_> {
                     span: object_property.span,
                     field,
                     field_ty,
+                    half: None,
+                    unbound_ty: Some(field_ty),
                 });
                 entries.push((key, placeholder));
+                continue;
+            }
+            if object_property.kind != PropertyKind::Init
+                && let Some((function, field, field_ty)) = self.bound_accessor_field(
+                    object_property,
+                    type_hint,
+                    has_both_accessors(object, object_property),
+                )
+            {
+                let key = self.object_property_key_expr(object_property, body)?;
+                let placeholder = self.method_placeholder(field_ty, object_property.span, body);
+                let is_getter = object_property.kind == PropertyKind::Get;
+                bound_methods.push(super::bound_methods::DeferredMethod {
+                    placeholder,
+                    function,
+                    span: object_property.span,
+                    field,
+                    field_ty,
+                    half: Some(if is_getter {
+                        AccessorHalf::Get
+                    } else {
+                        AccessorHalf::Set
+                    }),
+                    unbound_ty: is_getter.then_some(field_ty),
+                });
+                let kind = if is_getter {
+                    ACCESSOR_GET
+                } else {
+                    ACCESSOR_SET
+                };
+                let marker = self.accessor_marker(body, kind, placeholder, object_property);
+                entries.push((key, marker));
                 continue;
             }
             entries.extend(self.object_property_entry(object_property, type_hint, body)?);
@@ -147,10 +181,13 @@ impl ModuleBuilder<'_> {
                 "an object literal whose `[Symbol.*]` member's value does not have the type its record declares, and no adapter reaches it, is not lowered yet; annotate the value with the member's type",
             ));
         }
-        let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
-        let mut entries = self.record_literal_accessor_entries(ty, entries, body);
-        let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
-            && type_hint == Some(ty);
+        let stored_ty = self.accessor_literal_map_type(ty, &entries, body);
+        let mut entries = self.record_literal_accessor_entries(stored_ty, entries, body);
+        let bound_to_record = matches!(self.ctx.krate.types.get(stored_ty), Some(Type::Class { .. }))
+            && type_hint.is_some_and(|hint| {
+                hint == stored_ty
+                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&stored_ty))
+            });
         let bound_methods = if bound_to_record {
             bound_methods
         } else {
@@ -160,28 +197,66 @@ impl ModuleBuilder<'_> {
             for method in bound_methods {
                 let value = self.function_expression_value(
                     method.function,
-                    Some(method.field_ty),
+                    method.unbound_ty,
                     method.span,
                     body,
                 )?;
-                if let Some(entry) = entries
-                    .iter_mut()
-                    .find(|(_, entry_value)| *entry_value == method.placeholder)
-                {
-                    entry.1 = value;
+                for entry in &mut entries {
+                    if entry.1 == method.placeholder {
+                        entry.1 = value;
+                    } else if let Some(ExprKind::AccessorFunction { function, .. }) =
+                        body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
+                    {
+                        if *function == method.placeholder {
+                            *function = value;
+                        }
+                    } else if Self::is_accessor_marker(body, entry.1)
+                        && let Some(ExprKind::DictLit(pairs)) =
+                            body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
+                    {
+                        for (_, function) in pairs {
+                            if *function == method.placeholder {
+                                *function = value;
+                            }
+                        }
+                    }
                 }
             }
             Vec::new()
         };
         let record = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
-            ty,
+            ty: stored_ty,
             span: self.span(object.span.start, object.span.end),
         });
         if bound_methods.is_empty() {
-            return Ok(record);
+            return Ok(self.accessor_literal_at(record, ty, type_hint, body));
         }
-        self.self_bound_record(record, ty, bound_methods, object.span, body)
+        self.self_bound_record(record, stored_ty, bound_methods, object.span, body)
+    }
+
+    /// `literal`, an object literal with a getter stored as a map of erased
+    /// values, at the map type `declared` its slot has (`Record<string,
+    /// number>`), which the emitter reads as a view of it. A literal no slot
+    /// types stays the map it is stored as.
+    fn accessor_literal_at(
+        &self,
+        literal: smelt_hir::ExprId,
+        declared: smelt_hir::TypeId,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((stored, span)) = body.expr_at(literal).map(|expr| (expr.ty, expr.span)) else {
+            return literal;
+        };
+        if stored == declared || self.dict_type_from_hint(type_hint) != Some(declared) {
+            return literal;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: literal },
+            ty: declared,
+            span,
+        })
     }
 
     /// The entry of one property an object literal writes itself: a value, a
@@ -315,7 +390,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         ty: smelt_hir::TypeId,
         entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>,
-        body: &Body,
+        body: &mut Body,
     ) -> Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> {
         let Some(Type::Class { name: owner, .. }) = self.ctx.krate.types.get(ty).cloned() else {
             return entries;
@@ -334,7 +409,11 @@ impl ModuleBuilder<'_> {
                         self.ctx.krate.accessor_fields.push((owner, field));
                     }
                 }
-                (key, getter)
+                let slot = Self::expr_ty(body, getter);
+                (
+                    key,
+                    self.accessor_function(AccessorHalf::Get, getter, slot, body),
+                )
             })
             .collect()
     }
@@ -350,28 +429,34 @@ impl ModuleBuilder<'_> {
     /// marker maps, `Dict<String, Dict<String, T>>`, and `a.x` read the
     /// marker itself (`{}`) instead of running the getter. A literal that
     /// takes a record struct stores its getters as accessor fields instead
-    /// ([`Self::record_literal_accessor_entries`]); a map type the context
-    /// supplies is the declared slot's and stays as it is.
+    /// ([`Self::record_literal_accessor_entries`]). One whose slot declares a
+    /// map type is read at that type ([`Self::accessor_literal_at`]).
     fn accessor_literal_map_type(
         &mut self,
         ty: smelt_hir::TypeId,
-        type_hint: Option<smelt_hir::TypeId>,
         entries: &[(smelt_hir::ExprId, smelt_hir::ExprId)],
-        body: &Body,
+        body: &mut Body,
     ) -> smelt_hir::TypeId {
-        let hinted_map = type_hint
-            .is_some_and(|hint| matches!(self.ctx.krate.types.get(hint), Some(Type::Dict(_, _))));
         let Some(Type::Dict(key_ty, _)) = self.ctx.krate.types.get(ty).cloned() else {
             return ty;
         };
-        if hinted_map
-            || !entries
-                .iter()
-                .any(|(_, value)| Self::is_accessor_marker(body, *value))
-        {
+        let markers: Vec<_> = entries
+            .iter()
+            .map(|(_, value)| *value)
+            .filter(|value| Self::is_accessor_marker(body, *value))
+            .collect();
+        if markers.is_empty() {
             return ty;
         }
         let value_ty = self.erase_with(ErasureReason::UnmodeledType, "object literal getter");
+        // A marker holds a function, whatever the property's type.
+        let text = self.ctx.krate.types.intern(Type::String);
+        let marker_ty = self.ctx.krate.types.intern(Type::Dict(text, value_ty));
+        for marker in markers {
+            if let Some(expr) = body.expr_at_mut(marker) {
+                expr.ty = marker_ty;
+            }
+        }
         self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty))
     }
 
@@ -390,7 +475,7 @@ impl ModuleBuilder<'_> {
 
     /// The pairs of `value` when it is an accessor marker: a map literal of
     /// one getter (`__smelt_get`), one setter (`__smelt_setter`) or both.
-    fn accessor_marker_pairs(
+    pub(in crate::lowering) fn accessor_marker_pairs(
         body: &Body,
         value: smelt_hir::ExprId,
     ) -> Option<&[(smelt_hir::ExprId, smelt_hir::ExprId)]> {
@@ -420,6 +505,15 @@ impl ModuleBuilder<'_> {
             .iter()
             .find(|(key, _)| Self::accessor_key(body, *key) == Some(marker))
             .map(|(_, function)| *function)
+    }
+
+    /// Whether `function` is the placeholder of a function bound to its record
+    /// (`expr::bound_methods`).
+    fn is_method_placeholder(body: &Body, function: smelt_hir::ExprId) -> bool {
+        matches!(
+            body.expr_at(function).map(|expr| &expr.kind),
+            Some(ExprKind::MethodPlaceholder)
+        )
     }
 
     /// The accessor marker `{ <marker>: function }` of one `get` or `set`
@@ -521,6 +615,21 @@ impl ModuleBuilder<'_> {
         if let Some(record) = self.typed_record_spread(object, body, type_hint)? {
             return Ok(record);
         }
+        // A map type has no place for a getter: the literal is built as the
+        // map of erased values that has, and read at the declared type.
+        if let Some(declared) = self.dict_type_from_hint(type_hint)
+            && let Some(Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(declared).cloned()
+            && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Unknown))
+            && object.properties.iter().any(|property| {
+                matches!(property, ObjectPropertyKind::ObjectProperty(own)
+                    if own.kind != PropertyKind::Init)
+            })
+        {
+            let erased = self.erase_with(ErasureReason::UnmodeledType, "object literal getter");
+            let stored = self.ctx.krate.types.intern(Type::Dict(key_ty, erased));
+            let literal = self.object_expression_with_spread(object, body, Some(stored))?;
+            return Ok(self.accessor_literal_at(literal, declared, type_hint, body));
+        }
         let mut record_ty = self.dict_type_from_hint(type_hint);
         // Without a contextual record type the result's type is the join of
         // ALL its pieces, not the first piece's: `{ path: '/', ...opt, secure:
@@ -534,10 +643,12 @@ impl ModuleBuilder<'_> {
         let mut sources = Vec::new();
         // Which of `sources` are the literal's own properties.
         let mut own = Vec::new();
+        // The type of each spread source, with the properties written after it.
+        let mut spread_types: Vec<(smelt_hir::TypeId, &[ObjectPropertyKind<'_>])> = Vec::new();
         let mut pending_entries = Vec::new();
         let mut erased_spread_requires_unknown_record = false;
 
-        for property in &object.properties {
+        for (position, property) in object.properties.iter().enumerate() {
             match property {
                 ObjectPropertyKind::ObjectProperty(object_property) => {
                     // An accessor is stored in a record of erased values, as
@@ -593,6 +704,10 @@ impl ModuleBuilder<'_> {
                         if hinted { record_ty } else { None },
                     )?;
                     let source_ty = Self::expr_ty(body, source);
+                    spread_types.push((
+                        source_ty,
+                        object.properties.get(position..).unwrap_or_default(),
+                    ));
                     // Unhinted: a record source whose value type differs from
                     // the pieces so far joins them into the erased record
                     // rather than being judged against the first piece.
@@ -661,6 +776,25 @@ impl ModuleBuilder<'_> {
         );
         if !hinted {
             self.note_spread_chunk_join(&sources, &mut chunks, record_ty, &mut heterogeneous, body);
+        }
+        // An object of a declared type joins with each property it stores.
+        if !hinted
+            && !heterogeneous
+            && let Some(&Type::Dict(_, value_ty)) =
+                record_ty.and_then(|record| self.ctx.krate.types.get(record))
+        {
+            heterogeneous = spread_types.iter().any(|(source_ty, later)| {
+                let replaced = later
+                    .iter()
+                    .filter_map(|property| match property {
+                        ObjectPropertyKind::ObjectProperty(written) => {
+                            Some(written.key.static_name()?.into_cow_str()?.into_owned())
+                        }
+                        ObjectPropertyKind::SpreadProperty(_) => None,
+                    })
+                    .collect::<Vec<_>>();
+                self.stores_other_than(*source_ty, value_ty, &replaced)
+            });
         }
         let key_ty = self.ctx.krate.types.intern(Type::String);
         if heterogeneous {
@@ -1483,7 +1617,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 }
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<HashSet<_>>>()?;
         // Compared by SOURCE spelling: a literal writes `hasNext`, the field
         // symbol renders `has_next`.
         if fields.iter().any(|field| {
@@ -1493,7 +1627,7 @@ impl ModuleBuilder<'_> {
                     .krate
                     .symbols
                     .source(field.name)
-                    .is_some_and(|name| supplied_keys.iter().any(|key| key == name))
+                    .is_some_and(|name| supplied_keys.contains(name))
         }) {
             return None;
         }
@@ -1506,11 +1640,17 @@ impl ModuleBuilder<'_> {
             let expected = self.class_field_type(candidate, field).ok()?;
             // A getter is stored as the field's accessor, so it fits when it
             // returns exactly the field's type.
-            // A setter cannot be a record field's accessor, which only reads.
-            if Self::accessor_marker_function(body, *value, ACCESSOR_SET).is_some() {
+            // A setter beside it is stored into the same accessor once the
+            // record exists (`expr::bound_methods`), which has to have
+            // deferred it. A setter alone reads as `undefined`, which the
+            // field's type does not have.
+            let getter = Self::accessor_marker_function(body, *value, ACCESSOR_GET);
+            if let Some(setter) = Self::accessor_marker_function(body, *value, ACCESSOR_SET)
+                && (getter.is_none() || !Self::is_method_placeholder(body, setter))
+            {
                 return None;
             }
-            if let Some(getter) = Self::accessor_marker_function(body, *value, ACCESSOR_GET) {
+            if let Some(getter) = getter {
                 let returns_field = matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, getter)),
                     Some(Type::Function(function)) if function.params.is_empty() && function.return_ty == expected
@@ -1551,7 +1691,7 @@ impl ModuleBuilder<'_> {
     /// parameter at the call, as any other value reaching an erased slot is.
     /// Type preservation: a literal at such a slot is never typed more
     /// erased than its own type.
-    fn alias_body_erased(&self, candidate: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn alias_body_erased(&self, candidate: smelt_hir::TypeId) -> bool {
         let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(candidate) else {
             return false;
         };
@@ -1665,4 +1805,21 @@ impl ModuleBuilder<'_> {
         }
         Some(fields)
     }
+}
+
+/// Whether `object` defines `property`, an accessor, with both a getter and a
+/// setter.
+fn has_both_accessors(
+    object: &oxc::ast::ast::ObjectExpression<'_>,
+    property: &oxc::ast::ast::ObjectProperty<'_>,
+) -> bool {
+    let name = property.key.static_name();
+    name.is_some()
+        && object.properties.iter().any(|other| {
+            matches!(other, ObjectPropertyKind::ObjectProperty(other)
+                if other.kind != PropertyKind::Init
+                    && other.kind != property.kind
+                    && !other.computed
+                    && other.key.static_name() == name)
+        })
 }

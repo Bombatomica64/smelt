@@ -96,7 +96,9 @@ impl<'mir> FunctionEmitter<'mir> {
     ///
     /// In the copy the receiver's Rust value is `Self` (the derived class)
     /// while MIR still types it at the declaring base, and the flattened
-    /// structs are distinct Rust types with no subtyping between them. The
+    /// structs are distinct Rust types with no subtyping between them. A closure of
+    /// any copied body holds the same receiver (`filter`'s in `off = () => {
+    /// this.list = this.list.filter(..) }` runs after `this` is read). The
     /// value is rebuilt at the base type through the same member-wise
     /// structural adapter a base-typed value handed to a derived-typed slot
     /// already uses (Hono's `basePath`): a reference class's callable members
@@ -109,7 +111,12 @@ impl<'mir> FunctionEmitter<'mir> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(receiver) = self.role.base_initializer() else {
+        let captured = if let emit_role::EmitRole::Closure(closure) = &self.role {
+            closure.copied_receiver.as_ref()
+        } else {
+            None
+        };
+        let Some(receiver) = captured.or_else(|| self.role.base_initializer()) else {
             return Ok(None);
         };
         let owner = receiver.owner;
@@ -128,8 +135,15 @@ impl<'mir> FunctionEmitter<'mir> {
         let Some(owner_ty) = crate::base_init::constructed_class_ty(self.mir, owner)? else {
             return Ok(None);
         };
+        // The base is spelled at its own parameters, which are what the owner
+        // extends it at.
+        let inherited = crate::generic_bindings::substitute_existing_type(
+            self.mir,
+            target,
+            self.role.inherited_type_args(),
+        );
         let value_text = self.operand_expr(operand)?;
-        self.structural_record_adapter(&value_text, owner_ty, target, scope)
+        self.structural_record_adapter(&value_text, owner_ty, inherited, scope)
     }
 
     /// Whether this emitter renders a base initializer copy.
@@ -310,7 +324,7 @@ pub(crate) fn class_bodies<'mir>(
 impl<'mir> FunctionEmitter<'mir> {
     /// The class `local` is an instance of when it is the receiver of a body
     /// copied into a subclass: the subclass, where its type names the base.
-    fn copied_receiver_class(&self, local: LocalId) -> Option<Symbol> {
+    pub(super) fn copied_receiver_class(&self, local: LocalId) -> Option<Symbol> {
         if let Some(copy) = self.role.inherited_impl_owner() {
             return self.is_method_receiver(local).then_some(copy);
         }

@@ -431,7 +431,7 @@ impl FunctionEmitter<'_> {
     /// (`SmeltPyTyped::smelt_eq`): `ty` is or holds a type parameter this
     /// Python body spells as a Rust generic, which has no `PartialEq` bound.
     pub(in crate::emitter) fn asks_argument_equality(&self, ty: TypeId) -> bool {
-        self.function.language == smelt_hir::Language::Python
+        self.function.language == Language::Python
             && self.context.demand().has(Need::PyTypedParams)
             && self.holds_lifted_type_param(ty)
     }
@@ -850,10 +850,16 @@ pub(super) fn descendant_args(
     let idents = crate::classes::type_param_idents(mir, &class.type_params, "class")?;
     let mut args = Vec::new();
     for source in binding.param_sources {
-        let Some((_, param)) = idents.get(source) else {
+        let Some((name, param)) = idents.get(source) else {
             return Ok(None);
         };
-        args.push(param.clone());
+        args.push(super::record_absence::listed_param(
+            mir,
+            context,
+            class.name,
+            *name,
+            param.clone(),
+        )?);
     }
     let kept = context.type_param_elision().retain_carried(concrete, args);
     Ok(Some(if kept.is_empty() {

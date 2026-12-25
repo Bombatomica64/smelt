@@ -236,6 +236,10 @@ fn flags(value: SmeltUnknown) -> JsString"
     );
 }
 
+/// Corrected expectation (`console` formats). Old: the arguments were joined in
+/// one `format_args!`. New: the first may be a string holding `%s`, which Node
+/// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
+/// `console_format_runtime`.
 #[test]
 fn lifts_class_bounded_type_param_with_generated_trait() {
     // `A extends Animal` lifts to `A: AnimalLike`. The trait carries exactly the members read
@@ -270,10 +274,10 @@ export function main(): void {
                 "impl AnimalLike for Dog"
             ]
         ),
-        r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
+        r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2))); };
+let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Number(_smelt_tmp_2)]); };
 return a;
 }
 
@@ -290,7 +294,7 @@ fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
 impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
 fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
-}"#
+}"
     );
 }
 
@@ -500,7 +504,7 @@ export function zipLike<T, R>(
         "the guarded callee must reach the runtime call without its Option: {body}"
     );
     assert!(
-        body.contains("match smelt_value.clone() { SmeltUnknown::Function"),
+        body.contains("match smelt_source_value.clone() { SmeltUnknown::Function"),
         "{body}"
     );
 }
@@ -527,7 +531,7 @@ export function usePair(): number[] {
         r"fn pair<T: Clone + Default + 'static>(xs: SmeltList<T>) -> SmeltList<T>
 
 fn use_pair() -> SmeltList<f64> {
-let data: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let data: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<f64> = pair(data);
 return _smelt_tmp_2;
 }"
@@ -553,7 +557,7 @@ export function useWrap(): number[][] {
     assert_eq!(
         rust_items(&source, &["fn use_wrap"]),
         r"fn use_wrap() -> SmeltList<SmeltList<f64>> {
-let data: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+let data: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<SmeltList<f64>> = wrap(data);
 return _smelt_tmp_2;
 }"
@@ -643,7 +647,7 @@ export function useMaybe(): number[] | string {
         r"fn maybe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltUnion3<T>
 
 fn use_maybe() -> SmeltUnion7 {
-let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
+let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltUnion7 = match maybe(xs) { SmeltUnion3::M0(value) => SmeltUnion7::M1(value), SmeltUnion3::M1(value) => SmeltUnion7::M0(value) };
 return _smelt_tmp_2;
 }"
@@ -1292,8 +1296,8 @@ export function useSubset(): boolean {
     assert_eq!(
         rust_items(&source, &["fn use_subset"]),
         r"fn use_subset() -> bool {
-let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
-let ys: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0]; smelt_list_items }));
+let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
+let ys: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0]; smelt_list_items });
 let _smelt_tmp_4: bool = is_subset(xs, ys);
 return _smelt_tmp_4;
 }"

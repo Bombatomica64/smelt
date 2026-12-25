@@ -19,6 +19,7 @@ use crate::derive_impls::{
     emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
     trait_where_clause_for_field_types,
 };
+use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::rust::CodeWriter;
@@ -219,23 +220,15 @@ pub(crate) fn emit_reference_record_storage(
             type_args,
             &cell,
         ));
-        let checked = fields
-            .iter()
-            .filter(|field| weak_fields.contains(&field.name))
-            .map(|field| {
-                (
-                    context.names().field(mir, field.name).into_string(),
-                    emitter::weak_receiver::closure_slot(mir, field.ty).unwrap_or(""),
-                )
-            })
-            .collect::<Vec<_>>();
-        writer.line(emitter::weak_receiver::drop_impl_text(
-            name,
-            type_params,
-            type_args,
-            &checked,
-            collected_root,
-        ));
+    }
+    if let Some(check) = emitter::weak_receiver::drop_impl_text(
+        mir,
+        context,
+        *declared_name,
+        (name, type_params, type_args),
+        collected_root,
+    ) {
+        writer.line(check);
         writer.blank_line();
     }
     let scoped_type_params = type_param_names.iter().copied().collect::<HashSet<_>>();
@@ -247,10 +240,12 @@ pub(crate) fn emit_reference_record_storage(
         type_param_names
             .iter()
             .map(|param| {
-                mir.symbols
+                let ident = mir
+                    .symbols
                     .get(*param)
                     .map(|param_name| crate::names::type_param(param_name).into_string())
-                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))
+                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))?;
+                listed_param(mir, context, *declared_name, *param, ident)
             })
             .collect::<Result<Vec<_>, _>>()?,
     );
@@ -635,6 +630,10 @@ pub(crate) fn emit_reference_record_storage(
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
                 } else if let Some(contents) = &contents {
                     fn_writer.line(contents.clone());
+                } else if context.strays().stands_in(*declared_name) {
+                    // One of them may stand in for the other
+                    // (`crate::stray_storage::records`).
+                    fn_writer.line("smelt_record_identity(&self.0) == smelt_record_identity(&other.0)");
                 } else if polymorphic || view_target {
                     // The address alone: a polymorphic handle's `Rc<dyn ..>`
                     // also carries a vtable, which is no part of identity.
@@ -666,6 +665,9 @@ pub(crate) fn emit_reference_record_storage(
             "None"
         } else if wrapped_view {
             "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
+        } else if function_token {
+            // Two records built from one object are equal, so they hash as it.
+            "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         } else {
             "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         };
@@ -755,15 +757,16 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     if needs_unknown
-        && (context.is_map_viewed_class(*declared_name) || context.is_live_record(*declared_name))
+        && (context.is_map_viewed_class(*declared_name)
+            || context.is_live_class(*declared_name)
+            || context.is_live_record(*declared_name))
     {
         let host = mir
             .functions
             .first()
             .ok_or_else(|| EmitError::new("a live record needs a function to render in"))?;
-        let params = crate::structural_views::record_type_params(mir, *declared_name);
         writer.line(
-            FunctionEmitter::for_generated_item(mir, context, host, params.into_iter().collect())?
+            FunctionEmitter::for_record_item(mir, context, host, *declared_name)?
                 .live_object_impl_text(*declared_name, name)?
                 .trim_end(),
         );
@@ -771,7 +774,10 @@ pub(crate) fn emit_reference_record_storage(
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
-        let live_view = "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))";
+        let live_view = &format!(
+            "SmeltUnknown::Object(SmeltObject::smelt_live_view({}, self))",
+            crate::function_identity::reference_object_id(context, *declared_name, "self")
+        );
         if view_target {
             // The handle may hold another record's cell, which erases as that
             // record (all of its properties, its own identity): the trait
@@ -855,14 +861,16 @@ pub(crate) fn emit_reference_record_storage(
             &subclass_origins,
             true,
             view_target
-                .then(|| crate::structural_views::accessor_names(mir, context, fields))
+                .then(|| {
+                    crate::structural_views::accessor_names(mir, context, *declared_name, fields)
+                })
                 .as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     } else if needs_unknown {
-        let view_accessors =
-            view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
+        let view_accessors = view_target
+            .then(|| crate::structural_views::accessor_names(mir, context, *declared_name, fields));
         emit_reference_class_into_smelt_unknown_impl(
             writer,
             mir,
@@ -918,7 +926,7 @@ pub(crate) fn emit_reference_record_storage(
             view_accessors.as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     }
     writer.blank_line();
     Ok(())
@@ -938,7 +946,12 @@ pub(crate) fn field_setter_host<'mir>(
     context: &EmitContext,
     class: &smelt_mir::MirClass,
 ) -> Option<&'mir MirFunction> {
-    if !context.erased_view_write_through() || !context.is_reference_class(class.name) {
+    // A live class is written through its view itself
+    // (`emitter::live_view::live_classes`).
+    if !context.erased_view_write_through()
+        || !context.is_reference_class(class.name)
+        || context.is_live_class(class.name)
+    {
         return None;
     }
     class
@@ -1068,6 +1081,22 @@ fn emit_reference_class_into_smelt_unknown_impl(
             "fn into_smelt_unknown(self) -> SmeltUnknown".to_owned(),
         )
     };
+    let live = match mir.functions.first() {
+        Some(host) if context.is_live_class(class) => Some(
+            FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?
+                .live_class_erasure_text(class)?,
+        ),
+        _ => None,
+    };
+    let slot_reads =
+        emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
+    let converted_accessors = emitter::record_coercion::accessor_conversions(
+        mir,
+        context,
+        scoped_type_params,
+        Some(class),
+        fields,
+    )?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
@@ -1081,12 +1110,17 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         "if let Some(smelt_view) = self.smelt_view() { return smelt_view.smelt_erase(); }",
                     );
                 }
+                if let Some(erased) = &live {
+                    fn_writer.line(erased);
+                    return;
+                }
                 // One shared cell is one JavaScript object, so the erased id is
                 // derived from the cell address rather than minted fresh; see
                 // `smelt_reference_object_identity` in the prelude.
-                fn_writer.line(
-                    "let __smelt_id = smelt_reference_object_identity(&self.0);",
-                );
+                fn_writer.line(format!(
+                    "let __smelt_id = {};",
+                    crate::function_identity::reference_object_id(context, class, "self")
+                ));
                 // The prototype members are collected BEFORE the cell is
                 // borrowed: each adapter clones the handle, and taking the
                 // `Ref` first would not conflict but reads worse than keeping
@@ -1105,18 +1139,33 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     reference_origin::with_origin_expr("SmeltObject::with_id(__smelt_id, Vec::<(String, SmeltUnknown)>::new())", "self.clone()").delimited()
                 ));
                 fn_writer.line("smelt_begin_reference_view(__smelt_id, &__smelt_view);");
+                let is_accessor = |field: &smelt_mir::MirField| {
+                    crate::accessor_prelude::is_accessor_field(mir, class, field.name)
+                };
+                let keeps_getter = fields
+                    .iter()
+                    .any(|field| field.visibility.is_own_property() && is_accessor(field));
                 // A view target reads its cell through its accessors; one a
-                // view may leave a value beside reads the fields themselves
-                // (`crate::stray_storage`).
-                if strays && view_accessors.is_some() {
+                // view may leave a value beside (`crate::stray_storage`), or that
+                // keeps a getter, reads the fields themselves.
+                let own_fields = strays || keeps_getter;
+                if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
                         "let __smelt_own = ::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
                     ));
-                    fn_writer.line("let __smelt_inner = __smelt_own.borrow();");
-                } else if view_accessors.is_none() {
-                    fn_writer.line("let __smelt_inner = self.0.borrow();");
                 }
-                let own_accessors = view_accessors.filter(|_| !strays);
+                let cell_borrow = if own_fields && view_accessors.is_some() {
+                    Some("__smelt_own.borrow()")
+                } else if view_accessors.is_none() {
+                    Some("self.0.borrow()")
+                } else {
+                    None
+                };
+                let hold_cell = cell_borrow.map(|borrow| format!("let __smelt_inner = {borrow};"));
+                if let Some(hold) = &hold_cell {
+                    fn_writer.line(hold);
+                }
+                let own_accessors = view_accessors.filter(|_| !own_fields);
                 fn_writer.line(
                     "let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([",
                 );
@@ -1142,7 +1191,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     )
                     .unwrap_or(field.ty);
                     let place = match own_accessors.and_then(|names| names.get(&field.name)) {
-                        Some(accessors) => format!("(*self.0.{}())", accessors.get),
+                        Some(accessors) => format!("(*{})", accessors.read_call("self")),
                         None => crate::class_polymorphism::guard_field_place(
                             mir,
                             context,
@@ -1152,22 +1201,35 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             false,
                         ),
                     };
-                    let presence = declared_record(mir, name).is_some_and(|record| {
-                        crate::presence_storage::is_presence_field(mir, record, field.name)
-                    });
-                    let accessor = declared_record(mir, name).is_some_and(|record| {
-                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
-                    });
-                    let read = if presence {
+                    // An accessor stays one, which every read of the erased
+                    // object runs (`crate::accessor_prelude`).
+                    if let Some(conversions) = converted_accessors.get(&field.name) {
+                        let property = crate::accessor_prelude::erased_property_expr(
+                            &RustExpr::path(place).cloned_value(),
+                            &conversions.erase,
+                            crate::accessor_prelude::may_have_setter(mir, field.name)
+                                .then_some(&conversions.recover),
+                        );
+                        fn_writer.line(format!("({key:?}.to_owned(), {}),", property.delimited()));
+                        continue;
+                    }
+                    let presence =
+                        crate::presence_storage::is_presence_field(mir, class, field.name);
+                    let answered = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
-                    } else if accessor {
-                        // An accessor field runs its getter now (`crate::accessor_prelude`).
-                        crate::accessor_prelude::read_expr(&RustExpr::path(place))
                     } else {
                         RustExpr::path(place).cloned_value()
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
+                    let read = match slot_reads.get(&field.name) {
+                        Some(adapted) => RustExpr::atom(format!(
+                            "{{ let smelt_slot = {read}; {adapted} }}",
+                            read = answered.delimited(),
+                            adapted = adapted.delimited()
+                        )),
+                        None => answered,
+                    };
                     let value = emitter::record_coercion::erased_function_field_expr(
                         mir,
                         context,
@@ -1204,19 +1266,20 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 // As in the value-record view: an optional field holding `None`
                 // has no key at all, which `Object.keys`, `in` and spread observe.
-                let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
+                let declared = mir.interfaces.iter().find(|interface| interface.name == class);
                 for field in fields {
-                    // A field stored with its presence drops its key exactly
+                    // A field stored with its presence, or as an accessor, drops its key exactly
                     // when the record lacks it.
                     if field.visibility.is_own_property()
-                        && declared.is_some_and(|interface| {
-                            crate::presence_storage::is_presence_field(mir, interface.name, field.name)
-                        })
+                        && (crate::presence_storage::is_presence_field(mir, class, field.name)
+                            || declared.is_some()
+                                && is_accessor(field)
+                                && crate::accessor_prelude::holds_undefined(mir, field.ty))
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         // A view target reads its cell through its accessors.
                         let storage = match own_accessors.and_then(|names| names.get(&field.name)) {
-                            Some(accessors) => format!("self.0.{}()", accessors.get),
+                            Some(accessors) => accessors.read_call("self"),
                             None => format!("__smelt_inner.{}", context.names().field(mir, field.name)),
                         };
                         fn_writer.line(format!(
@@ -1224,12 +1287,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         ));
                         continue;
                     }
-                    let may_be_absent = declared.is_some_and(|interface| {
-                        interface.decode_facts.iter().any(|facts| facts.name == field.name && facts.may_be_absent)
-                    });
                     if field.visibility.is_own_property()
-                        && may_be_absent
-                        && matches!(mir.types.get(field.ty), Some(smelt_hir::Type::Optional(..)))
+                        && declared.is_some()
+                        && crate::presence_storage::omits_empty(mir, class, field)
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         fn_writer.line(format!(
@@ -1291,12 +1351,4 @@ fn emit_reference_class_into_smelt_unknown_impl(
         },
     );
     Ok(())
-}
-
-/// The record (object shape) whose rendered type name is `name`, if any.
-fn declared_record(mir: &Mir, name: &str) -> Option<smelt_hir::Symbol> {
-    mir.interfaces
-        .iter()
-        .find(|interface| mir.symbols.get(interface.name) == Some(name))
-        .map(|interface| interface.name)
 }

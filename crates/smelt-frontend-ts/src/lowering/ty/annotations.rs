@@ -15,6 +15,7 @@ mod filtered_arms;
 mod host_types;
 mod method_resolution;
 mod object_types;
+mod record_intersections;
 mod record_keys;
 mod settled_result;
 mod structural_fields;
@@ -22,6 +23,8 @@ mod tuples_rest;
 mod type_queries;
 mod type_references;
 mod unions;
+
+pub(in crate::lowering) use record_intersections::OpenIntersection;
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -189,6 +192,11 @@ impl ModuleBuilder<'_> {
                 if let Some(class_ty) = self.type_only_brand_class(intersection)? {
                     return Ok(class_ty);
                 }
+                // An intersection of records is the record that extends them
+                // all (module `record_intersections`).
+                if let Some(record_ty) = self.record_intersection(intersection)? {
+                    return Ok(record_ty);
+                }
                 if Self::ts_type_is_opaque_object_intersection_surface(ty) {
                     return Ok(self.erase(ErasureReason::TypeLevel));
                 }
@@ -294,6 +302,9 @@ impl ModuleBuilder<'_> {
                 self.ts_type_to_hir(&parenthesized.type_annotation)
             }
             TSType::TSTupleType(tuple) => {
+                if let Some(list_ty) = self.shared_tuple_list_type(tuple)? {
+                    return Ok(list_ty);
+                }
                 if let Some(rest_ty) = self.homogeneous_tuple_rest_type(tuple)? {
                     return Ok(rest_ty);
                 }

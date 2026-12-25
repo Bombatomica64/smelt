@@ -36,6 +36,9 @@ fn smelt_check_output() {
     SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
         let Some(error) = stream.failure.take() else { continue };
         if !stream.absorbed.take() {
+// @smelt:if py_print
+            smelt_flush_print();
+// @smelt:end
             let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
             ::std::process::exit(1);
         }
@@ -67,6 +70,9 @@ fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bo
         if stderr { eprint!("{text}"); } else { print!("{text}"); }
         return true;
     }
+// @smelt:if py_print
+    smelt_flush_print();
+// @smelt:end
     let written = if stderr {
         ::std::io::stderr().write_fmt(text)
     } else {
@@ -126,6 +132,9 @@ fn smelt_process_stream_write(args: &[SmeltUnknown], stderr: bool) -> Result<Sme
     } else {
         //~ Bytes that are no text are written as they are.
         use ::std::io::Write;
+// @smelt:if py_print
+        smelt_flush_print();
+// @smelt:end
         let result = if stderr { ::std::io::stderr().write_all(&bytes) } else { let mut stdout = ::std::io::stdout().lock(); stdout.write_all(&bytes).and_then(|()| stdout.flush()) };
         smelt_output_written(result, stderr, false)
     };
@@ -162,11 +171,10 @@ fn smelt_console() -> SmeltUnknown {
     SMELT_CONSOLE.with(Clone::clone)
 }
 
-/// A `console` method: its arguments on one line, a space between them.
+/// A `console` method.
 fn smelt_console_method(stderr: bool) -> SmeltUnknown {
     SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
-        let line = args.iter().map(SmeltInspect::smelt_console_text).collect::<Vec<_>>().join(" ");
-        if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
+        smelt_console_format(stderr, &args.iter().map(SmeltFormatArg::of).collect::<Vec<_>>());
         Ok(SmeltUnknown::Undefined)
     }))
 }

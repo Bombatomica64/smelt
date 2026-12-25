@@ -23,7 +23,7 @@ module examples/typescript/end-to-end/51_web_crypto/input.ts (ModuleId(0))
     #14: String = %0
     #15: Float = 23.0
     #16: String = #14[#15]
-    #17: None = @1(console_log)
+    #17: None = @1(console_format)
     #18: None = call #17(#7, #10, #13, #16)
     #19: String = %0
     #20: Float = 14.0
@@ -172,10 +172,11 @@ interned types
   t1 = List<String>
   t2 = TextEncoder
   t3 = Uint8Array
-  t4 = Float
-  t5 = None
-  t6 = Bool
-  t7 = RegExp
-  t8 = ArrayBuffer
-  t9 = Future<ArrayBuffer>
-  t10 = Future<None>
+  t4 = ArrayBuffer
+  t5 = Uint8Array<ArrayBuffer>
+  t6 = Float
+  t7 = None
+  t8 = Bool
+  t9 = RegExp
+  t10 = Future<ArrayBuffer>
+  t11 = Future<None>

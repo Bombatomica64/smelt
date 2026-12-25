@@ -157,7 +157,7 @@ async fn run (FuncId(0)) -> None
     %7 = await move %59
     %61 = form_data_get copy %7, "name"
     %62 = form_data_get move %7, "kind"
-    %63 = call @console_log(move %61, move %62) -> bb8
+    %63 = call @console_log_format(move %61, move %62) -> bb8
   bb8:
     %64 = request_new input="https://a.test" method="POST" body=move %6
     %65 = request_headers move %64

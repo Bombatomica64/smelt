@@ -1,0 +1,15 @@
+typed total 3
+typed keep 3 3
+typed all 2 2
+born total 3
+born each 31
+born all 2 2 3
+typed config a,seen a,seen 9 true
+literal config x,seen
+mixed config a,seen,seen a,seen,seen
+parsed config y,seen y,seen 9
+typed lists 2 5,0,0
+maybe none null none 4
+either 4 5 5
+static 1 a
+later 6 6

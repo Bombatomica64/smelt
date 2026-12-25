@@ -43,7 +43,7 @@ fn insert (FuncId(1)) -> None throws
     throw move %5
   bb2:
     %6 = copy %0.field7
-    %6[copy %1] = move %2
+    %6[move %1] = move %2
     return undefined
 
 fn has (FuncId(2)) -> String

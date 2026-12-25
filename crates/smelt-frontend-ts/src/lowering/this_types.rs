@@ -71,28 +71,6 @@ impl ModuleBuilder<'_> {
         Some(self.ctx.krate.types.intern(Type::Class { name, args }))
     }
 
-    /// Whether `ty` is what a `this` annotation names here.
-    fn is_this_type(&self, ty: TypeId) -> bool {
-        let Some(this) = &self.this_type else {
-            return false;
-        };
-        let types = &self.ctx.krate.types;
-        match types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                this.open && self.ctx.krate.symbols.source(*name) == Some("this")
-            }
-            Some(Type::Class { name, args }) => {
-                !this.open
-                    && *name == this.class
-                    && args.len() == this.params.len()
-                    && args.iter().zip(this.params.iter()).all(|(arg, param)| {
-                        matches!(types.get(*arg), Some(Type::TypeParam { name: own }) if own == param)
-                    })
-            }
-            _ => false,
-        }
-    }
-
     /// The type `lower` gives the property `name` of the class being lowered,
     /// recorded as a receiver of a subclass reads it.
     pub(in crate::lowering) fn property_type_in_class<E>(
@@ -319,7 +297,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type parameters of `class` at the arguments `args`.
-    fn class_parameters_at(
+    pub(in crate::lowering) fn class_parameters_at(
         &mut self,
         class: Symbol,
         args: &[TypeId],
@@ -348,6 +326,7 @@ impl ModuleBuilder<'_> {
             None => self
                 .classes
                 .base_of_symbol(class)
+                .or_else(|| self.types.class_base_ahead(class))
                 .or_else(|| self.ctx.class_bases.get(&class))
                 .cloned(),
         }
@@ -382,12 +361,18 @@ impl ModuleBuilder<'_> {
         for _ in 0..64_u32 {
             let (name, class_args) = next?;
             let at_args = self.class_parameters_at(name, &class_args)?;
-            let predeclared = self.ctx.type_alias_fields.get(&name).and_then(|fields| {
-                let field = fields.iter().find(|field| field.name == method)?;
-                match self.ctx.krate.types.get(field.ty) {
-                    Some(Type::Function(function)) => Some(function.return_ty),
-                    _ => None,
-                }
+            // A class declared in a body is known to this module alone.
+            let predeclared = [
+                self.types.alias_fields(name),
+                self.ctx.type_alias_fields.get(&name),
+            ]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|field| field.name == method)
+            .find_map(|field| match self.ctx.krate.types.get(field.ty) {
+                Some(Type::Function(function)) => Some(function.return_ty),
+                _ => None,
             });
             if let Some(return_ty) = predeclared {
                 return Some(self.substitute_type_params(return_ty, &at_args));
@@ -504,20 +489,6 @@ impl ModuleBuilder<'_> {
                 .and_then(|at_args| self.base_at(class, &at_args));
         }
         false
-    }
-
-    /// Whether `ty` mentions a type parameter anywhere but in what `this` names.
-    pub(in crate::lowering) fn mentions_type_param_beside_this(&self, ty: TypeId) -> bool {
-        if self.is_this_type(ty) {
-            return false;
-        }
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_type_param_beside_this(child)),
-            None => false,
-        }
     }
 
     /// The type parameter that stands for `this` in a recorded member. `this` is

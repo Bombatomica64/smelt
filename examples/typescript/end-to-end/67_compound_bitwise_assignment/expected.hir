@@ -123,7 +123,7 @@ module examples/typescript/end-to-end/67_compound_bitwise_assignment/input.ts (M
     s21: let %7: List<Float> = #57
     s22: let %8: Float = #58
     s23: #60 = #62
-    s24: for %9 in #59 BlockId(1)
+    s24: for %9 in #59 BlockId(8)
     s25: #65
     s26: #71
     s27: #77

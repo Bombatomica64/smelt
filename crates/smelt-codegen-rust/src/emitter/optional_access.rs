@@ -119,7 +119,7 @@ impl FunctionEmitter<'_> {
         let (_, descriptor) = self.descriptor_for_field(receiver_ty, field)?;
         let function = self.function_by_id(descriptor.getter?);
         Some(function.map_or(descriptor.read_ty, |getter| {
-            self.source_method_substituted_ty(receiver_ty, getter, getter.return_ty)
+            self.source_method_return_ty(receiver_ty, getter)
         }))
     }
 
@@ -193,7 +193,16 @@ impl FunctionEmitter<'_> {
         from_end: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let (receiver_text, inner_ty, is_optional) = self.optional_receiver_parts(receiver)?;
+        let (receiver_text, inner_ty, is_optional) = if matches!(
+            self.mir.types.get(self.operand_ty(receiver)?),
+            Some(Type::List(_))
+        ) {
+            // One element of the list is copied out, never the list.
+            let list = self.operand_value_place_expr(receiver)?;
+            (list, self.operand_ty(receiver)?, false)
+        } else {
+            self.optional_receiver_parts(receiver)?
+        };
         let result_ty = if let Some(Type::Optional(inner, _)) = self.mir.types.get(dest_ty) {
             *inner
         } else {
@@ -313,6 +322,8 @@ impl FunctionEmitter<'_> {
             Ok(receiver_text.postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
+        } else if flattens {
+            Ok(receiver_text.postfix(format!(".{method_name}({args_text})")))
         } else {
             Ok(RustExpr::chain(format!(
                 "Some({receiver_text}.{method_name}({args_text}))",
@@ -463,21 +474,41 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a parameter default reads an optional"));
         };
         let optional_text = self.operand_expr(optional)?;
-        let fallback_text = self.value_at_type(fallback, *inner)?;
-        // `Some` of an erased value can hold `undefined` itself: an argument
-        // that was passed, but erased.
-        let selected = if self.holds_erased(*inner) {
-            optional_text.postfix(format!(
-                ".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value)).unwrap_or_else(|| {fallback_text})",
-                fallback_text = fallback_text.delimited()
+        // `Some` of an erased value, or of a type parameter's, can hold
+        // `undefined` itself: an argument or an element that is there.
+        let present = if self.holds_erased(*inner) {
+            optional_text.postfix(".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value))")
+        } else if self.may_hold_absent(*inner) {
+            let erased =
+                self.erase_rendered(&RustExpr::path("smelt_value").cloned_value(), *inner)?;
+            optional_text.postfix(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    ".filter(|smelt_value| !smelt_unknown_is_undefined(&{}))",
+                    erased.tight()
+                ),
             ))
         } else {
-            optional_text.postfix(format!(
-                ".unwrap_or_else(|| {fallback_text})",
-                fallback_text = fallback_text.delimited()
-            ))
+            optional_text
         };
-        self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
+        if *inner == dest_ty {
+            let fallback_text = self.value_at_type(fallback, dest_ty)?;
+            return Ok(
+                present.postfix(format!(".unwrap_or_else(|| {})", fallback_text.delimited()))
+            );
+        }
+        let fallback_text = self.value_at_type(fallback, dest_ty)?;
+        let value_text = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            *inner,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(present.postfix(format!(
+            ".map_or_else(|| {}, |smelt_value| {})",
+            fallback_text.delimited(),
+            value_text.delimited()
+        )))
     }
 
     /// Whether every value of `ty` is `null` or `undefined`.
@@ -518,7 +549,9 @@ impl FunctionEmitter<'_> {
             )));
             if matches!(
                 self.mir.types.get(dest_ty),
-                Some(Type::Optional(inner, _)) if self.has_dynamic_shape(*inner)
+                Some(Type::Optional(inner, _))
+                    if self.has_dynamic_shape(*inner)
+                        && self.concrete_union_members(*inner).is_none()
             ) {
                 return Ok(RustExpr::chain(format!(
                     "Some({coalesced})",
@@ -931,7 +964,15 @@ impl FunctionEmitter<'_> {
                     )))
                 } else {
                     Ok(RustExpr::atom(format!(
-                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned())",
+                        "({index_text}).and_then(|smelt_index| {read_expr}.get(smelt_index).cloned(){present})",
+                        present = if self.indexes_utf16()
+                            && matches!(self.mir.types.get(*item_ty), Some(Type::Float))
+                        {
+                            // The hole of a `number[]` is `undefined` too.
+                            ".filter(|smelt_value| !smelt_is_number_hole(*smelt_value))"
+                        } else {
+                            ""
+                        },
                         index_text = index_text.delimited(),
                         read_expr = read_expr.tight()
                     )))
@@ -987,7 +1028,7 @@ impl FunctionEmitter<'_> {
                         let scrutinee =
                             self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?;
                         RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                            "match {scrutinee} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
+                            "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
                         )))
                     }
                     _ => RustExpr::atom("f64::NAN"),

@@ -80,6 +80,7 @@ impl<'mir> FunctionEmitter<'mir> {
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
+            statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
@@ -208,6 +209,30 @@ impl<'mir> FunctionEmitter<'mir> {
             base_initializer: None,
             copied_receiver: None,
         });
+        Ok(emitter)
+    }
+
+    /// An emitter for an `impl` of the class or interface `record`, which
+    /// declares the record's type parameters and the policy each carries
+    /// ([`super::absence_policy`]).
+    pub(crate) fn for_record_item(
+        mir: &'mir Mir,
+        context: &'mir EmitContext,
+        function: &'mir MirFunction,
+        record: Symbol,
+    ) -> Result<Self, EmitError> {
+        let type_params = crate::structural_views::record_type_params(mir, record)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        let mut emitter = Self::for_generated_item(mir, context, function, type_params.clone())?;
+        if let emit_role::EmitRole::Closure(scope) = &mut emitter.role {
+            let absences = &context.absences;
+            scope.absence_params = absences.carried_by_record(record).iter().copied().collect();
+            scope.absent_params = type_params
+                .into_iter()
+                .filter(|name| absences.absent_in_a_record(*name))
+                .collect();
+        }
         Ok(emitter)
     }
 

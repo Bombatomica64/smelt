@@ -124,7 +124,7 @@ export function roundTrip(): bigint {
     assert_eq!(
         rust_fn(&source, "round_trip"),
         r"fn round_trip() -> ::num_bigint::BigInt {
-let _smelt_tmp_1: SmeltList<::num_bigint::BigInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![::num_bigint::BigInt::from(1_i64), ::num_bigint::BigInt::from(2_i64)]; smelt_list_items }));
+let _smelt_tmp_1: SmeltList<::num_bigint::BigInt> = SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![::num_bigint::BigInt::from(1_i64), ::num_bigint::BigInt::from(2_i64)]; smelt_list_items });
 let mut view: SmeltTypedArray = SmeltTypedArray::with_bigint_elements(SmeltTypedArrayKind::BigInt64, &_smelt_tmp_1.to_vec());
 view.set_bigint(1.0, &::num_bigint::BigInt::from(9223372036854775807_i64));
 let _smelt_tmp_3: ::num_bigint::BigInt = &view.get_bigint(0.0).unwrap_or_default() + &view.get_bigint(1.0).unwrap_or_default();
@@ -172,7 +172,7 @@ return Ok(_smelt_tmp_1);
 
 fn plain_json(owner: JsString) -> JsString {
 let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("owner"), owner)]);
-let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.into_smelt_unknown()).expect("JSON serialization failed"));
 return _smelt_tmp_2;
 }"#
     );

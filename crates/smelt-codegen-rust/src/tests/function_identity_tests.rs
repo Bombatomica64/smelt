@@ -24,8 +24,47 @@ fn a_record_built_from_a_function_carries_its_identity() {
         "{source}"
     );
     assert!(
-        source.contains("smelt_left.is_some() && smelt_left == smelt_right"),
+        source.contains("let smelt_key = smelt_held.0.borrow()._smelt_function.key();"),
         "{source}"
+    );
+}
+
+/// Rule: a side that may be absent is compared by the address of its object, and
+/// neither side is rebuilt as the other's type. `null` and `undefined` stay
+/// apart under `===`. A list search looks for the instance's own cell.
+#[test]
+fn an_optional_instance_compares_by_key_with_its_interface() {
+    let source = source_for(
+        "interface Loop { self: Loop; n: number }\n\
+         class Knot { owner?: Knot; last: Knot | null = null; constructor(public n: number) {} get self(): Loop { return this; } }\n\
+         export function owned(k: Knot, l: Loop | undefined): boolean { return k.self === k.owner; }\n\
+         export function last(k: Knot, l: Loop | undefined): boolean { return l !== k.last; }\n\
+         export function held(k: Knot, ls: (Loop | undefined)[]): number { return ls.indexOf(k); }\n",
+    );
+    let body = |name: &str| {
+        // The runtime has a function of one of these names, and comes first.
+        let start = source.rfind(&format!("fn {name}(")).unwrap_or_default();
+        let rest = source.get(start..).unwrap_or_default();
+        rest.get(..rest.find("\n}").unwrap_or(rest.len()))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    for name in ["owned", "last", "held"] {
+        assert!(!body(name).contains("KnotInner {"), "{}", body(name));
+        assert!(!body(name).contains("LoopInner {"), "{}", body(name));
+    }
+    for name in ["owned", "last"] {
+        assert!(
+            body(name).contains("Rc::as_ptr(&(smelt_left_value).0)"),
+            "{}",
+            body(name)
+        );
+    }
+    assert!(body("last").contains(".map(Some)"), "{}", body("last"));
+    assert!(
+        body("held").contains("Some(Loop(k.0.clone()))"),
+        "{}",
+        body("held")
     );
 }
 

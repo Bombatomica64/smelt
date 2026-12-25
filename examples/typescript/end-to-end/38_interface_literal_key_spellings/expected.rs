@@ -836,7 +836,6 @@ pub(crate) fn number_of(value: Option<f64>) -> JsString {
     let _smelt_tmp_3: f64;
     let _smelt_tmp_4: f64;
     let _smelt_tmp_1: bool = value.is_none();
-    let mut _smelt_tmp_2: JsString = JsString::new();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("undefined");
     } else {

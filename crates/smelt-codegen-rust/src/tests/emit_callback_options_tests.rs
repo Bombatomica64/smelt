@@ -57,10 +57,14 @@ fn exact_console_write_renders_lists_like_the_console() {
     }
     let source = emit_source(&mir).unwrap_or_else(|error| panic!("Rust source: {error}"));
     assert!(
-        source.contains("print!(\"{}\", SmeltInspect::smelt_console_text(&values"),
+        source
+            .contains("smelt_print(format_args!(\"{}\", SmeltInspect::smelt_console_text(&values"),
         "{source}"
     );
-    assert!(!source.contains("print!(\"{:?}\", values"), "{source}");
+    assert!(
+        !source.contains("format_args!(\"{:?}\", values"),
+        "{source}"
+    );
 }
 
 #[test]
@@ -80,6 +84,7 @@ function anyPass(data: unknown, fns: Array<(value: unknown) => boolean>): boolea
     assert!(source.contains("(closure_arg_0)(&data)"), "{source}");
     assert!(!source.contains("let item = (*item).clone()"), "{source}");
     assert!(!source.contains("smelt_default_callback"), "{source}");
+    assert!(!source.contains("let smelt_not_callable:"), "{source}");
 }
 
 /// The array callback ABI: the array parameter is `&SmeltList<..>`, and the

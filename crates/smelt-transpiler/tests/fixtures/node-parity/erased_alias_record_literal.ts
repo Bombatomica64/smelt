@@ -1,9 +1,9 @@
-// An options alias that intersects an object arm with a union of timing arms
-// erases as a whole; a literal passed for it keeps its own record type.
+// An options alias that intersects an object arm with a union of timing arms and
+// a dictionary erases as a whole; a literal passed for it keeps its own record type.
 type Gate = { readonly mode?: "end"; readonly gap?: never } | { readonly mode: "start" | "both"; readonly gap?: number };
 type Options<Args extends any[], R> = {
   readonly reducer?: (acc: R | undefined, ...params: Args) => R;
-} & Gate;
+} & Gate & Record<string, unknown>;
 
 function collect<Args extends any[], R>(
   { reducer, mode = "end", gap = 0 }: Options<Args, R>,

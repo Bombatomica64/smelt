@@ -4,16 +4,13 @@ module examples/typescript/end-to-end/73_set_insertion_order/input.ts (ModuleId(
     %0 const letters: Set<String>
     %1 const seen: List<String>
     %2 const __smelt_collection: Set<String>
-    %3 let __smelt_index: Float
-    %4 const value: String
-    %5 const iterated: List<String>
-    %6 const __smelt_collection: Set<String>
-    %7 let __smelt_index: Float
-    %8 const value: String
-    %9 const letterList: Set<String>
-    %10 const numbers: Set<Float>
-    %11 const flags: Set<Bool>
-    %12 const same: Set<String>
+    %3 const value: String
+    %4 const iterated: List<String>
+    %5 let value: String
+    %6 const letterList: Set<String>
+    %7 const numbers: Set<Float>
+    %8 const flags: Set<Bool>
+    %9 const same: Set<String>
   exprs
     #0: String = "hello"
     #1: List<String> = string_chars #0
@@ -26,160 +23,134 @@ module examples/typescript/end-to-end/73_set_insertion_order/input.ts (ModuleId(
     #8: None = call #7(#6)
     #9: List<String> = []
     #10: Set<String> = %0
-    #11: Float = 0.0
-    #12: Set<String> = %2
-    #13: Float = %3
-    #14: String = collection_at values set=true #12[#13]
-    #15: List<String> = %1
-    #16: String = %4
-    #17: Float = list_push #15, #16
-    #18: Float = %3
-    #19: Set<String> = %2
-    #20: Float = collection_len set=true #19
-    #21: Bool = Lt #18, #20
-    #22: Float = %3
-    #23: Float = %3
-    #24: Float = 1.0
-    #25: Float = Add #23, #24
-    #26: List<String> = %1
-    #27: String = "|"
-    #28: String = string_join #26, #27
-    #29: None = @1(console_log)
-    #30: None = call #29(#28)
-    #31: List<String> = []
+    #11: Set<String> = %2
+    #12: Generator<String, None, None> = collection_iterator values set=true checked=false #11
+    #13: List<String> = %1
+    #14: String = %3
+    #15: Float = list_push #13, #14
+    #16: List<String> = %1
+    #17: String = "|"
+    #18: String = string_join #16, #17
+    #19: None = @1(console_log)
+    #20: None = call #19(#18)
+    #21: List<String> = []
+    #22: Set<String> = %0
+    #23: Generator<String, None, None> = collection_iterator values set=true checked=false #22
+    #24: List<String> = %4
+    #25: String = %5
+    #26: Float = list_push #24, #25
+    #27: List<String> = %4
+    #28: String = "|"
+    #29: String = string_join #27, #28
+    #30: None = @2(console_log)
+    #31: None = call #30(#29)
     #32: Set<String> = %0
-    #33: Float = 0.0
-    #34: Set<String> = %6
-    #35: Float = %7
-    #36: String = collection_at values set=true #34[#35]
-    #37: List<String> = %5
-    #38: String = %8
-    #39: Float = list_push #37, #38
-    #40: Float = %7
-    #41: Set<String> = %6
-    #42: Float = collection_len set=true #41
-    #43: Bool = Lt #40, #42
-    #44: Float = %7
-    #45: Float = %7
-    #46: Float = 1.0
-    #47: Float = Add #45, #46
-    #48: List<String> = %5
-    #49: String = "|"
-    #50: String = string_join #48, #49
-    #51: None = @2(console_log)
-    #52: None = call #51(#50)
-    #53: Set<String> = %0
-    #54: List<String> = set_values #53
-    #55: String = "|"
-    #56: String = string_join #54, #55
-    #57: None = @3(console_log)
-    #58: None = call #57(#56)
-    #59: Set<String> = %0
-    #60: Generator<String, None, None> = collection_iterator values set=true #59
-    #61: List<String> = set_values #59
-    #62: String = "|"
-    #63: String = string_join #61, #62
-    #64: None = @4(console_log)
-    #65: None = call #64(#63)
-    #66: Set<String> = %0
-    #67: Generator<String, None, None> = collection_iterator values set=true #66
-    #68: List<String> = set_values #66
-    #69: String = "|"
-    #70: String = string_join #68, #69
-    #71: None = @5(console_log)
-    #72: None = call #71(#70)
-    #73: String = "c"
-    #74: String = "a"
-    #75: String = "b"
-    #76: Set<String> = set{#73, #74, #75}
-    #77: Set<String> = %9
-    #78: String = "a"
-    #79: Bool = set_delete #77, #78
-    #80: Set<String> = %9
-    #81: String = "z"
-    #82: Set<String> = set_add #80, #81
-    #83: Set<String> = %9
-    #84: String = "c"
-    #85: Set<String> = set_add #83, #84
-    #86: Set<String> = %9
-    #87: List<String> = set_values #86
-    #88: String = "|"
-    #89: String = string_join #87, #88
-    #90: None = @6(console_log)
-    #91: None = call #90(#89)
-    #92: Set<String> = %9
-    #93: Float = len #92
-    #94: None = @7(console_log)
-    #95: None = call #94(#93)
-    #96: Float = 30.0
-    #97: Float = 10.0
-    #98: Float = 20.0
-    #99: Float = 10.0
-    #100: Set<Float> = set{#96, #97, #98, #99}
-    #101: Set<Float> = %10
-    #102: List<Float> = set_values #101
-    #103: String = "|"
-    #104: String = string_join #102, #103
-    #105: None = @8(console_log)
-    #106: None = call #105(#104)
-    #107: Bool = true
-    #108: Bool = false
-    #109: Bool = true
-    #110: Set<Bool> = set{#107, #108, #109}
-    #111: Set<Bool> = %11
-    #112: List<Bool> = set_values #111
-    #113: fn(Bool, Int, List<Bool>) -> String = closure BodyId(0) captures 0 -> String
-    #114: List<String> = list_map #112, #113
-    #115: String = "|"
-    #116: String = string_join #114, #115
-    #117: None = @9(console_log)
-    #118: None = call #117(#116)
-    #119: Set<String> = %0
-    #120: Set<String> = %12
-    #121: Set<String> = %0
-    #122: Bool = JsStrictEq #120, #121
-    #123: None = @10(console_log)
-    #124: None = call #123(#122)
-    #125: String = "hello"
-    #126: List<String> = string_chars #125
-    #127: Set<String> = list_to_set #126
-    #128: Set<String> = %0
-    #129: Bool = JsStrictEq #127, #128
-    #130: None = @11(console_log)
-    #131: None = call #130(#129)
+    #33: List<String> = set_values #32
+    #34: String = "|"
+    #35: String = string_join #33, #34
+    #36: None = @3(console_log)
+    #37: None = call #36(#35)
+    #38: Set<String> = %0
+    #39: Generator<String, None, None> = collection_iterator values set=true checked=false #38
+    #40: List<String> = set_values #38
+    #41: String = "|"
+    #42: String = string_join #40, #41
+    #43: None = @4(console_log)
+    #44: None = call #43(#42)
+    #45: Set<String> = %0
+    #46: Generator<String, None, None> = collection_iterator values set=true checked=false #45
+    #47: List<String> = set_values #45
+    #48: String = "|"
+    #49: String = string_join #47, #48
+    #50: None = @5(console_log)
+    #51: None = call #50(#49)
+    #52: String = "c"
+    #53: String = "a"
+    #54: String = "b"
+    #55: Set<String> = set{#52, #53, #54}
+    #56: Set<String> = %6
+    #57: String = "a"
+    #58: Bool = set_delete #56, #57
+    #59: Set<String> = %6
+    #60: String = "z"
+    #61: Set<String> = set_add #59, #60
+    #62: Set<String> = %6
+    #63: String = "c"
+    #64: Set<String> = set_add #62, #63
+    #65: Set<String> = %6
+    #66: List<String> = set_values #65
+    #67: String = "|"
+    #68: String = string_join #66, #67
+    #69: None = @6(console_log)
+    #70: None = call #69(#68)
+    #71: Set<String> = %6
+    #72: Float = len #71
+    #73: None = @7(console_log)
+    #74: None = call #73(#72)
+    #75: Float = 30.0
+    #76: Float = 10.0
+    #77: Float = 20.0
+    #78: Float = 10.0
+    #79: Set<Float> = set{#75, #76, #77, #78}
+    #80: Set<Float> = %7
+    #81: List<Float> = set_values #80
+    #82: String = "|"
+    #83: String = string_join #81, #82
+    #84: None = @8(console_log)
+    #85: None = call #84(#83)
+    #86: Bool = true
+    #87: Bool = false
+    #88: Bool = true
+    #89: Set<Bool> = set{#86, #87, #88}
+    #90: Set<Bool> = %8
+    #91: List<Bool> = set_values #90
+    #92: fn(Bool, Int, List<Bool>) -> String = closure BodyId(0) captures 0 -> String
+    #93: List<String> = list_map #91, #92
+    #94: String = "|"
+    #95: String = string_join #93, #94
+    #96: None = @9(console_log)
+    #97: None = call #96(#95)
+    #98: Set<String> = %0
+    #99: Set<String> = %9
+    #100: Set<String> = %0
+    #101: Bool = JsStrictEq #99, #100
+    #102: None = @10(console_log)
+    #103: None = call #102(#101)
+    #104: String = "hello"
+    #105: List<String> = string_chars #104
+    #106: Set<String> = list_to_set #105
+    #107: Set<String> = %0
+    #108: Bool = JsStrictEq #106, #107
+    #109: None = @11(console_log)
+    #110: None = call #109(#108)
   stmts
     s0: let %0: Set<String> = #2
     s1: #8
     s2: let %1: List<String> = #9
     s3: let %2: Set<String> = #10
-    s4: let %3: Float = #11
-    s5: let %4: String = #14
-    s6: #17
-    s7: while #21 BlockId(1) update #22 = #25
-    s8: #30
-    s9: let %5: List<String> = #31
-    s10: let %6: Set<String> = #32
-    s11: let %7: Float = #33
-    s12: let %8: String = #36
-    s13: #39
-    s14: while #43 BlockId(2) update #44 = #47
-    s15: #52
-    s16: #58
-    s17: #65
-    s18: #72
-    s19: let %9: Set<String> = #76
-    s20: #79
-    s21: #82
-    s22: #85
-    s23: #91
-    s24: #95
-    s25: let %10: Set<Float> = #100
-    s26: #106
-    s27: let %11: Set<Bool> = #110
-    s28: #118
-    s29: let %12: Set<String> = #119
-    s30: #124
-    s31: #131
+    s4: #15
+    s5: for %3 in #12 BlockId(2)
+    s6: #20
+    s7: let %4: List<String> = #21
+    s8: #26
+    s9: for %5 in #23 BlockId(5)
+    s10: #31
+    s11: #37
+    s12: #44
+    s13: #51
+    s14: let %6: Set<String> = #55
+    s15: #58
+    s16: #61
+    s17: #64
+    s18: #70
+    s19: #74
+    s20: let %7: Set<Float> = #79
+    s21: #85
+    s22: let %8: Set<Bool> = #89
+    s23: #97
+    s24: let %9: Set<String> = #98
+    s25: #103
+    s26: #110
 
 interned types
   t0 = String

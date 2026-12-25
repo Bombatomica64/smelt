@@ -22,7 +22,6 @@ fn write (FuncId(0)) -> None
     %5 = copy %0.field11
     goto bb6
   bb2:
-    %3 = undefined
     %9 = copy %0.field10 == none
     switch move %9 ? bb3 : bb4
   bb3:
@@ -186,7 +185,7 @@ fn main (FuncId(6)) -> None
   bb5:
     %18 = call fn3(copy %0, "x") -> bb6
   bb6:
-    %19 = call @console_log(move %17, move %18) -> bb7
+    %19 = call @console_log_format(move %17, move %18) -> bb7
   bb7:
     %20 = call fn2(copy %0, "x", "2") -> bb8
   bb8:
@@ -195,7 +194,6 @@ fn main (FuncId(6)) -> None
     %22 = call @console_log(move %21) -> bb10
   bb10:
     %1 = undefined
-    %2 = undefined
     %23 = copy %1 == none
     switch move %23 ? bb11 : bb12
   bb11:
@@ -214,9 +212,8 @@ fn main (FuncId(6)) -> None
     %28 = copy %1
     %29 = headers_get move %28, "y"
     %30 = move %29 ?? "absent"
-    %31 = call @console_log(move %27, move %30) -> bb14
+    %31 = call @console_log_format(move %27, move %30) -> bb14
   bb14:
-    %5 = undefined
     %32 = copy %1 == none
     switch move %32 ? bb15 : bb16
   bb15:
@@ -234,7 +231,6 @@ fn main (FuncId(6)) -> None
     %36 = call @console_log(move %35) -> bb18
   bb18:
     %8 = ""
-    %9 = undefined
     %37 = copy %8 != ""
     %38 = !move %37
     switch move %38 ? bb19 : bb20
@@ -261,7 +257,7 @@ fn main (FuncId(6)) -> None
   bb25:
     %46 = call fn1(move %0, "x-added") -> bb26
   bb26:
-    %47 = call @console_log(move %45, move %46) -> bb27
+    %47 = call @console_log_format(move %45, move %46) -> bb27
   bb27:
     return undefined
 

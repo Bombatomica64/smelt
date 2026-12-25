@@ -1091,9 +1091,9 @@ const entries = values.entries();
     ] {
         ensure!(
             body.exprs.iter().any(
-                |expr| matches!(expr.kind, ExprKind::ListProjection { op, .. } if op == expected)
+                |expr| matches!(expr.kind, ExprKind::ListIterator { op, .. } if op == expected)
             ),
-            "missing list projection {expected:?}"
+            "missing list iterator {expected:?}"
         );
     }
     Ok(())

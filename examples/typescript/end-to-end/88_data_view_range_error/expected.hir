@@ -73,7 +73,7 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
     #57: Float = 8.0
     #58: fn(DataView, Float) -> String = @2(read_wide)
     #59: String = call #58(#56, #57)
-    #60: None = @13(console_log)
+    #60: None = @13(console_format)
     #61: None = call #60(#51, #55, #59)
     #62: DataView = %1
     #63: Float = 1.9
@@ -83,7 +83,7 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
     #67: Float = 2.0
     #68: fn(DataView, Float) -> String = @0(read_at)
     #69: String = call #68(#66, #67)
-    #70: None = @14(console_log)
+    #70: None = @14(console_format)
     #71: None = call #70(#65, #69)
     #72: DataView = %1
     #73: Float = 1.0
@@ -94,7 +94,7 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
     #78: Float = inf
     #79: fn(DataView, Float) -> String = @0(read_at)
     #80: String = call #79(#77, #78)
-    #81: None = @15(console_log)
+    #81: None = @15(console_format)
     #82: None = call #81(#76, #80)
     #83: ArrayBuffer = %0
     #84: Float = 2.0
@@ -108,7 +108,7 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
     #92: Float = 2.0
     #93: fn(DataView, Float) -> String = @3(read_byte)
     #94: String = call #93(#91, #92)
-    #95: None = @16(console_log)
+    #95: None = @16(console_format)
     #96: None = call #95(#90, #94)
     #97: DataView = %2
     #98: fn(DataView) -> String = @4(brand_of)
@@ -141,14 +141,15 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
 interned types
   t0 = Float
   t1 = ArrayBuffer
-  t2 = Unknown
+  t2 = DataView<ArrayBuffer>
   t3 = DataView
   t4 = String
   t5 = fn(DataView, Float) -> String
   t6 = fn(DataView) -> String
   t7 = fn(DataView) -> Float
-  t8 = Bool
-  t9 = None
-  t10 = fn(DataView) -> Float
-  t11 = fn(DataView, Float) -> String
-  t12 = fn(DataView) -> String
+  t8 = Unknown
+  t9 = Bool
+  t10 = None
+  t11 = fn(DataView) -> Float
+  t12 = fn(DataView, Float) -> String
+  t13 = fn(DataView) -> String

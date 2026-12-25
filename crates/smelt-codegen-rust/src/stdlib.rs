@@ -6,7 +6,7 @@
 )]
 
 use smelt_hir::Type;
-use smelt_mir::{Mir, Rvalue, Statement};
+use smelt_mir::{Constant, Mir, Operand, Rvalue, Statement};
 
 /// Iterates over all rvalues that can require generated backend dependencies.
 pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
@@ -23,6 +23,24 @@ pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
             .flat_map(|block| block.statements.iter().filter_map(Statement::value))
     });
     function_rvalues.chain(closure_rvalues)
+}
+
+/// The pattern and flags of a `RegExp` construction whose two texts are written
+/// in the source: a regex literal, or a `new RegExp` the frontend found valid.
+pub(crate) fn regexp_literal<'a>(
+    mir: &Mir,
+    class: smelt_hir::Symbol,
+    args: &'a [Operand],
+) -> Option<(&'a str, &'a str)> {
+    let [
+        Operand::Const(Constant::String(pattern)),
+        Operand::Const(Constant::String(flags)),
+    ] = args
+    else {
+        return None;
+    };
+    (stdlib_class_of_class_symbol(mir, class) == Some(smelt_stdlib::StdlibClass::RegExp))
+        .then_some((pattern, flags))
 }
 
 /// Resolve a class symbol to its shared stdlib class identity, if any.
@@ -110,7 +128,7 @@ pub(crate) fn host_override_slot_suffix(name: &str) -> String {
 /// Mirrors [`FunctionEmitter::type_is_hash_set_key_safe`] at module scope so
 /// the `needs_unknown` gate can decide whether a `Set` forces the `SmeltJsSet`
 /// runtime (and therefore the unknown carrier) on. Only value-equality
-/// primitives, plus optionals, futures and unions whose members all qualify, back
+/// primitives, plus optionals and unions whose members all qualify, back
 /// a `HashSet`; everything else uses `SmeltJsSet`.
 ///
 /// A tuple of such members qualifies in a Python program, where a tuple hashes
@@ -118,9 +136,7 @@ pub(crate) fn host_override_slot_suffix(name: &str) -> String {
 pub(crate) fn module_hash_set_key_safe(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-        Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-            module_hash_set_key_safe(mir, *inner)
-        }
+        Some(Type::Optional(inner, _)) => module_hash_set_key_safe(mir, *inner),
         // A Python union compares its numbers across arms (`1 == True`), which
         // its enum's own member test does, not a derived hash.
         Some(Type::Union(items)) => {

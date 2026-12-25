@@ -337,26 +337,31 @@ impl ModuleBuilder<'_> {
                 may_throw: false,
             })))
         });
-        let interface = self.find_interface(name).cloned();
-        let interface_field = if let Some(interface) = interface {
-            let substitutions =
-                self.type_argument_substitution(&interface.type_params, args, self.span(0, 0))?;
+        // The one member read, not a copy of the interface: this runs for each
+        // property of a literal.
+        let interface = self.find_interface(name).map(|interface| {
             let field_data = interface
                 .fields
                 .iter()
                 .find(|item| item.name == field)
                 .map(|item| (item.ty, item.optional));
+            let method = interface.methods.iter().find(|item| item.name == field);
+            (interface.type_params.clone(), field_data, method.cloned())
+        });
+        let interface_field = if let Some((type_params, field_data, _)) = &interface {
+            let substitutions =
+                self.type_argument_substitution(type_params, args, self.span(0, 0))?;
             field_data
                 .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
                 .or_else(|| self.interfaces.index_value(name))
         } else {
             None
         };
-        let interface_method = self.find_interface(name).cloned().and_then(|iface| {
+        let interface_method = interface.and_then(|(type_params, _, declared)| {
+            let method = declared?;
             let substitutions = self
-                .type_argument_substitution(&iface.type_params, args, self.span(0, 0))
+                .type_argument_substitution(&type_params, args, self.span(0, 0))
                 .ok()?;
-            let method = iface.methods.iter().find(|item| item.name == field)?;
             let params = method
                 .params
                 .iter()
@@ -424,17 +429,11 @@ impl ModuleBuilder<'_> {
             // imported base resolve back to the importing module's own
             // subclass and the chain walk below never terminated.
             .or_else(|| self.classes.base_of_symbol(name).cloned())
+            .or_else(|| self.types.class_base_ahead(name).cloned())
         {
-            let substitutions = self.type_argument_substitution(
-                &self
-                    .class_by_symbol(name)
-                    .map_or_default(|class| class.type_params.clone()),
-                args,
-                self.span(0, 0),
-            )?;
             let base_args: Vec<_> = base_args
                 .into_iter()
-                .map(|arg| self.substitute_type_params(arg, &substitutions))
+                .map(|arg| self.substitute_type_params(arg, &class_substitutions))
                 .collect();
             let base_ty = self.ctx.krate.types.intern(Type::Class {
                 name: base,

@@ -9,6 +9,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::expr::array_literals::SpreadPiece;
 use crate::lowering::{ModuleBuilder, RestParam};
 use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{BinOp, Body, Expr, ExprKind, FunctionType, Literal, Span, Stmt, Type};
 
 /// One argument of a call, after spreads have been interpreted.
@@ -126,8 +127,9 @@ impl ModuleBuilder<'_> {
         let mut after = arguments.split_off(position.saturating_add(1));
         arguments.pop();
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
+        let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(resolved).cloned() else {
@@ -455,7 +457,7 @@ impl ModuleBuilder<'_> {
             // take it from there. This is deliberately not the `Source` arm, so the
             // assertion above still catches a path that never came through
             // `expanded_call_arguments`.
-            CallArg::UnexpandedSpread(spread) => self.expression(&spread.argument, body),
+            CallArg::UnexpandedSpread(spread) => self.spread_argument_value(spread, body),
         }
     }
 
@@ -509,8 +511,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<Vec<smelt_hir::ExprId>>, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
+        let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let (tuple_ty, optional) = match self.ctx.krate.types.get(resolved).cloned() {
@@ -533,13 +536,21 @@ impl ModuleBuilder<'_> {
         };
 
         let spread_name = self.intern_synthesized_name("__smelt_spread");
-        let operand_local = self.capture_bind_value(operand, operand_ty, spread_name, span, body);
-        let receiver_ty = if optional {
-            self.throw_when_spread_operand_is_absent(operand_local, operand_ty, span, body);
-            tuple_ty
+        // The operand is evaluated where its first element stands, after the
+        // arguments before it. An empty tuple has no such place.
+        let held = if items.is_empty() {
+            self.stmt_sink_block(body)
         } else {
-            operand_ty
+            body.push_block(span)
         };
+        let operand_local = self.with_stmt_block(held, |this| {
+            let local = this.capture_bind_value(operand, operand_ty, spread_name, span, body);
+            if optional {
+                this.throw_when_spread_operand_is_absent(local, operand_ty, span, body);
+            }
+            local
+        });
+        let receiver_ty = if optional { tuple_ty } else { operand_ty };
 
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         let mut expanded = Vec::with_capacity(items.len());
@@ -563,6 +574,9 @@ impl ModuleBuilder<'_> {
                 ty: *item_ty,
                 span,
             }));
+        }
+        if let Some(first) = expanded.first_mut() {
+            *first = Self::block_value(held, *first, span, body);
         }
         Ok(Some(expanded))
     }
@@ -632,22 +646,28 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &FunctionType,
         rest: Option<RestParam>,
-        call: &oxc::ast::ast::CallExpression<'_>,
+        (arguments, source_span): (&[Argument<'_>], oxc::span::Span),
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = rest.ok_or_else(|| {
             SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure calls require a rest-like list parameter",
             )
         })?;
         let fixed_param_count = rest.index;
         let mut args = Vec::new();
-        let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
+        // The list has the type the call resolves: `last(...items)` on the
+        // caller's `T[]` is that list, not one of the callee's own parameter.
+        let call_span = self.span(source_span.start, source_span.end);
+        let item_ty = self
+            .resolved_at_call(rest.item_ty, call_span)
+            .unwrap_or(rest.item_ty);
+        let rest_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut rest_items = Vec::new();
         let mut rest_list = None;
         let mut fixed_index = 0;
-        for argument in &call.arguments {
+        for argument in arguments {
             if fixed_index < fixed_param_count {
                 let Argument::SpreadElement(spread) = argument else {
                     args.push(self.argument(argument, body)?);
@@ -657,7 +677,7 @@ impl ModuleBuilder<'_> {
                 // The fixed parameters read the list as written: only what lands in
                 // the rest takes the rest's element type, and `predicate` of
                 // `f(...args)` is not an element of `(n, predicate, ...rest: number[])`.
-                let written = self.expression(&spread.argument, body)?;
+                let written = self.spread_argument_value(spread, body)?;
                 let spread_list = if matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, written)),
                     Some(Type::List(_))
@@ -679,7 +699,7 @@ impl ModuleBuilder<'_> {
                         .copied()
                         .unwrap_or_else(|| {
                             self.index_type(Self::expr_ty(body, spread_list))
-                                .unwrap_or(rest.item_ty)
+                                .unwrap_or(item_ty)
                         });
                     let kind = if matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
                         ExprKind::OptionalIndex {
@@ -762,7 +782,7 @@ impl ModuleBuilder<'_> {
         }
         if fixed_index < fixed_param_count {
             return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure call does not provide enough fixed parameters",
             ));
         }
@@ -771,13 +791,13 @@ impl ModuleBuilder<'_> {
             &mut rest_list,
             rest_ty,
             body,
-            self.span(call.span.start, call.span.end),
+            self.span(source_span.start, source_span.end),
         );
         args.push(rest_list.unwrap_or_else(|| {
             body.push_expr(Expr {
                 kind: ExprKind::ListLit(Vec::new()),
                 ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
+                span: call_span,
             })
         }));
         Ok(args)
@@ -797,6 +817,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expression, body)?;
+        let value = self.iterated_argument_value(value, span, body)?;
         Ok(self.rest_spread_list_value(value, rest_ty, span, body))
     }
 
@@ -934,7 +955,7 @@ impl ModuleBuilder<'_> {
                             })
                         }));
                     }
-                    let spread_expr = self.expression(&spread.argument, body)?;
+                    let spread_expr = self.spread_argument_value(spread, body)?;
                     packed = Some(packed.map_or(spread_expr, |existing| {
                         body.push_expr(Expr {
                             kind: ExprKind::ListConcat {

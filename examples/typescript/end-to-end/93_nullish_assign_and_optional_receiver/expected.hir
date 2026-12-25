@@ -41,7 +41,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #21: Bag = %0
     #22: String = "x"
     #23: String = #21.read(#22)
-    #24: None = @8(console_log)
+    #24: None = @8(console_format)
     #25: None = call #24(#18, #23)
     #26: Bag = %0
     #27: fn(String, String) -> None = #26.append_to
@@ -80,7 +80,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #60: Nullable<String> = headers_get #58, #59
     #61: String = "absent"
     #62: String = #60 ?? #61
-    #63: None = @10(console_log)
+    #63: None = @10(console_format)
     #64: None = call #63(#56, #62)
     #65: Optional<Headers> = %1
     #66: Optional<Headers> = none
@@ -111,7 +111,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #91: String = %9
     #92: String = %11
     #93: String = %8
-    #94: None = @12(console_log)
+    #94: None = @12(console_format)
     #95: None = call #94(#92, #93)
     #96: String = "body"
     #97: String = "x-from"
@@ -140,7 +140,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #120: Bag = %0
     #121: String = "x-added"
     #122: String = #120.peek(#121)
-    #123: None = @13(console_log)
+    #123: None = @13(console_format)
     #124: None = call #123(#117, #122)
   stmts
     s0: let %0: Bag = #0
@@ -155,7 +155,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s9: #44 = #45
     s10: #46 = #39
     s11: let %2: Optional<Headers>
-    s12: if #41 then BlockId(1) else BlockId(2)
+    s12: if #41 then BlockId(6) else BlockId(7)
     s13: let %4: Headers = #47
     s14: #51
     s15: #64
@@ -164,7 +164,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s18: #70 = #71
     s19: #72 = #65
     s20: let %5: Optional<Headers>
-    s21: if #67 then BlockId(3) else BlockId(4)
+    s21: if #67 then BlockId(12) else BlockId(13)
     s22: let %7: Headers = #73
     s23: #80
     s24: let %8: String = #81
@@ -173,7 +173,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s27: #88 = #89
     s28: #90 = #82
     s29: let %9: String
-    s30: if #85 then BlockId(5) else BlockId(6)
+    s30: if #85 then BlockId(16) else BlockId(17)
     s31: let %11: String = #91
     s32: #95
     s33: let %12: Response = #100
@@ -190,7 +190,7 @@ interned types
   t5 = fn(String) -> String
   t6 = fn(Headers) -> None
   t7 = Bag
-  t8 = Bool
-  t9 = Dict<String, String>
-  t10 = Response
+  t8 = Dict<String, String>
+  t9 = Response
+  t10 = Bool
   t11 = Nullable<String>

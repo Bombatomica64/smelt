@@ -332,6 +332,62 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The key a lookup of `key` asks a map with keys of type `key_ty` for, and
+    /// where the map holds no such key whatever is in it.
+    ///
+    /// A map keyed by `int32` stores whole numbers in range, so a `number` that
+    /// is none is not there: where `key !== (key | 0)`. `None` for a literal that
+    /// is one, and for a map of any other key.
+    fn int32_lookup_key(
+        &mut self,
+        key: smelt_hir::ExprId,
+        key_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, Option<UnheldKey>) {
+        let types = &self.ctx.krate.types;
+        let held = types.get(Self::expr_ty(body, key));
+        if !matches!(types.get(key_ty), Some(Type::FixedInt(_)))
+            || !matches!(held, Some(Type::Float | Type::Int))
+        {
+            return (key, None);
+        }
+        let Some(source) = body.expr_at(key) else {
+            return (key, None);
+        };
+        let (span, is_whole) = (source.span, is_int32_literal(&source.kind));
+        let number = self.ctx.krate.types.intern(Type::Float);
+        let as_number = |operand, into: &mut Body| {
+            into.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: smelt_hir::PrimitiveCastOp::ToFloat,
+                    operand,
+                },
+                ty: number,
+                span,
+            })
+        };
+        let read = as_number(key, body);
+        let whole = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: read },
+            ty: key_ty,
+            span,
+        });
+        if is_whole {
+            return (whole, None);
+        }
+        let back = as_number(whole, body);
+        let differs = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: smelt_hir::BinOp::JsStrictNotEq,
+                lhs: read,
+                rhs: back,
+            },
+            ty: self.ctx.krate.types.intern(Type::Bool),
+            span,
+        });
+        (whole, Some(UnheldKey { read, differs }))
+    }
+
     /// Lower direct TypeScript `Set` mutation methods.
     ///
     /// `receiver` is the pre-lowered set receiver (narrowed for optional chains).
@@ -454,7 +510,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let key_ty = *dict_key_ty;
-        let key = self.map_key_argument(key_argument, key_ty, body)?;
+        let argument = self.map_key_argument(key_argument, key_ty, body)?;
+        let (key, unheld) = self.int32_lookup_key(argument, key_ty, body);
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -471,6 +528,16 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         };
+        if let Some(unheld) = unheld {
+            let missing = Literal::Bool(false);
+            return Ok(Some(self.missing_where(
+                (dict, unheld.read),
+                |_, _| unheld.differs,
+                missing,
+                found,
+                body,
+            )));
+        }
         let sought = (dict, key, key_ty);
         Ok(Some(self.found_or_missing(
             sought,
@@ -510,7 +577,8 @@ impl ModuleBuilder<'_> {
         };
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.map_key_argument(key_argument, key_ty, body)?;
+        let argument = self.map_key_argument(key_argument, key_ty, body)?;
+        let (key, unheld) = self.int32_lookup_key(argument, key_ty, body);
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -531,6 +599,16 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         };
+        if let Some(unheld) = unheld {
+            let missing = Literal::Undefined;
+            return Ok(Some(self.missing_where(
+                (dict, unheld.read),
+                |_, _| unheld.differs,
+                missing,
+                found,
+                body,
+            )));
+        }
         let sought = (dict, key, key_ty);
         Ok(Some(self.found_or_missing(
             sought,
@@ -623,7 +701,8 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let key = self.map_key_argument(key_argument, key_ty, body)?;
-                let mut key = self.present_at_slot(key, Some(key_ty), body);
+                let key = self.present_at_slot(key, Some(key_ty), body);
+                let (mut key, unheld) = self.int32_lookup_key(key, key_ty, body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },
@@ -643,6 +722,16 @@ impl ModuleBuilder<'_> {
                     ty,
                     span: self.span(call.span.start, call.span.end),
                 };
+                if let Some(unheld) = unheld {
+                    let missing = Literal::Bool(false);
+                    return Ok(Some(self.missing_where(
+                        (dict, unheld.read),
+                        |_, _| unheld.differs,
+                        missing,
+                        found,
+                        body,
+                    )));
+                }
                 let sought = (dict, key, key_ty);
                 Ok(Some(self.found_or_missing(
                     sought,
@@ -787,6 +876,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: false,
+                checked: false,
                 collection: dict,
             },
             ty: iterator_ty,
@@ -955,6 +1045,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: true,
+                checked: false,
                 collection: set,
             },
             ty,
@@ -1296,7 +1387,7 @@ impl ModuleBuilder<'_> {
                         ..
                     }) => {
                         let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                        list = Self::generator_items_expr(
+                        list = self.generator_items_expr(
                             list,
                             items_ty,
                             self.span(argument.span().start, argument.span().end),
@@ -1390,6 +1481,28 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The key or value `part` of a map entry at its slot of type `slot`: as it
+    /// is where the slot holds it, else converted to it, as `Map.set` converts
+    /// its arguments (an instance entering an interface stays that object).
+    fn entry_part_at_slot(
+        &self,
+        part: smelt_hir::ExprId,
+        slot: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if self.type_assignable_to(Self::expr_ty(body, part), slot) {
+            return part;
+        }
+        let span = body
+            .expr_at(part)
+            .map_or(self.erasure_anchor, |held| held.span);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: part },
+            ty: slot,
+            span,
+        })
+    }
+
     /// Lower `new Map(...)` to a dictionary literal.
     pub(in crate::lowering) fn map_constructor_expression(
         &mut self,
@@ -1470,26 +1583,18 @@ impl ModuleBuilder<'_> {
                 let mut entries = self.map_constructor_entries(array, body, declared)?;
                 let ty = if let Some((key_ty, value_ty)) = declared {
                     // The declared `Map<K, V>` annotation states the intended
-                    // entry key/value types, so each entry only needs to be
-                    // *assignable* to those declared types rather than exactly
-                    // equal. This mirrors array literals with a type hint: a
-                    // union annotation (`Map<string, string | number>`) accepts
-                    // heterogeneous entries, and the emitter coerces each entry
-                    // to the declared type (erasing to the union ABI) when the
-                    // dict literal is emitted.
+                    // entry key/value types, so each entry enters them as an
+                    // argument of `Map.set` does. This mirrors array literals
+                    // with a type hint: a union annotation
+                    // (`Map<string, string | number>`) accepts heterogeneous
+                    // entries, and the emitter coerces each entry to the
+                    // declared type (erasing to the union ABI) when the dict
+                    // literal is emitted.
                     for (key, value) in &mut entries {
                         *key = self.present_at_slot(*key, Some(key_ty), body);
                         *value = self.present_at_slot(*value, Some(value_ty), body);
-                        let entry_key_ty = Self::expr_ty(body, *key);
-                        let entry_value_ty = Self::expr_ty(body, *value);
-                        if !self.type_assignable_to(entry_key_ty, key_ty)
-                            || !self.type_assignable_to(entry_value_ty, value_ty)
-                        {
-                            return Err(SmeltError::unsupported(
-                                self.span(new_expr.span.start, new_expr.span.end),
-                                "new Map entry key and value types must match the Map<K, V> annotation",
-                            ));
-                        }
+                        *key = self.entry_part_at_slot(*key, key_ty, body);
+                        *value = self.entry_part_at_slot(*value, value_ty, body);
                     }
                     // Preserve the source Map identity: even when the annotation
                     // spelled a `Record` (interchangeable with `Map` internally),
@@ -1522,7 +1627,9 @@ impl ModuleBuilder<'_> {
                 // An object gives its entries through `[Symbol.iterator]()`.
                 let span = self.span(argument.span().start, argument.span().end);
                 let value = self.iterated_value(value, span, body)?;
-                return self.map_from_iterable(value, new_expr.span, body).map(Some);
+                return self
+                    .map_from_iterable(value, argument.span(), new_expr.span, body)
+                    .map(Some);
             }
             _ => {
                 return Err(SmeltError::unsupported(
@@ -1555,6 +1662,7 @@ impl ModuleBuilder<'_> {
     fn map_from_iterable(
         &mut self,
         value: smelt_hir::ExprId,
+        written: oxc::span::Span,
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -1567,14 +1675,23 @@ impl ModuleBuilder<'_> {
         // A synchronous generator of entries (`new Map(other.entries())`, a
         // `function*` of pairs) is drained into the list of entries it yields,
         // as `Array.from(gen)` does, and then read as that list.
-        let (value, value_ty) =
-            self.sync_generator_list_ty(value_ty)
-                .map_or((value, value_ty), |list_ty| {
-                    (
-                        Self::generator_items_expr(value, list_ty, hir_span, body),
-                        list_ty,
-                    )
-                });
+        let drained = self
+            .sync_generator_list_ty(value_ty)
+            .map_or(value, |list_ty| {
+                self.generator_items_expr(value, list_ty, hir_span, body)
+            });
+        let entries = self.shared_entries_elements(drained, written, body);
+        self.map_from_entries(entries, hir_span, body)
+    }
+
+    /// [`Self::map_from_iterable`] for the drained iterable `value`.
+    fn map_from_entries(
+        &mut self,
+        value: smelt_hir::ExprId,
+        hir_span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value_ty = self.type_param_constraint_or_self(Self::expr_ty(body, value));
         let (list, key_ty, value_item_ty) = match self.ctx.krate.types.get(value_ty).cloned() {
             Some(Type::Dict(key_ty, item_ty) | Type::JsMap(key_ty, item_ty)) => {
                 let entry_ty = self
@@ -1736,5 +1853,25 @@ impl ModuleBuilder<'_> {
             entries.push((key, value));
         }
         Ok(entries)
+    }
+}
+
+/// Where a map cannot hold the key it is asked for.
+#[derive(Clone, Copy)]
+struct UnheldKey {
+    /// The key as the source has it.
+    read: smelt_hir::ExprId,
+    /// Whether it is no key of the map's type.
+    differs: smelt_hir::ExprId,
+}
+
+/// Whether `kind` is a literal `int32`.
+fn is_int32_literal(kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::Literal(Literal::Int(value)) => i32::try_from(*value).is_ok(),
+        ExprKind::Literal(Literal::Float(value)) => {
+            value.fract() == 0.0_f64 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(value)
+        }
+        _ => false,
     }
 }

@@ -94,11 +94,32 @@ impl ModuleBuilder<'_> {
         Ok(names)
     }
 
+    /// The type a setter takes: its one parameter's annotation, or what
+    /// TypeScript infers for it from the getter beside it.
+    pub(in crate::lowering) fn setter_value_type(
+        &mut self,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let Some(value) = method.value.params.items.first() else {
+            return Ok(self.erase(ErasureReason::MissingAnnotation));
+        };
+        if let Some(annotation) = &value.type_annotation {
+            return self.ts_type_to_hir(&annotation.type_annotation);
+        }
+        let span = value.pattern.span();
+        Ok(self
+            .checker_binding_type(span.start, span.end)
+            .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation)))
+    }
+
     /// Whether an ABSTRACT method is lowered as a method with a throwing body
     /// that its implementations override, rather than as a virtual slot (a
     /// stored callable each subclass fills).
     ///
-    /// Only a method with an UNCONSTRAINED own type parameter (`map<U>`): a
+    /// An abstract `get`/`set` does: a read or write of the property is a call
+    /// of its accessor, which the class handle dispatches to the subclass's.
+    ///
+    /// Of the methods, only one with an UNCONSTRAINED own type parameter (`map<U>`): a
     /// stored `Rc<dyn Fn>` cannot be generic, so no slot can hold it, and the
     /// polymorphic class handle dispatches the call to the override with the
     /// parameter kept. A method whose own parameters are all constrained
@@ -111,12 +132,15 @@ impl ModuleBuilder<'_> {
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> bool {
         method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
-            && method.kind == MethodDefinitionKind::Method
-            && method
-                .value
-                .type_parameters
-                .as_ref()
-                .is_some_and(|params| params.params.iter().any(|param| param.constraint.is_none()))
+            && match method.kind {
+                MethodDefinitionKind::Get | MethodDefinitionKind::Set => true,
+                MethodDefinitionKind::Constructor => false,
+                MethodDefinitionKind::Method => {
+                    method.value.type_parameters.as_ref().is_some_and(|params| {
+                        params.params.iter().any(|param| param.constraint.is_none())
+                    })
+                }
+            }
     }
 
     /// Return whether a bodyless class overload has a matching runtime method.
@@ -616,6 +640,7 @@ impl ModuleBuilder<'_> {
             let ctx = self.nested_fn_ctx(BodyKind::Method, false, Some(unit));
             let lowered = self.with_nested_body(ctx, ScopeGroups::MEMBER_BODY, |this, _| {
                 let mut init_body = Body::new(None, span);
+                this.predeclare_forward_referenced_locals(&block.body, &mut init_body)?;
                 for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
                     this.statement(statement, &mut init_body)?;
                 }

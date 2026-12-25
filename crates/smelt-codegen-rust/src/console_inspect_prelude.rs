@@ -40,6 +40,11 @@
 //!   the line fits in 80 columns, and one entry per line otherwise.
 //! * `groupArrayElements`: an array of more than 6 short entries is laid out
 //!   in aligned columns, numbers right-aligned and anything else left-aligned.
+//! * `formatValue`'s cycle check: an object found inside itself prints as
+//!   `[Circular *n]`, and the place it is drawn at starts with `<ref *n>`. Every
+//!   container with an identity hands its object id to the drawing function
+//!   (`SmeltInspectContext::circular_text`); a reference record's is the one its
+//!   erased view has, so a cycle through both is still one object.
 //!
 //! A top-level `console.log` STRING argument prints raw, not quoted, which is
 //! the trait's `smelt_console_text` entry point (a union holding a string
@@ -117,6 +122,9 @@ pub(crate) struct InspectGenerics {
     pub impl_generics: String,
     /// The parameters' Rust names, in order.
     pub params: Vec<String>,
+    /// Each parameter as the type lists it, with what follows it there
+    /// (`crate::emitter::record_absence::listed_param`).
+    pub listed: Vec<String>,
 }
 
 /// The method a generic type draws itself with, given one inspector per type
@@ -142,8 +150,9 @@ fn inspect_impl_text(
     let InspectGenerics {
         impl_generics,
         params,
+        listed,
     } = generic;
-    let args = params.join(", ");
+    let args = listed.join(", ");
     let bounds = params
         .iter()
         .map(|param| format!("{param}: {INSPECT_TRAIT}"))
@@ -195,6 +204,9 @@ pub(crate) struct InspectedInstance {
     /// The subclasses whose cell a base class's handle can hold, each drawn as
     /// itself.
     pub subclasses: Vec<InspectedSubclass>,
+    /// The statements by which the instance converts itself under a format
+    /// directive (`FunctionEmitter::own_conversion_text`).
+    pub conversions: String,
 }
 
 /// One subclass a base class's handle can hold ([`InspectedInstance`]).
@@ -211,6 +223,7 @@ impl InspectedInstance {
         Self {
             constructor: format!("{constructor:?}"),
             subclasses: Vec::new(),
+            conversions: String::new(),
         }
     }
 
@@ -225,7 +238,7 @@ impl InspectedInstance {
         for InspectedSubclass { rust_name, params } in &self.subclasses {
             let names = params
                 .iter()
-                .filter_map(|index| generics?.params.get(*index).map(String::as_str))
+                .filter_map(|index| generics?.listed.get(*index).map(String::as_str))
                 .collect::<Vec<_>>()
                 .join(", ");
             let (args, draw) = if params.is_empty() {
@@ -254,9 +267,11 @@ impl InspectedInstance {
 
 /// Render `impl SmeltInspect` for one generated record struct.
 ///
-/// `instance` says whose class name and fields are drawn. `reference` selects
+/// `instance` says whose class name and fields are drawn. `identity` selects
 /// the shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`), whose
-/// fields are read through one borrow of the cell. `live` marks a live record
+/// fields are read through one borrow of the cell: it is the expression of the
+/// object's id, by which an object inside itself is told. A by-value record
+/// cannot hold itself and has none. `live` marks a live record
 /// (`emitter::live_view`): once one of its views has added or deleted a
 /// property, or the object's key order is not the declaration's, the fields
 /// no longer describe what Node prints, and the record is inspected through
@@ -272,15 +287,23 @@ pub(crate) fn struct_impl_text(
     rust_name: &str,
     instance: &InspectedInstance,
     fields: &[InspectField],
-    reference: bool,
+    identity: Option<&str>,
     live: bool,
     json_extras: bool,
     view: Option<&ViewInspect>,
     generics: Option<&InspectGenerics>,
 ) -> String {
-    let receiver = if reference { "__smelt_inner" } else { "self" };
+    let receiver = if identity.is_some() {
+        "__smelt_inner"
+    } else {
+        "self"
+    };
     let constructor = &instance.constructor;
-    let mut text = format!("\n{}", instance.as_subclass_text(generics));
+    let mut text = format!(
+        "\n{}{}",
+        instance.as_subclass_text(generics),
+        instance.conversions
+    );
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
@@ -297,24 +320,24 @@ pub(crate) fn struct_impl_text(
         }
         if let Some(own) = &found.other_cells {
             let params = generics.map_or_else(String::new, |spelled| {
-                format!("<{}>", spelled.params.join(", "))
+                format!("<{}>", spelled.listed.join(", "))
             });
             text.push_str(&format!(
                 "        if smelt_view_any.downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
         for (index, getter) in found.getters.iter().enumerate() {
-            text.push_str(&format!(
-                "        let smelt_lent_{index} = self.0.{getter}();\n"
-            ));
+            text.push_str(&format!("        let smelt_lent_{index} = {getter};\n"));
         }
     }
-    if reference && view.is_none() {
+    if identity.is_some() && view.is_none() {
         text.push_str("        let __smelt_inner = self.0.borrow();\n");
     }
     // Where a field is read: the record's own, or lent by the view.
     let place_of = |index: usize, field: &InspectField| {
-        if view.is_some() {
+        if view.is_some() && field.accessor {
+            format!("smelt_lent_{index}")
+        } else if view.is_some() {
             format!("(*smelt_lent_{index})")
         } else {
             format!("{receiver}.{}", field.rust_name)
@@ -374,7 +397,7 @@ pub(crate) fn struct_impl_text(
                 format!("&{read}")
             };
             let guard = if field.skip_when_absent {
-                format!("if !matches!({read}, SmeltAccessor::Value(None)) ")
+                format!("if {read}.is_present() ")
             } else {
                 String::new()
             };
@@ -410,8 +433,9 @@ pub(crate) fn struct_impl_text(
             crate::json_extras::EXTRAS_FIELD
         ));
     }
+    let own_id = identity.map_or_else(|| "None".to_owned(), |id| format!("Some({id})"));
     text.push_str(&format!(
-        "        smelt_inspect_object(ctx, depth, {constructor}, &entries)\n    "
+        "        smelt_inspect_object(ctx, depth, {own_id}, {constructor}, &entries)\n    "
     ));
     inspect_impl_text(rust_name, generics, &text, "")
 }
@@ -523,7 +547,7 @@ mod tests {
                     accessor: false,
                 },
             ],
-            false,
+            None,
             false,
             false,
             None,
@@ -536,7 +560,7 @@ mod tests {
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"x\", &self.x));
         if let Some(value) = &self.label { entries.push((\"label\", value)); }
-        smelt_inspect_object(ctx, depth, \"\", &entries)
+        smelt_inspect_object(ctx, depth, None, \"\", &entries)
     }
 }
 "
@@ -552,7 +576,7 @@ mod tests {
                 presence: false,
                 accessor: false,
             }],
-            true,
+            Some("cell_id(&self.0)"),
             false,
             false,
             None,
@@ -565,7 +589,7 @@ mod tests {
         let __smelt_inner = self.0.borrow();
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"next\", &__smelt_inner.next));
-        smelt_inspect_object(ctx, depth, \"Node\", &entries)
+        smelt_inspect_object(ctx, depth, Some(cell_id(&self.0)), \"Node\", &entries)
     }
 }
 "
@@ -588,13 +612,14 @@ mod tests {
                 presence: false,
                 accessor: false,
             }],
-            false,
+            None,
             false,
             false,
             None,
             Some(&InspectGenerics {
                 impl_generics: "<T: Clone>".to_owned(),
                 params: vec!["T".to_owned()],
+                listed: vec!["T".to_owned()],
             }),
         );
         assert_eq!(
@@ -605,7 +630,7 @@ mod tests {
         let smelt_field_0 = SmeltInspectWith { value: &self.held, inspect: smelt_inspect_0 };
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"held\", &smelt_field_0));
-        smelt_inspect_object(ctx, depth, \"Cell\", &entries)
+        smelt_inspect_object(ctx, depth, None, \"Cell\", &entries)
     }
 }
 

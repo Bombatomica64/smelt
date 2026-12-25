@@ -13,7 +13,7 @@
 
 pub mod model;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 
@@ -92,6 +92,32 @@ pub struct TsTypeFacts {
     /// The parameters an unchecked absent value reaches (see
     /// [`Self::unchecked_absences`]).
     unchecked_parameters: ParameterAbsences,
+    /// The members a value can lack although its type requires them (see
+    /// [`Self::member_may_be_missing`]).
+    missing_members: HashSet<(String, u32)>,
+    /// The written tuple types with a shared value, by path and start (see
+    /// [`Self::tuple_is_shared`]).
+    shared_tuples: HashSet<(String, u32)>,
+    /// The element reads of such tuples whose use is no plain use of the
+    /// element's type, by path and end (see [`Self::tuple_read`]).
+    tuple_reads: TupleReads,
+}
+
+/// By input path and end offset, a read of an element of a shared tuple.
+type TupleReads = HashMap<(String, u32), TupleRead>;
+
+/// A use of the element at a position of a shared tuple.
+///
+/// A tuple changed as an array can hold another type at that position, or
+/// nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TupleRead {
+    /// It takes any value (`String(p[0])`): it sees what the position holds.
+    Anything,
+    /// It is a member of the element (`p[0].length`), which nothing has when the
+    /// position is gone.
+    Member,
 }
 
 /// By file path and the start of the parameter's name (or pattern), the absent
@@ -197,6 +223,9 @@ impl TsTypeFacts {
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
             unchecked_parameters: HashMap::new(),
+            missing_members: HashSet::new(),
+            shared_tuples: HashSet::new(),
+            tuple_reads: HashMap::new(),
         }
     }
 
@@ -251,6 +280,51 @@ impl TsTypeFacts {
             .get(&(path.to_owned(), start))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Adds the members a value can lack (see [`Self::member_may_be_missing`]).
+    #[must_use]
+    pub fn with_missing_members(mut self, members: HashSet<(String, u32)>) -> Self {
+        self.missing_members = members;
+        self
+    }
+
+    /// Whether an object used at its declaring type can lack the member whose
+    /// name starts at `start` in `path`, which that type requires: an object
+    /// literal that leaves it out was asserted to the type (`{} as Options`),
+    /// or to one whose values are used at this one.
+    #[must_use]
+    pub fn member_may_be_missing(&self, path: &str, start: u32) -> bool {
+        !self.missing_members.is_empty() && self.missing_members.contains(&(path.to_owned(), start))
+    }
+
+    /// Adds the written tuple types with a shared value (see
+    /// [`Self::tuple_is_shared`]) and how elements of such tuples are used (see
+    /// [`Self::tuple_read`]).
+    #[must_use]
+    pub fn with_shared_tuples(mut self, tuples: HashSet<(String, u32)>, reads: TupleReads) -> Self {
+        self.shared_tuples = tuples;
+        self.tuple_reads = reads;
+        self
+    }
+
+    /// Whether the program can tell a tuple of the type written at `start` in
+    /// `path` from a copy of it: `[number, number]` where some value of that
+    /// type is written through, compared by identity, or read at a computed
+    /// index. Such a tuple is the JavaScript array it is.
+    #[must_use]
+    pub fn tuple_is_shared(&self, path: &str, start: u32) -> bool {
+        !self.shared_tuples.is_empty() && self.shared_tuples.contains(&(path.to_owned(), start))
+    }
+
+    /// What the read of a shared tuple's element that ends at `end` in `path` is
+    /// used for, when that is no plain use of the element's type.
+    #[must_use]
+    pub fn tuple_read(&self, path: &str, end: u32) -> Option<TupleRead> {
+        if self.tuple_reads.is_empty() {
+            return None;
+        }
+        self.tuple_reads.get(&(path.to_owned(), end)).copied()
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).

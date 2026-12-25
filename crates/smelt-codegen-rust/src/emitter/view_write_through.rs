@@ -18,13 +18,18 @@
 //! The key sits under the runtime's `__smelt_method:` prefix, which key
 //! enumeration, structural equality, hashing and JSON already skip.
 //!
+//! A class whose erased instances are live views (`super::live_view`) has no
+//! such method: the view writes the instance itself. The method serves the
+//! reference classes that keep a snapshot.
+//!
 //! The machinery is pay-for-use: [`program_writes_erased_fields`] gates all
 //! of it, so a program that never writes a property through an erased value
 //! is emitted exactly as before.
 
+use crate::presence_storage;
 use crate::rust::RustExpr;
 use smelt_hir::Type;
-use smelt_mir::{Mir, Place, Statement};
+use smelt_mir::{Callee, Mir, Operand, Place, Rvalue, Statement, Terminator};
 use smelt_stdlib::runtime_symbols::markers::{SMELT_GET_CALLABLE_FIELD, SMELT_SET_FIELD};
 
 use super::{EmitError, FunctionEmitter};
@@ -42,8 +47,8 @@ pub(crate) const GET_CALLABLE_KEY: &str = "__smelt_method:__smelt_get_callable_f
 /// Name of the generated per-class live callable-field getter method.
 pub(crate) const GET_CALLABLE_METHOD: &str = SMELT_GET_CALLABLE_FIELD;
 
-/// Return whether any function or closure writes a named property through an
-/// erased (`unknown`, type-parameter, or union) value.
+/// Return whether any function or closure writes or deletes a named property
+/// through an erased (`unknown`, type-parameter, or union) value.
 ///
 /// That is the only statement that can reach [`SET_FIELD_KEY`], so a program
 /// without one needs none of the write-through machinery.
@@ -59,12 +64,26 @@ pub(crate) fn program_writes_erased_fields(mir: &Mir) -> bool {
                 )
             })
     };
+    let deletes = |locals: &[smelt_mir::LocalDecl], value: &Rvalue| {
+        matches!(
+            value,
+            Rvalue::DictRemoveKey {
+                dict: Operand::Copy(Place::Local(dict)) | Operand::Move(Place::Local(dict)),
+                ..
+            } if erased(locals, *dict)
+        )
+    };
     let writes = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
-        blocks.iter().flat_map(|block| &block.statements).any(|statement| {
-            matches!(
-                statement,
-                Statement::AssignPlace { place: Place::Field { base, .. } | Place::Index { base, .. }, .. }
-                    if erased(locals, *base)
+        blocks.iter().any(|block| {
+            block.statements.iter().any(|statement| {
+                matches!(
+                    statement,
+                    Statement::AssignPlace { place: Place::Field { base, .. } | Place::Index { base, .. }, .. }
+                        if erased(locals, *base)
+                ) || statement.value().is_some_and(|value| deletes(locals, value))
+            }) || matches!(
+                &block.terminator,
+                Some(Terminator::Call { callee: Callee::Op(value, _), .. }) if deletes(locals, value)
             )
         })
     };
@@ -90,7 +109,7 @@ pub(crate) fn erased_view_entry_expr(
     live_reads: bool,
 ) -> RustExpr {
     let setter = RustExpr::loose(format!(
-        "{entries}.push(({SET_FIELD_KEY:?}.to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({{ let smelt_receiver = {receiver}; move |smelt_args: Vec<SmeltUnknown>| {{ if let Some(SmeltUnknown::String(smelt_key)) = smelt_args.first() {{ smelt_receiver.{SET_FIELD_METHOD}(&smelt_key.to_string(), smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined)); }} Ok(SmeltUnknown::Undefined) }} }})))); ",
+        "{entries}.push(({SET_FIELD_KEY:?}.to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({{ let smelt_receiver = {receiver}; move |smelt_args: Vec<SmeltUnknown>| {{ if let Some(SmeltUnknown::String(smelt_key)) = smelt_args.first() {{ smelt_receiver.{SET_FIELD_METHOD}(&smelt_key.to_string(), smelt_args.get(1).cloned()); }} Ok(SmeltUnknown::Undefined) }} }})))); ",
         receiver = receiver.cloned_value().tight()
     ));
     if !live_reads {
@@ -192,6 +211,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let mut arms = String::new();
+        let mut removals = String::new();
         for field in fields {
             if !field.visibility.is_own_property() {
                 continue;
@@ -204,7 +224,7 @@ impl FunctionEmitter<'_> {
                 .and_then(|class_ty| self.redeclared_field_storage(class_ty, field.name))
                 .unwrap_or(field.ty);
             let Ok(converted_at_storage) = self.rendered_at_type(
-                &RustExpr::path("value"),
+                &RustExpr::path("smelt_value"),
                 unknown_ty,
                 stored_ty,
                 &self.render_scope(),
@@ -224,8 +244,25 @@ impl FunctionEmitter<'_> {
                 .names()
                 .field(self.mir, field.name)
                 .into_string();
+            // `delete` reaches the key a field stores (`presence_storage`).
+            let owner = record_ty.and_then(|class_ty| match self.mir.types.get(class_ty) {
+                Some(Type::Class { name, .. }) => Some(*name),
+                _ => None,
+            });
+            let presence = owner.is_some_and(|name| {
+                presence_storage::is_presence_field(self.mir, name, field.name)
+            });
+            let stored = if presence {
+                removals.push_str(&format!(
+                    "{key:?} => self.0.borrow_mut().{field_name} = {}, ",
+                    presence_storage::ABSENT
+                ));
+                presence_storage::present_expr(&converted)
+            } else {
+                converted
+            };
             arms.push_str(&format!(
-                "            {key:?} => {{ let smelt_field_value = {converted}; {pin}self.0.borrow_mut().{field_name} = smelt_field_value; }}\n",
+                "            {key:?} => {{ let smelt_field_value = {stored}; {pin}self.0.borrow_mut().{field_name} = smelt_field_value; }}\n",
                 // Overwriting a weak-receiver closure someone else still holds
                 // (see `emitter::weak_receiver`) keeps the instance alive for it.
                 pin = if self.weak_receiver_field(field.name) {
@@ -235,11 +272,16 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     String::new()
-                }, converted = converted.delimited()
+                }, stored = stored.delimited()
             ));
         }
+        let removal = if removals.is_empty() {
+            "return".to_owned()
+        } else {
+            format!("{{ match key {{ {removals}_ => {{}} }} return }}")
+        };
         Ok(self.carrier_format(self.carrier()?, format_args!(
-            "    /// Assign an own-property field from a write through this instance's erased view.\n    #[allow(dead_code, unreachable_patterns)]\n    fn {SET_FIELD_METHOD}(&self, key: &str, value: SmeltUnknown) {{\n        match key {{\n{arms}            _ => {{ let _ = value; }}\n        }}\n    }}\n"
+            "    /// Assign an own-property field from a write through this instance's erased view, or remove one it deletes.\n    #[allow(dead_code, unreachable_patterns)]\n    fn {SET_FIELD_METHOD}(&self, key: &str, smelt_value: Option<SmeltUnknown>) {{\n        let Some(smelt_value) = smelt_value else {{ {removal} }};\n        match key {{\n{arms}            _ => {{ let _ = smelt_value; }}\n        }}\n    }}\n"
         )))
     }
 }

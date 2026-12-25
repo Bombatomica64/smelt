@@ -84,23 +84,21 @@ module examples/typescript/end-to-end/31_headers_fetch_type/input.ts (ModuleId(0
     #74: None = call #73(#72)
     #75: Headers = %1
     #76: List<String> = headers_keys #75
-    #77: List<String> = []
-    #78: List<String> = list_concat #76, #77
-    #79: String = ","
-    #80: String = string_join #78, #79
-    #81: None = @6(console_log)
-    #82: None = call #81(#80)
-    #83: Headers = %1
-    #84: List<(String, String)> = headers_entries #83
+    #77: Generator<String, None, None> = list_iterator values #76
+    #78: String = ","
+    #79: String = string_join #76, #78
+    #80: None = @6(console_log)
+    #81: None = call #80(#79)
+    #82: Headers = %1
+    #83: List<(String, String)> = headers_entries #82
+    #84: Generator<(String, String), None, None> = list_iterator values #83
     #85: (String, String) = %2
-    #86: Float = 0.0
-    #87: String = tuple_index #85, 0
-    #88: Float = 1.0
-    #89: String = tuple_index #85, 1
-    #90: String = %3
-    #91: String = %4
-    #92: None = @7(console_log)
-    #93: None = call #92(#90, #91)
+    #86: String = tuple_index #85, 0
+    #87: String = tuple_index #85, 1
+    #88: String = %3
+    #89: String = %4
+    #90: None = @7(console_format)
+    #91: None = call #90(#88, #89)
   stmts
     s0: let %0: Headers = #3
     s1: #7
@@ -117,21 +115,21 @@ module examples/typescript/end-to-end/31_headers_fetch_type/input.ts (ModuleId(0
     s12: #60
     s13: #68
     s14: #74
-    s15: #82
-    s16: let %3: String = #87
-    s17: let %4: String = #89
-    s18: #93
-    s19: for %2 in #84 BlockId(1)
+    s15: #81
+    s16: let %3: String = #86
+    s17: let %4: String = #87
+    s18: #91
+    s19: for %2 in #83 BlockId(22)
 
 interned types
   t0 = String
   t1 = Dict<String, String>
   t2 = Headers
-  t3 = Unknown
-  t4 = None
-  t5 = Nullable<String>
-  t6 = Bool
-  t7 = List<String>
+  t3 = None
+  t4 = Nullable<String>
+  t5 = Bool
+  t6 = List<String>
+  t7 = Generator<String, None, None>
   t8 = (String, String)
   t9 = List<(String, String)>
-  t10 = Float
+  t10 = Generator<(String, String), None, None>

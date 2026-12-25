@@ -2,11 +2,12 @@
 //!
 //! A hand port of `for (let i = 0; i < xs.length; i++) s += xs[i]` writes
 //! `xs[i]`, not `xs.get(i).cloned().unwrap_or(undefined)`: the loop proves the
-//! index in range. This pass makes that proof.
+//! index in range. This pass makes that proof. It makes the same one for a store
+//! `xs[i] = v`, which appends at the length and leaves a gap past it.
 //!
 //! # Requirements
 //!
-//! * **Behavioral.** A list read is marked [`crate::IndexBounds::ProvenInBounds`]
+//! * **Behavioral.** A list read or store is marked [`crate::IndexBounds::ProvenInBounds`]
 //!   only when, on every run reaching it, its index is an integer with
 //!   `0 <= index <= len(list) - 1`. There `Vec::get(i).cloned().unwrap_or_else(missing)`
 //!   and `vec[i].clone()` return the same value (an in-range hole is the hole
@@ -27,22 +28,24 @@
 //! 3. A forward dataflow ([`flow`]) carries them along the control-flow graph:
 //!    merges keep what every incoming state gives, loop heads what every
 //!    iteration keeps.
-//! 4. A read `xs[i]` is in bounds where `0 - i <= 0` and `i - len xs <= -1`.
+//! 4. A read or store at `xs[i]` is in bounds where `0 - i <= 0` and `i - len xs <= -1`.
 //!
-//! The rules of [`zone`] and [`flow`] are proved in `AnTT` on a model of them
+//! The rules of [`zone`], [`shrink`] and [`flow`] are proved in `AnTT` on a model of them
 //! (`docs/antt-proofs.md`). Trusted are the translation in [`transfer`], its
 //! kill rules, and that this code does what the model does.
 //!
 //! # What is not handled (left `Total`)
 //!
-//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with an
-//! unproven `number`, `Math.floor` midpoints and multiplications (not integer
-//! forms `IntegerRange` proves), lists reached through a field, and any read
+//! Python bodies, generators, string reads, reads and stores with an unproven
+//! `number`, lists reached through a field, and any read
 //! inside a fused dictionary update.
 
 mod flow;
+mod shrink;
 mod transfer;
 mod zone;
+
+pub(super) use self::transfer::Facts;
 
 #[cfg(test)]
 mod cases;
@@ -51,10 +54,10 @@ mod tests;
 
 use std::collections::HashSet;
 
-use self::flow::Flow;
+use self::flow::{Flow, States};
 use self::transfer::Vars;
-use crate::list_escape::{BodyKey, ListLocalClass, analyze_list_escapes};
-use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir};
+use crate::list_escape::{BodyKey, analyze_list_escapes};
+use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir, Statement};
 use smelt_hir::{Language, TypeInterner};
 
 /// The in-bounds pass; see the module documentation.
@@ -62,7 +65,7 @@ use smelt_hir::{Language, TypeInterner};
 pub struct InBoundsReads;
 
 impl InBoundsReads {
-    /// Marks every provably in-bounds list read of every TypeScript body.
+    /// Marks every provably in-bounds list read and store of every TypeScript body.
     /// Returns whether there was one.
     pub fn run(self, mir: &mut Mir) -> bool {
         let escapes = analyze_list_escapes(mir);
@@ -73,12 +76,7 @@ impl InBoundsReads {
                 .map_or_default(|body| {
                     body.locals
                         .iter()
-                        .filter(|fact| {
-                            matches!(
-                                fact.class,
-                                ListLocalClass::LocalImmutable | ListLocalClass::LocalMutated
-                            )
-                        })
+                        .filter(|fact| fact.class.is_frame_owned())
                         .map(|fact| fact.local)
                         .collect()
                 })
@@ -145,10 +143,81 @@ fn mark_body(
     types: &TypeInterner,
     reach: Reach,
 ) -> bool {
-    let vars = Vars::new(locals, blocks, types, reach);
+    let vars = Vars::new(locals, blocks, types, reach, &HashSet::new());
     if vars.is_empty() {
         return false;
     }
     let states = Flow::new(blocks, &vars).solve(entry);
     flow::mark(blocks, &vars, &states)
+}
+
+/// What [`Relations`] starts from.
+pub(super) struct Assumed<'body> {
+    /// The locals that the body shares with the one that made it.
+    pub(super) shared: &'body HashSet<LocalId>,
+    /// The `number`s to treat as integers.
+    pub(super) integers: &'body HashSet<LocalId>,
+}
+
+/// How the integers of a body relate, for [`IntegerRange`](super::IntegerRange):
+/// the facts of this pass, about `number`s that are not proven integers yet.
+///
+/// They hold for as long as those `number`s are exact integers. Whoever asks has
+/// to show that no step makes one that is not.
+pub(super) struct Relations {
+    /// The variables.
+    vars: Vars,
+    /// The facts on entry to each block that a run reaches.
+    states: States,
+}
+
+impl Relations {
+    /// The facts of a body under `assumed`. `None` if there is nothing to relate.
+    pub(super) fn new(
+        locals: &[LocalDecl],
+        blocks: &[BasicBlock],
+        entry: BlockId,
+        types: &TypeInterner,
+        assumed: &Assumed<'_>,
+    ) -> Option<Self> {
+        let reach = Reach {
+            confined: HashSet::new(),
+            captured: assumed.shared.clone(),
+        };
+        let vars = Vars::new(locals, blocks, types, reach, assumed.integers);
+        if vars.is_empty() {
+            return None;
+        }
+        let states = Flow::new(blocks, &vars).solve(entry);
+        Some(Self { vars, states })
+    }
+
+    /// The facts on entry to `block`.
+    pub(super) fn on_entry(&self, block: usize) -> Option<Facts> {
+        self.states.get(&block).cloned()
+    }
+
+    /// The facts after `statement`, if a run gets there.
+    pub(super) fn after(&self, statement: &Statement, mut facts: Facts) -> Option<Facts> {
+        let reached = self.vars.apply(statement, &mut facts);
+        reached.is_ok().then_some(facts)
+    }
+
+    /// `facts`, and that no integer is outside the ends `known` gives it (the
+    /// bounds of `-x` and of `x`), nor a list longer than `longest`. `None` where
+    /// they contradict each other: no run gets there.
+    pub(super) fn confined(
+        &self,
+        mut facts: Facts,
+        longest: i64,
+        known: impl Fn(LocalId) -> (zone::Bound, zone::Bound),
+    ) -> Option<Facts> {
+        let reached = self.vars.confine(&mut facts, longest, known);
+        reached.is_ok().then_some(facts)
+    }
+
+    /// The bounds of `-local` and of `local`.
+    pub(super) fn ends(&self, facts: &Facts, local: LocalId) -> (zone::Bound, zone::Bound) {
+        self.vars.ends(facts, local)
+    }
 }

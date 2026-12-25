@@ -27,6 +27,7 @@ use smelt_runtime::order::ORDER;
 use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
+use crate::emitter::weak_receiver::ShareCheck;
 use crate::emitter::{self, EmitContext};
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
@@ -213,22 +214,32 @@ pub(crate) struct ProgramFacts {
     pub(crate) cycle_collection: bool,
     /// Erased objects may sit on a reference cycle.
     pub(crate) erased_cycles: bool,
+    /// An erased object that contains itself may be converted to some record
+    /// (`crate::self_holding`).
+    pub(crate) self_holding_records: bool,
+    /// A record may stand in for an object of another type
+    /// (`crate::stray_storage::records`).
+    pub(crate) stand_ins: bool,
 }
 
 impl ProgramFacts {
     /// The facts of the program `context` emits.
     pub(crate) fn of(context: &EmitContext) -> Self {
+        // An accessor may answer a stand-in, which is not lent either.
+        let stand_ins = context.strays().any_stands_in();
+        let converted_views = context.structural_views().has_converted_fields() || stand_ins;
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             live_records: context.has_live_records(),
-            widened_classes: !context.widened_classes().is_empty()
-                || context.structural_views().has_converted_fields(),
-            converted_views: context.structural_views().has_converted_fields(),
+            widened_classes: !context.widened_classes().is_empty() || converted_views,
+            converted_views,
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),
             erased_cycles: context.cycle_plan().erased_cycles(),
+            self_holding_records: context.has_self_holding_records(),
+            stand_ins,
         }
     }
 }
@@ -248,16 +259,23 @@ fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
-        // A generated object keeps its origin slot for three different reasons.
+        // A generated object keeps its origin slot for several reasons.
         // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
+        // A Python exception kept as a thrown value remembers the exception.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
                 || has_regexp_origins(demand)
+                || (demand.has(Need::PyException) && demand.has(Need::Unknown))
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
+        ),
+        // The error of a typed read that its value does not fit.
+        "refuses_held_values" => Some(
+            demand.has(Need::Strays)
+                || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
@@ -277,6 +295,23 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        "json_quote" => Some(
+            demand.has(Need::ConsoleFormat)
+                || demand.has(Need::InspectStyles)
+                || demand.has(Need::DepSerdeJson) && demand.has(Need::Unknown),
+        ),
+        // What a live view shows inside itself is live too, where the program
+        // erases a container or adopts one as an argument of an erased call.
+        "nested_containers" => Some(
+            demand.has(Need::NestedContainers)
+                && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
+                && demand.has(Need::Unknown),
+        ),
+        // The items of a wide tuple, one by one.
+        "tuple_positions" => Some(
+            flag_for(demand, facts, "py_tuple_keys") == Some(true)
+                || flag_for(demand, facts, "nested_containers") == Some(true),
+        ),
         // An `Option` method that reads its payload by value clones it.
         "optional_clones" => Some(
             demand.has(Need::JsonTyped)
@@ -291,6 +326,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
+        "typed_list_links" => Some(
+            flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
+        ),
         "list_links" => Some(
             demand.has(Need::ListLinks)
                 && demand.has(Need::LiveArrays)
@@ -305,6 +343,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
+        // The conversions of erased objects that are still running.
+        "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
+        "stand_ins" => Some(facts.stand_ins),
         "reads_this" => Some(facts.reads_this),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
@@ -335,16 +376,18 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "smelt_list" => Need::SmeltList,
         "linked_lists" => Need::LinkedLists,
         "record_list_links" => Need::RecordListLinks,
+        "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
+        "slots" => Need::Slots,
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
+        "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
-        "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "py_list_sort" => Need::PyListSort,
@@ -413,10 +456,14 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "node_path" => Need::NodePath,
         "node_hash" => Need::NodeHash,
         "text_encoding" => Need::TextEncoding,
+        "py_print" => Need::PyPrint,
         "console_line" => Need::ConsoleLine,
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
+        "console_format" => Need::ConsoleFormat,
+        "console_format_object" => Need::ConsoleFormatObject,
+        "inspect_styles" => Need::InspectStyles,
         "console_object" => Need::ConsoleObject,
         "event_emitter" => Need::EventEmitter,
         "http_server" => Need::HttpServer,
@@ -425,6 +472,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "base64" => Need::Base64,
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
+        "py_walk" => Need::PyWalk,
+        "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,
@@ -441,6 +490,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
         "list_check" => Need::ListCheck,
+        "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,
         "binding_tdz" => Need::BindingTdz,
         "binding_py" => Need::BindingPy,
@@ -448,12 +498,15 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "global_object" => Need::GlobalObject,
         "unknown_assign" => Need::UnknownAssign,
         "reg_exp_compile" => Need::RegExpCompile,
+        "regexp_literals" => Need::RegexpLiterals,
         "vitest_mock" => Need::VitestMock,
         "test_runner" => Need::TestRunner,
         "fast_check" => Need::FastCheck,
         "structured_clone" => Need::StructuredClone,
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
+        "object_to_primitive" => Need::ObjectToPrimitive,
+        "boxed_primitives" => Need::BoxedPrimitives,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,
@@ -481,6 +534,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "presence" => Need::Presence,
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
+        "accessor_dicts" => Need::AccessorDicts,
+        "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
@@ -533,8 +588,17 @@ pub(crate) fn emit_runtime_prelude(
         emitter::weak_receiver::emit_prelude(
             &mut writer,
             needs_unknown,
-            demand.has(Need::ErasedFunction),
-            context.weak_receivers().has_emitter_fields(),
+            [
+                (demand.has(Need::ErasedFunction), ShareCheck::ErasedFunction),
+                (
+                    context.weak_receivers().has_emitter_fields(),
+                    ShareCheck::Emitter,
+                ),
+                (demand.has(Need::Accessors), ShareCheck::Accessor),
+                (demand.has(Need::Presence), ShareCheck::Presence),
+            ]
+            .into_iter()
+            .filter_map(|(needed, check)| needed.then_some(check)),
         );
     }
     Ok((writer.finish(), needs_unknown))

@@ -214,6 +214,21 @@ impl EmitRole {
         }
     }
 
+    /// The class a copy of a base's member is for, in the copy itself or a
+    /// closure in it.
+    pub(crate) fn copied_for(&self) -> Option<Symbol> {
+        match self {
+            Self::InheritedCopy { owner, .. } => Some(*owner),
+            Self::BaseInitializerCopy { receiver, .. } => Some(receiver.owner),
+            Self::Closure(scope) => scope
+                .base_initializer
+                .as_ref()
+                .or(scope.copied_receiver.as_ref())
+                .map(|receiver| receiver.owner),
+            Self::Own { .. } => None,
+        }
+    }
+
     /// The base-initializer receiver, for the copy itself or a closure in it.
     pub(crate) const fn base_initializer(&self) -> Option<&BaseInitializerReceiver> {
         match self {

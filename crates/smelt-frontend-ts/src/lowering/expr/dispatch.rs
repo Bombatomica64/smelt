@@ -192,6 +192,9 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Expression::Identifier(ident) => {
+                if let Some(iterator) = self.iterator_of_constant(ident, body)? {
+                    return Ok(iterator);
+                }
                 // A function-typed local that collected `fn.prop = …` writes and
                 // coerces to a callable-interface class is bundled into a
                 // typed `CallableObjectAssign` here, at the coercion position,
@@ -305,17 +308,7 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 };
-                let mut lhs = self.equality_operand(op, &binary.left, body)?;
-                let mut rhs = self.equality_operand(op, &binary.right, body)?;
-                // Strict-equality operands narrowed by a `typeof` guard must stay
-                // the erased originals: re-materializing a narrowed function
-                // through an adapter builds a fresh `Rc` whose `Rc::ptr_eq` never
-                // matches, so `f === f` would wrongly be `false`. See the peel in
-                // `binary_expression` for the full rationale.
-                if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
-                    lhs = self.peel_narrowing_cast_for_identity(body, lhs);
-                    rhs = self.peel_narrowing_cast_for_identity(body, rhs);
-                }
+                let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
                 // An absent `number` operand is `ToNumber(undefined)`, `NaN`,
                 // exactly as in `binary_expression`.
                 (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
@@ -372,6 +365,9 @@ impl ModuleBuilder<'_> {
                 // `view && guard` over an assertion view tests the erased value
                 // (see `lowering::assertion_views`).
                 if let Some(expr) = self.assertion_view_guard(logical, body)? {
+                    return Ok(expr);
+                }
+                if let Some(expr) = self.selection_from_narrowed_place(logical, body)? {
                     return Ok(expr);
                 }
                 if let Some(expr) = self.logical_or_fallback_expression(logical, body)? {
@@ -453,6 +449,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),
@@ -507,13 +505,14 @@ impl ModuleBuilder<'_> {
                     return Ok(absent);
                 }
                 let operand = if matches!(op, UnaryOp::Not) {
+                    let operand = body.unnarrowed(operand);
                     let operand = self.inspected_value(body, operand);
                     let span = self.expression_span(&unary.argument);
                     self.optional_known_date_presence_condition(operand, span, body)
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                         .unwrap_or(operand)
                 } else {
-                    operand
+                    self.negated_operand(operand, body)
                 };
                 let ty = if matches!(op, UnaryOp::Not) {
                     self.ctx.krate.types.intern(Type::Bool)
@@ -548,48 +547,20 @@ impl ModuleBuilder<'_> {
                 {
                     return Ok(expr);
                 }
-                let read = self.computed_member(member, body)?;
-                Ok(self.keyed_read_into_optional_slot(read, type_hint, body))
+                let read = self.computed_member_value(member, type_hint, body)?;
+                if type_hint.is_some_and(|hint| self.is_nullishable_type(hint)) {
+                    return Ok(read);
+                }
+                Ok(self.tested_element_read(read, body))
             }
             Expression::CallExpression(call) => {
-                // An untyped `JSON.parse` flowing into a declared type is a
-                // typed entry boundary; see `json_parse_call_with_hint`.
-                if let Some(parsed) = self.json_parse_call_with_hint(call, type_hint, body)? {
-                    return Ok(parsed);
-                }
-                let value = self.call_expression_with_hint(call, body, type_hint)?;
-                let value = self.adopt_json_body_read_target(value, type_hint, body);
-                // A bare `Array(n)` allocation takes the contextual list type
-                // when it has one, exactly as the `new Array(n)` spelling does
-                // below; the two forms must stay in lockstep.
-                let value = self.adopt_contextual_list_allocation_type(value, type_hint, body);
-                let statically_callable =
-                    body.expr_at(value)
-                        .and_then(|lowered_expr| match &lowered_expr.kind {
-                            ExprKind::Call { callee, .. }
-                            | ExprKind::ClosureCall { callee, .. } => Some(*callee),
-                            _ => None,
-                        })
-                        .is_some_and(|callee| {
-                            matches!(
-                                self.ctx.krate.types.get(Self::expr_ty(body, callee)),
-                                Some(Type::Function(_))
-                            )
-                        });
-                if let Some(hint) = type_hint
-                    && statically_callable
-                    && matches!(self.ctx.krate.types.get(hint), Some(Type::Future(_)))
-                    && matches!(
-                        self.ctx.krate.types.get(Self::expr_ty(body, value)),
-                        Some(Type::None(_) | Type::Unknown)
-                    )
-                    && let Some(contextual_expr) = body.expr_at_mut(value)
-                {
-                    // Validated contextual future typing recovers an unresolved
-                    // conditional/generic call result without changing the call.
-                    contextual_expr.ty = hint;
-                }
-                Ok(value)
+                // What the call binds before it answers (`Object.assign(o, p)`)
+                // runs after the operands before it.
+                let span = self.span(call.span.start, call.span.end);
+                let bindings = body.push_block(span);
+                let value =
+                    self.with_stmt_block(bindings, |this| this.call_value(call, type_hint, body))?;
+                Ok(Self::block_value(bindings, value, span, body))
             }
             Expression::AssignmentExpression(assign) => {
                 if let Some(expr) = self.try_global_assignment_expression(assign, body)? {
@@ -648,12 +619,7 @@ impl ModuleBuilder<'_> {
                 Ok(self.adopt_contextual_list_allocation_type(value, type_hint, body))
             }
             Expression::TemplateLiteral(tpl) => self.template_literal_expression(tpl, body),
-            Expression::PrivateFieldExpression(member) => self.private_field_member(
-                &member.object,
-                member.field.name.as_str(),
-                member.span,
-                body,
-            ),
+            Expression::PrivateFieldExpression(member) => self.private_member_value(member, body),
             Expression::TaggedTemplateExpression(tagged) => {
                 self.tagged_template_expression(tagged, body)
             }
@@ -684,5 +650,53 @@ impl ModuleBuilder<'_> {
                 format!("expression kind is not lowered yet: {expression:?}"),
             )),
         }
+    }
+
+    /// Lower a call where a value of `type_hint` is wanted.
+    fn call_value(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // An untyped `JSON.parse` flowing into a declared type is a
+        // typed entry boundary; see `json_parse_call_with_hint`.
+        if let Some(parsed) = self.json_parse_call_with_hint(call, type_hint, body)? {
+            return Ok(parsed);
+        }
+        let value = self.call_expression_with_hint(call, body, type_hint)?;
+        let value = self.adopt_json_body_read_target(value, type_hint, body);
+        // A bare `Array(n)` allocation takes the contextual list type
+        // when it has one, exactly as the `new Array(n)` spelling does
+        // below; the two forms must stay in lockstep.
+        let value = self.adopt_contextual_list_allocation_type(value, type_hint, body);
+        let statically_callable = body
+            .expr_at(value)
+            .and_then(|lowered_expr| match &lowered_expr.kind {
+                ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. } => {
+                    Some(*callee)
+                }
+                _ => None,
+            })
+            .is_some_and(|callee| {
+                matches!(
+                    self.ctx.krate.types.get(Self::expr_ty(body, callee)),
+                    Some(Type::Function(_))
+                )
+            });
+        if let Some(hint) = type_hint
+            && statically_callable
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Future(_)))
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                Some(Type::None(_) | Type::Unknown)
+            )
+            && let Some(contextual_expr) = body.expr_at_mut(value)
+        {
+            // Validated contextual future typing recovers an unresolved
+            // conditional/generic call result without changing the call.
+            contextual_expr.ty = hint;
+        }
+        Ok(value)
     }
 }

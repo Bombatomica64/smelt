@@ -16,7 +16,7 @@ fn console_log_of_a_list_renders_through_inspect() {
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+let values: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&values))); };
 return;
 }"#
@@ -57,12 +57,12 @@ fn records_and_classes_get_field_listing_impls() {
         "{source}"
     );
     assert!(
-        source.contains("smelt_inspect_object(ctx, depth, \"\", &entries)"),
+        source.contains("smelt_inspect_object(ctx, depth, None, \"\", &entries)"),
         "{source}"
     );
     assert!(source.contains("impl SmeltInspect for Pair {"), "{source}");
     assert!(
-        source.contains("smelt_inspect_object(ctx, depth, \"Pair\", &entries)"),
+        source.contains("smelt_inspect_object(ctx, depth, None, \"Pair\", &entries)"),
         "{source}"
     );
 }
@@ -105,9 +105,9 @@ fn python_print_spells_booleans_and_none_like_python() {
         r#"fn run() -> () {
 let nothing: ();
 let flag: bool = true;
-let _ = { println!("{}", if flag { "True" } else { "False" }); };
+let _ = { smelt_print(format_args!("{}\n", if flag { "True" } else { "False" })); };
 nothing = ();
-let _ = { println!("{}", "None"); };
+let _ = { smelt_print(format_args!("{}\n", "None")); };
 return;
 }"#
     );

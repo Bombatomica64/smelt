@@ -1,8 +1,8 @@
 class TableRouter fields [Public name: String, Public table: Dict<String, List<String>>, Public match: fn(String, String) -> List<String>] constructor Some(FuncId(4)) methods [FuncId(2), FuncId(3)]
 class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(FuncId(5)) methods [FuncId(6)]
 class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes: Optional<List<String>>] constructor Some(FuncId(8)) methods [FuncId(9), FuncId(10)]
-interface SmeltRecord24754b52e541c7b2
 interface Router
+interface SmeltRecord24754b52e541c7b2
 
 fn match (FuncId(0)) -> List<String>
   locals
@@ -41,7 +41,7 @@ fn greet (FuncId(1)) -> String
     %2 temp: String
   bb0:
     %1 = this
-    %2 = copy %1.field19 + move %0
+    %2 = copy %1.field40 + move %0
     return move %2
 
 fn add (FuncId(2)) -> None
@@ -73,7 +73,7 @@ fn add (FuncId(2)) -> None
     goto bb2
   bb2:
     %11 = copy %0.field8
-    %13 = dict_entry_push copy %11[copy %4], move %3 else "Cannot read properties of undefined (reading 'push')"
+    %13 = dict_entry_push copy %11[move %4], move %3 else "Cannot read properties of undefined (reading 'push')"
     return undefined
 
 fn count (FuncId(3)) -> Float
@@ -138,7 +138,7 @@ fn new (FuncId(5)) -> SmartRouter
     %0.field7 = "SmartRouter"
     %2 = closure ClosureId(2) [copy %0]
     %0.field9 = move %2
-    %0.field36 = move %1
+    %0.field31 = move %1
     return move %0
 
 fn add (FuncId(6)) -> None throws
@@ -154,7 +154,7 @@ fn add (FuncId(6)) -> None throws
     %8 temp: Bool
     %9 temp: None
   bb0:
-    %5 = copy %0.field36
+    %5 = copy %0.field31
     %6 = 0
     goto bb1
   bb1:
@@ -171,7 +171,7 @@ fn add (FuncId(6)) -> None throws
   bb4:
     return undefined
 
-fn smelt_global_init__verbs__12 (FuncId(7)) -> List<String>
+fn smelt_global_init__verbs__11 (FuncId(7)) -> List<String>
   locals
     %0 temp: List<String>
   bb0:
@@ -194,7 +194,7 @@ fn new (FuncId(8)) -> App
   bb0:
     %0 = struct11 {}
     %3 = []
-    %0.field42 = move %3
+    %0.field41 = move %3
     %4 = global_get #0
     %5 = []
     %1 = list_concat move %4, move %5
@@ -228,16 +228,16 @@ fn #register (FuncId(9)) -> Float throws
     %7 temp: List<String>
     %8 temp: Float
   bb0:
-    %2 = !copy %0.field42
+    %2 = !copy %0.field41
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = {"__smelt_error": "Error", "message": "sealed", "stack": undefined, "cause": undefined}
     %4 = unknown_cast move %3 as t7
     throw move %4
   bb2:
-    %5 = copy %0.field42
+    %5 = copy %0.field41
     %6 = list_push move %5, move %1
-    %7 = copy %0.field42
+    %7 = copy %0.field41
     %8 = len move %7
     return move %8
 
@@ -249,7 +249,7 @@ fn routes (FuncId(10)) -> String
     %3 temp: String
   bb0:
     %1 = []
-    %2 = copy %0.field42 ?? move %1
+    %2 = copy %0.field41 ?? move %1
     %3 = string_join move %2, ", "
     return move %3
 
@@ -399,7 +399,6 @@ fn main (FuncId(11)) -> None throws
     %56 = closure_call move %6()
     %57 = call @console_log(move %56) -> bb18
   bb18:
-    %7 = ["get", "post"]
     %59 = call fn8() -> bb19
   bb19:
     %8 = move %59
@@ -429,7 +428,7 @@ closure ClosureId(0) -> List<String>
   bb0:
     %4 = move %0 + " "
     %5 = move %4 + move %1
-    %6 = copy %3[copy %5] ?? copy %2
+    %6 = copy %3[move %5] ?? copy %2
     return move %6
 
 closure ClosureId(1) -> List<String>
@@ -438,7 +437,7 @@ closure ClosureId(1) -> List<String>
     %1 param path: String
     %2 temp: List<String>
   bb0:
-    %2 = call fn0<#21 = not-instantiated>(move %0, move %1) -> bb1
+    %2 = call fn0<#18 = not-instantiated>(move %0, move %1) -> bb1
   bb1:
     return move %2
 
@@ -456,7 +455,7 @@ closure ClosureId(2) -> List<String> throws
     %9 temp: fn(String, String) -> List<String>
     %10 temp: String
   bb0:
-    %6 = copy %2.field36
+    %6 = copy %2.field31
     %3 = copy %6[0.0]
     %4 = closure_call copy %3.field9(move %0, move %1)
     %8 = bind_this copy %3.field9, copy %3

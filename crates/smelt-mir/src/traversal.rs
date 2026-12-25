@@ -387,6 +387,14 @@ impl Operand {
         }
     }
 
+    /// The place this operand reads, in rewritable form; see [`Self::place`].
+    pub const fn place_mut(&mut self) -> Option<&mut Place> {
+        match self {
+            Self::Copy(place) | Self::Move(place) => Some(place),
+            Self::Const(_) => None,
+        }
+    }
+
     /// The local this operand reads directly, ignoring projections.
     #[must_use]
     pub const fn local(&self) -> Option<LocalId> {
@@ -467,6 +475,24 @@ impl Read<'_> {
             Self::Base(local) => visit(local),
             Self::Operand(operand) => operand.read_locals(visit),
         }
+    }
+}
+
+impl BasicBlock {
+    /// Every rvalue the block evaluates: its statements', then the operation a
+    /// call terminator runs, which is where one that can throw stands.
+    pub fn values(&self) -> impl Iterator<Item = &Rvalue> {
+        let ending = match &self.terminator {
+            Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            }) => Some(value.as_ref()),
+            _ => None,
+        };
+        self.statements
+            .iter()
+            .filter_map(Statement::value)
+            .chain(ending)
     }
 }
 
@@ -585,6 +611,17 @@ impl Statement {
             }
             | Self::DictEntryUpdate { current: local, .. } => Some(*local),
             Self::AssignPlace { .. } | Self::StorageLive(_) => None,
+        }
+    }
+
+    /// The local that holds [`Self::value`] once the statement ran, whichever
+    /// of the two assignments stores it. A dictionary update defines
+    /// `current` but stores its value in the entry, so it answers `None`.
+    #[must_use]
+    pub const fn assigned_local(&self) -> Option<LocalId> {
+        match self {
+            Self::Assign { .. } | Self::AssignPlace { .. } => self.defs(),
+            Self::DictEntryUpdate { .. } | Self::StorageLive(_) => None,
         }
     }
 

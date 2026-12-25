@@ -29,10 +29,13 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
     })
     .flatten()
 }
-/// Throw for the property `key` read at a type that has no `held`; `None` when
-/// the property is missing.
-fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
-    let held = match held {
+// @smelt:item-end
+
+// @smelt:item smelt_stray_refuse when refuses_held_values
+/// `held` as an error names it: a number by its value, anything else by its
+/// kind. `None` is a missing property.
+fn smelt_held_text(held: Option<&SmeltUnknown>) -> String {
+    match held {
         None | Some(SmeltUnknown::Undefined) => "undefined".to_owned(),
         Some(SmeltUnknown::Null) => "null".to_owned(),
         Some(SmeltUnknown::Bool(_)) => "a boolean".to_owned(),
@@ -41,9 +44,17 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
         Some(SmeltUnknown::Array(_)) => "an array".to_owned(),
         Some(SmeltUnknown::Function(_)) => "a function".to_owned(),
         Some(_) => "an object".to_owned(),
-    };
+    }
+}
+/// Throw for the property `key` read at a type that has no `held`; `None` when
+/// the property is missing.
+fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
+    let held = smelt_held_text(held);
     smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
 }
+// @smelt:item-end
+
+// @smelt:item smelt_stray_check when strays
 /// Throw when the property `key` of the object at `address` holds a value its
 /// field cannot; `required` when it cannot be missing either.
 fn smelt_stray_check(address: usize, key: &str, required: bool) {
@@ -57,13 +68,62 @@ fn smelt_stray_check(address: usize, key: &str, required: bool) {
 /// makes of it; `nulls` and `undefineds` say which absence that type has.
 #[allow(dead_code)]
 fn smelt_stray_seen<T: SmeltFromUnknown + IntoSmeltUnknown>(key: &str, value: SmeltUnknown, nulls: bool, undefineds: bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
-    let refused = match value { SmeltUnknown::Null => !nulls, SmeltUnknown::Undefined => !undefineds, _ => false };
-    if refused || !smelt_stray_fits::<T>(&value) { smelt_stray_refuse(key, Some(&value)) }
+    smelt_stray_seen_as(key, value, |value| smelt_stray_admits::<T>(value, nulls, undefineds), take)
+}
+/// [`smelt_stray_seen`] of a type that converts by no impl of its own, one with a
+/// function in it: `admits` says whether it has the value.
+#[allow(dead_code)]
+fn smelt_stray_seen_as<T>(key: &str, value: SmeltUnknown, admits: impl FnOnce(&SmeltUnknown) -> bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
+    if !admits(&value) { smelt_stray_refuse(key, Some(&value)) }
     take(value)
+}
+/// Whether a view's type `T`, with the absences `nulls` and `undefineds`, has the
+/// `value` kept for its property.
+#[allow(dead_code)]
+fn smelt_stray_admits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown, nulls: bool, undefineds: bool) -> bool {
+    (match value { SmeltUnknown::Null => nulls, SmeltUnknown::Undefined => undefineds, _ => true }) && smelt_stray_fits::<T>(value)
 }
 /// The cell of a record about to be read at the type of its field `key`.
 #[allow(dead_code)]
 fn smelt_typed_read<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str, required: bool) -> &'a ::std::rc::Rc<T> { smelt_stray_check(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key, required); cell }
+// @smelt:if stand_ins
+/// The cell a typed read borrows: the record's own, or one made to hold what stands
+/// in for a kept object.
+#[allow(dead_code)]
+enum SmeltTypedCell<'a, T: ?Sized> { Own(&'a ::std::rc::Rc<T>), Fresh(::std::rc::Rc<T>) }
+impl<T: ?Sized> ::std::ops::Deref for SmeltTypedCell<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Own(cell) => cell, Self::Fresh(cell) => cell } } }
+/// `smelt_typed_read` of a field that holds a record: an object kept in its place is
+/// read from the cell `settle` makes.
+#[allow(dead_code)]
+fn smelt_typed_record<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str, required: bool, settle: impl FnOnce(SmeltUnknown) -> ::std::rc::Rc<T>) -> SmeltTypedCell<'a, T> {
+    let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
+    if let Some(Some(object @ SmeltUnknown::Object(_))) = smelt_stray_get(address, key) { return SmeltTypedCell::Fresh(settle(object)); }
+    smelt_stray_check(address, key, required);
+    SmeltTypedCell::Own(cell)
+}
+//~ Whether an object is kept beside some record, so that another may stand in for it.
+thread_local! { static SMELT_KEEPS_RECORDS: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) }; }
+/// `value`, a kept object, at the record type `T`: itself when it is a `T`, else a new
+/// one with its identity. `cell` answers a `T`'s cell.
+#[allow(dead_code)]
+fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown, cell: impl FnOnce(&T) -> &::std::rc::Rc<C>) -> T {
+    let id = match &value { SmeltUnknown::Object(object) => Some(object.id), _ => None };
+    let record = T::smelt_from_unknown(value);
+    if let Some(id) = id {
+        SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
+        let cell = cell(&record);
+        SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
+            if identities.borrow().wants_sweep(cell) { smelt_sweep_address_table(identities); }
+            identities.borrow_mut().slot(cell, || id);
+        });
+    }
+    record
+}
+/// What tells the object of a record's cell from any other: its address, until some
+/// record may stand in for another.
+#[allow(dead_code)]
+fn smelt_record_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) -> usize { if SMELT_KEEPS_RECORDS.with(::std::cell::Cell::get) { smelt_reference_object_identity(cell) } else { ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize } }
+// @smelt:end
 /// The cell of a record whose field `key` is about to be assigned.
 #[allow(dead_code)]
 fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> { smelt_stray_clear(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key); cell }
@@ -98,6 +158,9 @@ fn smelt_stray_change<R>(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl 
 /// Keep `value`, which the field `key` cannot hold, as that property of the
 /// object of `cell`.
 fn smelt_stray_put(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce() -> Vec<JsString>, key: &str, value: SmeltUnknown) {
+    // @smelt:if stand_ins
+    if matches!(value, SmeltUnknown::Object(_)) { SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true)); }
+    // @smelt:end
     let replaced = smelt_stray_change(cell, order, |shape| {
         if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| name.as_js_str() == key) { return Some(::std::mem::replace(&mut slot.1, value)); }
         let name = JsString::from(key);
@@ -139,6 +202,9 @@ fn smelt_stray_order(object: &dyn SmeltLiveObject) -> Vec<JsString> { smelt_live
 /// which checks it.
 #[allow(dead_code)]
 fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown) -> bool {
+    // @smelt:if int32_values
+    if !T::smelt_admits(value) { return false; }
+    // @smelt:end
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
     T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
 }
@@ -234,6 +300,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Throw when a view's object keeps a value `V` does not have for `key`,
     //~ which is about to be read.
     fn check_kept_key(&self, key: &K) {
+// @smelt:if accessor_dicts
+        if self.runs_getters() { return; }
+// @smelt:end
         if let Some((object, name)) = self.live_target(key) && let Some(value) = smelt_live_get(&object, name) { self.check_kept_at(name, &value); }
     }
 }

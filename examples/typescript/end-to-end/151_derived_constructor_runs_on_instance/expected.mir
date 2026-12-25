@@ -135,8 +135,8 @@ fn new (FuncId(8)) -> Point
     %2 param y: Float
   bb0:
     %0 = struct21 {}
-    %0.field51 = move %1
-    %0.field52 = move %2
+    %0.field22 = move %1
+    %0.field23 = move %2
     return move %0
 
 fn new (FuncId(9)) -> Point3
@@ -148,13 +148,13 @@ fn new (FuncId(9)) -> Point3
     %4 temp: Point3
     %5 temp: Float
   bb0:
-    %0 = struct22 {}
+    %0 = struct24 {}
     %4 = call init fn8(move %0, move %1, move %2) -> bb1
   bb1:
     %0 = move %4
-    %0.field23 = 0.0
-    %5 = move %3 + copy %0.field51
-    %0.field23 = move %5
+    %0.field25 = 0.0
+    %5 = move %3 + copy %0.field22
+    %0.field25 = move %5
     return move %0
 
 fn new (FuncId(10)) -> Point4
@@ -164,14 +164,14 @@ fn new (FuncId(10)) -> Point4
     %2 temp: Point4
     %3 temp: Float
   bb0:
-    %0 = struct24 {}
+    %0 = struct26 {}
     %2 = call init fn9(move %0, 1.0, 2.0, 3.0) -> bb1
   bb1:
     %0 = move %2
-    %0.field25 = 9.0
-    %0.field53 = move %1
-    %3 = copy %0.field25 + copy %0.field23
-    %0.field25 = move %3
+    %0.field28 = 9.0
+    %0.field27 = move %1
+    %3 = copy %0.field28 + copy %0.field25
+    %0.field28 = move %3
     return move %0
 
 fn new (FuncId(11)) -> Counter
@@ -180,9 +180,9 @@ fn new (FuncId(11)) -> Counter
     %1 param start: Float
     %2 temp: Float
   bb0:
-    %0 = struct26 {}
+    %0 = struct29 {}
     %2 = move %1 * 10.0
-    %0.field28 = move %2
+    %0.field31 = move %2
     return move %0
 
 fn next (FuncId(12)) -> Float
@@ -190,16 +190,16 @@ fn next (FuncId(12)) -> Float
     %0 param this: Counter
     %1 temp: Float
   bb0:
-    %1 = copy %0.field28 + 2.0
-    %0.field28 = move %1
-    return copy %0.field28
+    %1 = copy %0.field31 + 2.0
+    %0.field31 = move %1
+    return copy %0.field31
 
 fn new (FuncId(13)) -> FromThree
   locals
     %0 user this: FromThree
     %1 temp: FromThree
   bb0:
-    %0 = struct29 {}
+    %0 = struct32 {}
     %1 = call init fn11(move %0, 3.0) -> bb1
   bb1:
     %0 = move %1
@@ -210,8 +210,8 @@ fn new (FuncId(14)) -> Labelled<T>
     %0 user this: Labelled<T>
     %1 param label: String
   bb0:
-    %0 = struct30 {}
-    %0.field38 = move %1
+    %0 = struct33 {}
+    %0.field35 = move %1
     return move %0
 
 fn new (FuncId(15)) -> Named
@@ -220,7 +220,7 @@ fn new (FuncId(15)) -> Named
     %1 param label: String
     %2 temp: Named
   bb0:
-    %0 = struct32 {}
+    %0 = struct36 {}
     %2 = call init fn14(move %0, move %1) -> bb1
   bb1:
     %0 = move %2
@@ -231,7 +231,7 @@ fn on_error (FuncId(16)) -> Router<E>
     %0 param this: Router<E>
     %1 param handler: String
   bb0:
-    %0.field35 = move %1
+    %0.field39 = move %1
     return move %0
 
 fn describe (FuncId(17)) -> String
@@ -240,17 +240,17 @@ fn describe (FuncId(17)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = copy %0.field38 + ":"
-    %2 = move %1 + copy %0.field35
+    %1 = copy %0.field35 + ":"
+    %2 = move %1 + copy %0.field39
     return move %2
 
 fn new (FuncId(18)) -> Router<E>
   locals
     %0 user this: Router<E>
   bb0:
-    %0 = struct33 {}
-    %0.field38 = "r"
-    %0.field35 = "default"
+    %0 = struct37 {}
+    %0.field35 = "r"
+    %0.field39 = "default"
     return move %0
 
 fn new (FuncId(19)) -> RoutedApp<E>
@@ -258,11 +258,11 @@ fn new (FuncId(19)) -> RoutedApp<E>
     %0 user this: RoutedApp<E>
     %1 temp: RoutedApp<E>
   bb0:
-    %0 = struct39 {}
+    %0 = struct42 {}
     %1 = call init fn18(move %0) -> bb1
   bb1:
     %0 = move %1
-    %0.field38 = "app"
+    %0.field35 = "app"
     return move %0
 
 fn main (FuncId(20)) -> None throws
@@ -337,7 +337,7 @@ fn main (FuncId(20)) -> None throws
   bb5:
     %21 = closure_call copy %1.field10("/users")
     %23 = closure_call copy %1.field10("/nope")
-    %24 = call @console_log(move %21, move %23) -> bb6
+    %24 = call @console_log_format(move %21, move %23) -> bb6
   bb6:
     %25 = call fn4() -> bb7
   bb7:
@@ -345,7 +345,7 @@ fn main (FuncId(20)) -> None throws
     %27 = closure_call copy %2.field9("a")
     %29 = closure_call copy %2.field10("a")
     %30 = len copy %2.field7
-    %31 = call @console_log(move %29, move %30) -> bb8
+    %31 = call @console_log_format(move %29, move %30) -> bb8
   bb8:
     %32 = call fn7() -> bb9
   bb9:
@@ -355,7 +355,7 @@ fn main (FuncId(20)) -> None throws
     %34 = call fn10("p") -> bb11
   bb11:
     %4 = move %34
-    %35 = call @console_log(copy %4.field51, copy %4.field52, copy %4.field23, copy %4.field25, copy %4.field53) -> bb12
+    %35 = call @console_log(copy %4.field22, copy %4.field23, copy %4.field25, copy %4.field28, copy %4.field27) -> bb12
   bb12:
     %36 = call fn13() -> bb13
   bb13:
@@ -368,9 +368,9 @@ fn main (FuncId(20)) -> None throws
   bb16:
     %40 = call fn15("forwarded") -> bb17
   bb17:
-    %41 = call @console_log(copy %40.field38) -> bb18
+    %41 = call @console_log(copy %40.field35) -> bb18
   bb18:
-    %42 = call fn19<#40 = type 4>() -> bb19
+    %42 = call fn19<#43 = type 4>() -> bb19
   bb19:
     %6 = move %42
     %43 = call fn16(copy %6, "custom") -> bb20
@@ -385,7 +385,7 @@ fn main (FuncId(20)) -> None throws
   bb24:
     %48 = call fn17(move %6) -> bb25
   bb25:
-    %49 = call @console_log(move %47, move %48) -> bb26
+    %49 = call @console_log_format(move %47, move %48) -> bb26
   bb26:
     return undefined
 

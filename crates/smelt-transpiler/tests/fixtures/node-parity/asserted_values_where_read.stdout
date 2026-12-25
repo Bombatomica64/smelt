@@ -1,0 +1,28 @@
+typeof element undefined
+typeof get undefined
+typeof find undefined
+typeof entry undefined
+typeof number undefined undefined
+typeof text undefined undefined undefined
+typeof is object false true
+typeof cast undefined undefined
+both elements true false true
+both gets true true
+against present false true
+empty text false false false
+zero false false true
+print get undefined
+print element undefined undefined undefined
+print others undefined undefined undefined undefined undefined undefined
+template undefined undefined undefined
+concatenation undefinedundefined
+condition absent absent true
+fallback none none
+String undefined undefined false
+local true undefined undefined
+sum NaN NaN
+JSON undefined undefined
+tested text absent false true
+numbers NaN false NaN
+choices none 5 2
+erased sum NaN

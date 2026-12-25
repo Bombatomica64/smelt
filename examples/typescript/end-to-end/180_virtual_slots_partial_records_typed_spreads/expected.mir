@@ -420,24 +420,24 @@ fn main (FuncId(27)) -> None throws
     %41 = call fn24(move %39, move %40) -> bb28
   bb28:
     %42 = string_join move %41, ","
-    %43 = call @console_log(move %38, move %42) -> bb29
+    %43 = call @console_log_format(move %38, move %42) -> bb29
   bb29:
     %3 = {"origin": "*", "maxAge": 5.0}
     %45 = {"credentials": true}
     %46 = call fn2(move %45) -> bb30
   bb30:
     %4 = move %46
-    %47 = call @console_log(copy %4.field28, copy %4.field29, copy %4.field30) -> bb31
+    %47 = call @console_log_format(copy %4.field28, copy %4.field29, copy %4.field30) -> bb31
   bb31:
     %48 = {"origin": "a", "maxAge": 9.0}
     %49 = call fn2(move %48) -> bb32
   bb32:
     %5 = move %49
-    %50 = call @console_log(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
+    %50 = call @console_log_format(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
   bb33:
     %7 = "b"
     %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
-    %52 = call @console_log(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
+    %52 = call @console_log_format(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
   bb34:
     return undefined
 
@@ -447,7 +447,7 @@ closure ClosureId(0) -> Pair<T>
     %1 user right: T
     %2 temp: Pair<T>
   bb0:
-    %2 = call fn0<#34 = type 31>(copy %1, copy %0) -> bb1
+    %2 = call fn0<#34 = type 30>(copy %1, copy %0) -> bb1
   bb1:
     return move %2
 

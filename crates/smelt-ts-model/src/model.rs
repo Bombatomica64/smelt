@@ -135,6 +135,11 @@ pub enum TsTypeKind {
         elements: Vec<TsTupleElement>,
         /// Whether this is a `readonly [...]` tuple.
         readonly: bool,
+        /// Whether the program can tell two names of one such tuple from two
+        /// tuples: it writes to it, compares it by identity or indexes it by a
+        /// computed number, at this type or where its values go
+        /// ([`crate::TsTypeFacts::tuple_is_shared`]).
+        shared: bool,
     },
     /// A class or interface type, with its type arguments (the implicit
     /// `this` argument is not included).
@@ -206,8 +211,20 @@ pub struct TsProperty {
     pub ty: TsTypeId,
     /// Whether the property is optional (`a?: T`).
     pub optional: bool,
+    /// Whether a value can lack the property although its type requires it
+    /// ([`crate::TsTypeFacts::member_may_be_missing`]).
+    pub may_be_missing: bool,
     /// Whether the property is readonly.
     pub readonly: bool,
+}
+
+impl TsProperty {
+    /// Whether an object of the type can be without the property: one that is
+    /// optional, or one that a value lacks all the same.
+    #[must_use]
+    pub const fn can_be_absent(&self) -> bool {
+        self.optional || self.may_be_missing
+    }
 }
 
 /// A call or construct signature.
@@ -378,6 +395,41 @@ impl TsTypeTable {
         );
         if let Some(pending) = slot {
             *pending = Slot::Filled(ty);
+        }
+    }
+
+    /// Marks the tuple type `id` shared ([`TsTypeKind::Tuple`]).
+    ///
+    /// Builder API for the checker bridge (`smelt-ts-types`); consumers only read.
+    pub fn mark_shared(&mut self, id: TsTypeId) {
+        let slot = usize::try_from(id.0)
+            .ok()
+            .and_then(|index| self.types.get_mut(index));
+        if let Some(Slot::Filled(TsType {
+            kind: TsTypeKind::Tuple { shared, .. },
+            ..
+        })) = slot
+        {
+            *shared = true;
+        }
+    }
+
+    /// Marks the properties of the object type `id` that `is_missing` names as
+    /// ones a value can lack ([`TsProperty::may_be_missing`]).
+    ///
+    /// Builder API for the checker bridge (`smelt-ts-types`); consumers only read.
+    pub fn mark_missing(&mut self, id: TsTypeId, is_missing: impl Fn(&str) -> bool) {
+        let slot = usize::try_from(id.0)
+            .ok()
+            .and_then(|index| self.types.get_mut(index));
+        if let Some(Slot::Filled(TsType {
+            kind: TsTypeKind::Object(object),
+            ..
+        })) = slot
+        {
+            for property in &mut object.properties {
+                property.may_be_missing |= is_missing(&property.name);
+            }
         }
     }
 }

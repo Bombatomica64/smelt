@@ -1,25 +1,25 @@
 fn sift_down (FuncId(0)) -> None
   locals
     %0 param heap: List<T>
-    %1 param index: Float
+    %1 param index: usize
     %2 param compare: fn(T, T) -> Float
-    %3 user left: Float
+    %3 user left: usize
     %4 user held: T
-    %5 temp: Float
+    %5 temp: usize
     %6 temp: Float
-    %7 temp: Float
+    %7 temp: usize
     %8 temp: Bool
     %9 temp: Bool
     %10 temp: Float
     %11 temp: Bool
   bb0:
-    %5 = copy %1 * 2.0
-    %3 = move %5 + 1.0
+    %5 = copy %1 * 2
+    %3 = move %5 + 1
     %7 = len copy %0
     %8 = copy %3 < move %7
     switch move %8 ? bb1 : bb2
   bb1:
-    %10 = closure_call move %2(copy %0[copy %3], copy %0[copy %1])
+    %10 = closure_call move %2(copy %0[copy %3]!inb, copy %0[copy %1])
     %9 = move %10 < 0.0
     goto bb3
   bb2:
@@ -29,8 +29,8 @@ fn sift_down (FuncId(0)) -> None
     switch move %9 ? bb4 : bb5
   bb4:
     %4 = copy %0[copy %3]
-    %0[copy %3] = copy %0[copy %1]
-    %0[copy %1] = move %4
+    %0[move %3] = copy %0[copy %1]
+    %0[move %1] = move %4
     goto bb5
   bb5:
     return undefined
@@ -39,27 +39,28 @@ fn heapify (FuncId(1)) -> None
   locals
     %0 param heap: List<T>
     %1 param compare: fn(T, T) -> Float
-    %2 user index: Float
-    %3 temp: Float
+    %2 user index: i64
+    %3 temp: i64
     %4 temp: Float
-    %5 temp: Float
+    %5 temp: i64
     %6 temp: Float
     %7 temp: Bool
     %8 temp: None
     %9 temp: Float
+    %10 temp: usize
   bb0:
     %3 = len copy %0
-    %4 = move %3 / 2.0
-    %5 = numeric_floor move %4
-    %2 = move %5 - 1.0
+    %5 = move %3 / 2
+    %2 = move %5 - 1
     goto bb1
   bb1:
-    %7 = copy %2 >= 0.0
+    %7 = copy %2 >= 0
     switch move %7 ? bb2 : bb4
   bb2:
-    %8 = call fn0<#2 = type 8>(copy %0, copy %2, copy %1) -> bb5
+    %10 = primitive_cast_int32 copy %2
+    %8 = call fn0<#2 = type 8>(copy %0, move %10, copy %1) -> bb5
   bb3:
-    %2 = move %2 - 1.0
+    %2 = move %2 - 1
     goto bb1
   bb4:
     return undefined

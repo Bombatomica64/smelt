@@ -1,0 +1,12 @@
+import { mixed, inner, loose, nested, parts, reader } from './erased.ts';
+const seen = parts();
+console.log(seen[0] === mixed, seen[1] === mixed[0], seen[2] === inner[0], seen[3] === loose.deep, seen[4] === nested.a);
+console.log(mixed === mixed, reader.mixed() === mixed, reader.loose() === loose.deep.list);
+(mixed[0] as number[]).push(2);
+(inner[0] as { n: number }).n = 5;
+loose.deep.list.push(2);
+nested.a.push(2);
+reader.loose().push(3);
+console.log(JSON.stringify(parts()), JSON.stringify([mixed, inner, loose, nested]));
+const held = new Set<unknown>([mixed, inner]);
+console.log(held.has(mixed), held.has(inner), held.size);

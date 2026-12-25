@@ -1,6 +1,8 @@
 //! Structural views (`crate::structural_views`): which record conversions are
 //! planned to share the object, and the Rust the pair is emitted as.
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::structural_views::StructuralViews;
 
@@ -60,6 +62,34 @@ fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
         .collect();
     references.sort();
     (pairs, references)
+}
+
+/// Rule: a record is seen in place only when the records it holds are. `Plant`
+/// answers `grow` with a method, which the assignment to `Tall.grow` cannot
+/// replace, so `Slim -> Tall` is given up, and with it `Pot -> Vase`. Where
+/// `Plant` declares the property, both hold.
+#[test]
+fn a_record_is_not_a_view_when_the_one_it_holds_is_not() {
+    let planned = |grow: &str| {
+        planned_views(&format!(
+            "interface Slim {{ v: number }}\n\
+             interface Tall {{ v: number; grow?: () => void }}\n\
+             class Plant {{ v = 1; {grow} }}\n\
+             interface Pot {{ inner: Slim }}\n\
+             interface Vase {{ inner: Tall }}\n\
+             function hold(plant: Plant): Slim {{ return plant; }}\n\
+             function pour(pot: Pot): Vase {{ return pot; }}\n\
+             const pot: Pot = {{ inner: hold(new Plant()) }};\n\
+             const vase = pour(pot);\n\
+             vase.inner.grow = () => {{ console.log('mine'); }};\n\
+             console.log(pot.inner.v, vase.inner.v);\n"
+        ))
+        .0
+    };
+    let holder = "Pot -> Vase".to_owned();
+    assert!(planned("grow?: () => void;").contains(&holder));
+    let method = planned("grow(): void { this.v += 1; }");
+    assert!(!method.contains(&holder), "{method:?}");
 }
 
 /// Rule: a shape handed to a slot of another shape that declares a subset of
@@ -144,15 +174,291 @@ fn a_wider_property_type_plans_a_converting_view() {
     }
 }
 
+/// What a conversion to a slot with an optional property that the value's type
+/// does not declare is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    /// Another object.
+    Copy,
+    /// The same object, whose property has a type the slot answers.
+    View,
+    /// The same object, which may hold a value of any type there: the view keeps
+    /// it.
+    Kept,
+}
+
+/// What `source` seen as `target` is in the program `ts`, for the property `b`.
+fn slot_of(ts: &str, source: &str, target: &str) -> Option<Slot> {
+    let mut mir = optimized_mir(ts)?;
+    let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
+    let (from, to, field) = (symbol(source)?, symbol(target)?, symbol("b")?);
+    let views = StructuralViews::plan(&mir);
+    let strays = stray_storage::StrayPlan::of(&mir, &views);
+    Some(if !views.converts(from, to) {
+        Slot::Copy
+    } else if strays.may_be_undeclared(to, field) {
+        Slot::Kept
+    } else {
+        Slot::View
+    })
+}
+
+/// Rule: a slot with an optional property that the value's type does not declare
+/// is a view of the value, unless an object *built* or *seen* with the property at
+/// a type the slot cannot answer may arrive there: then this one conversion stays
+/// a copy, and the others of the program are views still. Where code without the
+/// object's type may have given it the property, the view keeps what it holds.
+#[test]
+fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote() {
+    let mut wrong = Vec::new();
+    for (arrival, expected) in [
+        // Only objects built without the property, or with it at a fitting type.
+        ("use({ a: 1 });", Slot::View),
+        ("const o: Text = { a: 1, b: 's' }; use(o);", Slot::View),
+        (
+            "const o: Both = { a: 1, b: 's' }; const t: Text = o; use(t);",
+            Slot::View,
+        ),
+        // One built with it at another type, whichever way it arrives.
+        ("const o: Own = { a: 1, b: 5 }; use(o);", Slot::Copy),
+        (
+            "const o: Own = { a: 1, b: 5 }; const m: Middle = o; use(m);",
+            Slot::Copy,
+        ),
+        (
+            "const all: Own[] = [{ a: 1, b: 5 }]; const bare: Bare[] = all; use(bare[0]!);",
+            Slot::Copy,
+        ),
+        (
+            "const o: Own = { a: 1, b: 5 }; const h: Holder = { it: o }; use(h.it);",
+            Slot::Copy,
+        ),
+        // Code that sees the object without its type may add the property.
+        ("const o: Bare = { a: 1 }; fill(o); use(o);", Slot::Kept),
+        // So may a generic function, which sees it as its type parameter.
+        ("const o: Own = { a: 1, b: 5 }; use(hand(o));", Slot::Kept),
+        (
+            "const o: Bare = { a: 1 }; const d: { [key: string]: unknown } = { o }; (d.o as { b: number }).b = 5; use(o);",
+            Slot::Kept,
+        ),
+        // One that comes from there may have had it all along.
+        (
+            "const o: Bare = JSON.parse('{\"a\":1,\"b\":5}'); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const w: any = { a: 1, b: 5 }; const o: Bare = w; use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const w: unknown = { a: 1, b: 5 }; use(w as Bare);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = Object.assign({ a: 0 }, { a: 1, b: 5 }); use(o);",
+            Slot::Kept,
+        ),
+        ("const o: Bare = new Held(1); use(o);", Slot::Copy),
+        // Containers and other ways between the two.
+        (
+            "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, unknown>(); m.set('k', o); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; try { throw o; } catch (e) { (e as { b: number }).b = 5; } use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const h: Loose = { it: 1 }; h.it = o; use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const h: Loose = { it: { a: 1, b: 5 } }; use(h.it as Bare);",
+            Slot::Kept,
+        ),
+        // What only passes by an untyped value, or is read, stays shared.
+        (
+            "const o: Bare = { a: 1 }; const all: Bare[] = []; all.push(o); use(all[0]!);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, Bare>([['k', o]]); use(m.get('k')!);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(JSON.stringify(o), o.a);",
+            Slot::View,
+        ),
+        (
+            "const h: Loose = { it: 1 }; const o: Bare = { a: 1 }; use(o); console.log(h.it);",
+            Slot::View,
+        ),
+        // Its keys are read, or its properties copied: nobody else has the object.
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(Object.keys(o).join(), 'b' in o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log({ ...o });",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const u: unknown = 'u'; use(o); console.log(u, { ...o }, o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(o as unknown);",
+            Slot::View,
+        ),
+        // A property is read, also of a union: that hands on what it holds.
+        (
+            "const o: Bare = { a: 1 }; const u = pick(o); if (typeof u !== 'number') { const x: unknown = u.it; console.log(x); } use(o);",
+            Slot::View,
+        ),
+        // The copy holds the objects in its properties.
+        (
+            "const h: Holder = { it: { a: 1 } }; const c = { ...h }; (c.it as { b?: unknown }).b = 5; use(h.it);",
+            Slot::Kept,
+        ),
+        // A literal is made of what it says, written or not.
+        (
+            "const h: Mixed = { it: { a: 1 }, name: 'n' }; use(h.it);",
+            Slot::View,
+        ),
+        ("use({ a: 1, b: 5 } as Bare);", Slot::Kept),
+        // Another view of the object is handed to such code, or widened and written.
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; fill(t); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; const w: Broad = t; w.b = 5; use(o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Never = o; const w: Count = t; w.b = 5; use(o);",
+            Slot::Copy,
+        ),
+        // Another view may give it at another type.
+        (
+            "const o: Bare = { a: 1 }; const c: Count = o; c.b = 5; use(o);",
+            Slot::Copy,
+        ),
+    ] {
+        let helper = if arrival.contains("hand(") {
+            "function hand<T extends Bare>(value: T): Bare { return value; }"
+        } else if arrival.contains("pick(") {
+            "function pick(value: Bare): { it: string; of: Bare } | { it: number; of: Bare } | number { return { it: 'i', of: value }; }"
+        } else if arrival.contains("fill(") {
+            "function fill(value: unknown): void { (value as { b: number }).b = 5; }"
+        } else {
+            ""
+        };
+        let program = format!(
+            "interface Bare {{ a: number }}\ninterface Slot {{ a: number; b?: string }}\n\
+             interface Own {{ a: number; b: number }}\ninterface Text {{ a: number; b: string }}\n\
+             interface Both {{ a: number; b: string; c?: number }}\ninterface Middle {{ a: number }}\n\
+             interface Count {{ a: number; b?: number }}\ninterface Holder {{ it: Bare }}\n\
+             interface Loose {{ it: unknown }}\ninterface Mixed {{ it: Bare; name: string }}\n\
+             interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
+             interface Never {{ a: number; b?: undefined }}\n\
+             class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
+             {helper}\nfunction run(): void {{ {arrival} }}\n"
+        );
+        let found = slot_of(&program, "Bare", "Slot");
+        if found != Some(expected) {
+            wrong.push(format!("{expected:?}, not {found:?}: {arrival}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The cases that the model of this rule answers too (`proofs/src/View.antt`), each
+/// as a program: its records, a function for each view between two of them, and
+/// one that takes the type from each untyped record.
+#[test]
+fn a_view_is_decided_as_its_proof_says() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/views.json"))
+            .unwrap_or_default();
+    let texts = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| Some(item.as_str()?.to_owned()))
+            .collect()
+    };
+    let mut answers = HashSet::new();
+    let mut wrong = Vec::new();
+    for case in cases
+        .get("cases")
+        .and_then(|list| list.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let views: Vec<Vec<String>> = case["views"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(texts)
+            .collect();
+        let mut program = String::new();
+        for (name, kinds) in case["records"].as_object().into_iter().flatten() {
+            // Only an object that nothing else is seen as has to have the property.
+            let viewed = views.iter().any(|view| view.last() == Some(name));
+            let property = match texts(kinds).join(" | ") {
+                none if none.is_empty() => String::new(),
+                ty if viewed => format!("; b?: {ty}"),
+                ty => format!("; b: {ty}"),
+            };
+            program.push_str(&format!("interface {name} {{ a: number{property} }}\n"));
+        }
+        for (index, view) in views.iter().enumerate() {
+            let [from, to] = view.as_slice() else {
+                continue;
+            };
+            program.push_str(&format!(
+                "export function view{index}(value: {from}): {to} {{ return value; }}\n"
+            ));
+        }
+        for name in texts(&case["untyped"]) {
+            program.push_str(&format!(
+                "export function loose{name}(value: {name}): unknown {{ return value; }}\n"
+            ));
+        }
+        let asked = texts(&case["asked"]);
+        let found = match asked.as_slice() {
+            [from, to] => slot_of(&program, from, to),
+            _ => None,
+        };
+        let answer = match found {
+            Some(Slot::Copy) => "copy",
+            Some(Slot::View) => "view",
+            Some(Slot::Kept) => "kept",
+            None => "no program",
+        };
+        answers.insert(answer);
+        if case["answer"] != answer {
+            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        }
+    }
+    assert_eq!(answers, HashSet::from(["copy", "view", "kept"]));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Not a view, so the field-wise conversion is kept: the slot declares a
-/// property at a type the stored one does not widen to, an optional property
-/// the value lacks, or either side is a class or a generic shape. None of
-/// these lifts the records.
+/// property at a type the stored one does not widen to, or either side is a
+/// class or a generic shape. None of these lifts the records.
 #[test]
 fn a_pair_that_does_not_share_plans_no_view() {
     for (slot, call) in [
         ("type Slot = { x: string }", "take(a)"),
-        ("type Slot = { x: number; note?: string }", "take(a)"),
         ("class Slot { x: number = 0; }", "take(a)"),
         ("type Slot<T = number> = { x: T }", "take(a)"),
     ] {
@@ -479,4 +785,173 @@ fn a_stray_property_of_a_class_is_one_of_its_hierarchy() {
         ),
         vec!["Pt.v", "Sub.v"]
     );
+}
+
+/// The shared cases of `proofs/cases/seen.json`, which `AnTT` runs on the model that
+/// `proofs/src/Seen.antt` proves: `seen_as` answers each as the model does.
+#[test]
+fn the_records_seen_in_place_are_those_of_the_shared_cases() -> Result<(), String> {
+    use smelt_hir::TypeId;
+    use smelt_hir::record_views::{Slot, seen_as};
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/seen.json"
+    ));
+    let file: serde_json::Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let cases = file
+        .get("cases")
+        .and_then(|cases| cases.as_array())
+        .ok_or("no cases")?;
+    for case in cases {
+        let mut names: Vec<&str> = Vec::new();
+        let mut number = |value| -> Result<TypeId, String> {
+            let name = serde_json::Value::as_str(value).ok_or("a type has no name")?;
+            let at = names.iter().position(|known| *known == name);
+            let index = at.unwrap_or(names.len());
+            if at.is_none() {
+                names.push(name);
+            }
+            Ok(TypeId(
+                u32::try_from(index).map_err(|error| error.to_string())?,
+            ))
+        };
+        let Some([from, to]) = case["pair"].as_array().map(Vec::as_slice) else {
+            return Err("a case has no pair".to_owned());
+        };
+        let pair = (number(from)?, number(to)?);
+        let mut table = Vec::new();
+        for entry in case["table"].as_array().ok_or("no table")? {
+            let Some([own, seen, by]) = entry.as_array().map(Vec::as_slice) else {
+                return Err("a row has no three parts".to_owned());
+            };
+            let slot = match by.as_str() {
+                Some("stored") => Slot::Stored,
+                Some("apart") => Slot::Apart,
+                Some(other) => return Err(format!("unknown slot {other}")),
+                None => {
+                    let Some([inner, wanted]) = by.as_array().map(Vec::as_slice) else {
+                        return Err("a nested slot has no pair".to_owned());
+                    };
+                    Slot::Nested(number(inner)?, number(wanted)?)
+                }
+            };
+            table.push(((number(own)?, number(seen)?), slot));
+        }
+        let viewed = seen_as(pair, |asked| {
+            let held = table.iter().filter(|(owner, _)| *owner == asked);
+            Some(held.map(|(_, slot)| *slot).collect())
+        });
+        let answer = if viewed.is_some() { "viewed" } else { "copied" };
+        if case["answer"].as_str() != Some(answer) {
+            return Err(format!("{}: {answer}", case["name"]));
+        }
+    }
+    Ok(())
+}
+
+/// A generic record can hold itself at ever larger type arguments. The question ends
+/// there too, and such an object is converted.
+#[test]
+fn pairs_without_an_end_are_given_up() {
+    use smelt_hir::TypeId;
+    use smelt_hir::record_views::{Slot, seen_as};
+    let mut asked = 0_u32;
+    let seen = seen_as((TypeId(0), TypeId(0)), |(held, _)| {
+        asked = asked.saturating_add(1);
+        let next = TypeId(held.0.saturating_add(1));
+        Some(vec![Slot::Nested(next, next)])
+    });
+    assert_eq!((seen, asked), (None, 64));
+}
+
+/// An instance is seen in place wherever its class answers a property by a getter,
+/// also when a subclass overrides that or adds a method the base lacks. An
+/// interface with methods alone holds nothing to be out of date and keeps a record
+/// of bound methods; so does one whose method the program assigns.
+#[test]
+fn an_instance_with_a_getter_is_seen_in_place() {
+    let class = "class Square { constructor(public side: number) {} get area() { return this.side; } get growth(): () => number { return () => 1; } grow() { this.side += 1; } }\n\
+                 class Named extends Square { get area() { return 0; } describe() { return 'n'; } }\n";
+    for (slot, uses, expected) in [
+        (
+            "{ area: number }",
+            "",
+            &["Named -> Slot", "Square -> Slot"][..],
+        ),
+        (
+            "{ side: number; grow(): void; describe?(): string }",
+            "",
+            &["Named -> Slot", "Square -> Slot"],
+        ),
+        (
+            "{ growth: () => number }",
+            "",
+            &["Named -> Slot", "Square -> Slot"],
+        ),
+        ("{ grow(): void }", "", &[]),
+        (
+            "{ side: number; grow(): void }",
+            "export function mute(s: Slot): void { s.grow = () => {}; }\n",
+            &[],
+        ),
+    ] {
+        let (pairs, _) = planned_views(&format!(
+            "interface Slot {slot}\n{class}{uses}export function see(s: Square): Slot {{ return s; }}\n"
+        ));
+        assert_eq!(pairs, expected, "{slot}");
+    }
+}
+
+/// A method called through a view runs on the instance at once: no function value
+/// is made for the call.
+#[test]
+fn a_method_called_through_a_view_makes_no_closure() {
+    let source = source_for(
+        "interface Slot { side: number; grow(by: number): number }\n\
+         class Square { constructor(public side: number) {} grow(by: number): number { this.side += by; return this.side; } }\n\
+         export function see(s: Square): Slot { return s; }\n\
+         export function call(s: Slot): number { return s.grow(2); }\n\
+         export function pass(s: Slot): (by: number) => number { return s.grow; }\n",
+    );
+    let body = |name: &str| {
+        let start = source.find(&format!("fn {name}(")).unwrap_or_default();
+        let rest = source.get(start..).unwrap_or_default();
+        rest.get(..rest.find("\n}").unwrap_or(rest.len()))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(body("call").contains(".grow_call(2.0)"), "{}", body("call"));
+    assert!(body("pass").contains(".grow()"), "{}", body("pass"));
+    assert!(
+        source.contains("let smelt_method_receiver = Square(self); smelt_method_receiver.grow(")
+            || source.contains(
+                "let mut smelt_method_receiver = Square(self); smelt_method_receiver.grow("
+            ),
+        "{source}"
+    );
+}
+
+/// A property a getter, a method or a nested record answers needs the typed guards
+/// alone, not the erased runtime; one stored at a narrower type needs its checked
+/// store.
+#[test]
+fn a_view_that_erases_nothing_carries_no_erased_runtime() {
+    for (slot, carries) in [
+        ("{ area: number }", false),
+        ("{ side: number; grow(): number }", false),
+        ("{ next?: Slot }", false),
+        ("{ side: number | string }", true),
+    ] {
+        let source = source_for(&format!(
+            "interface Slot {slot}\n\
+             class Square {{ next?: Square; constructor(public side: number) {{}} get area(): number {{ return this.side; }} grow(): number {{ this.side += 1; return this.side; }} }}\n\
+             const square = new Square(2);\nconst seen: Slot = square;\nsquare.grow();\nconsole.log(seen === square);\n",
+        ));
+        assert!(source.contains("dyn SlotSmeltView"), "{slot}: {source}");
+        assert_eq!(
+            source.contains("enum SmeltUnknown"),
+            carries,
+            "{slot}: {source}"
+        );
+    }
 }

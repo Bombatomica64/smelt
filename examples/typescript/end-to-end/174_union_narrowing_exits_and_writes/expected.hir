@@ -19,7 +19,7 @@ module examples/typescript/end-to-end/174_union_narrowing_exits_and_writes/input
     #8: String = "hex"
     #9: fn(Circle | Square | String) -> String = @0(describe)
     #10: String = call #9(#8)
-    #11: None = @9(console_log)
+    #11: None = @9(console_format)
     #12: None = call #11(#3, #7, #10)
     #13: Float = 1.0
     #14: Circle = new Circle(#13)
@@ -43,7 +43,7 @@ module examples/typescript/end-to-end/174_union_narrowing_exits_and_writes/input
     #32: URL = url_new #31
     #33: fn(Float | String | URL) -> String = @2(normalize)
     #34: String = call #33(#32)
-    #35: None = @11(console_log)
+    #35: None = @11(console_format)
     #36: None = call #35(#27, #30, #34)
     #37: Bool = true
     #38: fn(Bool) -> String = @3(widen)
@@ -51,7 +51,7 @@ module examples/typescript/end-to-end/174_union_narrowing_exits_and_writes/input
     #40: Bool = false
     #41: fn(Bool) -> String = @3(widen)
     #42: String = call #41(#40)
-    #43: None = @12(console_log)
+    #43: None = @12(console_format)
     #44: None = call #43(#39, #42)
   stmts
     s0: #12

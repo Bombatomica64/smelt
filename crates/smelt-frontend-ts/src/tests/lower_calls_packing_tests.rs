@@ -4614,7 +4614,7 @@ function read(options?: DefaultOptions): number {
     ensure_signature(
         &ctx,
         "read",
-        "read(options: Optional<DefaultOptions>) -> Float",
+        "read(options: Optional<SmeltRecord621df44a80db27f9>) -> Float",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     Ok(())
@@ -5441,7 +5441,12 @@ export function read<R>({ minQuietPeriodMs }: Options<R>): number {
     let _module = module(&ctx, module_id)?;
 
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "read", "read<R>(__param0: Options<R>) -> Float")?;
+    ensure_signature(
+        &ctx,
+        "read",
+        "read<R>(__param0: SmeltRecord78d43e315daf7afc<R> | SmeltRecord1b76ba318a08b3fd<R> | \
+         SmeltRecordd9bc82b44454e505<R>) -> Float",
+    )?;
     ensure_exprs!(&ctx, OptionalCoalesce);
     ensure!(
         crate_has_field(&ctx, "min_quiet_period_ms"),
@@ -8431,7 +8436,8 @@ function run(key: string) {
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "run", "run(key: String) -> Optional<String>")?;
-    ensure_exprs!(&ctx, OptionalIndex);
+    // The read throws: there is no record to look the key up in.
+    ensure_exprs!(&ctx, PresentValue);
     Ok(())
 }
 
@@ -9013,7 +9019,10 @@ export const run = (value: unknown) => {
     // are declared beside it until codegen settles them, and `T` itself
     // stays the parameter the signature spells.
     ensure_signature(&ctx, "wrap", "wrap<T, TArgs, TRet>(value: T) -> T")?;
-    ensure_exprs!(&ctx, BindThis, GlobalGet);
+    // The object holds the function at its own type, so the call is a typed one:
+    // no erased callee, hence no `BindThis` (the call itself installs `this`,
+    // see `module_functions/receivers.ts` of the Node parity fixtures).
+    ensure_exprs!(&ctx, ClosureCall, GlobalGet);
     ensure!(
         crate_has_field(&ctx, "validate"),
         "no read of field `validate`"

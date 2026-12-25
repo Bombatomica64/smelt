@@ -1,0 +1,6 @@
+undefined true true false true b true b
+undefined true b | undefined true b | undefined true b
+undefined true b | undefined true b | undefined true b
+number false false true false a false a
+number false a | string false a | object false a
+number false a | number false a | number false a

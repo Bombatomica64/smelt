@@ -10,7 +10,7 @@ use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Type};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Type};
 
 impl ModuleBuilder<'_> {
     /// Call `object[key](..)` through the value the member read produces.
@@ -50,6 +50,15 @@ impl ModuleBuilder<'_> {
                 body,
             ) {
                 return Ok(call);
+            }
+            // An array, a `Set`, a `Map` or a string answers its live iterator.
+            if matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                Some(Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::String)
+            ) && let Some(iterator) =
+                self.fresh_iterator(receiver, self.span(call.span.start, call.span.end), body)?
+            {
+                return Ok(iterator);
             }
             self.roll_back_to(mark, body);
         }
@@ -138,48 +147,18 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let stderr = matches!(member.property.name.as_str(), "warn" | "error");
+        let span = self.span(call.span.start, call.span.end);
+        if Self::call_has_spread_arguments(call) {
+            return self.spread_console_call(stderr, call, body);
+        }
         let mut args = Vec::new();
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
             let value = self.inspected_value(body, value);
-            // An absent `null` prints as `null`. Only where printing the
-            // value's string conversion is printing the value itself: a
-            // top-level string prints raw, and a boolean prints its word
-            // (a number does not: `-0` prints as `-0`, `String(-0)` is `0`).
-            let prints_as_its_string = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-                Some(Type::Optional(inner, _)) => {
-                    matches!(
-                        self.ctx.krate.types.get(*inner),
-                        Some(Type::String | Type::Bool)
-                    )
-                }
-                _ => false,
-            };
-            args.push(if prints_as_its_string {
-                self.string_conversion_operand(value, arg.span().start, arg.span().end, body)
-            } else {
-                value
-            });
+            args.push((value, arg.span()));
         }
-        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let callee_item = self.ensure_console_item(
-            if matches!(member.property.name.as_str(), "warn" | "error") {
-                smelt_hir::CONSOLE_ERROR_SYMBOL
-            } else {
-                smelt_hir::CONSOLE_LOG_SYMBOL
-            },
-            self.span(member.span.start, member.span.end),
-        );
-        let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-            ty,
-            span: self.span(member.span.start, member.span.end),
-        });
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::Call { callee, args },
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        }))
+        self.formatted_console_call(stderr, args, span, body)
     }
 
     /// `process.stdout.write(text)` or `process.stderr.write(text)` of one
@@ -509,7 +488,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = self.list_rest_param(function);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            return self.spread_closure_call_arguments(function, rest, call, body);
+            return self.spread_closure_call_arguments(
+                function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            );
         }
         let limit = if rest.is_some() {
             usize::MAX
@@ -565,6 +549,8 @@ impl ModuleBuilder<'_> {
             callee = self.callee_as_function(callee, present_ty, call, body);
             callee_ty = present_ty;
         }
+        let callee_span = self.expression_span(&call.callee);
+        callee = self.present_at_object_position(callee, callee_span, body);
         // A callee asserted out of a wider type (`(x as Fn)(..)` over a union)
         // is the assertion's type, so the cast itself is the callee.
         if !matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Function(_)))
@@ -679,59 +665,33 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Call a name that resolves to no item: a module global, an import, or a
-    /// callable declared later in the source.
+    /// Call a name that resolves to no item: a module global or an import.
+    ///
+    /// The value the name reads is what is called, so a call is never answered
+    /// without one.
     pub(in crate::lowering) fn unresolved_callee_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
         callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(callee_ty) = self.module_globals.get(callee_ident.name.as_str()).copied() {
-            let args = call
-                .arguments
-                .iter()
-                .map(|arg| self.argument(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
-            if let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() {
-                let callee = self.identifier_expression(
-                    callee_ident.name.as_str(),
-                    callee_ident.span.start,
-                    callee_ident.span.end,
-                    body,
-                )?;
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ClosureCall { callee, args },
-                    ty: function.return_ty,
-                    span: self.span(call.span.start, call.span.end),
-                }));
-            }
-            let ty = self.erase_with(ErasureReason::ByName, "module global");
+        let name = callee_ident.name.as_str();
+        if self.module_globals.contains_key(name) || self.names_import_value(name) {
+            let mut callee = self.identifier_expression(
+                name,
+                callee_ident.span.start,
+                callee_ident.span.end,
+                body,
+            )?;
+            let callee_ty = Self::expr_ty(body, callee);
+            let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned()
+            else {
+                return self.erased_value_call(callee, callee_ident.span, call, body);
+            };
+            let args = self.value_call_arguments(&mut callee, &function, call, body)?;
             return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        }
-        if self.names_import_value(callee_ident.name.as_str()) {
-            for arg in &call.arguments {
-                let _ = self.argument(arg, body)?;
-            }
-            let ty = self.erase(ErasureReason::UntypedPackage);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        }
-        if self.source_contains_forward_callable(callee_ident.name.as_str()) {
-            for arg in &call.arguments {
-                let _ = self.argument(arg, body)?;
-            }
-            let ty = self.erase_with(ErasureReason::ByName, "forward callable");
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
+                kind: ExprKind::ClosureCall { callee, args },
+                ty: function.return_ty,
                 span: self.span(call.span.start, call.span.end),
             }));
         }

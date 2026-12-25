@@ -1,0 +1,9 @@
+own1 3
+inner2 [ 'whole' ] 8
+a! joined
+r1m2f3
+slice5 slice6
+b [ 'a' ]
+trimmed own7 own8
+a+b [ 2, 3 ] [ 'a', 'b' ] true
+k? false k1 1

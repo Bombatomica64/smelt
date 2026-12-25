@@ -639,9 +639,9 @@ function read(e: FetcherError): number { return e.innerError; }
 
 #[test]
 fn erased_reference_instance_narrows_back_to_the_same_handle() {
-    // The erased view holds the live handle, and narrowing it back yields that
-    // handle before it would rebuild a copy from the field snapshot; `===` on
-    // two handles compares the shared cell.
+    // The erased view is a live view of the handle, and narrowing it back yields
+    // that handle before it would rebuild a copy from the fields; `===` on two
+    // handles compares the shared cell.
     let source = source_for(
         r"
 class Ctx {
@@ -661,7 +661,11 @@ function run(): boolean {
         source.contains("origin: Option<Box<dyn ::std::any::Any>>"),
         "{source}"
     );
-    assert!(source.contains(".smelt_with_origin("), "{source}");
+    assert!(
+        source.contains("impl SmeltLiveObject for Ctx {"),
+        "{source}"
+    );
+    assert!(source.contains(".smelt_with_live(self)"), "{source}");
     assert!(
         source.contains(
             "match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None =>"
@@ -846,4 +850,27 @@ fn a_shape_that_stays_at_its_own_type_is_a_value_record() {
         "type Size = { width: number; height: number };\nfunction area(size: Size): number { return size.width * size.height; }\nfunction run(): number { const size: Size = { width: 1, height: 2 }; return area(size); }\n",
     );
     assert!(names.is_empty(), "{names:?}");
+}
+
+/// A class whose instances are compared as the interface they answer is shared,
+/// however the comparison reaches them: read through a getter, or converted to
+/// two of the interface's records. The record names the instance by its cell.
+#[test]
+fn an_instance_compared_as_its_interface_is_shared() {
+    let program = |body: &str| {
+        reference_class_names(&format!(
+            "interface Ring {{ next: Ring; n: number }}\nclass Link {{ constructor(public n: number) {{}} get next(): Ring {{ return this; }} }}\nfunction run(link: Link): void {{ {body} }}\n"
+        ))
+    };
+    for body in [
+        "console.log(link.next === link);",
+        "const left: Ring = link; const right: Ring = link; console.log(left === right);",
+        "const rings: Ring[] = [link]; console.log(rings.includes(link));",
+    ] {
+        let names = program(body);
+        assert!(names.contains(&"Link".to_owned()), "{body}: {names:?}");
+    }
+    // The getter answers the instance itself as a `Ring`, a view of it.
+    let names = program("link.next.n = 2; console.log(link.n);");
+    assert!(names.contains(&"Link".to_owned()), "{names:?}");
 }

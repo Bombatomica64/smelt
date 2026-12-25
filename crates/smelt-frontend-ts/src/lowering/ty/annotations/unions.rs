@@ -5,6 +5,24 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use smelt_hir::{ErasureReason, FunctionType, Type};
 
+/// The absent values a union admits.
+#[derive(Clone, Copy)]
+struct Absences {
+    /// `undefined`.
+    undefined: bool,
+    /// `null`.
+    null: bool,
+}
+
+/// What a union does with several list types or several record types.
+#[derive(Clone, Copy)]
+enum Containers {
+    /// They are one, of the union of what they hold.
+    Merged,
+    /// Each stays an arm.
+    Kept,
+}
+
 impl ModuleBuilder<'_> {
     /// Expand a union member into its flat constituent arms.
     ///
@@ -84,6 +102,53 @@ impl ModuleBuilder<'_> {
         admits_undefined: bool,
         admits_null: bool,
     ) -> smelt_hir::TypeId {
+        self.union_of_members(
+            members,
+            Absences {
+                undefined: admits_undefined,
+                null: admits_null,
+            },
+            Containers::Merged,
+        )
+    }
+
+    /// The element type of the list a tuple with the positions `positions` is
+    /// stored as: their union, with each list and record type kept.
+    ///
+    /// A `number[]` and a `string[]` elsewhere are read as `(number | string)[]`,
+    /// since nothing says which of them a value is. A place in a tuple does:
+    /// `t[0][0] + 1` is a sum, and `f(t[0])` passes the list itself.
+    pub(in crate::lowering) fn tuple_positions_union(
+        &mut self,
+        positions: &[smelt_hir::TypeId],
+    ) -> smelt_hir::TypeId {
+        let mut absences = Absences {
+            undefined: false,
+            null: false,
+        };
+        for position in positions {
+            for arm in self.flatten_union_member_types(*position) {
+                match self.ctx.krate.types.get(arm) {
+                    Some(Type::None(smelt_hir::Absence::Undefined)) => absences.undefined = true,
+                    Some(Type::None(smelt_hir::Absence::Null)) => absences.null = true,
+                    _ => {}
+                }
+            }
+        }
+        self.union_of_members(positions, absences, Containers::Kept)
+    }
+
+    /// [`Self::union_of_member_types_with_absence`], saying what becomes of
+    /// several list or record types.
+    fn union_of_members(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+        Absences {
+            undefined: admits_undefined,
+            null: admits_null,
+        }: Absences,
+        containers: Containers,
+    ) -> smelt_hir::TypeId {
         let mut lowered = Vec::new();
         let mut nullish = Vec::new();
         let mut saw_never = false;
@@ -158,13 +223,14 @@ impl ModuleBuilder<'_> {
                 lowered = vec![unified];
             }
         }
-        if let Some(list_ty) = self.list_union_type(&lowered) {
+        let merges = matches!(containers, Containers::Merged);
+        if merges && let Some(list_ty) = self.list_union_type(&lowered) {
             if nullish.is_empty() {
                 return list_ty;
             }
             lowered = vec![list_ty];
         }
-        if let Some(dict_ty) = self.dict_union_type(&lowered) {
+        if merges && let Some(dict_ty) = self.dict_union_type(&lowered) {
             if nullish.is_empty() {
                 return dict_ty;
             }
@@ -384,8 +450,8 @@ impl ModuleBuilder<'_> {
     /// class or interface is when it is declared (or a stdlib class with a
     /// concrete runtime type), since an undeclared one renders erased; a record,
     /// map or function arm, `unknown`, `never`, a type parameter, and a nullish
-    /// or optional arm are not. A class declared later than this annotation is
-    /// declared.
+    /// or optional arm are not. A class or interface declared later than this
+    /// annotation is declared, and so is the interface the annotation is in.
     pub(in crate::lowering) fn union_arm_has_concrete_storage(
         &self,
         ty: smelt_hir::TypeId,
@@ -428,6 +494,7 @@ impl ModuleBuilder<'_> {
                 let declared = self.find_class(*name).is_some()
                     || self.find_interface(*name).is_some()
                     || self.class_lowers_later(*name)
+                    || self.interface_lowers_later(*name)
                     || self.ctx.krate.symbols.get(*name).is_some_and(|text| {
                         smelt_stdlib::typescript_stdlib_class(text)
                             .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)

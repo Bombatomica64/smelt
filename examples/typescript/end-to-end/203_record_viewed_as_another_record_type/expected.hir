@@ -63,7 +63,7 @@ module examples/typescript/end-to-end/203_record_viewed_as_another_record_type/i
     #31: Bool = JsStrictEq #29, #30
     #32: Draft = %0
     #33: String = json_stringify #32
-    #34: None = @48(console_log)
+    #34: None = @48(console_format)
     #35: None = call #34(#28, #31, #33)
   stmts
     s0: #0
@@ -116,7 +116,9 @@ interned types
   t36 = List<Point>
   t37 = fn(List<Named>) -> None
   t38 = fn(Named) -> Float
-  t39 = fn(Sample) -> Sample
-  t40 = fn(Reading) -> None
-  t41 = fn() -> None
-  t42 = fn(Annotated) -> Bool
+  t39 = Optional<Named>
+  t40 = Optional<Point>
+  t41 = fn(Sample) -> Sample
+  t42 = fn(Reading) -> None
+  t43 = fn() -> None
+  t44 = fn(Annotated) -> Bool

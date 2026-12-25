@@ -1,0 +1,19 @@
+statement ran part
+asserted statement ran part
+not false part
+asserted not false part
+if not there part
+if there part
+ternary a part
+undefined false part
+null false part
+default p part
+typeof object part
+typeof object true part
+typeof defined true part
+typeof of a field true part
+typeof nested objectnumber noisy,part
+short circuit false nothing
+no short circuit true part
+typeof of a call true f
+while 3 part,part,part,part

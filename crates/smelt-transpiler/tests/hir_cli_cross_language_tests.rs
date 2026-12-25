@@ -6,8 +6,8 @@ use std::fs;
 
 use common::{
     SharedDepsCrate, TempProject, TestResult, cargo_run_manifest, cargo_run_shared, ensure,
-    ensure_eq, ensure_node_agrees, example_dir, example_is_selected, example_names, smelt,
-    smelt_shared, utf8_path, verify_end_to_end_example, verify_python_end_to_end_example,
+    ensure_eq, ensure_node_agrees, every_failure, example_dir, example_is_selected, example_names,
+    smelt, smelt_shared, utf8_path, verify_end_to_end_example, verify_python_end_to_end_example,
 };
 
 #[test]
@@ -72,7 +72,7 @@ build = true
     )?;
     fs::write(
         project_path.join("src/lib/main.ts"),
-        "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
+        "export function add(a: number, b: number): number {\n  return a + b;\n}\nconsole.log(\"loaded\");\n",
     )?;
     fs::write(
         project_path.join("src/main.py"),
@@ -97,10 +97,15 @@ build = true
         dependency_module.contains("fn main_1()"),
         "dependency module body should be renamed away from main",
     )?;
+    // The dependency's own statement runs first.
     // `result` is a Python `float` printed by the Python entry, so CPython
     // prints `10.0`, not JavaScript's `10`.
     let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"10.0\n".to_owned(), "unexpected stdout")?;
+    ensure_eq(
+        &actual_stdout,
+        &"loaded\n10.0\n".to_owned(),
+        "unexpected stdout",
+    )?;
 
     Ok(())
 }
@@ -1336,16 +1341,15 @@ fn end_to_end_rust_goldens_cover_every_generated_file() -> TestResult {
 
 #[test]
 fn end_to_end_examples_match_expected_outputs() -> TestResult {
-    for name in &example_names("typescript", "input.ts")? {
-        // `example_is_selected` is unset in a normal run, so this verifies the
-        // whole corpus; the regeneration script uses it to narrow a rewrite to
-        // the fixtures it was asked for.
-        if example_is_selected(name) {
-            verify_end_to_end_example(name)?;
-        }
-    }
-
-    Ok(())
+    // `example_is_selected` is unset in a normal run, so this verifies the
+    // whole corpus; the regeneration script uses it to narrow a rewrite to
+    // the fixtures it was asked for.
+    every_failure(
+        example_names("typescript", "input.ts")?
+            .iter()
+            .filter(|name| example_is_selected(name))
+            .map(|name| verify_end_to_end_example(name)),
+    )
 }
 
 /// Golden-checks the Python example corpus, which no test read before.
@@ -1359,11 +1363,11 @@ fn end_to_end_examples_match_expected_outputs() -> TestResult {
 /// no generated-Rust golden for this corpus.
 #[test]
 fn python_end_to_end_examples_match_expected_outputs() -> TestResult {
-    for name in &example_names("python", "input.py")? {
-        verify_python_end_to_end_example(name)?;
-    }
-
-    Ok(())
+    every_failure(
+        example_names("python", "input.py")?
+            .iter()
+            .map(|name| verify_python_end_to_end_example(name)),
+    )
 }
 
 #[test]

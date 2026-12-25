@@ -63,8 +63,8 @@ pub fn emit_source_with_allocator(
 /// `Some(source)` keeps the function in the crate root; returning `None` lets the
 /// caller store it elsewhere, such as in source-shaped sibling modules.
 ///
-/// A program whose generic items would be its only reason to carry the erased
-/// runtime is first emitted without it (`GenericsCarrier::Speculative`). The
+/// A program whose generic items or converting views would be its only reason to
+/// carry the erased runtime is first emitted without it (`GenericsCarrier::Speculative`). The
 /// result is kept when it names no part of the carrier and no runtime symbol it
 /// does not define; otherwise, or when that emission fails, the program is
 /// emitted again with the carrier demanded. Both emissions read `program`'s one
@@ -309,7 +309,8 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                 HirOrigin::ClassConstructor { .. }
                     | HirOrigin::ClassMethod { .. }
                     | HirOrigin::ClassStaticMethod { .. }
-            ) {
+            ) || crate::startup::is_left_out(mir, function)
+            {
                 continue;
             }
             let mut emitter = FunctionEmitter::new(mir, context, function)?;
@@ -408,6 +409,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 out.push_str(&proto_entries);
             }
             if needs_unknown
+                && !context.is_live_class(class.name)
                 && let Some(own_methods) =
                     class_proto::class_own_methods_method(mir, context, class)?
             {
@@ -649,10 +651,15 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         }
         let throws = crate::startup::startup_throws(mir, self.context, None);
         let calls = crate::startup::startup_calls(mir, self.context, None, throws)?;
-        let check = crate::startup::output_check(self.context);
+        let start = format!(
+            "{}{}",
+            crate::startup::output_check(self.context),
+            crate::startup::print_scope(self.context)
+        );
+        let end = crate::startup::print_end(self.context);
         if throws {
             self.out.push_str(&format!(
-                "\nfn main() -> Result<(), {}> {{\n{check}{calls}Ok(())\n}}\n",
+                "\nfn main() -> Result<(), {}> {{\n{start}{calls}{end}Ok(())\n}}\n",
                 crate::thrown::ERROR_BOX
             ));
         } else if calls.is_empty() {
@@ -660,7 +667,7 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
             self.out.push_str("\nfn main() {}\n");
         } else {
             self.out
-                .push_str(&format!("\nfn main() {{\n{check}{calls}}}\n"));
+                .push_str(&format!("\nfn main() {{\n{start}{calls}{end}}}\n"));
         }
         Ok(())
     }
