@@ -155,7 +155,9 @@ impl FunctionEmitter<'_> {
                 recovered("smelt_view_value")?
             )
         } else {
-            recovered("smelt_view_call.unwrap_or_else(|smelt_error| panic!(\"{smelt_error}\"))")?
+            recovered(
+                "smelt_view_call.unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
+            )?
         };
         Ok(format!(
             "    if self.smelt_is_view() && let Some(smelt_view_answer) = smelt_widened_cold(|| {{ let Some(SmeltUnknown::Function(smelt_view_method)) = self.smelt_view()?.smelt_method({key:?}) else {{ return None; }}; let smelt_view_call = smelt_view_method(vec![{}]); Some({answer_value}) }}) {{ return smelt_view_answer; }}\n",

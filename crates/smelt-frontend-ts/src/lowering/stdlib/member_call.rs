@@ -30,9 +30,10 @@ impl ModuleBuilder<'_> {
     /// * `member_optional` — whether the ACCESS was optional (`o?.m()`); the
     ///   CALL's own optionality (`o.m?.()`) is read from `call.optional`.
     ///
-    /// Two results are possible: `ExprKind::OptionalMethod` when either the
-    /// access or the receiver type is optional, and `ExprKind::Method` otherwise. A call that resolved to neither a concrete
-    /// method item nor a typed return is a dynamic boundary: an erased member call.
+    /// Two results are possible: `ExprKind::OptionalMethod` when the receiver
+    /// may be absent, and `ExprKind::Method` otherwise. A call that resolved to
+    /// neither a concrete method item nor a typed return is a dynamic boundary:
+    /// an erased member call.
     pub(in crate::lowering) fn member_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -186,6 +187,26 @@ impl ModuleBuilder<'_> {
             } else {
                 receiver
             };
+            // A chain that has already tested its receiver (`unless_absent`),
+            // or that starts at a value that is never absent, calls the method
+            // like any other: its throw reaches the `catch` around it.
+            if method_item.0 != u32::MAX
+                && !matches!(
+                    self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                    Some(Type::Optional(..))
+                )
+            {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::Method {
+                        receiver,
+                        method,
+                        args,
+                        type_args: self.source_type_args(call.span),
+                    },
+                    ty: return_ty,
+                    span,
+                }));
+            }
             let ty = self.optional_chain_result_type(return_ty);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::OptionalMethod {
