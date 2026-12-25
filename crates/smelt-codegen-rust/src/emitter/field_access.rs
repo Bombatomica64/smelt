@@ -235,13 +235,8 @@ impl FunctionEmitter<'_> {
             // before consuming. Genuine `Unknown` receivers already carry the
             // erased value and are matched directly.
             let scrutinee = if self.concrete_union_members(receiver_ty).is_some() {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{receiver_text}.into_smelt_unknown()",
-                        receiver_text = receiver_text.cloned_value().tight()
-                    ),
-                )
+                self.erased_union(receiver_ty, &receiver_text.cloned_value())?
+                    .into_string()
             } else {
                 receiver_text.to_owned().into_string()
             };
@@ -323,15 +318,17 @@ impl FunctionEmitter<'_> {
                 ))
                 .cloned_value());
         }
-        let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty) else {
+        if !matches!(self.mir.types.get(receiver_ty), Some(Type::Class { .. })) {
             return Err(EmitError::new(format!(
                 "optional field codegen requires a class or string-keyed dict receiver, got {} for field `{}`",
                 Self::type_text_for(self.mir, receiver_ty)
                     .unwrap_or_else(|_error| format!("{receiver_ty:?}")),
                 self.symbol_source_name(field).unwrap_or_default()
             )));
-        };
-        if let Some(method_text) = self.class_method_reference_expr(receiver_text, *name, field)? {
+        }
+        if let Some(method_text) =
+            self.class_method_reference_expr(receiver_text, receiver_ty, field)?
+        {
             return Ok(method_text);
         }
         // A REFERENCE class is an `Rc<RefCell<Inner>>` handle, so its fields are
@@ -372,13 +369,28 @@ impl FunctionEmitter<'_> {
     ///
     /// TypeScript methods are callable values when read from an instance. Rust
     /// methods are not stored fields, so generated code captures a cloned
-    /// receiver and forwards callback invocations through the inherent method.
+    /// receiver and forwards callback invocations through the inherent method,
+    /// whose arguments and answer have the types of the instance: the `T` of a
+    /// `Shelf<number>` is a `number`. `None` where `receiver_ty` is no class.
     pub(super) fn class_method_reference_expr(
         &self,
         receiver_text: &RustExpr,
-        class: Symbol,
+        receiver_ty: TypeId,
         method: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(Type::Class {
+            name: receiver_class,
+            args: type_args,
+        }) = self.mir.types.get(receiver_ty)
+        else {
+            return Ok(None);
+        };
+        let class = *receiver_class;
+        let instance: HashMap<Symbol, TypeId> = crate::classes::find_class(self.mir, class)
+            .map_or_default(|item| item.type_params.iter())
+            .map(|param| param.name)
+            .zip(type_args.iter().copied())
+            .collect();
         // The class's own declaration, else the one it inherits (`EraParser`
         // reading `Parser`'s `validate`): the inherited copy emitted into
         // the class's `impl` answers the call either way.
@@ -409,7 +421,16 @@ impl FunctionEmitter<'_> {
             .skip(1)
             .enumerate()
             .map(|(index, param)| {
-                let param_ty = self.function_local_decl(function, *param)?.ty;
+                let declared_ty = self.function_local_decl(function, *param)?.ty;
+                let param_ty = self.substitute_type_params_late(declared_ty, &instance);
+                // `function.rest` counts the receiver, the argument list does not.
+                if function.rest == index.checked_add(1)
+                    && let Some(Type::List(item_ty)) = self.mir.types.get(param_ty)
+                {
+                    return self
+                        .erased_rest_list_text(index, *item_ty)
+                        .map(RustExpr::chain);
+                }
                 let item = RustExpr::chain(self.carrier_format(
                     self.carrier()?,
                     format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
@@ -435,10 +456,11 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
+        let return_ty = self.substitute_type_params_late(function.return_ty, &instance);
         let wrapped_returned = if returns_future {
-            self.erased_future_text(&returned, function.return_ty)?
+            self.erased_future_text(&returned, return_ty)?
         } else {
-            self.erase_rendered(&returned, function.return_ty)?
+            self.erase_rendered(&returned, return_ty)?
         };
         let receiver_clone = if receiver_text.is_receiver() {
             self.self_struct_clone_expr(class)?

@@ -1,0 +1,10 @@
+null true false nullnull
+undefined false true undefinedundefined
+null true false nullnull 7
+5 55 5
+null undefined null true true null undefined null
+4 null undefined true true
+undefined null true 1 d undefined
+3 3 {"v":"cat"} {"v":4} {"v":5}
+a,none,none a,null,undefined
+5 null

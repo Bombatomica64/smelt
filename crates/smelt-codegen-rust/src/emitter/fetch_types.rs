@@ -115,7 +115,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(init_ty)
                     .unwrap_or_default()
                     .to_vec();
-                let union = union::union_name(init_ty);
+                let union = self.union_name(init_ty);
                 let arms = members
                     .iter()
                     .enumerate()
@@ -872,7 +872,7 @@ impl FunctionEmitter<'_> {
         // patterns does not type-check, and erasing the value first would throw
         // away the static arm the source already decided.
         if let Some(members) = self.concrete_union_members(body_ty) {
-            let union = union::union_name(body_ty);
+            let union = self.union_name(body_ty);
             let mut arms = Vec::with_capacity(members.len());
             for (index, member) in members.iter().copied().enumerate() {
                 let arm = self.body_conversion_expr(&RustExpr::path("smelt_body_arm"), member)?;

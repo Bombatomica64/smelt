@@ -20,5 +20,6 @@ describe('shared tuple equality', () => {
   test('T_plain', () => { expect(plain()).toEqual(['a', true]) })
   test('T_same', () => { expect(raised(kept)).toBe(kept) })
   test('F_same', () => { expect(raised(['k', 1])).toBe(kept) })
-  test('T_contains', () => { expect([raised(['a', 1])]).toContainEqual(['a', 2]) })
+  test('T_contains', () => { expect([raised(kept)]).toContain(kept) })
+  test('F_contains', () => { expect([raised(['k', 1])]).toContain(kept) })
 })

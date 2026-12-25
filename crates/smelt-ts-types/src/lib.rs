@@ -39,7 +39,6 @@ mod shared_tuples;
 mod unchecked_values;
 mod walk;
 
-use smelt_ts_model::TupleRead;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -48,9 +47,10 @@ pub use smelt_ts_model::{
     Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
     TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
+use smelt_ts_model::{FileInstantiations, FileKeys, TupleRead};
 
 use crate::convert::Converter;
-use crate::missing_members::MissingMembers;
+use crate::missing_members::{Member, MissingMembers};
 use crate::shared_tuples::SharedTuples;
 use crate::unchecked_values::UncheckedValues;
 
@@ -179,7 +179,7 @@ fn missing_members(
     converter: &mut Converter<'_>,
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
-) -> Result<HashSet<(String, u32)>, TsTypesError> {
+) -> Result<HashSet<Member>, TsTypesError> {
     let mut paths = HashMap::new();
     let mut files = Vec::new();
     let mut missing = MissingMembers::default();
@@ -206,8 +206,8 @@ fn missing_members(
         .collect())
 }
 
-/// Places of a program, by input path and byte offset.
-type Places = HashSet<(String, u32)>;
+/// The types and the element reads [`shared_tuples`] finds.
+type SharedPlaces = (HashSet<Member>, HashMap<Member, TupleRead>);
 
 /// The tuple types written in `inputs` that have a shared value, by their
 /// start, and the element reads of such tuples with another use than a plain
@@ -216,7 +216,7 @@ fn shared_tuples(
     converter: &mut Converter<'_>,
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
-) -> Result<(Places, HashMap<(String, u32), TupleRead>), TsTypesError> {
+) -> Result<SharedPlaces, TsTypesError> {
     let mut files = Vec::new();
     let mut shared = SharedTuples::default();
     for input in inputs {
@@ -251,6 +251,41 @@ fn shared_tuples(
         );
     }
     Ok((written, reads))
+}
+
+/// What each file's calls take for type parameters and which keys it declares,
+/// by input path.
+#[derive(Default)]
+struct InstantiationFacts {
+    /// The type arguments of each generic call.
+    instantiations: HashMap<String, FileInstantiations>,
+    /// The types generic values are used at.
+    generic_value_slots: HashMap<String, FileTypes>,
+    /// The keys written as declared.
+    declared_keys: HashMap<String, FileKeys>,
+}
+
+/// Collects the [`InstantiationFacts`] of `inputs`.
+fn instantiation_facts(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<InstantiationFacts, TsTypesError> {
+    let mut facts = InstantiationFacts::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        let (calls, slots) = walk::collect_instantiations(converter, file);
+        facts.instantiations.insert(input.path.clone(), calls);
+        facts.generic_value_slots.insert(input.path.clone(), slots);
+        facts.declared_keys.insert(
+            input.path.clone(),
+            walk::collect_declared_keys(converter, file),
+        );
+    }
+    Ok(facts)
 }
 
 /// Builds, checks and walks the program; runs on the checker thread.
@@ -299,22 +334,7 @@ fn analyze_on_checker_thread(
     }
     // Last, over every file: asking for type arguments can make the checker
     // create types, and the order it creates them in orders its unions.
-    let mut instantiations = HashMap::new();
-    let mut generic_value_slots = HashMap::new();
-    let mut declared_keys = HashMap::new();
-    for input in inputs {
-        let program_path = input.program_path();
-        let file = program
-            .get_source_file(&program_path)
-            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
-        let (calls, slots) = walk::collect_instantiations(&mut converter, file);
-        instantiations.insert(input.path.clone(), calls);
-        generic_value_slots.insert(input.path.clone(), slots);
-        declared_keys.insert(
-            input.path.clone(),
-            walk::collect_declared_keys(&mut converter, file),
-        );
-    }
+    let calls = instantiation_facts(&mut converter, program, inputs)?;
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
     let missing_members = missing_members(&mut converter, program, inputs)?;
     let (shared_tuples, tuple_reads) = shared_tuples(&mut converter, program, inputs)?;
@@ -324,9 +344,9 @@ fn analyze_on_checker_thread(
         .with_evolved_arrays(evolved_arrays)
         .with_overload_calls(overload_calls)
         .with_consumed_instances(consumed_instances)
-        .with_instantiations(instantiations)
-        .with_generic_value_slots(generic_value_slots)
-        .with_declared_keys(declared_keys)
+        .with_instantiations(calls.instantiations)
+        .with_generic_value_slots(calls.generic_value_slots)
+        .with_declared_keys(calls.declared_keys)
         .with_unchecked_parameters(unchecked_parameters)
         .with_missing_members(missing_members)
         .with_shared_tuples(shared_tuples, tuple_reads))

@@ -439,14 +439,19 @@ impl SharedTuples {
         }
     }
 
-    /// Marks what holds `value`.
+    /// Marks what holds `value`, at each type an assertion gives it: a write into
+    /// `(p as number[])` changes the tuple `p`.
     fn mark(&mut self, converter: &mut Converter<'_>, value: P<Node>) {
-        let ty = converter.checker().get_type_at_location(value);
         let place = place_of(converter, value);
-        for ty in arms(ty) {
-            if is_tracked(converter, ty) {
-                self.marked.extend(Held { ty, place }.holder());
+        let mut named = Some(value);
+        while let Some(layer) = named {
+            let ty = converter.checker().get_type_at_location(layer);
+            for ty in arms(ty) {
+                if is_tracked(converter, ty) {
+                    self.marked.extend(Held { ty, place }.holder());
+                }
             }
+            named = same_value(layer);
         }
     }
 
@@ -908,19 +913,31 @@ fn called(converter: &mut Converter<'_>, call: P<Node>) -> Option<P<Node>> {
         .filter(|declaration| in_program(*declaration))
 }
 
+/// What `node` only gives a type or parentheses.
+fn same_value(node: P<Node>) -> Option<P<Node>> {
+    matches!(
+        node.kind(),
+        Kind::ParenthesizedExpression
+            | Kind::AsExpression
+            | Kind::TypeAssertionExpression
+            | Kind::SatisfiesExpression
+            | Kind::NonNullExpression
+    )
+    .then(|| node.expression())
+    .flatten()
+}
+
 /// The place `value` is read from.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other expression makes its value"
 )]
 fn place_of(converter: &mut Converter<'_>, value: P<Node>) -> Option<Place> {
+    if let Some(inner) = same_value(value) {
+        return place_of(converter, inner);
+    }
     match value.kind() {
-        Kind::ParenthesizedExpression
-        | Kind::AsExpression
-        | Kind::TypeAssertionExpression
-        | Kind::SatisfiesExpression
-        | Kind::NonNullExpression
-        | Kind::AwaitExpression => place_of(converter, value.expression()?),
+        Kind::AwaitExpression => place_of(converter, value.expression()?),
         Kind::Identifier => {
             let mut symbol = converter.checker().get_resolved_symbol_exported(value);
             if symbol.flags().intersects(SymbolFlags::Alias) {
@@ -1306,8 +1323,11 @@ fn is_written(access: P<Node>) -> bool {
 /// Whether `value` is held by a variable or a property, so that a use of it is
 /// not the only one.
 fn is_place(value: P<Node>) -> bool {
+    if let Some(inner) = same_value(value) {
+        return is_place(inner);
+    }
     matches!(
-        tsrs_ast::skip_parentheses(value).kind(),
+        value.kind(),
         Kind::Identifier
             | Kind::ThisKeyword
             | Kind::PropertyAccessExpression

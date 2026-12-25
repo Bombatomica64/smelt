@@ -25,6 +25,12 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// Whether `ty` is a type parameter this scope spells as the erased value.
+    fn is_erased_type_param(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))
+            && !self.is_lifted_type_param(ty)
+    }
+
     /// The erased copy of `operand` when it reads a value (a local, or a
     /// field or element of one) typed as a type parameter this scope spells
     /// as a Rust generic (a free function's own, or its class's), or an
@@ -64,7 +70,9 @@ impl FunctionEmitter<'_> {
     /// holds one.
     ///
     /// A strict test matches the one absent value it names; a loose one
-    /// matches both, as the erased rendering does.
+    /// matches both. A type parameter this scope erases takes the loose test too,
+    /// where the absent side is a temporary typed as the parameter: compared as
+    /// two erased values, `undefined == null` would be false.
     pub(super) fn lifted_param_absence_expr(
         &self,
         op: smelt_hir::BinOp,
@@ -74,8 +82,11 @@ impl FunctionEmitter<'_> {
         if !is_equality(op) {
             return Ok(None);
         }
-        // Cheap exit before the body scan below: no side is a lifted value.
-        if !self.operand_is_lifted_value(lhs)? && !self.operand_is_lifted_value(rhs)? {
+        // Cheap exit before the body scan below: no side is such a value.
+        let erased = matches!(op, smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq)
+            && self.is_erased_type_param(self.operand_ty(lhs)?)
+            && self.is_erased_type_param(self.operand_ty(rhs)?);
+        if !erased && !self.operand_is_lifted_value(lhs)? && !self.operand_is_lifted_value(rhs)? {
             return Ok(None);
         }
         // Find the absent side first: its temporary is typed `T` too.
@@ -87,6 +98,20 @@ impl FunctionEmitter<'_> {
         } else {
             return Ok(None);
         };
+        let negated = matches!(
+            op,
+            smelt_hir::BinOp::NotEq
+                | smelt_hir::BinOp::StrictNotEq
+                | smelt_hir::BinOp::JsStrictNotEq
+        );
+        let bang = if negated { "!" } else { "" };
+        if erased {
+            let tested = self.erase(value)?.borrowed_value();
+            return Ok(Some(RustExpr::atom(format!(
+                "{bang}smelt_unknown_is_nullish({tested})",
+                tested = tested.delimited()
+            ))));
+        }
         let Some(copy) = self.lifted_param_copy(value)? else {
             return Ok(None);
         };
@@ -97,13 +122,6 @@ impl FunctionEmitter<'_> {
             (_, Absent::Null) => "SmeltUnknown::Null",
             (_, Absent::Undefined) => "SmeltUnknown::Undefined",
         };
-        let negated = matches!(
-            op,
-            smelt_hir::BinOp::NotEq
-                | smelt_hir::BinOp::StrictNotEq
-                | smelt_hir::BinOp::JsStrictNotEq
-        );
-        let bang = if negated { "!" } else { "" };
         Ok(Some(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!("{bang}matches!({copy}, {pattern})", copy = copy.delimited()),

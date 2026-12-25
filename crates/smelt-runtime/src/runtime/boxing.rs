@@ -32,18 +32,33 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
     match receiver {
         SmeltUnknown::Function(function) => {
             //~ `Function.prototype.bind(thisArg, ...bound)`: the bound function
-            //~ installs `thisArg` and prepends the bound arguments.
-// @smelt:if this_channel
+            //~ installs `thisArg` and prepends the bound arguments. A program with
+            //~ no `this` read has no channel to install it in.
             if method == "bind" {
                 return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                     let mut args = args.into_iter();
                     let this_arg = args.next().unwrap_or(SmeltUnknown::Undefined);
-                    let bound: Vec<SmeltUnknown> = args.collect();
+                    let bound_arguments: Vec<SmeltUnknown> = args.collect();
+                    let argument_count: f64 = bound_arguments.iter().map(|_| 1.0).sum();
                     let target = function.clone();
-                    Ok(smelt_bind_this(SmeltUnknown::Function(::std::rc::Rc::new(move |rest: Vec<SmeltUnknown>| { let mut all = bound.clone(); all.extend(rest); target(all) })), this_arg))
+                    let bound = SmeltUnknown::Function(::std::rc::Rc::new(move |rest: Vec<SmeltUnknown>| { let mut all = bound_arguments.clone(); all.extend(rest); target(all) }));
+// @smelt:if this_channel
+                    let bound = smelt_bind_this(bound, this_arg);
+// @smelt:else
+//=                     let _ = this_arg;
+// @smelt:end
+                    //~ ECMA-262 `Function.prototype.bind`: the target's length
+                    //~ less the bound arguments, and its name after "bound ".
+                    if let SmeltUnknown::Function(callable) = &bound {
+                        let target_identity = smelt_canonical_function_identity(&function);
+                        let length = target_identity.0.length.get().unwrap_or(0.0);
+                        smelt_register_function_length(callable, (length - argument_count).max(0.0));
+                        let name = format!("bound {}", target_identity.0.name.borrow().as_deref().unwrap_or_default());
+                        smelt_register_function_name_once(callable, &name);
+                    }
+                    Ok(bound)
                 }));
             }
-// @smelt:end
             let method = method.to_owned();
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
@@ -82,6 +97,9 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
 //~ primitive is its own `valueOf`, a Date unwraps to its epoch
 //~ milliseconds, and any other object is itself (JS
 //~ `Object.prototype.valueOf` returns the receiver).
+/// The value of a `String`, `Number` or `Boolean` object, whatever other
+/// properties it has.
+fn smelt_boxed_primitive(object: &SmeltObject) -> Option<SmeltUnknown> { ["__smelt_string", "__smelt_number", "__smelt_boolean"].iter().any(|marker| object.contains_key(marker)).then(|| object.get("value")).flatten() }
 /// Unwrap a boxed primitive wrapper (or a Date) to the primitive it holds.
 fn smelt_unbox_primitive(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { if map.contains_key("__smelt_number") || map.contains_key("__smelt_boolean") || map.contains_key("__smelt_string") || map.contains_key("__smelt_symbol") { return map.get("value").unwrap_or(SmeltUnknown::Undefined); } if let Some(millis @ SmeltUnknown::Number(_)) = map.get("__smelt_date") { return millis; } SmeltUnknown::Object(map) }, other => other } }
 //~ Like every prototype method, `valueOf` takes its receiver from the CALL

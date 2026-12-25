@@ -119,7 +119,8 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
 /// JavaScript `ToString` of an erased plain object: `ToPrimitive` calls its
 /// `toString` (own, inherited through `Object.create`, or its class's method)
 /// with the object as `this`, and the answer is that call's string; an
-/// object with no `toString` of its own is `[object Object]`.
+/// object with no `toString` of its own is the text of the primitive it boxes,
+/// or `[object Object]`.
 #[allow(dead_code)]
 fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
     let method = object.get("toString").or_else(|| object.get("__smelt_proto:toString")).or_else(|| object.get("__smelt_method:toString"));
@@ -127,7 +128,7 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
 // @smelt:if date_timezone_context
         if let Some(text) = smelt_erased_zoned_date_to_string(object) { return text; }
 // @smelt:end
-        return "[object Object]".to_owned();
+        return smelt_boxed_primitive(object).map_or_else(|| "[object Object]".to_owned(), |value| smelt_erased_to_js_string(&value).to_string());
     };
 // @smelt:if this_channel
     let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));

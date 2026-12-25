@@ -113,11 +113,10 @@ interned types
   t7 = fn(T) -> Float
   t8 = Reporting
   t9 = DeclaredReporting
-  t10 = Boxed
+  t10 = Boxed<Float>
   t11 = Counter
   t12 = List<String>
   t13 = Boxed<T>
-  t14 = Boxed<Float>
-  t15 = fn(Float) -> Float
-  t16 = List<Float>
-  t17 = Bool
+  t14 = fn(Float) -> Float
+  t15 = List<Float>
+  t16 = Bool

@@ -17,6 +17,7 @@ fn writes_reach_every_name() -> TestResult {
         program.contains("SmeltList<f64>) -> SmeltList<f64>"),
         "a shared `[number, number]` is a list of numbers",
     )?;
+    verify_node_parity("shared_tuple_asserted")?;
     verify_node_parity("shared_tuple_borrows")?;
     verify_node_parity("shared_tuple_signatures")?;
     verify_node_parity("shared_tuple_containers")

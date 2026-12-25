@@ -16,7 +16,7 @@ fn all (FuncId(1)) -> Dict<String, String>
     %2 temp: Dict<String, String>
   bb0:
     %1 = {}
-    %2 = dict_assign move %1, [copy %0.field4]
+    %2 = dict_assign move %1, [copy %0.field4], literal with own []
     return move %2
 
 fn header (FuncId(2)) -> Optional<String>

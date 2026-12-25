@@ -41,6 +41,22 @@ use crate::convert::{Converter, location_of};
 /// A member's declaration: its file's program path, and where its name starts.
 pub(crate) type Member = (String, u32);
 
+/// A value's own type and the type it is used at.
+type Use = (P<Type>, P<Type>);
+
+/// A member an object literal writes, with its value when that is an expression.
+type Written = (String, Option<P<Node>>);
+
+/// A member a literal leaves out.
+struct LeftOut {
+    /// Its declaration.
+    member: Member,
+    /// Whether the outermost literal leaves it out.
+    outermost: bool,
+    /// Its name.
+    name: String,
+}
+
 /// How deep the members of two related types are compared.
 const MAX_DEPTH: usize = 3;
 
@@ -53,7 +69,7 @@ pub(crate) struct MissingMembers {
     /// another type.
     seen_as: HashMap<Member, HashSet<Member>>,
     /// The type pairs already compared.
-    compared: HashSet<(P<Type>, P<Type>)>,
+    compared: HashSet<Use>,
 }
 
 impl MissingMembers {
@@ -88,8 +104,8 @@ impl MissingMembers {
             self.missing.extend(
                 found
                     .into_iter()
-                    .filter(|(_, own, name)| !(*own && completed.contains(name)))
-                    .map(|(member, ..)| member),
+                    .filter(|left| !(left.outermost && completed.contains(&left.name)))
+                    .map(|left| left.member),
             );
         });
     }
@@ -316,13 +332,12 @@ pub(crate) fn declared_members(property: P<Symbol>) -> impl Iterator<Item = Memb
         })
 }
 
-/// The members `target` requires that the literals of `value` do not write,
-/// each with its name and whether it is one of the outermost literal.
+/// The members `target` requires that the literals of `value` do not write.
 fn left_out(
     converter: &mut Converter<'_>,
     value: P<Node>,
     target: P<Type>,
-    found: &mut Vec<(Member, bool, String)>,
+    found: &mut Vec<LeftOut>,
 ) {
     let mut work = vec![(value, target, true)];
     while let Some((node, place, outermost)) = work.pop() {
@@ -374,10 +389,11 @@ fn left_out(
                             work.push((*item, expected, false));
                         }
                     } else if !property.flags().intersects(SymbolFlags::Optional) {
-                        found.extend(
-                            declared_members(property)
-                                .map(|member| (member, outermost, property.name().to_owned())),
-                        );
+                        found.extend(declared_members(property).map(|member| LeftOut {
+                            member,
+                            outermost,
+                            name: property.name().to_owned(),
+                        }));
                     }
                 }
             }
@@ -388,7 +404,7 @@ fn left_out(
 
 /// The names an object literal writes, each with its value when that is an
 /// expression. `None` when a spread or a computed key hides some.
-fn written_members(literal: P<Node>) -> Option<Vec<(String, Option<P<Node>>)>> {
+fn written_members(literal: P<Node>) -> Option<Vec<Written>> {
     literal
         .properties()
         .iter()
@@ -414,7 +430,7 @@ fn written_members(literal: P<Node>) -> Option<Vec<(String, Option<P<Node>>)>> {
 fn nearest_arm(
     converter: &mut Converter<'_>,
     place: P<Type>,
-    written: &[(String, Option<P<Node>>)],
+    written: &[Written],
 ) -> Option<P<Type>> {
     arms(place)
         .into_iter()
@@ -486,7 +502,10 @@ fn used_as_typed(converter: &mut Converter<'_>, node: P<Node>) -> bool {
         | Kind::ExpressionStatement
         | Kind::PrefixUnaryExpression
         | Kind::VoidExpression
-        | Kind::TypeQuery => false,
+        | Kind::TypeQuery
+        | Kind::IfStatement
+        | Kind::WhileStatement
+        | Kind::DoStatement => false,
         Kind::BinaryExpression => {
             let operator = parent.as_binary_expression().operator_token().kind();
             matches!(
@@ -501,7 +520,6 @@ fn used_as_typed(converter: &mut Converter<'_>, node: P<Node>) -> bool {
                     | Kind::CommaToken
             )
         }
-        Kind::IfStatement | Kind::WhileStatement | Kind::DoStatement => false,
         _ => converter
             .checker()
             .get_contextual_type_exported(whole, ContextFlags::None)

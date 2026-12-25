@@ -128,7 +128,7 @@ impl SmeltUnknown {
         match self {
             Self::String(value) => value.len(),
             Self::Array(value) => value.len(),
-            Self::Object(value) => value.len(),
+            Self::Object(value) => match smelt_boxed_primitive(value) { Some(Self::String(text)) => text.len(), _ => value.len() },
             /*@if bigint*/Self::BigInt(_) => 0, /*@end*//*@if py_value*/Self::Python(value) => SmeltPyValue::clone(value).into_js().len(), /*@end*/Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => 0,
         }
     }

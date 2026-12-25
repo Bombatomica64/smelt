@@ -30,3 +30,16 @@ function nested(rows: number[][]): string { rows[0]!.push(1); rows = [[2]]; rows
 const ns = [[0]]; console.log(nested(ns), ns.join("|"));
 function swapped(a: number[], b: number[]): string { const t = a; a = b; b = t; a.push(1); b.push(2); return a.join() + "|" + b.join(); }
 const p1 = [10]; const p2 = [20]; console.log(swapped(p1, p2), p1.join(), p2.join());
+// The assignment can sit in a closure, at any depth, whether or not it runs.
+function inClosure(a: number[]): string { a.push(1); const reset = (): number => { a = [7, 8]; return 0; }; reset(); a.push(2); return a.join(); }
+const cl: number[] = []; console.log(inClosure(cl), cl.join());
+function deeper(a: number[]): string { a.push(1); const outer = (): void => { const inner = (): void => { a = [7]; }; inner(); a.push(5); }; outer(); a.push(2); return a.join(); }
+const ds: number[] = []; console.log(deeper(ds), ds.join());
+function neverRun(a: number[]): number { a.push(1); const reset = (): number => { a = []; return 0; }; return a.length; }
+const nr = [4]; console.log(neverRun(nr), nr.join());
+function setInClosure(s: Set<number>): number { s.add(1); const reset = (): void => { s = new Set([4, 5]); }; reset(); s.add(6); return s.size; }
+const sc = new Set<number>(); console.log(setInClosure(sc), sc.size);
+function dictInClosure(d: Record<string, number>): number { d["x"] = 1; const reset = (): void => { d = { y: 2 }; }; reset(); d["z"] = 3; return Object.keys(d).length; }
+const dc: Record<string, number> = {}; console.log(dictInClosure(dc), Object.keys(dc).join());
+const arrow = (a: number[]): string => { a.push(1); const reset = (): void => { a = [2]; }; reset(); a.push(3); return a.join(); };
+const as: number[] = []; console.log(arrow(as), as.join());

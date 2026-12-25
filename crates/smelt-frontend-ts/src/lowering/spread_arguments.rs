@@ -323,6 +323,16 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Evaluate, in the statement sink, arguments that reach no parameter.
+    pub(in crate::lowering) fn evaluate_unpassed_arguments<'a>(
+        &mut self,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let effectful = self.effectful_arguments(dropped, body)?;
+        self.push_dropped_arguments(effectful, body)
+    }
+
     /// The dropped arguments that could have an effect when evaluated.
     ///
     /// A literal, a name, a function literal, and an element read a spread
