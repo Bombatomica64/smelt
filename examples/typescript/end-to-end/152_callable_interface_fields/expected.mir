@@ -1,9 +1,9 @@
 class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float] constructor Some(FuncId(5)) methods [FuncId(0), FuncId(1), FuncId(2), FuncId(3), FuncId(4)]
 interface Get
+interface Echo
 interface Set
 interface SetHeaderOptions
 interface SetHeader
-interface Echo
 
 fn get (FuncId(0)) -> Float
   locals
@@ -14,8 +14,8 @@ fn get (FuncId(0)) -> Float
     %4 temp: String
     %5 temp: Float
   bb0:
-    %2 = copy %0.field19 + 1.0
-    %0.field19 = move %2
+    %2 = copy %0.field20 + 1.0
+    %0.field20 = move %2
     %3 = dict_get copy %0.field12, move %1, _
     %4 = move %3 ?? ""
     %5 = len move %4
@@ -118,7 +118,7 @@ fn new (FuncId(5)) -> Context
     %0.field12 = move %1
     %2 = {}
     %0.field13 = move %2
-    %0.field19 = 0.0
+    %0.field20 = 0.0
     return move %0
 
 fn main (FuncId(6)) -> None
@@ -196,7 +196,7 @@ fn main (FuncId(6)) -> None
     %24 = closure_call move %1("a")
     %25 = call @console_log(move %24) -> bb19
   bb19:
-    %26 = call @console_log(copy %0.field19) -> bb20
+    %26 = call @console_log(copy %0.field20) -> bb20
   bb20:
     return undefined
 
