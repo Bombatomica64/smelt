@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/undefined-properties
+          ref: fix/nested-view-through-another
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/undefined-properties
+          ref: fix/nested-view-through-another
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -55,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/undefined-properties
+          ref: fix/nested-view-through-another
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -69,3 +69,4 @@ jobs:
       - uses: ./.github/actions/setup-test-tools
       - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/8 --no-fail-fast
 # round 16
+# nested views 1
