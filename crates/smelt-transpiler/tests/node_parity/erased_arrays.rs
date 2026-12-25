@@ -40,3 +40,10 @@ fn records_of_an_erased_array_stay_themselves() -> TestResult {
 fn a_list_read_once_shows_the_writes_before_the_read() -> TestResult {
     verify_node_parity("erased_array_compared")
 }
+
+/// A tuple that is written is a list, each element at the type of its place: read
+/// from an untyped array it is that array too.
+#[test]
+fn a_tuple_of_an_erased_array_is_the_same_array() -> TestResult {
+    verify_node_parity("erased_array_tuples")
+}

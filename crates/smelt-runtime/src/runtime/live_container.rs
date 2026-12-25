@@ -257,7 +257,7 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
     // @smelt:if list_links
     fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { if let Ok(erased) = (self.list.storage() as ::std::rc::Rc<dyn ::std::any::Any>).downcast() { return erased; } self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
-    fn widened(&self) -> SmeltList<SmeltUnknown> { let (typed, erased) = smelt_erased_link(T::smelt_from_unknown, self.erase.clone()); match self.list.clone().try_linked_view(erased, typed) { Ok(list) => list, Err(error) => smelt_list_throw(error) } }
+    fn widened(&self) -> SmeltList<SmeltUnknown> { let (typed, erased) = smelt_erased_link(|_, value| T::smelt_from_unknown(value), self.erase.clone()); match self.list.clone().try_linked_view(erased, typed) { Ok(list) => list, Err(error) => smelt_list_throw(error) } }
     // @smelt:end
 }
 
