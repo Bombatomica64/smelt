@@ -381,6 +381,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_SmeltAccessor"),
     Entry::Item("impl_SmeltInspect_for_BigInt"),
     Entry::Item("impl_SmeltInspect_for_SmeltDate"),
+    Entry::Item("impl_SmeltInspect_for_SmeltBlob"),
     Entry::Item("impl_SmeltInspect_for_SmeltRecord"),
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),
