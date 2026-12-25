@@ -2605,8 +2605,6 @@ impl FunctionEmitter<'_> {
         if !self.has_dynamic_shape(lhs_ty) && !self.has_dynamic_shape(rhs_ty) {
             return Ok(None);
         }
-        let lhs_text = self.erase(lhs)?;
-        let rhs_text = self.erase(rhs)?;
         // Both operands are evaluated before either is converted. A primitive
         // is its own conversion.
         let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
@@ -2621,8 +2619,8 @@ impl FunctionEmitter<'_> {
                 value
             }
         };
-        let lhs_text = out_of_box(lhs_text, lhs_ty);
-        let rhs_text = out_of_box(rhs_text, rhs_ty);
+        let lhs_text = out_of_box(self.erase(lhs)?, lhs_ty);
+        let rhs_text = out_of_box(self.erase(rhs)?, rhs_ty);
         let mut to_primitives = String::new();
         let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
             let already_primitive = matches!(

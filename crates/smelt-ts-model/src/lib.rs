@@ -100,14 +100,18 @@ pub struct TsTypeFacts {
     shared_tuples: HashSet<(String, u32)>,
     /// The element reads of such tuples whose use is no plain use of the
     /// element's type, by path and end (see [`Self::tuple_read`]).
-    tuple_reads: HashMap<(String, u32), TupleRead>,
+    tuple_reads: TupleReads,
 }
+
+/// By input path and end offset, a read of an element of a shared tuple.
+type TupleReads = HashMap<(String, u32), TupleRead>;
 
 /// A use of the element at a position of a shared tuple.
 ///
 /// A tuple changed as an array can hold another type at that position, or
 /// nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TupleRead {
     /// It takes any value (`String(p[0])`): it sees what the position holds.
     Anything,
@@ -298,11 +302,7 @@ impl TsTypeFacts {
     /// [`Self::tuple_is_shared`]) and how elements of such tuples are used (see
     /// [`Self::tuple_read`]).
     #[must_use]
-    pub fn with_shared_tuples(
-        mut self,
-        tuples: HashSet<(String, u32)>,
-        reads: HashMap<(String, u32), TupleRead>,
-    ) -> Self {
+    pub fn with_shared_tuples(mut self, tuples: HashSet<(String, u32)>, reads: TupleReads) -> Self {
         self.shared_tuples = tuples;
         self.tuple_reads = reads;
         self

@@ -977,7 +977,7 @@ impl ModuleBuilder<'_> {
     fn list_slot_number(
         &mut self,
         key: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, key);

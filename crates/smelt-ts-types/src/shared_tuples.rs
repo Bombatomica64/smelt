@@ -202,22 +202,58 @@ impl Held {
     }
 }
 
+/// How a value is related to its use.
+#[derive(Clone, Copy)]
+struct Walk {
+    /// How deep inside the first value.
+    depth: usize,
+    /// Whether a variable or a property holds the value too.
+    named: bool,
+}
+
+impl Walk {
+    /// The start at a value a name holds, or not.
+    const fn from(named: bool) -> Self {
+        Self { depth: 0, named }
+    }
+
+    /// One step inside.
+    const fn deeper(self) -> Self {
+        Self {
+            depth: self.depth.saturating_add(1),
+            ..self
+        }
+    }
+}
+
+/// Some holders.
+type Holders = HashSet<Holder>;
+
+/// Some types.
+type Types = HashSet<P<Type>>;
+
+/// The holders whose values arrive at a path inside a declaration.
+type Arrivals = HashSet<(Path, Holder)>;
+
+/// A value used as another, and whether a name holds it.
+type Related = (Held, Held, bool);
+
 /// The uses found so far.
 #[derive(Default)]
 pub(crate) struct SharedTuples {
     /// The holders a value of which is written, compared or indexed.
-    marked: HashSet<Holder>,
+    marked: Holders,
     /// For each tuple type, the holders whose values arrive there.
-    sources: HashMap<P<Type>, HashSet<Holder>>,
+    sources: HashMap<P<Type>, Holders>,
     /// For each declaration, the holders whose values arrive at a path inside
     /// it.
-    arrivals: HashMap<P<Node>, HashSet<(Path, Holder)>>,
+    arrivals: HashMap<P<Node>, Arrivals>,
     /// For each tuple type, those that have to be represented as it is.
-    agreeing: HashMap<P<Type>, HashSet<P<Type>>>,
+    agreeing: HashMap<P<Type>, Types>,
     /// The tuple types that stay values whatever is done to them.
     kept: HashSet<P<Type>>,
     /// The pairs already related, with whether a name holds the value.
-    compared: HashSet<(Held, Held, bool)>,
+    compared: HashSet<Related>,
 }
 
 impl SharedTuples {
@@ -254,18 +290,18 @@ impl SharedTuples {
             if !is_object(ty) {
                 continue;
             }
-            let checker = converter.checker();
+            let members = converter.checker();
             for kind in [SignatureKind::Call, SignatureKind::Construct] {
-                for &signature in checker.get_signatures_of_type_exported(ty, kind) {
-                    work.push(checker.get_return_type_of_signature_exported(signature));
+                for &signature in members.get_signatures_of_type_exported(ty, kind) {
+                    work.push(members.get_return_type_of_signature_exported(signature));
                     for &parameter in signature.parameters() {
-                        work.push(checker.get_type_of_symbol_exported(parameter));
+                        work.push(members.get_type_of_symbol_exported(parameter));
                     }
                 }
             }
-            for &property in checker.get_properties_of_type_exported(ty) {
+            for &property in members.get_properties_of_type_exported(ty) {
                 if property.declarations().iter().copied().any(in_program) {
-                    work.push(checker.get_type_of_symbol_exported(property));
+                    work.push(members.get_type_of_symbol_exported(property));
                 }
             }
         }
@@ -295,31 +331,31 @@ impl SharedTuples {
                             Holder::Tuple(_) if rest.next().is_none() => work.push(source),
                             Holder::Tuple(_) => {}
                             Holder::Place(from) => {
-                                work.extend(rest.try_fold(from, Place::inner).map(Holder::Place))
+                                work.extend(rest.try_fold(from, Place::inner).map(Holder::Place));
                             }
                         }
                     }
                 }
             }
         }
-        let mut reached: HashSet<P<Type>> = reached
+        let mut lists: Types = reached
             .into_iter()
             .filter_map(|holder| match holder {
                 Holder::Tuple(ty) => Some(ty),
                 Holder::Place(_) => None,
             })
             .collect();
-        let mut kept: Vec<P<Type>> = reached
+        let mut kept: Vec<P<Type>> = lists
             .iter()
             .copied()
             .filter(|ty| self.kept.contains(ty) || !has_one_element_type(converter, *ty))
             .collect();
         while let Some(ty) = kept.pop() {
-            if reached.remove(&ty) {
+            if lists.remove(&ty) {
                 kept.extend(self.agreeing.get(&ty).into_iter().flatten());
             }
         }
-        reached
+        lists
     }
 
     /// Marks the types of the values `node` writes, compares or indexes.
@@ -400,14 +436,14 @@ impl SharedTuples {
         let (Some(receiver), Some(method)) = (callee.expression(), callee.name()) else {
             return;
         };
-        let method = method.text();
+        let called_method = method.text();
         let arguments = call.arguments();
-        if MUTATORS.contains(&method) {
+        if MUTATORS.contains(&called_method) {
             if is_place(receiver) {
                 self.mark(converter, receiver);
             }
-        } else if SEARCHES.contains(&method)
-            || (KEYED.contains(&method) && called(converter, call).is_none())
+        } else if SEARCHES.contains(&called_method)
+            || (KEYED.contains(&called_method) && called(converter, call).is_none())
         {
             if let Some(&wanted) = arguments.first()
                 && has_identity(converter, wanted)
@@ -415,7 +451,7 @@ impl SharedTuples {
                 self.mark(converter, wanted);
             }
         } else if receiver.kind() == Kind::Identifier && receiver.text() == "Object" {
-            match method {
+            match called_method {
                 "is" => {
                     for &side in arguments {
                         self.mark(converter, side);
@@ -428,7 +464,7 @@ impl SharedTuples {
                 }
                 _ => {}
             }
-        } else if method == "toBe"
+        } else if called_method == "toBe"
             && receiver.kind() == Kind::CallExpression
             && let Some(&actual) = receiver.arguments().first()
             && let Some(&expected) = arguments.first()
@@ -446,9 +482,9 @@ impl SharedTuples {
         let mut named = Some(value);
         while let Some(layer) = named {
             let ty = converter.checker().get_type_at_location(layer);
-            for ty in arms(ty) {
-                if is_tracked(converter, ty) {
-                    self.marked.extend(Held { ty, place }.holder());
+            for arm in arms(ty) {
+                if is_tracked(converter, arm) {
+                    self.marked.extend(Held { ty: arm, place }.holder());
                 }
             }
             named = same_value(layer);
@@ -457,6 +493,22 @@ impl SharedTuples {
 
     /// Records what the value of `node` is used as.
     fn collect_flow(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
+        self.collect_binding(converter, node);
+        if holds_a_value(node)
+            && node
+                .parent()
+                .is_none_or(|parent| parent.name() != Some(node))
+        {
+            self.collect_value(converter, node);
+        }
+    }
+
+    /// Records what `node` binds, asserts or calls beside its own value.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the listed nodes relate two types beside their own value"
+    )]
+    fn collect_binding(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
         match node.kind() {
             Kind::AsExpression | Kind::TypeAssertionExpression => {
                 if let (Some(value), Some(asserted)) = (node.expression(), node.type_node()) {
@@ -465,7 +517,8 @@ impl SharedTuples {
                         .checker()
                         .get_type_from_type_node_exported(asserted);
                     let place = target_of(converter, node);
-                    self.relate(converter, own, Held { ty, place }, 0, is_place(value));
+                    let walk = Walk::from(is_place(value));
+                    self.relate(converter, own, Held { ty, place }, walk);
                 }
             }
             Kind::BindingElement => {
@@ -479,12 +532,8 @@ impl SharedTuples {
                     place_of(converter, over.expression()).and_then(|place| place.inner(Step::Any))
                     && over.initializer().kind() == Kind::VariableDeclarationList
                 {
-                    for &declaration in over
-                        .initializer()
-                        .as_variable_declaration_list()
-                        .declarations()
-                        .nodes()
-                    {
+                    let names = over.initializer().as_variable_declaration_list();
+                    for &declaration in names.declarations().nodes() {
                         self.link(place, Place::of(declaration));
                     }
                 }
@@ -497,13 +546,10 @@ impl SharedTuples {
             Kind::TypeReference => self.relate_alias(converter, node),
             _ => {}
         }
-        if !holds_a_value(node)
-            || node
-                .parent()
-                .is_some_and(|parent| parent.name() == Some(node))
-        {
-            return;
-        }
+    }
+
+    /// Records what the expression `node` is used as.
+    fn collect_value(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
         let own = held_at(converter, node);
         let place = target_of(converter, node);
         // A built-in method that makes a list of its receiver's elements
@@ -511,9 +557,9 @@ impl SharedTuples {
         if node.kind() == Kind::CallExpression
             && own.place.is_none()
             && let (Some(from), Some(to)) = (copied_from(converter, node), place)
-            && let (Some(from), Some(to)) = (from.inner(Step::Any), to.inner(Step::Any))
+            && let (Some(element), Some(copy)) = (from.inner(Step::Any), to.inner(Step::Any))
         {
-            self.link(from, to);
+            self.link(element, copy);
         }
         let ty = if typed_by_a_pattern(node) {
             own.ty
@@ -523,9 +569,10 @@ impl SharedTuples {
                 .get_contextual_type_exported(node, ContextFlags::None)
                 .unwrap_or(own.ty)
         };
-        self.relate(converter, own, Held { ty, place }, 0, is_place(node));
-        if let Some(place) = place.filter(|place| place.path == Path::default()) {
-            self.relate_declared(converter, place.declaration, ty);
+        let walk = Walk::from(is_place(node));
+        self.relate(converter, own, Held { ty, place }, walk);
+        if let Some(target) = place.filter(|target| target.path == Path::default()) {
+            self.relate_declared(converter, target.declaration, ty);
         }
     }
 
@@ -538,13 +585,16 @@ impl SharedTuples {
         declaration: P<Node>,
         used: P<Type>,
     ) {
-        let Some(written) = declaration.type_node() else {
+        let Some(node) = declaration.type_node() else {
             return;
         };
-        let written = converter
-            .checker()
-            .get_type_from_type_node_exported(written);
-        self.relate(converter, Held::of(written), Held::of(used), 0, true);
+        let written = converter.checker().get_type_from_type_node_exported(node);
+        self.relate(
+            converter,
+            Held::of(written),
+            Held::of(used),
+            Walk::from(true),
+        );
     }
 
     /// [`Self::relate_declared`] for what the function `call` calls answers.
@@ -573,12 +623,12 @@ impl SharedTuples {
         let instance = converter
             .checker()
             .get_type_from_type_node_exported(reference);
-        let alias = instance
+        let declaration = instance
             .alias()
             .and_then(|alias| alias.symbol())
             .and_then(declared_in_program);
-        if let Some(alias) = alias {
-            self.relate_declared(converter, alias, instance);
+        if let Some(written) = declaration {
+            self.relate_declared(converter, written, instance);
         }
     }
 
@@ -637,33 +687,25 @@ impl SharedTuples {
         }
     }
 
-    /// Records that the value `own` is used as `expected`; `named` when a
-    /// variable or a property holds it too.
-    fn relate(
-        &mut self,
-        converter: &mut Converter<'_>,
-        own: Held,
-        expected: Held,
-        depth: usize,
-        named: bool,
-    ) {
-        if depth == 0
+    /// Records that the value `own` is used as `expected`.
+    fn relate(&mut self, converter: &mut Converter<'_>, own: Held, expected: Held, walk: Walk) {
+        if walk.depth == 0
             && let (Some(from), Some(to)) = (own.place, expected.place)
         {
             self.link(from, to);
         }
         if own == expected
             || (own.ty == expected.ty && expected.place.is_none())
-            || depth > MAX_DEPTH
-            || !self.compared.insert((own, expected, named))
+            || walk.depth > MAX_DEPTH
+            || !self.compared.insert((own, expected, walk.named))
         {
             return;
         }
         for from in arms(own.ty) {
             for to in arms(expected.ty) {
-                let from = Held { ty: from, ..own };
-                let to = Held { ty: to, ..expected };
-                self.relate_arms(converter, from, to, depth, named);
+                let arm = Held { ty: from, ..own };
+                let used = Held { ty: to, ..expected };
+                self.relate_arms(converter, arm, used, walk);
             }
         }
     }
@@ -674,69 +716,27 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         own: Held,
         expected: Held,
-        depth: usize,
-        named: bool,
+        walk: Walk,
     ) {
         if is_tracked(converter, own.ty) && is_tracked(converter, expected.ty) {
-            self.relate_tuples(own, expected, named);
+            self.relate_tuples(own, expected, walk.named);
         }
-        let from = elements(converter, own.ty);
-        let to = elements(converter, expected.ty);
-        match (from, to) {
-            (Some(from), Some(to)) => {
-                let positions = is_fixed_tuple(own.ty) && is_fixed_tuple(expected.ty);
-                for (at, &from) in from.iter().enumerate() {
-                    for (position, &to) in to.iter().enumerate() {
-                        if !positions || at == position {
-                            let from = own.inner(from, step(own.ty, at));
-                            let to = expected.inner(to, step(expected.ty, position));
-                            self.relate(converter, from, to, depth + 1, named);
-                        }
-                    }
-                }
-                return;
-            }
-            // What an erased value or a type parameter takes is only told apart
-            // by its place.
-            (Some(from), None) if !is_object(expected.ty) => {
-                for (at, from) in from.into_iter().enumerate() {
-                    let step = step(own.ty, at);
-                    let (from, to) = (own.inner(from, step), expected.inner(expected.ty, step));
-                    self.relate(converter, from, to, depth + 1, named);
-                }
-                return;
-            }
-            (None, Some(to)) if !is_object(own.ty) => {
-                for (at, to) in to.into_iter().enumerate() {
-                    let step = step(expected.ty, at);
-                    let (from, to) = (own.inner(own.ty, step), expected.inner(to, step));
-                    self.relate(converter, from, to, depth + 1, named);
-                }
-                return;
-            }
-            _ => {}
-        }
-        if own.ty == expected.ty || !is_object(own.ty) {
+        if self.relate_elements(converter, own, expected, walk)
+            || own.ty == expected.ty
+            || !is_object(own.ty)
+        {
             return;
         }
         if !is_object(expected.ty) {
             if expected.place.is_some() {
-                self.relate_members(converter, own, expected, depth, named);
+                self.relate_members(converter, own, expected, walk);
             }
             return;
         }
-        if own.ty.symbol().is_some() && own.ty.symbol() == expected.ty.symbol() {
-            let from = type_arguments(converter, own.ty);
-            let to = type_arguments(converter, expected.ty);
-            if !from.is_empty() && from.len() == to.len() {
-                for (from, to) in from.into_iter().zip(to) {
-                    let (from, to) = (own.inner(from, Step::Any), expected.inner(to, Step::Any));
-                    self.relate(converter, from, to, depth + 1, named);
-                }
-                return;
-            }
+        if self.relate_arguments(converter, own, expected, walk) {
+            return;
         }
-        self.relate_signatures(converter, own.ty, expected.ty, depth, named);
+        self.relate_signatures(converter, own.ty, expected.ty, walk);
         for &wanted in converter
             .checker()
             .get_properties_of_type_exported(expected.ty)
@@ -752,30 +752,103 @@ impl SharedTuples {
                 continue;
             };
             let (from, to) = (member(converter, held), member(converter, wanted));
-            self.relate(converter, from, to, depth + 1, named);
+            self.relate(converter, from, to, walk.deeper());
         }
+    }
+
+    /// [`Self::relate`] for the elements of an array or a tuple; whether one of the
+    /// two is one, and the other is one too or a type that can take it.
+    fn relate_elements(
+        &mut self,
+        converter: &mut Converter<'_>,
+        own: Held,
+        expected: Held,
+        walk: Walk,
+    ) -> bool {
+        let inside = walk.deeper();
+        match (
+            elements(converter, own.ty),
+            elements(converter, expected.ty),
+        ) {
+            (Some(given), Some(taken)) => {
+                let positions = is_fixed_tuple(own.ty) && is_fixed_tuple(expected.ty);
+                for (at, &from) in given.iter().enumerate() {
+                    for (position, &to) in taken.iter().enumerate() {
+                        if !positions || at == position {
+                            let element = own.inner(from, step(own.ty, at));
+                            let used = expected.inner(to, step(expected.ty, position));
+                            self.relate(converter, element, used, inside);
+                        }
+                    }
+                }
+                true
+            }
+            // What an erased value or a type parameter takes is only told apart
+            // by its place.
+            (Some(given), None) if !is_object(expected.ty) => {
+                for (at, from) in given.into_iter().enumerate() {
+                    let step = step(own.ty, at);
+                    let used = expected.inner(expected.ty, step);
+                    self.relate(converter, own.inner(from, step), used, inside);
+                }
+                true
+            }
+            (None, Some(taken)) if !is_object(own.ty) => {
+                for (at, to) in taken.into_iter().enumerate() {
+                    let step = step(expected.ty, at);
+                    let element = own.inner(own.ty, step);
+                    self.relate(converter, element, expected.inner(to, step), inside);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// [`Self::relate`] for the type arguments of two instances of one generic
+    /// type; whether they are.
+    fn relate_arguments(
+        &mut self,
+        converter: &mut Converter<'_>,
+        own: Held,
+        expected: Held,
+        walk: Walk,
+    ) -> bool {
+        if own.ty.symbol().is_none() || own.ty.symbol() != expected.ty.symbol() {
+            return false;
+        }
+        let given = type_arguments(converter, own.ty);
+        let taken = type_arguments(converter, expected.ty);
+        if given.is_empty() || given.len() != taken.len() {
+            return false;
+        }
+        for (from, to) in given.into_iter().zip(taken) {
+            let argument = own.inner(from, Step::Any);
+            let used = expected.inner(to, Step::Any);
+            self.relate(converter, argument, used, walk.deeper());
+        }
+        true
     }
 
     /// Records that `own` is used as `expected` when one of them is a tuple.
     fn relate_tuples(&mut self, own: Held, expected: Held, named: bool) {
-        let tuples = [own, expected].map(|held| is_fixed_tuple(held.ty));
-        if tuples == [false, false] || !(named || !is_erased(expected.ty)) {
+        let (from_tuple, to_tuple) = (is_fixed_tuple(own.ty), is_fixed_tuple(expected.ty));
+        if !(from_tuple || to_tuple) || (is_erased(expected.ty) && !named) {
             return;
         }
+        let Some(from) = own.holder() else {
+            return;
+        };
         // A tuple is also held by its place, whose type at another use can say
         // less (`rows: any = pairs`, a type parameter this call fills).
-        let to = [expected.holder(), expected.place.map(Holder::Place)];
-        for to in to.into_iter().flatten() {
-            for from in own.holder() {
-                self.flows(from, to);
-            }
+        let targets = [expected.holder(), expected.place.map(Holder::Place)];
+        for to in targets.into_iter().flatten() {
+            self.flows(from, to);
         }
         // Two representations of one value have to agree.
-        if tuples[1]
-            && let (Some(from), Some(to)) = (own.holder(), expected.holder())
-        {
+        if to_tuple && let Some(to) = expected.holder() {
             self.flows(to, from);
-            if tuples[0] {
+            if from_tuple {
                 self.agree(own.ty, expected.ty);
                 self.agree(expected.ty, own.ty);
             }
@@ -794,19 +867,13 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         own: Held,
         expected: Held,
-        depth: usize,
-        named: bool,
+        walk: Walk,
     ) {
         for &held in converter.checker().get_properties_of_type_exported(own.ty) {
             if held.declarations().iter().copied().any(in_program) {
                 let from = member(converter, held);
-                self.relate(
-                    converter,
-                    from,
-                    expected.inner(expected.ty, Step::Any),
-                    depth + 1,
-                    named,
-                );
+                let used = expected.inner(expected.ty, Step::Any);
+                self.relate(converter, from, used, walk.deeper());
             }
         }
     }
@@ -818,17 +885,16 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         own: P<Type>,
         expected: P<Type>,
-        depth: usize,
-        named: bool,
+        walk: Walk,
     ) {
-        let mut signature = |ty| {
+        let mut first_signature = |ty| {
             converter
                 .checker()
                 .get_signatures_of_type_exported(ty, SignatureKind::Call)
                 .first()
                 .copied()
         };
-        let (Some(from), Some(to)) = (signature(own), signature(expected)) else {
+        let (Some(from), Some(to)) = (first_signature(own), first_signature(expected)) else {
             return;
         };
         let [answered, wanted] = [from, to].map(|signature| Held {
@@ -840,10 +906,10 @@ impl SharedTuples {
                 .filter(|declaration| in_program(*declaration))
                 .map(Place::of),
         });
-        self.relate(converter, answered, wanted, depth + 1, named);
+        self.relate(converter, answered, wanted, walk.deeper());
         for (&given, &taken) in to.parameters().iter().zip(from.parameters()) {
-            let (given, taken) = (member(converter, given), member(converter, taken));
-            self.relate(converter, given, taken, depth + 1, named);
+            let (argument, used) = (member(converter, given), member(converter, taken));
+            self.relate(converter, argument, used, walk.deeper());
         }
     }
 }
@@ -870,7 +936,7 @@ fn is_open(converter: &mut Converter<'_>, ty: P<Type>, depth: usize) -> bool {
                 .intersects(TypeFlags::Any | TypeFlags::Unknown | TypeFlags::Instantiable)
                 || type_arguments(converter, arm)
                     .into_iter()
-                    .any(|argument| is_open(converter, argument, depth + 1))
+                    .any(|argument| is_open(converter, argument, depth.saturating_add(1)))
         })
 }
 
@@ -1020,22 +1086,7 @@ fn target_of(converter: &mut Converter<'_>, node: P<Node>) -> Option<Place> {
             Some(Place::of(parent))
         }
         Kind::PropertyAssignment | Kind::ShorthandPropertyAssignment => {
-            let literal = parent.parent()?;
-            let name = parent
-                .name()
-                .filter(|name| name.kind() != Kind::ComputedPropertyName);
-            let record = converter
-                .checker()
-                .get_contextual_type_exported(literal, ContextFlags::None);
-            let property = record.zip(name).and_then(|(record, name)| {
-                converter
-                    .checker()
-                    .get_property_of_type_exported(record, name.text())
-            });
-            match property.and_then(declared_in_program) {
-                Some(declaration) => Some(Place::of(declaration)),
-                None => target_of(converter, literal)?.inner(Step::Any),
-            }
+            property_target(converter, parent)
         }
         Kind::ArrayLiteralExpression => {
             let ty = converter
@@ -1045,27 +1096,50 @@ fn target_of(converter: &mut Converter<'_>, node: P<Node>) -> Option<Place> {
                 .elements()
                 .iter()
                 .position(|element| *element == node)?;
-            let step = ty.map_or(Step::Any, |ty| step(ty, at));
+            let step = ty.map_or(Step::Any, |literal| step(literal, at));
             target_of(converter, parent)?.inner(step)
         }
         Kind::ReturnStatement => tsrs_ast::get_containing_function(parent).map(Place::of),
         Kind::ArrowFunction => Some(Place::of(parent)),
-        Kind::CallExpression | Kind::NewExpression => {
-            let position = parent
-                .arguments()
-                .iter()
-                .position(|argument| *argument == node)?;
-            let Some(function) = called(converter, parent) else {
-                return inserted_into(converter, parent);
-            };
-            let parameters = function.parameters();
-            let last = parameters.last().copied();
-            match parameters.get(position).copied().or(last)? {
-                rest if last == Some(rest) && is_rest(rest) => Place::of(rest).inner(Step::Any),
-                parameter => Some(Place::of(parameter)),
-            }
-        }
+        Kind::CallExpression | Kind::NewExpression => argument_target(converter, parent, node),
         _ => None,
+    }
+}
+
+/// The place the assignment `property` of an object literal writes to.
+fn property_target(converter: &mut Converter<'_>, property: P<Node>) -> Option<Place> {
+    let literal = property.parent()?;
+    let written = property
+        .name()
+        .filter(|name| name.kind() != Kind::ComputedPropertyName);
+    let record = converter
+        .checker()
+        .get_contextual_type_exported(literal, ContextFlags::None);
+    let declared = record.zip(written).and_then(|(ty, name)| {
+        converter
+            .checker()
+            .get_property_of_type_exported(ty, name.text())
+    });
+    match declared.and_then(declared_in_program) {
+        Some(declaration) => Some(Place::of(declaration)),
+        None => target_of(converter, literal)?.inner(Step::Any),
+    }
+}
+
+/// The place the argument `value` of `call` goes to.
+fn argument_target(converter: &mut Converter<'_>, call: P<Node>, value: P<Node>) -> Option<Place> {
+    let position = call
+        .arguments()
+        .iter()
+        .position(|argument| *argument == value)?;
+    let Some(function) = called(converter, call) else {
+        return inserted_into(converter, call);
+    };
+    let parameters = function.parameters();
+    let last = parameters.last().copied();
+    match parameters.get(position).copied().or(last)? {
+        rest if last == Some(rest) && is_rest(rest) => Place::of(rest).inner(Step::Any),
+        parameter => Some(Place::of(parameter)),
     }
 }
 
@@ -1154,80 +1228,95 @@ pub(crate) fn written_at(
 /// use that takes any value (`String(p[0])`, `typeof p[0]`, `p[0] === q`), or
 /// names one by a pattern (`const [a] = p`) for such uses only, and where it
 /// reads a member of one (`p[0].length`), by the end of the read or the name.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the listed nodes read or name an element"
+)]
 pub(crate) fn element_reads(
     converter: &mut Converter<'_>,
     file: P<SourceFile>,
     shared: &HashSet<P<Type>>,
 ) -> Vec<(u32, TupleRead)> {
     let mut found = Vec::new();
-    // By its text, a name and its symbol.
-    let mut named: HashMap<&str, Vec<(P<Symbol>, P<Node>)>> = HashMap::new();
+    let mut names = PatternNames::default();
     for_each_node(file.as_node(), &mut |node| match node.kind() {
         Kind::ElementAccessExpression => {
             if let Some(receiver) = node.expression()
                 && holds_one_of(converter, receiver, shared)
             {
-                let read = if takes_anything(converter, node) {
+                let kind = if takes_anything(converter, node) {
                     Some(TupleRead::Anything)
                 } else {
                     has_a_member_read(node).then_some(TupleRead::Member)
                 };
                 found.extend(
-                    read.zip(location_of(node))
+                    kind.zip(location_of(node))
                         .map(|(read, location)| (location.end, read)),
                 );
             }
         }
         Kind::ArrayBindingPattern if holds_one_of(converter, node, shared) => {
-            for element in node.elements().iter().copied() {
-                if let Some(name) = element.name()
-                    && name.kind() == Kind::Identifier
-                    && element.initializer().is_none()
-                    && !is_exported(element)
-                    && let Some(symbol) = converter.checker().get_symbol_at_location_exported(name)
-                {
-                    named.entry(name.text()).or_default().push((symbol, name));
-                }
-            }
+            names.add(converter, node);
         }
         _ => {}
     });
-    if !named.is_empty() {
-        for_each_node(file.as_node(), &mut |node| {
-            if node.kind() != Kind::Identifier {
-                return;
-            }
-            let Some(names) = named.get_mut(node.text()) else {
-                return;
-            };
-            if names.iter().any(|(_, name)| *name == node) {
-                return;
-            }
-            // `{ a }` and `export { a }` name a property or an export too, and
-            // the checker answers with that one.
-            if node.parent().is_some_and(|parent| {
-                matches!(
-                    parent.kind(),
-                    Kind::ShorthandPropertyAssignment | Kind::ExportSpecifier
-                )
-            }) {
-                names.clear();
-                return;
-            }
-            let symbol = converter.checker().get_symbol_at_location_exported(node);
-            if names.iter().any(|(own, _)| Some(*own) == symbol) && !takes_anything(converter, node)
-            {
-                names.retain(|(own, _)| Some(*own) != symbol);
-            }
-        });
+    if !names.0.is_empty() {
+        for_each_node(file.as_node(), &mut |node| names.settle(converter, node));
     }
-    found.extend(
-        named
-            .into_values()
-            .flatten()
-            .filter_map(|(_, name)| Some((location_of(name)?.end, TupleRead::Anything))),
-    );
+    let bound = names.0.into_values().flatten();
+    found.extend(bound.filter_map(|(_, name)| Some((location_of(name)?.end, TupleRead::Anything))));
     found
+}
+
+/// The symbol of a name, and the name where a pattern binds it.
+type Binding = (P<Symbol>, P<Node>);
+
+/// By their text, the names some pattern binds.
+#[derive(Default)]
+struct PatternNames<'a>(HashMap<&'a str, Vec<Binding>>);
+
+impl PatternNames<'_> {
+    /// Adds the names `pattern` binds that only this file uses.
+    fn add(&mut self, converter: &mut Converter<'_>, pattern: P<Node>) {
+        for element in pattern.elements().iter().copied() {
+            if let Some(name) = element.name()
+                && name.kind() == Kind::Identifier
+                && element.initializer().is_none()
+                && !is_exported(element)
+                && let Some(symbol) = converter.checker().get_symbol_at_location_exported(name)
+            {
+                self.0.entry(name.text()).or_default().push((symbol, name));
+            }
+        }
+    }
+
+    /// Drops the name `node` uses where only some values fit.
+    fn settle(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
+        if node.kind() != Kind::Identifier {
+            return;
+        }
+        let Some(bound) = self.0.get_mut(node.text()) else {
+            return;
+        };
+        if bound.iter().any(|(_, name)| *name == node) {
+            return;
+        }
+        // `{ a }` and `export { a }` name a property or an export too, and
+        // the checker answers with that one.
+        if node.parent().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                Kind::ShorthandPropertyAssignment | Kind::ExportSpecifier
+            )
+        }) {
+            bound.clear();
+            return;
+        }
+        let symbol = converter.checker().get_symbol_at_location_exported(node);
+        if bound.iter().any(|(own, _)| Some(*own) == symbol) && !takes_anything(converter, node) {
+            bound.retain(|(own, _)| Some(*own) != symbol);
+        }
+    }
 }
 
 /// Whether `read` is what a member is read from.
@@ -1270,6 +1359,10 @@ fn holds_one_of(converter: &mut Converter<'_>, value: P<Node>, shared: &HashSet<
 
 /// Whether the context of `value` is an array or object pattern without a type
 /// (`const [k, v] = pair`), whose own type says `any` for each name it binds.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other parent has no pattern"
+)]
 fn typed_by_a_pattern(value: P<Node>) -> bool {
     let mut inner = value;
     while let Some(parent) = inner.parent() {
@@ -1291,10 +1384,6 @@ fn typed_by_a_pattern(value: P<Node>) -> bool {
 }
 
 /// Whether what surrounds `read` takes a value of any type.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other parent takes what its contextual type says"
-)]
 fn takes_anything(converter: &mut Converter<'_>, read: P<Node>) -> bool {
     match read.parent().map(|parent| (parent, parent.kind())) {
         Some((_, Kind::TypeOfExpression | Kind::TemplateSpan | Kind::VoidExpression)) => true,
@@ -1360,7 +1449,7 @@ fn is_fixed_tuple(ty: P<Type>) -> bool {
             !flags.is_empty()
                 && flags
                     .iter()
-                    .all(|flags| !flags.intersects(ElementFlags::Variable))
+                    .all(|element| !element.intersects(ElementFlags::Variable))
         })
 }
 
@@ -1384,12 +1473,12 @@ fn reads_computed(converter: &mut Converter<'_>, access: P<Node>) -> bool {
     let Some(receiver) = access.expression() else {
         return false;
     };
-    let index = access.as_element_access_expression().argument_expression();
+    let argument = access.as_element_access_expression().argument_expression();
     let held = converter.checker().get_type_at_location(receiver);
     if !arms(held).into_iter().any(is_fixed_tuple) {
         return false;
     }
-    let index = converter.checker().get_type_at_location(index);
+    let index = converter.checker().get_type_at_location(argument);
     arms(index).into_iter().any(|arm| {
         arm.flags().intersects(TypeFlags::NumberLike)
             && !arm.flags().intersects(TypeFlags::NumberLiteral)

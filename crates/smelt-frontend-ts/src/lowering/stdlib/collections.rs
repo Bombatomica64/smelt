@@ -1675,11 +1675,22 @@ impl ModuleBuilder<'_> {
         // A synchronous generator of entries (`new Map(other.entries())`, a
         // `function*` of pairs) is drained into the list of entries it yields,
         // as `Array.from(gen)` does, and then read as that list.
-        let value = match self.sync_generator_list_ty(value_ty) {
-            Some(list_ty) => self.generator_items_expr(value, list_ty, hir_span, body),
-            None => value,
-        };
-        let value = self.shared_entries_elements(value, written, body);
+        let drained = self
+            .sync_generator_list_ty(value_ty)
+            .map_or(value, |list_ty| {
+                self.generator_items_expr(value, list_ty, hir_span, body)
+            });
+        let entries = self.shared_entries_elements(drained, written, body);
+        self.map_from_entries(entries, hir_span, body)
+    }
+
+    /// [`Self::map_from_iterable`] for the drained iterable `value`.
+    fn map_from_entries(
+        &mut self,
+        value: smelt_hir::ExprId,
+        hir_span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = self.type_param_constraint_or_self(Self::expr_ty(body, value));
         let (list, key_ty, value_item_ty) = match self.ctx.krate.types.get(value_ty).cloned() {
             Some(Type::Dict(key_ty, item_ty) | Type::JsMap(key_ty, item_ty)) => {

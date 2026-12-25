@@ -365,9 +365,9 @@ impl ModuleBuilder<'_> {
         let fixed = elements
             .iter()
             .take(position.saturating_add(1))
-            .all(|element| {
+            .all(|fixed_element| {
                 matches!(
-                    element.kind,
+                    fixed_element.kind,
                     TsTupleElementKind::Required | TsTupleElementKind::Optional
                 )
             });
@@ -585,10 +585,10 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return value;
         };
-        match self.plain_tuple_type(facts, id, span) {
-            Some(ty) => self.asserted_copy(value, ty, span, body),
-            None => value,
-        }
+        let Some(ty) = self.plain_tuple_type(facts, id, span) else {
+            return value;
+        };
+        self.asserted_copy(value, ty, span, body)
     }
 
     /// [`Self::shared_tuple_elements`] for each element of the list `entries`,
