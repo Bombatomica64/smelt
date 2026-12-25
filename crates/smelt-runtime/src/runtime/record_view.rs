@@ -10,7 +10,7 @@
 // and the whole record is printed and serialized as the storage is. `undefined`
 // read by its key is what a missing key answers.
 
-// @smelt:item SmeltSeenRecord when record_views
+// @smelt:item SmeltSeenRecord when record_views & record
 /// What a record that is a view of another record asks of it.
 //~
 //~ The storage's value type is in the implementation (`SmeltSeenAs`) alone.
@@ -25,8 +25,9 @@ pub trait SmeltSeenRecord<K, V> {
     fn seen_refresh(&self, cell: &::std::cell::RefCell<SmeltFieldStore<K, V>>);
     //~ The same for the one entry `key`.
     fn seen_refresh_at(&self, key: JsStr<'_>, cell: &::std::cell::RefCell<SmeltFieldStore<K, V>>);
-    //~ The storage, a `SmeltRecord` of its own value type.
-    fn seen_storage(&self) -> &dyn ::std::any::Any;
+    //~ The record of type `wanted` behind the view, at any depth: what it is a
+    //~ view of may be a view itself.
+    fn seen_record(&self, wanted: ::std::any::TypeId) -> Option<&dyn ::std::any::Any>;
 // @smelt:if unknown
     //~ The storage as an erased object, when its values erase: a live view of
     //~ it where the program has those, else a copy.
@@ -69,7 +70,10 @@ impl<S: Clone + 'static, V: Clone> SmeltSeenRecord<JsString, V> for SmeltSeenAs<
         drop(store);
         drop(stale);
     }
-    fn seen_storage(&self) -> &dyn ::std::any::Any { &self.storage }
+    fn seen_record(&self, wanted: ::std::any::TypeId) -> Option<&dyn ::std::any::Any> {
+        if ::std::any::Any::type_id(&self.storage) == wanted { return Some(&self.storage); }
+        self.storage.store.seen.get()?.seen_record(wanted)
+    }
 // @smelt:if unknown
     fn seen_object(&self) -> Option<SmeltObject> { (self.object)(&self.storage) }
 // @smelt:end
@@ -100,8 +104,9 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
     //~ This record at the value type `V`, which has every value of `S` and
     //~ more. The storage must take them, so the entries move to a record of
     //~ `V` and this one, under every name it has, becomes the view of that. A
-    //~ record that is a view already is viewed once more: its storage can then
-    //~ be of a type that lacks one of `V`'s values, whose write throws.
+    //~ record that is a view already is viewed once more: no type of the
+    //~ program has the values of both `V` and its storage (`smelt_stored_at`),
+    //~ so the write of one the storage lacks throws.
     fn smelt_widened<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static) -> SmeltRecord<JsString, V> {
         self.smelt_storage_at().unwrap_or_else(|| if self.smelt_is_storage() { self.smelt_moved(widen, narrow/*@if unknown*/, Box::new(SmeltRecord::smelt_viewed_object)/*@end*/) } else { self.smelt_view(widen, narrow/*@if unknown*/, Box::new(Self::smelt_viewed_object)/*@end*/) })
     }
@@ -140,8 +145,19 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
         })
     }
 // @smelt:end
-    //~ The storage this record is a view of, when its values are `V`.
-    fn smelt_storage_at<V: 'static>(&self) -> Option<SmeltRecord<JsString, V>> { self.store.seen.get()?.seen_storage().downcast_ref().cloned() }
+    //~ The record behind this view, when one has the values `V`.
+    fn smelt_storage_at<V: 'static>(&self) -> Option<SmeltRecord<JsString, V>> { self.store.seen.get()?.seen_record(::std::any::TypeId::of::<SmeltRecord<JsString, V>>())?.downcast_ref().cloned() }
+    //~ This record at the value type `V`, when it is a view of one whose values
+    //~ are `W`, which has every value of `V`: a view of that one, since a value
+    //~ of `V` that `S` lacks does not pass through this one.
+    fn smelt_stored_at<W: Clone + 'static, V: Clone + 'static>(&self, read: impl Fn(W) -> Option<V> + 'static, write: impl Fn(V) -> Option<W> + 'static) -> Option<SmeltRecord<JsString, V>> {
+        if let Some(held) = self.smelt_storage_at() { return Some(held); }
+        let storage = self.smelt_storage_at::<W>()?;
+// @smelt:if unknown
+        let seen = ::std::rc::Rc::clone(self.store.seen.get()?);
+// @smelt:end
+        Some(storage.smelt_view(read, write/*@if unknown*/, Box::new(move |_| seen.seen_object())/*@end*/))
+    }
     //~ Whether this record holds its entries itself and nothing beside them.
     fn smelt_is_storage(&self) -> bool { !self.store.is_live() && self.store.origin().is_none()/*@if live_views*/ && smelt_open_shape_read(::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize, |_| ()).is_none()/*@end*/ }
     fn smelt_view<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: Box<dyn Fn(&Self) -> Option<SmeltObject>>/*@end*/) -> SmeltRecord<JsString, V> {

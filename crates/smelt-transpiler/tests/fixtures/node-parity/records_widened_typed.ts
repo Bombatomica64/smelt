@@ -1,0 +1,20 @@
+// A record widened to its widest type first, then to one between, in a program without untyped values.
+type Mid = Record<string, string | number>;
+type Top = Record<string, string | number | string[]>;
+const direct: Record<string, string> = { s: "s" };
+const wide: Top = direct;
+const middle: Mid = direct;
+middle["m"] = 1;
+wide["w"] = ["w"];
+direct["d"] = "d";
+console.log(direct["d"], middle["m"], middle["d"], wide["m"], wide["w"], Object.keys(direct).join(), Object.keys(middle).join());
+const step: Record<string, string> = { s: "s" };
+const second: Mid = step;
+const third: Top = second;
+const again: Mid = step;
+const lists: Top = step;
+again["n"] = 2;
+lists["l"] = ["l"];
+console.log(second["n"], third["n"], third["l"], again === second, lists === third, Object.keys(step).join());
+delete again["s"];
+console.log("s" in step, "s" in third, Object.keys(second).length);

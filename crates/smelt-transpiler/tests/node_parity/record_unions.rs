@@ -72,3 +72,36 @@ fn widened_records_untyped() -> TestResult {
 fn widened_record_states() -> TestResult {
     verified_program("widened_record_states", &[]).map(drop)
 }
+
+/// A call inside `r[k] += f(r)`, `r[k] ??= f(r)` or `(r[k] ??= []).push(f(r))`
+/// widens the record whose entry is being updated.
+#[test]
+fn record_widened_in_updates() -> TestResult {
+    verified_program("record_widened_in_updates", &[]).map(drop)
+}
+
+/// A loop over a record that its body widens goes on over the keys it had.
+#[test]
+fn record_widened_in_loops() -> TestResult {
+    verified_program("record_widened_in_loops", &[]).map(drop)
+}
+
+/// A record widened twice, in either order of the types, with an `any` name of
+/// each step.
+#[test]
+fn records_widened_twice() -> TestResult {
+    verified_program("records_widened_twice", &[]).map(drop)
+}
+
+/// The same in a program without a value of no static type.
+#[test]
+fn records_widened_typed() -> TestResult {
+    verified_program("records_widened_typed", &[]).map(drop)
+}
+
+/// Freezing or sealing the narrow name after the widening stops the writes
+/// through both names.
+#[test]
+fn widened_record_frozen() -> TestResult {
+    verified_program("widened_record_frozen", &[]).map(drop)
+}

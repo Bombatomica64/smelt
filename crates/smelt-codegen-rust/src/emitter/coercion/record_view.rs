@@ -62,17 +62,13 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some((widest, held, seen)) =
-            self.record_view_values(source, target)
-                .filter(|(_, held, seen)| {
-                    // A parameter of the callee has no name here, so the view's
-                    // own type could not be written.
-                    let mut params = std::collections::HashSet::new();
-                    for ty in [*held, *seen] {
-                        collect_type_param_occurrences(self.mir, ty, &mut params);
-                    }
-                    params.into_iter().all(|param| scope.spells(param))
-                })
+        let Some((widest, held, seen)) = self
+            .record_view_values(source, target)
+            // A parameter of the callee has no name here, so the view's own
+            // type could not be written.
+            .filter(|(_, held, seen)| {
+                self.is_spelled(*held, scope) && self.is_spelled(*seen, scope)
+            })
         else {
             return Ok(None);
         };
@@ -100,7 +96,10 @@ impl FunctionEmitter<'_> {
         } else {
             value_text.clone()
         };
-        let view = handle.postfix(call);
+        let view = match widest {
+            Widest::Source => handle.postfix(call),
+            Widest::Target => self.widened_record(&handle, &call, (held, seen), scope)?,
+        };
         if self.is_property_keyed(target) {
             return Ok(Some(RustExpr::chain(format!(
                 "SmeltPropKeyRecord::smelt_over({})",
@@ -108,6 +107,79 @@ impl FunctionEmitter<'_> {
             ))));
         }
         Ok(Some(view))
+    }
+
+    /// The record `handle` of `held` values widened to `seen` by `call`, unless
+    /// it was widened to a type that has more than `seen` before.
+    fn widened_record(
+        &self,
+        handle: &RustExpr,
+        call: &str,
+        (held, seen): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let stored = self.wider_storages(held, seen, scope)?;
+        if stored.is_empty() {
+            return Ok(handle.postfix(call));
+        }
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_record = &{handle}; None{stored}.unwrap_or_else(|| smelt_record{call}) }}",
+            handle = handle.delimited(),
+            stored = stored.concat()
+        )))
+    }
+
+    /// For each value type of the program that has every value of `seen` and
+    /// more, the `Option` that is the view of a storage of it. A record of
+    /// `held` values that is a view already may have been widened to that type,
+    /// and is then widened to `seen` over the storage.
+    fn wider_storages(
+        &self,
+        held: TypeId,
+        seen: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Vec<String>, EmitError> {
+        let Some(wanted) = self.value_arms(seen) else {
+            return Ok(Vec::new());
+        };
+        let mut values = Vec::new();
+        for ty in self.mir.types.all() {
+            let Type::Dict(key, value) = ty else { continue };
+            let more = *value != held
+                && *value != seen
+                && self.is_named_key(*key)
+                && !values.contains(value)
+                && self.is_spelled(*value, scope)
+                && self
+                    .value_arms(*value)
+                    .is_some_and(|arms| arms.has_all_of(&wanted));
+            if more {
+                values.push(*value);
+            }
+        }
+        values
+            .into_iter()
+            .map(|value| {
+                let read = self.record_value_at(value, seen, scope)?;
+                let write = self.record_value_at(seen, value, scope)?;
+                Ok(format!(
+                    ".or_else(|| smelt_record.smelt_stored_at::<{stored}, _>(move |smelt_value| {read}, move |smelt_value| {write}))",
+                    stored = self.rust_type(value, false, &scope.substitution())?
+                ))
+            })
+            .collect()
+    }
+
+    /// Whether every type parameter in `ty` has a name in `scope`.
+    fn is_spelled(&self, ty: TypeId, scope: &RenderScope) -> bool {
+        let mut params = std::collections::HashSet::new();
+        collect_type_param_occurrences(self.mir, ty, &mut params);
+        params.into_iter().all(|param| scope.spells(param))
+    }
+
+    /// Whether `key` is the key type of a record whose entries are kept by text.
+    fn is_named_key(&self, key: TypeId) -> bool {
+        matches!(self.mir.types.get(key), Some(Type::String | Type::PropKey))
     }
 
     /// `smelt_value`, an entry of the type `from`, as an entry of the type
@@ -175,8 +247,11 @@ impl FunctionEmitter<'_> {
         else {
             return None;
         };
-        let named = |key: TypeId| matches!(types.get(key), Some(Type::String | Type::PropKey));
-        if !named(*source_key) || !named(*target_key) || held == seen || self.call_rebinds(source) {
+        if !self.is_named_key(*source_key)
+            || !self.is_named_key(*target_key)
+            || held == seen
+            || self.call_rebinds(source)
+        {
             return None;
         }
         let (own, wanted) = (self.value_arms(*held)?, self.value_arms(*seen)?);
