@@ -88,7 +88,12 @@ impl ModuleBuilder<'_> {
                     .mark_global_object_alias(binding.name.as_str().to_owned());
                 continue;
             }
-            if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
+            let folds = declarator
+                .init
+                .as_ref()
+                .is_some_and(|init| !self.holds_function_of_module(init));
+            if folds
+                && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && let Some(init) = &declarator.init
                 && let Some(object) = Self::object_const_initializer(init)
                 && let Ok(mut value) = {
@@ -139,7 +144,8 @@ impl ModuleBuilder<'_> {
                     collection,
                 );
             }
-            if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
+            if folds
+                && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && !self.consts.has_object(binding.name.as_str())
                 && let Some(init) = &declarator.init
                 && let Some(mut map_const) = self.map_const_from_initializer(init)
@@ -245,6 +251,25 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+    }
+
+    /// Whether the initializer `init` holds a function that reads what the
+    /// module declares.
+    ///
+    /// Such an initializer has no folded value: folding lowers the function
+    /// now, before the module's bindings have their slots and its functions
+    /// their items, so the function would read a copy of its own of `store` in
+    /// `const api = { add: (s) => { store.list.push(s); } }`. A constant
+    /// holding a primitive is its value wherever it is read.
+    fn holds_function_of_module(&self, init: &Expression<'_>) -> bool {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .is_some_and(|module| {
+                Self::nested_functions_free_names(init)
+                    .iter()
+                    .any(|name| module.declares_value(name) && self.consts.literal(name).is_none())
+            })
     }
 
     /// The type of an unannotated module `const`, before the module's
