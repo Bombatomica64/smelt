@@ -172,6 +172,10 @@ impl FunctionEmitter<'_> {
         let is_literal = |operand: &Operand| matches!(operand, Operand::Const(_));
         let base = if left_base == right_base {
             left_base
+        } else if is_same_value && self.never_one_value(left_base, right_base) {
+            return self
+                .same_absence_only((lhs, left_base, left), (rhs, right_base, right), negated)
+                .map(Some);
         } else if is_literal(lhs) || is_literal(rhs) {
             return Ok(None);
         } else if right == PRESENT && self.union_has_member(left_base, right_base) {
@@ -192,13 +196,6 @@ impl FunctionEmitter<'_> {
             let equality = self.object_pair_equality(left_base, right_base);
             return self
                 .sides_equality(sides, &equality, true, negated)
-                .map(Some);
-        } else if is_same_value
-            && (left == PRESENT || right == PRESENT)
-            && self.never_one_value(left_base, right_base)
-        {
-            return self
-                .after_stray_reads(&[lhs, rhs], RustExpr::path(negated.to_string()))
                 .map(Some);
         } else {
             return Ok(None);
@@ -241,8 +238,28 @@ impl FunctionEmitter<'_> {
             && !operands.into_iter().any(is_ordinary)
     }
 
-    /// Whether `typeof` answers differently for every value of these two types.
+    /// `Object.is` of two sides whose present values are never one: they are the
+    /// same only when both are absent in one way.
+    fn same_absence_only(
+        &self,
+        lhs: (&Operand, TypeId, Absences),
+        rhs: (&Operand, TypeId, Absences),
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if lhs.2 == PRESENT || rhs.2 == PRESENT {
+            return self.after_stray_reads(&[lhs.0, rhs.0], RustExpr::path(negated.to_string()));
+        }
+        let never =
+            PresentEquality::Arms(vec![("_".to_owned(), "_".to_owned(), "false".to_owned())]);
+        self.sides_equality([lhs, rhs], &never, true, negated)
+    }
+
+    /// Whether these are types of values, not of an absence, for which `typeof`
+    /// always answers differently.
     fn never_one_value(&self, left: TypeId, right: TypeId) -> bool {
+        if self.is_bare_absent(left) || self.is_bare_absent(right) {
+            return false;
+        }
         self.static_typeof_text(left)
             .zip(self.static_typeof_text(right))
             .is_some_and(|(one, other)| one != other)

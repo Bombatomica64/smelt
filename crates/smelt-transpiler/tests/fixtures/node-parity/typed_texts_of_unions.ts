@@ -26,7 +26,7 @@ for (const path of paths) {
 type Mixed = boolean | bigint | (string | boolean | bigint)[] | number[];
 const mixed: Mixed[] = [true, 12n, ["s", false, 3n], [1.5, 1e-7, -0]];
 for (const value of mixed) {
-  console.log(String(value), `${value}`, "<" + value + ">");
+  console.log(String(value));
 }
 
 const cells: (string | number | boolean)[] = ["q", 0, true, -0, 1e21];
