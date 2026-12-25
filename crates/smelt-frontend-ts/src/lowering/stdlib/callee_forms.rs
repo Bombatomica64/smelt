@@ -253,21 +253,7 @@ impl ModuleBuilder<'_> {
             &probed_arg_tys,
         ) && let Some(Type::Function(function)) = self.ctx.krate.types.get(function_ty).cloned()
         {
-            let args = if function.rest.is_some() {
-                self.value_call_arguments(&mut callee, &function, call, body)?
-            } else {
-                let expanded = self.expanded_call_arguments(&call.arguments, body)?;
-                let expanded =
-                    self.distribute_trailing_list_spread(expanded, &function.params, body)?;
-                let mut expanded = expanded.into_iter();
-                let mut args = Vec::with_capacity(function.params.len());
-                for argument in expanded.by_ref().take(function.params.len()) {
-                    args.push(self.lower_call_arg(argument, None, body)?);
-                }
-                let span = self.span(call.span.start, call.span.end);
-                self.thread_dropped_arguments(&mut callee, &mut args, expanded, span, body)?;
-                args
-            };
+            let args = self.expanded_value_arguments(&mut callee, &function, call, body)?;
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: function.return_ty,
@@ -299,6 +285,54 @@ impl ModuleBuilder<'_> {
             self.span(call.span.start, call.span.end),
             "constructed value is not callable",
         ))
+    }
+
+    /// The arguments of a call through a function value, its spreads expanded:
+    /// into the rest list, or over the fixed parameters where there is none.
+    fn expanded_value_arguments(
+        &mut self,
+        callee: &mut smelt_hir::ExprId,
+        function: &smelt_hir::FunctionType,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        if function.rest.is_some() {
+            return self.value_call_arguments(callee, function, call, body);
+        }
+        let expanded = self.expanded_call_arguments(&call.arguments, body)?;
+        let expanded = self.distribute_trailing_list_spread(expanded, &function.params, body)?;
+        let mut expanded = expanded.into_iter();
+        let mut args = Vec::with_capacity(function.params.len());
+        for argument in expanded.by_ref().take(function.params.len()) {
+            args.push(self.lower_call_arg(argument, None, body)?);
+        }
+        let span = self.span(call.span.start, call.span.end);
+        self.thread_dropped_arguments(callee, &mut args, expanded, span, body)?;
+        Ok(args)
+    }
+
+    /// Call a value with spread arguments: `(f ?? g)(...items)`.
+    ///
+    /// A `function` type takes them as its parameters declare; an erased callee
+    /// takes the one list of everything passed.
+    pub(super) fn spread_call_of_a_value(
+        &mut self,
+        mut callee: smelt_hir::ExprId,
+        function: Option<&smelt_hir::FunctionType>,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call.span.start, call.span.end);
+        let (kind, ty) = if let Some(function) = function {
+            let args = self.expanded_value_arguments(&mut callee, function, call, body)?;
+            (ExprKind::ClosureCall { callee, args }, function.return_ty)
+        } else {
+            // not a new erasure: a callee value with no function type is already erased
+            let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+            let args = self.packed_spread_call_arguments(ty, call, body)?;
+            (ExprKind::ClosureCallSpread { callee, args }, ty)
+        };
+        Ok(body.push_expr(Expr { kind, ty, span }))
     }
 
     /// Call the result of a call: `f(..)(..)`.

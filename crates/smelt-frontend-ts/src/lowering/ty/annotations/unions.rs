@@ -446,10 +446,10 @@ impl ModuleBuilder<'_> {
     /// union of such arms is a generated enum rather than the erased carrier.
     ///
     /// Follows codegen's `union_member_is_concrete`, more strictly: primitives
-    /// are; a list, set, tuple or future is when everything it holds is; a
+    /// are; a container, function or future is when everything it holds is; a
     /// class or interface is when it is declared (or a stdlib class with a
-    /// concrete runtime type), since an undeclared one renders erased; a record,
-    /// map or function arm, `unknown`, `never`, a type parameter, and a nullish
+    /// concrete runtime type), since an undeclared one renders erased;
+    /// `unknown`, `never`, a type parameter, and a nullish
     /// or optional arm are not. A class or interface declared later than this
     /// annotation is declared, and so is the interface the annotation is in.
     pub(in crate::lowering) fn union_arm_has_concrete_storage(
@@ -475,6 +475,9 @@ impl ModuleBuilder<'_> {
             Some(
                 container @ (Type::List(_)
                 | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Function(_)
                 | Type::Future(_)
                 | Type::Tuple(_)
                 | Type::Union(_)
@@ -504,16 +507,8 @@ impl ModuleBuilder<'_> {
                         .iter()
                         .all(|arg| self.union_arm_has_concrete_storage(*arg))
             }
-            // A record or map arm and a function arm stay erased: a value
-            // reaches such a union through a merged record type or another
-            // callable spelling than the arm's (`Record<string, string> |
-            // Record<string, string[]>` assigned from one record of a merged
-            // value type), which the generated enum does not inject.
             Some(
-                Type::Dict(_, _)
-                | Type::JsMap(_, _)
-                | Type::Function(_)
-                | Type::Unknown
+                Type::Unknown
                 | Type::Never
                 | Type::TypeParam { .. }
                 // A deferred `T[K]` is settled per call, like the type

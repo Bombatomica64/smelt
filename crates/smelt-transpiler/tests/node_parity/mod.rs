@@ -112,6 +112,7 @@ mod super_members;
 mod text_appends;
 mod this_types;
 mod undeclared_properties;
+mod union_absences;
 mod union_arms;
 mod union_type_arguments;
 mod union_writes;

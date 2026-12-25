@@ -1,0 +1,14 @@
+null undefined string function undefined null
+fn2 undefined null s
+none s 8
+true,false,object,false,false,false
+false,true,undefined,true,true,false
+false,false,function,false,false,true
+false,false,string,false,false,false
+{ a: 1, z: 9 } true true
+{"pick":null,"both":null} {"run":"s","pick":{"b":2},"both":[1]}
+true
+function 3
+p 2
+null text a list 2 null object true 1 number false b string false
+null undefined 2
