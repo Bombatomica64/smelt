@@ -1610,7 +1610,7 @@ impl LoweringCtx<'_> {
                 self.mir_local(*local)?.ty,
             ),
             Operand::Copy(Place::Field { .. }) => (optional.clone(), self.hir_expr(written)?.ty),
-            _ => return Ok(None),
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => return Ok(None),
         };
         let optional_shape = self.krate.types.get(optional_ty);
         // The type the present arm reads before the value enters a wider result.
