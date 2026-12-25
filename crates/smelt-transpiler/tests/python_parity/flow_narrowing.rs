@@ -1,7 +1,7 @@
 //! What a store, a test, a loop or a `try` proves about a name of an optional or
 //! a union type, for the statements after it.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: `if x is None: x = []` leaves `x` present, for a
@@ -67,13 +67,14 @@ fn attributes_of_module_variables() -> TestResult {
 fn a_call_may_take_a_fact_back() -> TestResult {
     verified_program("reset_by_a_call")?;
     let program = verified_program("reset_attributes_in_methods")?;
-    assert!(
-        program.contains("fn compute(&self) -> SmeltPyInt {"),
-        "{program}"
-    );
-    assert!(
-        program.contains("fn twice(&self) -> Result<SmeltPyInt, "),
-        "{program}"
-    );
+    for signature in [
+        "fn compute(&self) -> SmeltPyInt {",
+        "fn twice(&self) -> Result<SmeltPyInt, ",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}` in:\n{program}"),
+        )?;
+    }
     Ok(())
 }
