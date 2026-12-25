@@ -1365,14 +1365,20 @@ impl FunctionEmitter<'_> {
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
-            // A binding held in shared closure storage is read by copying the
-            // handle out, and the borrow bound below needs that copy to live.
-            let (handle, reduced) = match list.local() {
-                Some(local) if self.local_uses_shared_capture_storage(local) => (
+            // A binding held in shared closure storage and a field of a shared
+            // instance are read by copying the handle out, and the borrow bound
+            // below needs that copy to live.
+            let copied = borrowed_list_text.has_clone_tail()
+                || list
+                    .local()
+                    .is_some_and(|local| self.local_uses_shared_capture_storage(local));
+            let (handle, reduced) = if copied {
+                (
                     format!("let smelt_list = {}; ", borrowed_list_text.delimited()),
                     list_read_expr(&RustExpr::path("smelt_list")),
-                ),
-                _ => (String::new(), list_read),
+                )
+            } else {
+                (String::new(), list_read)
             };
             Ok(RustExpr::atom(format!(
                 "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",

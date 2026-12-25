@@ -50,6 +50,7 @@ mod given_up_values;
 mod in_bounds_reads;
 mod index_keys;
 mod inferred_returns;
+mod inherited_lists;
 mod inline_object_types;
 mod instance_forms;
 mod instance_printing;
