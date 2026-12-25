@@ -160,7 +160,7 @@ impl ModuleBuilder<'_> {
                 && args.is_empty()
                 && self.value_of_is_identity(access_receiver_ty)
             {
-                return Ok(receiver);
+                return Ok(self.own_value(receiver, span, body));
             }
             if let Some(blocked) =
                 self.closed_prototype_call_blocked(access_receiver_ty, property_name, span, body)?
@@ -363,6 +363,41 @@ impl ModuleBuilder<'_> {
                     | Type::Symbol
             )
         )
+    }
+
+    /// The result of `valueOf()` on `receiver`, a value that is its own.
+    ///
+    /// A read that flow analysis narrowed is a mere read of its place for a use
+    /// that takes any value ([`Body::push_flow_narrowing`]). That holds for the
+    /// call too when every value the place can have is its own `valueOf()`; an
+    /// object among them has a member to ask, so the narrowed type is then
+    /// needed here.
+    fn own_value(
+        &self,
+        receiver: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(place) = body.flow_narrowed(receiver) else {
+            return receiver;
+        };
+        let mut pending = vec![Self::expr_ty(body, place)];
+        while let Some(ty) = pending.pop() {
+            match self.ctx.krate.types.get(ty) {
+                Some(Type::Optional(inner, _)) => pending.push(*inner),
+                Some(Type::Union(arms)) => pending.extend(arms),
+                Some(Type::None(_)) => {}
+                _ if self.value_of_is_identity(ty) => {}
+                _ => {
+                    return body.push_expr(Expr {
+                        kind: ExprKind::TypeAssert { value: place },
+                        ty: Self::expr_ty(body, receiver),
+                        span,
+                    });
+                }
+            }
+        }
+        receiver
     }
 
     /// Contextual types for function-valued parameters of a class method.

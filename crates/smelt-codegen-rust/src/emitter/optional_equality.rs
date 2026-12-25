@@ -125,7 +125,11 @@ impl FunctionEmitter<'_> {
         let (left_ty, right_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
         let ((left_base, left), (right_base, right)) =
             (self.peel_absences(left_ty), self.peel_absences(right_ty));
-        if left == PRESENT && right == PRESENT || is_same_value && !tell_absences_apart(left, right)
+        if left == PRESENT && right == PRESENT
+            || is_same_value
+                && left_base == right_base
+                && !tell_absences_apart(left, right)
+                && !self.needs_number_rule(left_base, [lhs, rhs])
         {
             return Ok(None);
         }
@@ -189,6 +193,13 @@ impl FunctionEmitter<'_> {
             return self
                 .sides_equality(sides, &equality, true, negated)
                 .map(Some);
+        } else if is_same_value
+            && (left == PRESENT || right == PRESENT)
+            && self.never_one_value(left_base, right_base)
+        {
+            return self
+                .after_stray_reads(&[lhs, rhs], RustExpr::path(negated.to_string()))
+                .map(Some);
         } else {
             return Ok(None);
         };
@@ -215,6 +226,26 @@ impl FunctionEmitter<'_> {
         let sides = [(lhs, base, left), (rhs, base, right)];
         self.sides_equality(sides, &equality, strict, negated)
             .map(Some)
+    }
+
+    /// Whether `Object.is` of two values of type `base` can differ from Rust's
+    /// `==`: two numbers may both be `NaN`, or `0` and `-0`. A literal that is
+    /// neither says they are not.
+    fn needs_number_rule(&self, base: TypeId, operands: [&Operand; 2]) -> bool {
+        let is_ordinary = |operand: &Operand| match operand {
+            Operand::Const(Constant::Float(number)) => !number.is_nan() && *number != 0.0,
+            Operand::Const(Constant::Int(number)) => *number != 0,
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => false,
+        };
+        matches!(self.mir.types.get(base), Some(Type::Float))
+            && !operands.into_iter().any(is_ordinary)
+    }
+
+    /// Whether `typeof` answers differently for every value of these two types.
+    fn never_one_value(&self, left: TypeId, right: TypeId) -> bool {
+        self.static_typeof_text(left)
+            .zip(self.static_typeof_text(right))
+            .is_some_and(|(one, other)| one != other)
     }
 
     /// Whether values of these two types, when present, are objects compared by
@@ -263,7 +294,14 @@ impl FunctionEmitter<'_> {
             |(operand, base, held): (&Operand, TypeId, Absences)| -> Result<RustExpr, EmitError> {
                 if held == PRESENT {
                     let present = self.value_at_type(operand, base)?;
-                    let value = present.delimited();
+                    let mut value = present.delimited().to_owned();
+                    // A test calls methods of the number, so its type is spelled.
+                    if matches!(equality, PresentEquality::Arms(_))
+                        && matches!(self.mir.types.get(base), Some(Type::Float))
+                        && matches!(operand, Operand::Const(Constant::Float(number)) if number.is_finite())
+                    {
+                        value.push_str("_f64");
+                    }
                     return Ok(RustExpr::chain(if apart {
                         format!("Some(Some({value}))")
                     } else {
