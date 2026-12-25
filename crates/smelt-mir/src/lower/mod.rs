@@ -41,6 +41,8 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
+/// One storage for a field that a subclass declares again.
+mod redeclared_fields;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
 mod scope;
 /// Statement, block, and control-flow terminator lowering.
@@ -314,6 +316,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             })
             .collect());
     }
+
+    let shared = redeclared_fields::share_redeclared_fields(krate);
+    let krate = shared.as_ref();
 
     // From here on a name is what JavaScript reports, no longer a key.
     let mut names = krate.names.clone();

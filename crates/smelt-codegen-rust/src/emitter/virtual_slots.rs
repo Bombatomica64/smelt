@@ -240,7 +240,7 @@ impl FunctionEmitter<'_> {
     /// Whether the slot type `ty` is optional, and the function it then holds, if
     /// it is one: a class's method is the `reset` of an interface with `reset?():
     /// void`.
-    fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
+    pub(super) fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
         let (held, optional) = match self.mir.types.get(ty) {
             Some(Type::Optional(inner, _)) => (*inner, true),
             _ => (ty, false),
@@ -504,6 +504,10 @@ impl FunctionEmitter<'_> {
                         || self.callback_param_is_shared_reference(function_ty, index, *param)
                     {
                         Ok(RustExpr::path(format!("smelt_arg{index}")))
+                    } else if self.slot_takes_by_reference(source, method, index) {
+                        // A slot declared over a base's type parameter takes the
+                        // argument by reference at whatever type it is bound to.
+                        Ok(RustExpr::path(format!("&smelt_arg{index}")))
                     } else {
                         self.rendered_at_type(
                             &RustExpr::path(format!("smelt_arg{index}")).cloned_value(),
