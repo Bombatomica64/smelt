@@ -312,7 +312,7 @@ console.log(tuple, record);
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r#"fn main() {
+        r"fn main() {
 let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
@@ -323,7 +323,7 @@ tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
 let _ = { smelt_console_format(false, &[&tuple, &SmeltFormatValue(&record)]); };
 return;
-}"#
+}"
     );
 }
 

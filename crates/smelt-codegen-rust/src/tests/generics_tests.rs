@@ -274,7 +274,7 @@ export function main(): void {
                 "impl AnimalLike for Dog"
             ]
         ),
-        r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
+        r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
 let _ = { smelt_console_format(false, &[&_smelt_tmp_1, &_smelt_tmp_2]); };
@@ -294,7 +294,7 @@ fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
 impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
 fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
-}"#
+}"
     );
 }
 

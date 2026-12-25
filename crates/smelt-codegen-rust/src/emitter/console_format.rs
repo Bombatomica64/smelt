@@ -56,27 +56,12 @@ impl FunctionEmitter<'_> {
             Some(Type::None(_)) => return Ok("&()".to_owned()),
             _ => {}
         }
-        let held = self.borrowed_operand(operand)?;
-        if matches!(self.mir.types.get(ty), Some(Type::Int)) {
-            return Ok(format!("&({} as f64)", held.delimited()));
-        }
         if is_format_scalar(&self.mir.types, ty) {
-            // The runtime formats a JavaScript number, whatever integer holds it.
-            let value = match self.mir.types.get(ty) {
-                Some(Type::Optional(inner, _))
-                    if matches!(self.mir.types.get(*inner), Some(Type::Int)) =>
-                {
-                    format!("&{}.map(|smelt_value| smelt_value as f64)", held.tight())
-                }
-                _ => format!("&{}", held.tight()),
-            };
-            return Ok(match self.mir.types.get(ty) {
-                Some(Type::Optional(_, Absence::Null)) => format!("&SmeltFormatNullable({value})"),
-                _ => value,
-            });
+            return self.scalar_format_arg(operand, ty);
         }
+        let held = self.operand_reference(operand)?;
         if matches!(self.mir.types.get(ty), Some(Type::Unknown)) {
-            return Ok(format!("&{}", held.tight()));
+            return Ok(held);
         }
         let inspectable = self.type_is_console_inspectable(ty);
         if let Some(shown) = self.typed_format_arg(ty, &held) {
@@ -100,31 +85,58 @@ impl FunctionEmitter<'_> {
         };
         let rust_type = self.rendered_type(ty)?;
         Ok(format!(
-            "&SmeltFormatObject {{ value: &{}, plain: |smelt_value: &{rust_type}| {plain}, erased: |smelt_value: {rust_type}| {erased} }}",
-            held.tight()
+            "&SmeltFormatObject {{ value: {held}, plain: |smelt_value: &{rust_type}| {plain}, erased: |smelt_value: {rust_type}| {erased} }}"
         ))
+    }
+
+    /// `operand` of the scalar type `ty` (`is_format_scalar`) as an argument. The
+    /// runtime formats a JavaScript number, whatever integer holds it.
+    fn scalar_format_arg(&self, operand: &Operand, ty: TypeId) -> Result<String, EmitError> {
+        let int = |found: TypeId| matches!(self.mir.types.get(found), Some(Type::Int));
+        if int(ty) {
+            let value = self.operand_expr(operand)?;
+            return Ok(format!("&({} as f64)", value.delimited()));
+        }
+        let held = self.operand_reference(operand)?;
+        Ok(match self.mir.types.get(ty) {
+            Some(&Type::Optional(inner, absence)) => {
+                let value = if int(inner) {
+                    format!(
+                        "&{}.map(|smelt_value| smelt_value as f64)",
+                        held.trim_start_matches('&')
+                    )
+                } else {
+                    held
+                };
+                match absence {
+                    Absence::Null => format!("&SmeltFormatNullable({value})"),
+                    Absence::Undefined => value,
+                }
+            }
+            _ => held,
+        })
     }
 
     /// `held` of type `ty` as an argument drawn by the impls of its own type;
     /// `None` where they do not say its text (`emitter::absent_value`).
-    fn typed_format_arg(&self, ty: TypeId, held: &RustExpr) -> Option<String> {
+    fn typed_format_arg(&self, ty: TypeId, held: &str) -> Option<String> {
         let own = |found: TypeId| {
             self.type_is_console_inspectable(found) && !self.needs_inspector(found, &[])
         };
         if own(ty) {
-            return Some(format!("&SmeltFormatValue(&{})", held.tight()));
+            return Some(format!("&SmeltFormatValue({held})"));
         }
         match self.mir.types.get(ty) {
             Some(&Type::Optional(inner, Absence::Null)) if own(inner) => Some(format!(
                 "&SmeltFormatNullable(&{}.as_ref().map(SmeltFormatValue))",
-                held.tight()
+                held.trim_start_matches('&')
             )),
             _ => None,
         }
     }
 
     /// The string `held` holds where its type `ty` is a union with a string arm.
-    fn format_text_of(&self, ty: TypeId, held: &RustExpr) -> Option<String> {
+    fn format_text_of(&self, ty: TypeId, held: &str) -> Option<String> {
         let mut union = ty;
         let mut layers = 0_usize;
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(union) {
@@ -136,25 +148,27 @@ impl FunctionEmitter<'_> {
             .iter()
             .position(|member| self.mir.types.get(*member) == Some(&Type::String))?;
         Some(format!(
-            "if let {}{}::M{arm}(smelt_text){} = &{} {{ Some(smelt_text) }} else {{ None }}",
+            "if let {}{}::M{arm}(smelt_text){} = {held} {{ Some(smelt_text) }} else {{ None }}",
             "Some(".repeat(layers),
             self.context.union_name(self.mir, union),
-            ")".repeat(layers),
-            held.tight()
+            ")".repeat(layers)
         ))
     }
 
-    /// `operand` where it is only borrowed: a local by its name, without the
-    /// clone a value of its own takes.
-    fn borrowed_operand(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+    /// A reference to `operand`: a local by its name, without the clone a value
+    /// of its own takes, and as it is where its binding is a reference already.
+    fn operand_reference(&self, operand: &Operand) -> Result<String, EmitError> {
         if let Some(place @ Place::Local(_)) = operand.place() {
-            let name = self.place_expr(place)?;
-            let text = name.clone().into_string();
-            if text.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
-                return Ok(name);
+            let name = self.place_expr(place)?.into_string();
+            if name.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+                return Ok(if self.local_binding_is_borrowed(place)? {
+                    name
+                } else {
+                    format!("&{name}")
+                });
             }
         }
-        self.operand_expr(operand)
+        Ok(format!("&{}", self.operand_expr(operand)?.tight()))
     }
 
     /// The text of `operand` under `directive`.
@@ -207,7 +221,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         self.context.mark_console_inspect_used();
-        let value = format!("&{}", self.borrowed_operand(operand)?.tight());
+        let value = self.operand_reference(operand)?;
         if is_format_scalar(&self.mir.types, ty) {
             return Ok(Some(match self.console_inspector(ty)? {
                 Some(inspector) => {

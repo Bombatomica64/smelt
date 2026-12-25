@@ -1177,7 +1177,10 @@ impl FunctionEmitter<'_> {
             } => self.date_to_string_expr(*style, timestamp_ms),
             Rvalue::DateToUtcString { timestamp_ms } => self.date_to_utc_string_expr(timestamp_ms),
             Rvalue::JsonIndent { text, space } => self.json_indent_expr(text, space),
-            Rvalue::ConsoleText { directive, value } => self.console_directive(*directive, value),
+            Rvalue::ConsoleText {
+                directive,
+                value: argument,
+            } => self.console_directive(*directive, argument),
             Rvalue::DateFromParts { zone, parts } => {
                 let text = self.date_from_parts_expr(*zone, parts)?;
                 self.date_timestamp_result_expr(&text, dest_ty)

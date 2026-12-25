@@ -1839,9 +1839,10 @@ impl RuntimeDemand {
                 } = terminator
                 {
                     self.add(Need::ConsoleFormat);
-                    if args.iter().any(|arg| {
-                        crate::place_types::operand_ty(mir, locals, arg)
-                            .is_some_and(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
+                    // A place without a type is read off an untyped value.
+                    if args.iter().filter_map(Operand::place).any(|place| {
+                        crate::place_types::place_ty(mir, locals, place)
+                            .is_none_or(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
                     }) {
                         self.add(Need::ConsoleFormatObject);
                     }
@@ -1981,15 +1982,16 @@ impl RuntimeDemand {
             directive,
             value: argument,
         } = value
-            && let Some(ty) = crate::place_types::operand_ty(mir, locals, argument)
-            && !crate::emitter::is_format_scalar(&mir.types, ty)
+            && let Some(place) = argument.place()
+            && let ty = crate::place_types::place_ty(mir, locals, place)
+            && !ty.is_some_and(|found| crate::emitter::is_format_scalar(&mir.types, found))
         {
             use smelt_hir::ConsoleDirective::{Hidden, Object, Text};
             self.add(Need::InspectStyles);
             if !matches!(directive, Text | Object | Hidden)
                 || matches!(
-                    mir.types.get(ty),
-                    Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+                    ty.and_then(|found| mir.types.get(found)),
+                    None | Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
                 )
             {
                 self.add(Need::ConsoleFormatObject);
