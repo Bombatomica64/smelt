@@ -4578,27 +4578,9 @@ fn smelt_conv_path(record: &str) -> String { SMELT_CONV_PATH.with(|path| { let p
 /// Throw for an erased value converted to a record that lacks required field
 /// `field`: `TypeError: expected number, got undefined at Data.items[1].count`.
 fn smelt_throw_missing_record_field(expected: &str, record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("expected {expected}, got undefined at {path}.{field}")) }
-/// Throw for a `null` or `undefined` converted to the record `expected`; the
+/// Throw for a non-object erased value converted to the record `expected`; the
 /// path is named when the record is nested.
-fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
-/// The object a record of type `expected` with the properties `members` is
-/// converted from: `value` itself, or for a string, number, array, function or
-/// other non-object the members JavaScript reads off it (`"abc".length`).
-/// Those of a function or an array keep its identity. `null` and `undefined`
-/// have no members and throw.
-fn smelt_record_source(expected: &str, value: SmeltUnknown, members: &[&str]) -> SmeltObject {
-    let id = match &value {
-        SmeltUnknown::Object(object) => return object.clone(),
-        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, &value),
-        SmeltUnknown::Array(array) => array.id(),
-        SmeltUnknown::Function(function) => smelt_function_identity_of(::std::rc::Rc::as_ptr(function).cast::<()>() as usize),
-        _ => smelt_next_object_id(),
-    };
-    SmeltObject::with_id(id, members.iter().filter_map(|member| {
-        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(&value, *member) };
-        (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
-    }).collect::<Vec<_>>())
-}
+fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Array(_) => "array", SmeltUnknown::Function(_) => "function", _ => "a non-object value" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
 /// The value of an import with no model: every call answers it, and so does every
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
@@ -6064,18 +6046,22 @@ impl SmeltFromUnknown for SmeltRecord55750ecd7df14898 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        let smelt_object = smelt_record_source("SmeltRecord55750ecd7df14898", value, &["tag", "size"]);
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tag") {
-            result.tag = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+        if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "tag") {
+                result.tag = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("string", "SmeltRecord55750ecd7df14898", "tag");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "size") {
+                result.size = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("number", "SmeltRecord55750ecd7df14898", "size");
+            }
         }
         else {
-            smelt_throw_missing_record_field("string", "SmeltRecord55750ecd7df14898", "tag");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "size") {
-            result.size = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("number", "SmeltRecord55750ecd7df14898", "size");
+            smelt_throw_not_a_record("SmeltRecord55750ecd7df14898", &value);
         }
         result
     }

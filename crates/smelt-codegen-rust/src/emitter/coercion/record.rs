@@ -611,10 +611,10 @@ pub(crate) fn builtin_member_keys<'mir>(
     mir: &'mir Mir,
     fields: &[smelt_mir::MirField],
 ) -> Option<Vec<&'mir str>> {
-    // A `#private` field makes the class nominal.
+    // A private field makes the class nominal: only its own instances fit.
     if !fields
         .iter()
-        .all(|field| field.visibility.is_own_property())
+        .all(|field| matches!(field.visibility, smelt_hir::Visibility::Public))
     {
         return None;
     }
@@ -625,7 +625,11 @@ pub(crate) fn builtin_member_keys<'mir>(
                 .names
                 .get(field.name)
                 .or_else(|| mir.symbols.get(field.name))?;
-            let required = missing_required_field_throw(mir, "", key, field.ty).is_some();
+            // Only a member that may be `undefined` may be missing.
+            let required = !matches!(
+                mir.types.get(field.ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+            );
             Some((key, required))
         })
         .collect::<Option<Vec<_>>>()?;

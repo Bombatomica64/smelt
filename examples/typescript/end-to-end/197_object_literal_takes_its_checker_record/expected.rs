@@ -4871,27 +4871,9 @@ fn smelt_conv_path(record: &str) -> String { SMELT_CONV_PATH.with(|path| { let p
 /// Throw for an erased value converted to a record that lacks required field
 /// `field`: `TypeError: expected number, got undefined at Data.items[1].count`.
 fn smelt_throw_missing_record_field(expected: &str, record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("expected {expected}, got undefined at {path}.{field}")) }
-/// Throw for a `null` or `undefined` converted to the record `expected`; the
+/// Throw for a non-object erased value converted to the record `expected`; the
 /// path is named when the record is nested.
-fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
-/// The object a record of type `expected` with the properties `members` is
-/// converted from: `value` itself, or for a string, number, array, function or
-/// other non-object the members JavaScript reads off it (`"abc".length`).
-/// Those of a function or an array keep its identity. `null` and `undefined`
-/// have no members and throw.
-fn smelt_record_source(expected: &str, value: SmeltUnknown, members: &[&str]) -> SmeltObject {
-    let id = match &value {
-        SmeltUnknown::Object(object) => return object.clone(),
-        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, &value),
-        SmeltUnknown::Array(array) => array.id(),
-        SmeltUnknown::Function(function) => smelt_function_identity_of(::std::rc::Rc::as_ptr(function).cast::<()>() as usize),
-        _ => smelt_next_object_id(),
-    };
-    SmeltObject::with_id(id, members.iter().filter_map(|member| {
-        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(&value, *member) };
-        (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
-    }).collect::<Vec<_>>())
-}
+fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Array(_) => "array", SmeltUnknown::Function(_) => "function", _ => "a non-object value" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }
 /// The value of an import with no model: every call answers it, and so does every
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
@@ -6924,24 +6906,28 @@ impl SmeltFromUnknown for SmeltRecordd266e6396da13c4f {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        let smelt_object = smelt_record_source("SmeltRecordd266e6396da13c4f", value, &["label", "times", "verbose"]);
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") {
-            result.label = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+        if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "label") {
+                result.label = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("string", "SmeltRecordd266e6396da13c4f", "label");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "times") {
+                result.times = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("number", "SmeltRecordd266e6396da13c4f", "times");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "verbose") {
+                result.verbose = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("boolean", "SmeltRecordd266e6396da13c4f", "verbose");
+            }
         }
         else {
-            smelt_throw_missing_record_field("string", "SmeltRecordd266e6396da13c4f", "label");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "times") {
-            result.times = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("number", "SmeltRecordd266e6396da13c4f", "times");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "verbose") {
-            result.verbose = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("boolean", "SmeltRecordd266e6396da13c4f", "verbose");
+            smelt_throw_not_a_record("SmeltRecordd266e6396da13c4f", &value);
         }
         result
     }
@@ -6974,18 +6960,22 @@ impl SmeltFromUnknown for SmeltRecordae6f9ba9b8802fd3 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        let smelt_object = smelt_record_source("SmeltRecordae6f9ba9b8802fd3", value, &["a", "b"]);
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "a") {
-            result.a = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+        if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "a") {
+                result.a = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("string", "SmeltRecordae6f9ba9b8802fd3", "a");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "b") {
+                result.b = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("number", "SmeltRecordae6f9ba9b8802fd3", "b");
+            }
         }
         else {
-            smelt_throw_missing_record_field("string", "SmeltRecordae6f9ba9b8802fd3", "a");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "b") {
-            result.b = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("number", "SmeltRecordae6f9ba9b8802fd3", "b");
+            smelt_throw_not_a_record("SmeltRecordae6f9ba9b8802fd3", &value);
         }
         result
     }
@@ -7021,24 +7011,28 @@ impl SmeltFromUnknown for SmeltRecorddb69fa9d0b776f56 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        let smelt_object = smelt_record_source("SmeltRecorddb69fa9d0b776f56", value, &["name", "age", "tags"]);
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") {
-            result.name = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+        if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "name") {
+                result.name = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("string", "SmeltRecorddb69fa9d0b776f56", "name");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "age") {
+                result.age = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("number", "SmeltRecorddb69fa9d0b776f56", "age");
+            }
+            if let Some(smelt_field) = smelt_erased_member(&object, "tags") {
+                result.tags = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
+            else {
+                smelt_throw_missing_record_field("string[]", "SmeltRecorddb69fa9d0b776f56", "tags");
+            }
         }
         else {
-            smelt_throw_missing_record_field("string", "SmeltRecorddb69fa9d0b776f56", "name");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "age") {
-            result.age = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("number", "SmeltRecorddb69fa9d0b776f56", "age");
-        }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tags") {
-            result.tags = SmeltFromUnknown::smelt_from_unknown(smelt_field);
-        }
-        else {
-            smelt_throw_missing_record_field("string[]", "SmeltRecorddb69fa9d0b776f56", "tags");
+            smelt_throw_not_a_record("SmeltRecorddb69fa9d0b776f56", &value);
         }
         result
     }
@@ -7124,7 +7118,7 @@ impl IntoSmeltUnknown for SmeltRecord355fff2c5e8888da {
 impl SmeltFromUnknown for SmeltRecord355fff2c5e8888da {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let smelt_object = smelt_record_source("SmeltRecord355fff2c5e8888da", value, &["id", "enabled"]);
+        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("SmeltRecord355fff2c5e8888da", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "id") { smelt_result.0.borrow_mut().id = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecord355fff2c5e8888da", "id"); }
@@ -7214,7 +7208,7 @@ impl IntoSmeltUnknown for SmeltRecorda086cf5c99222122 {
 impl SmeltFromUnknown for SmeltRecorda086cf5c99222122 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let smelt_object = smelt_record_source("SmeltRecorda086cf5c99222122", value, &["depth", "name"]);
+        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("SmeltRecorda086cf5c99222122", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "depth") { smelt_result.0.borrow_mut().depth = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecorda086cf5c99222122", "depth"); }
@@ -7307,7 +7301,7 @@ impl IntoSmeltUnknown for SmeltRecord23d53f1d924da528 {
 impl SmeltFromUnknown for SmeltRecord23d53f1d924da528 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let smelt_object = smelt_record_source("SmeltRecord23d53f1d924da528", value, &["b", "a", "inner"]);
+        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("SmeltRecord23d53f1d924da528", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "b") { smelt_result.0.borrow_mut().b = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecord23d53f1d924da528", "b"); }
