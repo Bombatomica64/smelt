@@ -328,6 +328,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
+        "typed_list_links" => Some(
+            flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
+        ),
         "list_links" => Some(
             demand.has(Need::ListLinks)
                 && demand.has(Need::LiveArrays)
@@ -374,6 +377,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "smelt_list" => Need::SmeltList,
         "linked_lists" => Need::LinkedLists,
         "record_list_links" => Need::RecordListLinks,
+        "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,

@@ -364,7 +364,7 @@ impl<S: Clone + 'static> SmeltList<S> {
 }
 // @smelt:item-end
 
-// @smelt:item into_linked_unknown_list when unknown & list_links
+// @smelt:item smelt_list_foreign when unknown & typed_list_links
 //~ The link of a typed list to an erased-element slot.
 //~
 //~ A value the typed element cannot hold, written through the erased side (a
@@ -397,6 +397,30 @@ impl SmeltUnknown {
     const fn list_item_kind(&self) -> &'static str { match self { Self::Undefined => "undefined", Self::Null => "null", Self::Bool(_) => "boolean", Self::Number(_) => "number", /*@if bigint*/Self::BigInt(_) => "bigint", /*@end*/Self::String(_) => "string", Self::Symbol(_) => "symbol", Self::Function(_) => "function", Self::Array(_) => "array", _ => "object" } }
 }
 
+// @smelt:item-end
+
+// @smelt:item into_viewed_list when unknown & viewed_lists
+/// `value` at the element type `T`, or the `TypeError` of a list that holds a
+/// value `T` cannot: it does not come back from `erase` as it was.
+fn smelt_list_cross<T: SmeltFromUnknown + Clone>(value: &SmeltUnknown, erase: fn(&T) -> SmeltUnknown) -> Result<T, SmeltPanic> {
+    let held = T::smelt_from_unknown(value.clone());
+    let kind = |value: &SmeltUnknown| value.list_item_kind();
+    if smelt_live_same_content(&erase(&held), value, 0) { Ok(held) } else { Err(smelt_list_foreign(kind(&erase(&held)), kind(value))) }
+}
+impl<S: SmeltFromUnknown + Clone + 'static> SmeltList<S> {
+    //~ This list, a field of a generic class's instance, through a handle at
+    //~ other type arguments: the same array, linked to it (`smelt_list_sync`).
+    fn into_viewed_list<D: SmeltFromUnknown + Clone + 'static>(self, erase: fn(&S) -> SmeltUnknown, erase_view: fn(&D) -> SmeltUnknown) -> SmeltList<D> {
+        let own: ::std::rc::Rc<dyn ::std::any::Any> = self.storage();
+        match own.downcast() {
+            Ok(same) => SmeltList::with_storage(self.id(), same),
+            Err(_) => self.linked_view(::std::rc::Rc::new(move |value| smelt_list_cross(&erase(&value), erase_view)), ::std::rc::Rc::new(move |value| smelt_list_cross(&erase_view(&value), erase)), ::std::rc::Rc::new(|_, _, _, _| {}), |step| smelt_list_typed_step(step)),
+        }
+    }
+}
+// @smelt:item-end
+
+// @smelt:item into_linked_unknown_list when unknown & list_links
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ This list at an erased-element slot: an erased-element list with this
     //~ list's identity, linked to it (see `smelt_list_sync`). `expected` is the

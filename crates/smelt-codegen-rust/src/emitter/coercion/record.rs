@@ -687,8 +687,10 @@ pub(crate) fn function_field_text(
             )
         })
         .unwrap_or(field.ty);
-    let inherited =
-        class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
+    let inherited = class.and_then(|own| {
+        let storing = emitter.nested_slot_level(own, field.name);
+        crate::classes::inherited_generic_slot(mir, own, storing, field.name)
+    });
     let converted = emitter.rendering_a_decided_type(|| match inherited {
         Some((declared, arguments))
             if let Some(Type::Function(function)) = mir.types.get(present(declared)) =>

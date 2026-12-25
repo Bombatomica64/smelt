@@ -17,8 +17,9 @@
 //!
 //! A *widened* class ([`widened_classes`]) keeps its handle exactly as before
 //! (`Parser<V>(Rc<RefCell<ParserInner<V>>>)`, or its hierarchy's trait object),
-//! so a handle at known, unchanged arguments keeps the direct
-//! `Ref<ParserInner<f64>>` path. Its record gains one hidden slot,
+//! and one no conversion ends at, or a local that holds only objects its function
+//! built ([`crate::viewed_handles`]), keeps the direct `Ref<ParserInner<f64>>` path.
+//! Its record gains one hidden slot,
 //! `__smelt_view: Option<Rc<dyn ParserSmeltView<V>>>`, `None` on every cell a
 //! constructor builds. A handle seen at other arguments is a *placeholder*
 //! cell whose slot holds a converting view of the original:
@@ -39,14 +40,13 @@
 //!   and override dispatch see the constructed class.
 //! - **Fields** are read and written through the handle's accessors
 //!   (`smelt_read_<f>`/`smelt_write_<f>`) on every handle that may be a
-//!   placeholder: its arguments mention `SmeltUnknown` or a type parameter
-//!   ([`handle_may_be_view`]). On a real cell an accessor is the record's own
+//!   placeholder ([`handle_may_be_view`]). On a real cell an accessor is the record's own
 //!   `Ref`/`RefMut` after one inline slot test; on a placeholder it converts
 //!   the source's field through the erased carrier with the class's own
 //!   per-field adapters, which keep `null` and `undefined` apart, and the write
 //!   guard stores the value back when the statement ends. A list field is
-//!   spliced into the source's array, so it keeps its identity
-//!   (`wide.items.push(x)` reaches `p.items`).
+//!   linked to the source's array, one array at two element types
+//!   (`const items = wide.items; items.push(x)` reaches `p.items`).
 //! - **Methods** begin with a forward (`emitter::widened_view`): on a
 //!   placeholder the call runs, out of line, as the source instantiation's
 //!   erased prototype adapter (`__smelt_method:<name>`), so a method body (and
@@ -99,10 +99,14 @@ pub(crate) fn extract_field_fn(field: &str) -> String {
     format!("smelt_extract_field_{}", field.trim_start_matches("r#"))
 }
 
-/// The prototype key a method named `name` (its source spelling) is erased
-/// under; the view forwards a call through it.
+/// The prototype key a method or getter named `name` (its source spelling) is
+/// erased under; the view forwards a call through it.
 pub(crate) fn proto_method_key(name: &str) -> String {
-    format!("__smelt_method:{name}")
+    format!(
+        "__smelt_method:{}",
+        name.strip_prefix(crate::class_proto::GETTER_PREFIX)
+            .unwrap_or(name)
+    )
 }
 
 /// Whether `ty` mentions the erased type anywhere.
@@ -189,11 +193,12 @@ pub(crate) fn widened_classes(
     widened
 }
 
-/// Whether a handle of widened class type `ty` may hold a converting view:
-/// its arguments mention the erased type or a type parameter (a generic body
-/// may be instantiated at an erased argument). A handle at known arguments
-/// (`Parser<f64>`) holds a cell built at them, or the root a narrowing
-/// unwrapped.
+/// Whether a handle of widened class type `ty` may hold a converting view: its
+/// arguments mention the erased type or a type parameter (a generic body may be
+/// instantiated at an erased argument), or a conversion may end at it
+/// (`crate::viewed_handles`: a `Some<number | string>` read off an erased value as a
+/// `Some<number>`). Any other handle (`Parser<f64>`) holds a cell built at its
+/// arguments, or the root a narrowing unwrapped.
 pub(crate) fn handle_may_be_view(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
@@ -206,15 +211,16 @@ pub(crate) fn handle_may_be_view(
         return false;
     }
     let mut seen = HashSet::new();
-    context
-        .type_param_elision()
-        .retain_carried(*name, args.iter().collect())
-        .into_iter()
-        .any(|arg| {
-            let mut params = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
-            !params.is_empty() || mentions_unknown(mir, *arg, &mut seen)
-        })
+    context.viewed_handles().contains(&ty)
+        || context
+            .type_param_elision()
+            .retain_carried(*name, args.iter().collect())
+            .into_iter()
+            .any(|arg| {
+                let mut params = HashSet::new();
+                crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
+                !params.is_empty() || mentions_unknown(mir, *arg, &mut seen)
+            })
 }
 
 /// Whether the type of `field` mentions a type parameter of its class, the type
@@ -248,8 +254,10 @@ pub(crate) struct WidenedField {
     pub(crate) rust: String,
     /// The field's Rust type at the class's own type parameters.
     pub(crate) ty_text: String,
-    /// Whether the field is an array, which a view splices back in place.
-    pub(crate) is_list: bool,
+    /// For an array of data: its element's Rust type and the erasure of one
+    /// element bound to `smelt_value` (a reference). A view's array is linked to
+    /// the source's, one array at two element types (`SmeltList::into_viewed_list`).
+    pub(crate) list_item: Option<(String, String)>,
     /// Whether the field's type mentions the class's type parameters. A field
     /// that does not is the same type at every instantiation, so a view hands
     /// out its source's own guards.
@@ -259,6 +267,8 @@ pub(crate) struct WidenedField {
     /// whether it mentions the class's parameters. A view hands out the
     /// source's callable behind an adapter converting exactly those.
     pub(crate) callable: Option<(Vec<SlotParam>, (String, bool))>,
+    /// Whether that callable may be absent (`onError?: (value: T) => void`).
+    pub(crate) optional: bool,
     /// The erasure of the field's value bound to `smelt_value` (a reference),
     /// or `None` for a field the erased carrier cannot take back (a callable
     /// slot): a view leaves its accessors to the record's own, which no view
@@ -393,18 +403,27 @@ pub(crate) fn widened_fields(
         };
         // A callable slot whose rendered signature spells exactly its
         // parameters (each by value, `&` or `&mut`) and its answer.
-        let callable = match (mir.types.get(stored_ty), slot_signature(&ty_text)) {
+        let (slot_ty, slot_text, optional) = match (
+            mir.types.get(stored_ty),
+            ty_text
+                .strip_prefix("Option<")
+                .and_then(|inner| inner.strip_suffix('>')),
+        ) {
+            (Some(Type::Optional(held, _)), Some(inner)) => (*held, inner, true),
+            _ => (stored_ty, ty_text.as_str(), false),
+        };
+        let callable = match (mir.types.get(slot_ty), slot_signature(slot_text)) {
             (Some(Type::Function(function)), Some((spelled, ret_text)))
                 if function.rest.is_none() && spelled.len() == function.params.len() =>
             {
                 let mut params = Vec::new();
-                for (param, slot_text) in function.params.iter().zip(&spelled) {
+                for (param, passed) in function.params.iter().zip(&spelled) {
                     let rendered = render(*param)?;
-                    let passing = if *slot_text == rendered {
+                    let passing = if *passed == rendered {
                         SlotPassing::Value
-                    } else if *slot_text == format!("&mut {rendered}") {
+                    } else if *passed == format!("&mut {rendered}") {
                         SlotPassing::Mutable
-                    } else if *slot_text == format!("&{rendered}") {
+                    } else if *passed == format!("&{rendered}") {
                         SlotPassing::Shared
                     } else {
                         params.clear();
@@ -424,12 +443,24 @@ pub(crate) fn widened_fields(
         };
         let mut mentioned = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(mir, stored_ty, &mut mentioned);
+        let list_item = match mir.types.get(stored_ty) {
+            Some(Type::List(item)) if erase.is_some() => {
+                let erased = crate::emitter::record_coercion::record_field_unknown_expr(
+                    mir,
+                    &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                    *item,
+                )?;
+                Some((render(*item)?, erased.into_string()))
+            }
+            _ => None,
+        };
         fields.push(WidenedField {
             rust: context.names().field(mir, field.name).into_string(),
             ty_text,
-            is_list: matches!(mir.types.get(stored_ty), Some(Type::List(_))),
+            list_item,
             generic: mentioned.iter().any(|param| scoped.contains(param)),
             callable,
+            optional,
             erase,
         });
     }
@@ -579,7 +610,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         if *has_proto_entries {
             declared.push("fn smelt_method(&self, name: &str) -> Option<SmeltUnknown>;".to_owned());
             implemented.push(
-                "fn smelt_method(&self, name: &str) -> Option<SmeltUnknown> { self.source.__smelt_proto_entries().into_iter().find_map(|(key, value)| (key == name).then_some(value)) }".to_owned(),
+                "fn smelt_method(&self, name: &str) -> Option<SmeltUnknown> { self.source.__smelt_proto_entries().into_iter().find_map(|(key, value)| (key == name).then_some(value)).and_then(|value| match value { SmeltUnknown::Object(smelt_getter) => smelt_getter.get(\"__smelt_get\").cloned(), smelt_method => Some(smelt_method) }) }".to_owned(),
             );
         }
     }
@@ -620,9 +651,10 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         let WidenedField {
             rust,
             ty_text,
-            is_list,
+            list_item,
             generic,
             callable,
+            optional,
             erase,
         } = field;
         let read = read_accessor(rust);
@@ -652,29 +684,43 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             inherent.push_str(&format!(
                 "    #[allow(dead_code)]\n    fn {erase_fn}(smelt_value: &{ty_text}) -> SmeltUnknown {{ {erase_text} }}\n    #[allow(dead_code)]\n    fn {extract_fn}(smelt_value: SmeltUnknown) -> {ty_text} {{ SmeltFromUnknown::smelt_from_unknown(smelt_value) }}\n"
             ));
-            let converted = format!(
-                "{name}::{type_args}::{extract_fn}({name}::{source_args}::{erase_fn}(&*smelt_source))"
-            );
-            let read_value = if *is_list {
-                format!("SmeltList::with_id(smelt_source.id(), {converted}.to_vec())")
+            let (read_body, write_body) = if let Some((item_text, item_erase)) = list_item {
+                // One array at two element types: what either side writes, the
+                // other reads. An array stored through the view is the source's
+                // new array, linked the same way.
+                let item_fn = format!("{erase_fn}_item");
+                inherent.push_str(&format!(
+                    "    #[allow(dead_code)]\n    fn {item_fn}(smelt_value: &{item_text}) -> SmeltUnknown {{ {item_erase} }}\n"
+                ));
+                let (own_erase, view_erase) = (
+                    format!("{name}::{source_args}::{item_fn}"),
+                    format!("{name}::{type_args}::{item_fn}"),
+                );
+                (
+                    format!(
+                        "let smelt_source = self.source.{read}().clone(); smelt_source.into_viewed_list({own_erase}, {view_erase})"
+                    ),
+                    format!(
+                        "if self.source.{read}().id() == value.id() {{ return; }} let smelt_stored = value.into_viewed_list({view_erase}, {own_erase}); *self.source.{write}() = smelt_stored;"
+                    ),
+                )
             } else {
-                converted
-            };
-            let stored = format!(
-                "{name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&value))"
-            );
-            let write_back = if *is_list {
-                format!("self.source.{write}().replace_all({stored}.to_vec());")
-            } else {
-                format!("*self.source.{write}() = {stored};")
+                (
+                    format!(
+                        "let smelt_source = self.source.{read}(); {name}::{type_args}::{extract_fn}({name}::{source_args}::{erase_fn}(&*smelt_source))"
+                    ),
+                    format!(
+                        "*self.source.{write}() = {name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&value));"
+                    ),
+                )
             };
             declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
             declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {ty_text} {{ let smelt_source = self.source.{read}(); {read_value} }}"
+                "fn {view_read}(&self) -> {ty_text} {{ {read_body} }}"
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {ty_text}) {{ {write_back} }}"
+                "fn {view_write}(&self, value: {ty_text}) {{ {write_body} }}"
             ));
             true
         } else if let Some((params, ret)) = callable {
@@ -740,13 +786,29 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             };
             declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
             declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
+            let crossing = |to_source: bool| {
+                if !*optional {
+                    return adapter(to_source);
+                }
+                let slot = ty_text.trim_start_matches("Option<");
+                let present = slot.strip_suffix('>').unwrap_or(slot);
+                let side = if to_source {
+                    present.to_owned()
+                } else {
+                    source_side(present, idents)
+                };
+                format!(
+                    "smelt_slot.map(|smelt_slot| -> {side} {{ {} }})",
+                    adapter(to_source)
+                )
+            };
             implemented.push(format!(
                 "fn {view_read}(&self) -> {ty_text} {{ let smelt_slot = self.source.{read}().clone(); {} }}",
-                adapter(true)
+                crossing(true)
             ));
             implemented.push(format!(
                 "fn {view_write}(&self, value: {ty_text}) {{ let smelt_slot = value; *self.source.{write}() = {}; }}",
-                adapter(false)
+                crossing(false)
             ));
             true
         } else {
@@ -814,8 +876,8 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
 }
 
 /// The instantiations of widened `class` a placeholder can exist at: every
-/// concrete one the program names whose carried arguments mention the erased
-/// type (`Parser<SmeltUnknown>`). A conversion into any other instantiation
+/// concrete one the program names whose handles may be views
+/// ([`handle_may_be_view`]). A conversion into any other instantiation
 /// finds the object's own cell or reports the gap; it never builds a view.
 pub(crate) fn viewable_instantiations(
     mir: &Mir,
@@ -835,18 +897,15 @@ pub(crate) fn viewable_instantiations(
             .type_param_elision()
             .retain_carried(*name, args.iter().collect());
         let mut params = HashSet::new();
-        let mut seen = HashSet::new();
-        let mut erased = false;
         for arg in &carried {
             crate::generic_bindings::collect_type_param_occurrences(mir, **arg, &mut params);
-            erased |= mentions_unknown(mir, **arg, &mut seen);
-        }
-        if !erased || !params.is_empty() {
-            continue;
         }
         let Ok(id) = u32::try_from(index) else {
             continue;
         };
+        if !params.is_empty() || !handle_may_be_view(mir, context, TypeId(id)) {
+            continue;
+        }
         let handle = crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
             mir,
             context,
@@ -942,4 +1001,25 @@ pub(crate) fn instantiation_origins(
 pub(crate) fn renders_placeholder(text: &str) -> bool {
     text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
         .any(|word| word == "_")
+}
+
+/// Whether a view of some widened class holds a list over the class's parameters,
+/// which is linked to its source's.
+pub(crate) fn program_views_lists(mir: &Mir, references: &HashSet<Symbol>) -> bool {
+    widened_classes(mir, references, &crate::generic_elision::compute(mir))
+        .into_iter()
+        .filter_map(|name| find_class(mir, name))
+        .any(|class| {
+            crate::classes::effective_class_fields(mir, class)
+                .iter()
+                .any(|field| {
+                    let mut mentioned = HashSet::new();
+                    crate::generic_bindings::collect_type_param_occurrences(
+                        mir,
+                        field.ty,
+                        &mut mentioned,
+                    );
+                    matches!(mir.types.get(field.ty), Some(Type::List(_))) && !mentioned.is_empty()
+                })
+        })
 }
