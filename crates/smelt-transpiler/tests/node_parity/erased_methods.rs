@@ -80,3 +80,11 @@ fn erased_calls_beside_functions() -> TestResult {
 fn erased_generic_subclass_methods() -> TestResult {
     verified_program("erased_generic_subclass_methods", &[]).map(drop)
 }
+
+/// hono's escaped strings: a list and a dictionary of callbacks that no method
+/// takes, read off an erased value beside a method called through one. They were
+/// read as if they could be such a method's argument, which did not compile.
+#[test]
+fn erased_callback_list() -> TestResult {
+    verified_program("erased_callback_list", &[]).map(drop)
+}

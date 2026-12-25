@@ -998,7 +998,15 @@ impl FunctionEmitter<'_> {
         // `text` is usually already an owned temporary (an operand render clones the local
         // it reads), so take an owned copy rather than deep-copying it a second time.
         let smelt_owned_text = text.cloned_value();
-        let adopts = self.context.demand().has(Need::ArgumentAliases);
+        // Whether a container of `item`s, read while the argument of an erased call
+        // is converted, stays one with the untyped one it is built from: that one
+        // becomes a view, which converts the items both ways. The items of such an
+        // argument come back from their erasure (`class_proto`); a container of any
+        // other type, a list of callbacks that no method takes, is never one.
+        let adopts = |item: TypeId| {
+            self.context.demand().has(Need::ArgumentAliases)
+                && record_coercion::type_round_trips_unknown(self.mir, self.context, item)
+        };
         match self.mir.types.get(target) {
             Some(Type::Unknown) => Ok(text.to_owned()),
             // A mapped type's values are stored as its base's.
@@ -1098,14 +1106,14 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), adopts))
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), false))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
                     &RustExpr::path("smelt_ch"),
-                    adopts,
+                    adopts(*item),
                 ))
             }
             Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
@@ -1115,7 +1123,7 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
                     &RustExpr::chain("smelt_ch.to_string()"),
-                    adopts,
+                    adopts(*item),
                 ))
             }
             Some(Type::List(item)) => {
@@ -1137,7 +1145,7 @@ impl FunctionEmitter<'_> {
                         scope,
                     )?,
                 };
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, adopts));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, adopts(*item)));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {
@@ -1175,7 +1183,7 @@ impl FunctionEmitter<'_> {
                     .replace("{item_text}", item_text);
                 // While the argument of an erased call is converted, the object
                 // becomes a view of the dictionary built from it.
-                let copied = if adopts {
+                let copied = if adopts(*item) {
                     format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({copied}) }}")
                 } else {
                     copied
