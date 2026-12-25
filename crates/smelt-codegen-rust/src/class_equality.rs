@@ -41,6 +41,8 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
             compared.collect_body(mir, locals, blocks);
         }
     }
+    // A key of no static type is compared with the others.
+    compared.any |= crate::class_keys::has_dynamic_keys(mir);
     if !compared.any && compared.classes.is_empty() {
         return HashSet::new();
     }

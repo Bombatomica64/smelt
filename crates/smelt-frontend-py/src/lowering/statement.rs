@@ -437,7 +437,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Expr(delete));
                 continue;
             }
-            let Some(&Type::Dict(key_ty, _)) = self.ctx.krate.types.get(dict_ty) else {
+            let Some(&Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(dict_ty) else {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),
                     "`del receiver[key]` requires a dict or list receiver",
@@ -450,10 +450,10 @@ impl ModuleBuilder<'_> {
                     "`del dict[key]` key must match the dict key type",
                 ));
             }
-            let bool_ty = self.intern_type(Type::Bool);
+            // A missing key raises, as in `d.pop(key)`.
             let remove = body.push_expr(HirExpr {
-                kind: ExprKind::DictRemoveKey { dict, key },
-                ty: bool_ty,
+                kind: ExprKind::DictPop { dict, key, default: None },
+                ty: value_ty,
                 span: self.span(sub.range),
             });
             body.push_stmt_to_block(block, HirStmt::Expr(remove));

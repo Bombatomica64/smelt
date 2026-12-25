@@ -303,6 +303,9 @@ declare_needs! {
     IntBools,
     /// `==` of a Python value of no static type runs a class's own `__eq__`.
     PyObjectEq,
+    /// A Python value of no static type is a dict key or a set member, and
+    /// hashes as the object it holds does.
+    PyObjectHash,
     /// Python's `hash()` of a number, a `str` and a tuple.
     PyHash,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
@@ -621,6 +624,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
     (Need::PyHash, &[Need::PyInt]),
+    (
+        Need::PyObjectHash,
+        &[Need::PyInt, Need::PyException, Need::PanicRoute],
+    ),
     (
         Need::PyStrMethods,
         &[Need::PyException, Need::PyStrPositions],
@@ -1317,6 +1324,9 @@ impl RuntimeDemand {
                     }
                 }
             }
+        }
+        if crate::class_keys::has_dynamic_keys(mir) {
+            demand.add(Need::PyObjectHash);
         }
         if crate::class_keys::hashing_can_raise(mir) {
             demand.add(Need::PyException);

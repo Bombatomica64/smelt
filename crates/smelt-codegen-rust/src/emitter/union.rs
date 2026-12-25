@@ -4417,12 +4417,12 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!(
             "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
         ));
-        output.push_str(
-            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n",
-        );
-        output.push_str(
-            "    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n",
-        );
+        output.push_str(if context.demand().has(Need::PyDictOrder) {
+            // A Python union says which member another is, with no erased view.
+            "    fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }\n    fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }\n"
+        } else {
+            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n"
+        });
         output.push_str("}\n");
         if !key_params.is_empty()
             && members.iter().all(|member| match mir.types.get(*member) {

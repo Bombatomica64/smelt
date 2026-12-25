@@ -11,6 +11,7 @@ mod class_construction;
 mod collection_walks;
 mod container_text;
 mod control_flow;
+mod dict_keys;
 mod dynamic_values;
 mod early_references;
 mod empty_displays;

@@ -109,6 +109,7 @@ fn comparisons_keep_the_types() -> TestResult {
         "identity_keys",
         "hash_of_builtins",
         "instance_of_several_classes",
+        "shared_dict_of_optional_key",
     ] {
         let fixture = utf8_path(&python_fixtures()?.join(format!("{name}.py")))?;
         let text = smelt(&["typedness-report", &fixture, "--format", "json"])?;

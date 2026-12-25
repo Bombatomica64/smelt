@@ -742,6 +742,12 @@ pub(crate) fn python_typed_class_impl_text(
             crate::dataclass_equality::object_equality(mir, context, class.name, &own_type)?
         ));
     }
+    if context.demand().has(Need::PyObjectHash) {
+        fields.push_str(&format!(
+            ", hashed: {}",
+            crate::class_keys::dynamic_hash(mir, context, class)?
+        ));
+    }
     let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(

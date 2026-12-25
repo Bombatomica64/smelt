@@ -976,6 +976,13 @@ impl SmeltPyInt {
 }
 // @smelt:end
 
+// @smelt:if js_keyed
+//~ A key of `dict[int | None, V]`; a dict keyed by `int` is a `SmeltRecord`.
+impl SmeltJsKeyEq for SmeltPyInt {
+    fn same_js_key(&self, other: &Self) -> bool { self == other }
+    fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+}
+// @smelt:end
 // @smelt:if unknown
 //~ A Python `int` crossing into the erased carrier (a TypeScript `unknown`
 //~ or `any` slot of a mixed crate) is a JavaScript `number`, the value Node

@@ -530,7 +530,7 @@ impl ModuleBuilder<'_> {
                     self.intern_type(Type::Set(elem_ty))
                 };
                 if let Some(&Type::Set(elem_ty)) = self.ctx.krate.types.get(ty) {
-                    self.reject_hashed_union(elem_ty, s.range, "set item")?;
+                    self.reject_tuples_of_several_types(elem_ty, s.range, "set item")?;
                 }
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::SetLit(elts),
@@ -561,10 +561,8 @@ impl ModuleBuilder<'_> {
                     let v_ty = self.display_elements_type(body, &values, d.range, type_hint)?;
                     self.intern_type(Type::Dict(k_ty, v_ty))
                 };
-                if !entries.is_empty()
-                    && let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty)
-                {
-                    self.reject_hashed_union(k_ty, d.range, "dict key")?;
+                if let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty) {
+                    self.reject_tuples_of_several_types(k_ty, d.range, "dict key")?;
                 }
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::DictLit(entries),
@@ -810,15 +808,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Refuse a set item or dict key type that is a union of several types
-    /// (`{1, "a"}`, inferred or from a hint such as `ty`'s `set[int | str]`): the generated union enum has no `Hash`/`Eq`, and `CPython`
-    /// equates across numeric types (`{1, 1.0}` holds one item), which a
-    /// per-arm comparison would not reproduce.
-    fn reject_hashed_union(&self, ty: TypeId, range: TextRange, role: &str) -> Result<(), SmeltError> {
-        if matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_))) {
+    /// Refuse a set item or dict key that is one of several types of tuple
+    /// (`{(1, "a"), (2.5, "b")}`): `(1, "a")` and `(1.0, "a")` are one key, which
+    /// the members of the union do not say of each other.
+    fn reject_tuples_of_several_types(&self, ty: TypeId, range: TextRange, role: &str) -> Result<(), SmeltError> {
+        let types = &self.ctx.krate.types;
+        if let Some(Type::Union(members)) = types.get(ty)
+            && members.iter().filter(|member| matches!(types.get(**member), Some(Type::Tuple(_)))).count() > 1
+        {
             return Err(SmeltError::unsupported(
                 self.span(range),
-                format!("a {role} must have one type; this literal mixes item types (annotate or convert the items)"),
+                format!("a {role} must have one type; this literal mixes types of tuple (annotate or convert the items)"),
             ));
         }
         Ok(())

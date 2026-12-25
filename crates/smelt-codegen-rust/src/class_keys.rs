@@ -174,6 +174,69 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
     ))
 }
 
+/// Whether some Python dict or set has keys of no static type.
+pub(crate) fn has_dynamic_keys(mir: &Mir) -> bool {
+    mir.types.all().iter().any(
+        |ty| matches!(ty, Type::Dict(key, _) | Type::Set(key) if holds_dynamic_value(mir, *key)),
+    )
+}
+
+/// Whether a value of type `ty` holds a Python value of no static type.
+fn holds_dynamic_value(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::PyValue)
+            || kind.children().any(|child| holds_dynamic_value(mir, child))
+    })
+}
+
+/// The function by which an instance of exactly `class`, held as a Python value
+/// of no static type, says what its hash is made of.
+pub(crate) fn dynamic_hash(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &smelt_mir::MirClass,
+) -> Result<String, EmitError> {
+    let said = class.protocols.iter().find_map(|protocol| {
+        if let MirClassProtocol::Hash { method } = protocol {
+            Some(*method)
+        } else {
+            None
+        }
+    });
+    if let Some(protocol) = said {
+        let Some(method) = protocol.and_then(|id| mir.function(id)) else {
+            let source = mir.symbols.get(class.name).unwrap_or_default();
+            return Ok(format!(
+                "|_| smelt_panic_throw(smelt_py_unhashable({:?}))",
+                source.rsplit('.').next().unwrap_or(source)
+            ));
+        };
+        let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
+        return Ok(format!(
+            "|smelt_value| vec![SmeltPyTyped::into_py_value({call})]"
+        ));
+    }
+    let is_reference = context.is_reference_class(class.name);
+    if let Some(fields) = compared_fields(mir, class.name) {
+        let held = if is_reference {
+            "let smelt_value = smelt_value.0.borrow(); "
+        } else {
+            ""
+        };
+        let values = fields
+            .iter()
+            .map(|field| {
+                let name = context.names().field_text(mir, field.name);
+                format!("SmeltPyTyped::into_py_value(smelt_value.{name}.clone())")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(format!("|smelt_value| {{ {held}vec![{values}] }}"));
+    }
+    // Equality alone tells the others apart.
+    Ok("|_| Vec::new()".to_owned())
+}
+
 /// Raises the `TypeError` of hashing a value of the class named `name`.
 fn unhashable(name: &str) -> String {
     format!(

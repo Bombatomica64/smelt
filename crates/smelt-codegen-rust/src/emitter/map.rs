@@ -451,26 +451,30 @@ impl FunctionEmitter<'_> {
                 "dict setdefault destination must match the dict value type",
             ));
         }
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = dict else {
-            return Err(EmitError::new(
-                "dict setdefault receiver must be a mutable local for now",
-            ));
-        };
-        let dict_text = self.local_mut_value(*local)?;
-        let key_text = self.operand_expr(key)?;
-        let default_text = self.value_at_type(default, *value_ty)?;
+        let place = Self::changed_dict_place(dict)?;
+        let dict_text = self.assignment_place_expr(place)?;
+        let given_key =
+            Self::argument_before_guard(place, key, self.operand_expr(key)?, "smelt_key");
+        let given_default = Self::argument_before_guard(
+            place,
+            default,
+            self.value_at_type(default, *value_ty)?,
+            "smelt_given",
+        );
+        let bindings = format!("{}{}", given_key.binding, given_default.binding);
+        let (key_text, default_text) = (given_key.text, given_default.text);
         if self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
             || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
         {
             Ok(RustExpr::atom(format!(
-                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ let smelt_default = {default_text}; {dict_text}.insert({key_text}, smelt_default.clone()); smelt_default }} }}",
+                "{{ {bindings}if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ let smelt_default = {default_text}; {dict_text}.insert({key_text}, smelt_default.clone()); smelt_default }} }}",
                 dict_text = dict_text.tight(),
                 key_text = key_text.delimited(),
                 default_text = default_text.delimited()
             )))
         } else {
             Ok(RustExpr::atom(format!(
-                "{{ {dict_text}.entry({key_text}).or_insert({default_text}).clone() }}",
+                "{{ {bindings}{dict_text}.entry({key_text}).or_insert({default_text}).clone() }}",
                 dict_text = dict_text.tight(),
                 key_text = key_text.delimited(),
                 default_text = default_text.delimited()
@@ -987,27 +991,41 @@ impl FunctionEmitter<'_> {
                 "dict pop destination must match the dict value type",
             ));
         }
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = dict else {
-            return Err(EmitError::new(
-                "dict pop receiver must be a mutable local for now",
-            ));
-        };
-        let dict_text = self.local_mut_value(*local)?;
-        let key_text = self.operand_expr(key)?;
+        let place = Self::changed_dict_place(dict)?;
+        let dict_text = self.assignment_place_expr(place)?;
+        let given_key =
+            Self::argument_before_guard(place, key, self.operand_expr(key)?, "smelt_key");
+        let key_text = given_key.text;
         let remove = self.dict_remove_method(dict_ty, *key_ty);
-        if let Some(default_operand) = default {
-            let default_text = self.value_at_type(default_operand, *value_ty)?;
-            Ok(dict_text.postfix(format!(
-                ".{remove}(&{key_text}).unwrap_or({default_text})",
-                key_text = key_text.tight(),
-                default_text = default_text.delimited()
-            )))
-        } else {
-            Ok(dict_text.postfix(format!(
+        let Some(default_operand) = default else {
+            let removed = dict_text.postfix(format!(
                 ".{remove}(&{key_text}).expect(\"dict pop missing key\")",
                 key_text = key_text.tight()
-            )))
-        }
+            ));
+            return Ok(in_block(&given_key.binding, removed));
+        };
+        let given_default = Self::argument_before_guard(
+            place,
+            default_operand,
+            self.value_at_type(default_operand, *value_ty)?,
+            "smelt_default",
+        );
+        let popped = dict_text.postfix(format!(
+            ".{remove}(&{key_text}).unwrap_or({default_text})",
+            key_text = key_text.tight(),
+            default_text = given_default.text.delimited()
+        ));
+        Ok(in_block(
+            &format!("{}{}", given_key.binding, given_default.binding),
+            popped,
+        ))
+    }
+
+    /// The place of the dict an operation changes: a local, a field of an
+    /// object, or an entry of another container.
+    pub(super) fn changed_dict_place(dict: &Operand) -> Result<&Place, EmitError> {
+        dict.place()
+            .ok_or_else(|| EmitError::new("a dict that changes must be a place operand"))
     }
 
     /// Converts a dictionary update operation to Rust text.

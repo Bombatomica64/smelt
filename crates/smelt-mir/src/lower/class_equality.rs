@@ -83,14 +83,17 @@ impl LoweringCtx<'_> {
         Ok(true)
     }
 
-    /// Whether `value` compares instances whose class answers with a method,
-    /// where an enclosing `try` takes what it raises.
+    /// Whether `value` compares instances whose class answers with a method, or
+    /// hashes a value that may have no hash, where an enclosing `try` takes
+    /// what it raises.
     pub(super) fn asks_equality_method(&self, value: &Rvalue) -> bool {
         if self.current_exception_handler().is_none() || !compares_values(value) {
             return false;
         }
         let asked = self.asked_classes();
-        if asked.is_empty() {
+        // A key of no static type may be a list, which raises with no class
+        // of the program involved.
+        if asked.is_empty() && !hashes_values(value) {
             return false;
         }
         let mut is_asked = false;
@@ -191,33 +194,41 @@ const fn compares_values(value: &Rvalue) -> bool {
     if let Rvalue::Binary { op, .. } = value {
         op.is_equality()
     } else {
-        matches!(
-            value,
-            Rvalue::ListContains { .. }
-                | Rvalue::ListCount { .. }
-                | Rvalue::ListIndex { .. }
-                | Rvalue::ListRemove { .. }
-                | Rvalue::ListSearch { .. }
-                | Rvalue::TupleContains { .. }
-                | Rvalue::SetContains { .. }
-                | Rvalue::SetAdd { .. }
-                | Rvalue::SetRemove { .. }
-                | Rvalue::SetUpdate { .. }
-                | Rvalue::SetBinary { .. }
-                | Rvalue::SetRelation { .. }
-                | Rvalue::SetDisjoint { .. }
-                | Rvalue::ListToSet { .. }
-                | Rvalue::Set(_)
-                | Rvalue::DictContainsKey { .. }
-                | Rvalue::DictGet { .. }
-                | Rvalue::DictSet { .. }
-                | Rvalue::DictSetDefault { .. }
-                | Rvalue::DictPop { .. }
-                | Rvalue::DictRemoveKey { .. }
-                | Rvalue::DictUpdate { .. }
-                | Rvalue::ListPairsToDict { .. }
-                | Rvalue::Dict(_)
-                | Rvalue::PythonDictRead { .. }
-        )
+        hashes_values(value)
+            || matches!(
+                value,
+                Rvalue::ListContains { .. }
+                    | Rvalue::ListCount { .. }
+                    | Rvalue::ListIndex { .. }
+                    | Rvalue::ListRemove { .. }
+                    | Rvalue::ListSearch { .. }
+                    | Rvalue::TupleContains { .. }
+            )
     }
+}
+
+/// Whether `value` hashes a value to find or place it in a set or a dict.
+const fn hashes_values(value: &Rvalue) -> bool {
+    matches!(
+        value,
+        Rvalue::SetContains { .. }
+            | Rvalue::SetAdd { .. }
+            | Rvalue::SetRemove { .. }
+            | Rvalue::SetUpdate { .. }
+            | Rvalue::SetBinary { .. }
+            | Rvalue::SetRelation { .. }
+            | Rvalue::SetDisjoint { .. }
+            | Rvalue::ListToSet { .. }
+            | Rvalue::Set(_)
+            | Rvalue::DictContainsKey { .. }
+            | Rvalue::DictGet { .. }
+            | Rvalue::DictSet { .. }
+            | Rvalue::DictSetDefault { .. }
+            | Rvalue::DictPop { .. }
+            | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictUpdate { .. }
+            | Rvalue::ListPairsToDict { .. }
+            | Rvalue::Dict(_)
+            | Rvalue::PythonDictRead { .. }
+    )
 }
