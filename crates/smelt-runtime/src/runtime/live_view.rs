@@ -288,17 +288,29 @@ fn smelt_live_keys(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<JsString>
     smelt_live_entries(object).into_iter().map(|(key, _)| key).collect()
 }
 
-/// Give `record`, just built from the erased object `id` with `entries`, that
-/// object's identity, own-key order and undeclared properties.
-fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+/// Give `record` the identity of the erased object `id` it is built from.
+fn smelt_live_identify<T: SmeltLiveObject + ?Sized>(record: &T, id: usize) {
     let cell = record.smelt_live_cell();
     SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
         if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
         *identities.borrow_mut().slot(&cell, || id) = id;
     });
+}
+
+/// Give `record`, just built from the erased object `id` with `entries`, that
+/// object's identity, own-key order and undeclared properties.
+fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+    smelt_live_identify(record, id);
     let names = record.smelt_field_names();
     let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect::<Vec<_>>();
     let order = entries.iter().map(|(key, _)| key.clone()).filter(|key| present.contains(key) || !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
+// @smelt:if strays
+    //~ What the fields could not hold is kept already (`smelt_stray_keep`): it
+    //~ is one of the object's own properties too.
+    let kept = smelt_open_shape_read(record.smelt_live_address(), |shape| shape.extras.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let order = if kept.is_empty() { order } else { entries.iter().map(|(key, _)| key.clone()).filter(|key| kept.contains(key) || order.contains(key)).collect() };
+    let names = names.iter().filter(|name| !kept.iter().any(|key| *key == ***name)).collect::<Vec<_>>();
+// @smelt:end
     let extras = entries.into_iter().filter(|(key, _)| !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
     if extras.is_empty() && order == present { return; }
     smelt_open_shape_write(record, |shape| { shape.order = order; shape.extras = extras; });

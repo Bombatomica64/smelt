@@ -58,14 +58,14 @@ fn pick (FuncId(0)) -> String
 fn label_of (FuncId(1)) -> String
   locals
     %0 param parts: List<String>
-    %1 param index: Float
+    %1 param index: usize
     %2 temp: Bool
     %3 temp: String
   bb0:
     %2 = copy %0[copy %1] != ""
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = copy %0[copy %1]
+    %3 = copy %0[move %1]
     goto bb3
   bb2:
     %3 = "fallback"
@@ -192,13 +192,13 @@ async fn main (FuncId(4)) -> None throws
     %4 = call @console_log(move %0, move %1, move %2, move %3) -> bb5
   bb5:
     %5 = ["a", "", "c"]
-    %6 = call fn1(move %5, 0.0) -> bb6
+    %6 = call fn1(move %5, 0) -> bb6
   bb6:
     %7 = ["a", "", "c"]
-    %8 = call fn1(move %7, 1.0) -> bb7
+    %8 = call fn1(move %7, 1) -> bb7
   bb7:
     %9 = ["a"]
-    %10 = call fn1(move %9, 5.0) -> bb8
+    %10 = call fn1(move %9, 5) -> bb8
   bb8:
     %11 = call @console_log(move %6, move %8, move %10) -> bb9
   bb9:

@@ -6,7 +6,7 @@
 )]
 
 use smelt_hir::Type;
-use smelt_mir::{Mir, Rvalue, Statement};
+use smelt_mir::{Constant, Mir, Operand, Rvalue, Statement};
 
 /// Iterates over all rvalues that can require generated backend dependencies.
 pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
@@ -23,6 +23,24 @@ pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
             .flat_map(|block| block.statements.iter().filter_map(Statement::value))
     });
     function_rvalues.chain(closure_rvalues)
+}
+
+/// The pattern and flags of a `RegExp` construction whose two texts are written
+/// in the source: a regex literal, or a `new RegExp` the frontend found valid.
+pub(crate) fn regexp_literal<'a>(
+    mir: &Mir,
+    class: smelt_hir::Symbol,
+    args: &'a [Operand],
+) -> Option<(&'a str, &'a str)> {
+    let [
+        Operand::Const(Constant::String(pattern)),
+        Operand::Const(Constant::String(flags)),
+    ] = args
+    else {
+        return None;
+    };
+    (stdlib_class_of_class_symbol(mir, class) == Some(smelt_stdlib::StdlibClass::RegExp))
+        .then_some((pattern, flags))
 }
 
 /// Resolve a class symbol to its shared stdlib class identity, if any.

@@ -128,6 +128,21 @@ fn a_dictionary_view_checks_each_kind_of_value() -> TestResult {
     )
     .map(drop)
 }
+/// Behaviour: after `o.v = "li"`, a use that needs the string throws where another
+/// name of the object stored a number since; Node hands the number on. Where no
+/// other name wrote, the string is there.
+#[test]
+fn a_narrowed_place_throws_where_only_the_narrow_type_will_do() -> TestResult {
+    generated("narrowed_assignment", NARROWED_ASSIGNMENT).map(drop)
+}
+
+/// What the program `narrowed_assignment` prints.
+const NARROWED_ASSIGNMENT: &str = concat!(
+    "returned li TypeError\n",
+    "stored li TypeError\n",
+    "method LI TypeError\n",
+    "argument took li TypeError\n",
+);
 
 /// What the program `statements` prints.
 const STATEMENTS: &str = concat!(

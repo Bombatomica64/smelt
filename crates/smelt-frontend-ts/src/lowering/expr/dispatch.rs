@@ -86,6 +86,7 @@ impl ModuleBuilder<'_> {
             this.expression_shape_with_hint(expression, body, shape_hint)
         })?;
         let lowered = self.keyed_read_at_named_property(expression, lowered, body);
+        let lowered = self.at_the_receivers_this_type(lowered, body);
         let lowered =
             self.kept_map_literal_at_record(oxc::span::GetSpan::span(expression), lowered, body);
         // A read of a Bun `int32` slot is a `number` to every consumer.
@@ -191,6 +192,9 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Expression::Identifier(ident) => {
+                if let Some(iterator) = self.iterator_of_constant(ident, body)? {
+                    return Ok(iterator);
+                }
                 // A function-typed local that collected `fn.prop = …` writes and
                 // coerces to a callable-interface class is bundled into a
                 // typed `CallableObjectAssign` here, at the coercion position,
@@ -452,6 +456,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),
@@ -512,7 +518,7 @@ impl ModuleBuilder<'_> {
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                         .unwrap_or(operand)
                 } else {
-                    operand
+                    self.negated_operand(operand, body)
                 };
                 let ty = if matches!(op, UnaryOp::Not) {
                     self.ctx.krate.types.intern(Type::Bool)
@@ -592,7 +598,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::AssignmentExpression(assign) => {
                 if let Some(expr) = self.try_global_assignment_expression(assign, body)? {
-                    return Ok(expr);
+                    return Ok(self.written_value(assign, expr, body));
                 }
                 self.assignment_expression_value(assign, body)
             }

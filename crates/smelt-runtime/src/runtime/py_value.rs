@@ -699,7 +699,7 @@ impl SmeltPyTyped for SmeltPyException {
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
-// @smelt:if generator
+// @smelt:if iterator_result
 impl<Y: 'static, R: 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
     // @smelt:if unknown
     fn js_value(&self) -> SmeltUnknown { SmeltUnknown::Undefined }
@@ -887,6 +887,9 @@ impl IntoSmeltUnknown for SmeltPyValue {
     //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
     fn smelt_same_member(&self, other: &Self) -> bool { self.is_same_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
+// @smelt:end
 }
 impl SmeltFromUnknown for SmeltPyValue {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_value_from_erased(value) }

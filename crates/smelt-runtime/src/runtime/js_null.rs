@@ -21,6 +21,9 @@ impl IntoSmeltUnknown for JsNull {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Null
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { true }
+// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         out.push_str("null");

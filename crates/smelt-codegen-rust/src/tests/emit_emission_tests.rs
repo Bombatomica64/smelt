@@ -104,18 +104,20 @@ annotated = 5;
 
 let initialized: number = 1;
 initialized = 6;
+console.log(annotated, initialized);
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r"fn main() {
-let mut annotated: Option<f64> = None::<f64>;
-annotated = Some(5.0);
+        r#"fn main() {
+let annotated: Option<f64> = Some(5.0);
 let mut initialized: f64 = 1.0;
 initialized = 6.0;
+let _smelt_tmp_2: f64 = annotated.expect("optional value was absent after narrowing");
+let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_2), smelt_console_number(initialized))); };
 return;
-}"
+}"#
     );
 }
 
@@ -159,7 +161,6 @@ let _smelt_tmp_8: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f6
 let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
 let _smelt_tmp_10: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
-let mut via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_4 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 10.0;
 let _smelt_tmp_1 = ::std::rc::Rc::new({
@@ -173,7 +174,7 @@ _smelt_tmp_3
 _smelt_tmp_1.clone()
 });
 let _smelt_tmp_5 = ((_smelt_tmp_4)()).clone();
-via_assign = Some(_smelt_tmp_5.clone());
+let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5.clone());
 let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_6: bool = !(via_or_assign.is_none());
 let _smelt_tmp_7: bool = !(_smelt_tmp_6);
@@ -301,12 +302,13 @@ function consume(value: unknown): boolean {
 const result = consume(null as unknown as never);
 const tuple = [1] as unknown as [never];
 const record = {} as Record<string, never>;
+console.log(tuple, record);
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r"fn main() {
+        r#"fn main() {
 let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
@@ -315,8 +317,9 @@ let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
+let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&tuple), SmeltInspect::smelt_console_text(&record))); };
 return;
-}"
+}"#
     );
 }
 
@@ -367,11 +370,11 @@ value = values.borrow()[_smelt_tmp_5].clone();
 count = out.get(&value);
 _smelt_tmp_9 = count.is_none();
 if _smelt_tmp_9 {
-(out).insert(value, 1.0);
+out.insert(value, 1.0);
 } else {
 _smelt_tmp_11 = count.expect("optional value was absent after narrowing");
 _smelt_tmp_12 = _smelt_tmp_11 + 1.0;
-(out).insert(value, _smelt_tmp_12);
+out.insert(value, _smelt_tmp_12);
 }
 _smelt_tmp_5 = _smelt_tmp_5 + 1;
 continue;
@@ -392,7 +395,7 @@ fn module_bound_intersection_alias_reads_its_slot() {
         r"
 type A = { locale?: unknown };
 type B = { weekStartsOn?: number };
-type DefaultOptions = A & B;
+type DefaultOptions = A & B & Record<string, unknown>;
 
 let defaultOptions: DefaultOptions = {};
 
@@ -565,6 +568,29 @@ test("nested NaN", () => {
     );
 }
 
+/// The same leaf rule when one side may be absent: the present list is compared
+/// item by item, not with `Option<SmeltList<f64>> == Some(..)`.
+#[test]
+fn emits_nan_equal_leaves_for_an_optional_against_a_literal() {
+    let source = source_for(
+        r#"
+import { test, expect } from "vitest";
+
+function numbers(found: boolean): number[] | undefined {
+  return found ? [NaN, 1] : undefined;
+}
+test("nested NaN", () => {
+  expect(numbers(true)).toEqual([NaN, 1]);
+});
+"#,
+    );
+    assert!(
+        source.contains(".as_ref().is_some_and(|smelt_present|")
+            && source.contains("smelt_left_item.is_nan() && smelt_right_item.is_nan()"),
+        "a float leaf of a present list must compare NaN-equal: {source}"
+    );
+}
+
 /// Synchronous generators must preserve their suspension points instead of
 /// eagerly collecting every yielded value before the caller can resume them.
 ///
@@ -671,7 +697,7 @@ __smelt_delegate = _smelt_tmp_2;
 let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
-_smelt_tmp_4 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -701,7 +727,7 @@ __smelt_delegate = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
-_smelt_tmp_5 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -775,12 +801,8 @@ function choose(flag: boolean): unknown[] {
     assert_eq!(
         rust_items(&source, &["fn choose"]),
         r#"fn choose(flag: bool) -> SmeltList<SmeltUnknown> {
-let mut values: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(SmeltList::new(Vec::<SmeltUnknown>::new()));
-if flag {
-values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }));
-} else {
-values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }));
-}
+let mut values: SmeltList<SmeltUnknown>;
+let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
 return values;
 }"#
     );
@@ -810,12 +832,8 @@ function choose(flag: boolean): number {
     assert_eq!(
         rust_items(&source, &["fn choose"]),
         r"fn choose(flag: bool) -> f64 {
-let mut result: f64 = smelt_number_hole();
-if flag {
-result = 1.0;
-} else {
-result = 2.0;
-}
+let mut result: f64;
+let result: f64 = if flag { 1.0 } else { 2.0 };
 return result;
 }"
     );
@@ -874,7 +892,7 @@ fn instanceof_boxed_primitive_wrapper_emits_marker_check() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
 return _smelt_tmp_1;
 }"#
     );
@@ -895,7 +913,7 @@ fn instanceof_buffer_and_is_buffer_emit_marker_check() {
     assert_eq!(
         rust_items(&instance, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
 return _smelt_tmp_1;
 }"#
     );
@@ -1058,13 +1076,13 @@ const isSignal = signal instanceof AbortSignal;
     // is observed in `emission_rules_behaviour`.
     assert!(
         source.contains(
-            "matches!(controller.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(signal.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );
@@ -1151,7 +1169,6 @@ let mut _smelt_tmp_2: bool;
 let _smelt_tmp_3: Circle;
 let _smelt_tmp_5: Circle;
 let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion2::M0(_));
-let mut _smelt_tmp_2: bool = false;
 if _smelt_tmp_1 {
 _smelt_tmp_3 = match shape.clone() { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("Circle", "Square") };
 _smelt_tmp_2 = _smelt_tmp_3.tag == "c";
@@ -1269,7 +1286,7 @@ export function firstGroup(input: string): string | undefined {
     assert_eq!(
         rust_items(&source, &["fn first_group"]),
         r#"fn first_group(input: JsString) -> Option<JsString> {
-let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<result>\\w+)"), JsString::new());
+let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(?<result>\\w+)", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.exec(&input);
 let _smelt_tmp_4: Option<SmeltMatch> = m.as_ref().map(|_smelt_value| _smelt_value.clone());
 let _smelt_tmp_5: Option<JsString> = _smelt_tmp_4.as_ref().and_then(|_smelt_value| _smelt_value.named_group_owned("result"));

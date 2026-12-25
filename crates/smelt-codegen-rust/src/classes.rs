@@ -550,7 +550,7 @@ impl<V: Copy> ClassMemberMemo<V> {
 }
 
 /// The method names `class` answers, its own and inherited.
-fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
+pub(crate) fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
     effective_class_methods(mir, class)
         .into_iter()
         .filter_map(|method| mir.functions.get(usize::try_from(method.0).ok()?))
@@ -745,6 +745,19 @@ pub(crate) fn substituted_inherited_member(
         }
     }
     Some(copy)
+}
+
+/// Whether the method of `function` that `class` inherits answers `class`
+/// itself: the copy in `class`'s `impl` of a method that answers its receiver.
+pub(crate) fn inherited_copy_answers_its_class(
+    mir: &Mir,
+    function: &MirFunction,
+    class: Symbol,
+) -> bool {
+    matches!(
+        function.origin,
+        smelt_mir::HirOrigin::ClassMethod { class: declaring, .. } if declaring != class
+    ) && returns_the_receiver_at_its_own_class(mir, function)
 }
 
 /// Whether a method uses its receiver (local 0) as a value: it returns, stores
@@ -1025,6 +1038,12 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
         }
     }
     fields
+}
+
+/// The field `name` of [`effective_interface_fields`], without the others: a
+/// literal asks for each of its properties.
+pub(crate) fn interface_field(interface: &MirInterface, name: Symbol) -> Option<&MirField> {
+    interface.fields.iter().rfind(|field| field.name == name)
 }
 
 /// The name of the copy of the ancestor method `function` that a `super` call

@@ -38,7 +38,6 @@
 //! Requirements: see the behavioral and type-preservation statement on
 //! [`crate::console_inspect_prelude`].
 
-use super::union::union_name;
 use super::*;
 use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedInstance, InspectedSubclass,
@@ -69,8 +68,26 @@ struct InspectRecord {
 /// the impl bounds by `SmeltInspect`.
 type ItemParams<'scope> = Option<&'scope [Symbol]>;
 
-/// The types being proven inspectable, each in its scope.
-type Visiting<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
+/// The types a query has judged or is judging, each in its scope.
+type Judged<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
+
+/// Whether a value of type `ty` is a scalar the console, and Python's `repr`,
+/// print at its own type: the runtime implements `SmeltInspect` and
+/// `SmeltPyRepr` for how each is stored. The one list every question about
+/// printing asks, so a scalar added here is printed bare, in an optional, and
+/// inside every list, record and class alike.
+const fn is_printed_scalar(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Bool
+            | Type::Int
+            | Type::FixedInt(smelt_hir::IntWidth::I32)
+            | Type::Float
+            | Type::String
+            | Type::PyStr
+            | Type::None(_)
+    )
+}
 
 impl FunctionEmitter<'_> {
     /// Whether a `console.log` argument of type `ty` renders through the
@@ -100,15 +117,7 @@ impl FunctionEmitter<'_> {
             ) => true,
             Some(Type::Optional(inner, _)) => !matches!(
                 self.mir.types.get(self.flatten_optional_inner(*inner)),
-                Some(
-                    Type::Bool
-                        | Type::Int
-                        | Type::Float
-                        | Type::String
-                        | Type::PyStr
-                        | Type::Unknown
-                        | Type::None(_)
-                )
+                Some(held) if is_printed_scalar(held) || matches!(held, Type::Unknown)
             ),
             _ => false,
         };
@@ -126,30 +135,27 @@ impl FunctionEmitter<'_> {
         self.inspectable_in(ty, None, &records, &mut HashSet::new())
     }
 
-    /// [`Self::type_is_console_inspectable`] with the record table built and a
-    /// set of types already being proven (a recursive type is inspectable when
-    /// the rest of its structure is: the trait impls recurse the same way).
+    /// [`Self::type_is_console_inspectable`] with the record table built and the
+    /// set of types this query has met. A recursive type is inspectable when the
+    /// rest of its structure is: the trait impls recurse the same way.
+    ///
+    /// A type met before answers yes and stays in the set: every part of a type
+    /// must be inspectable, so one that is not has already made the whole query
+    /// a no. Judging it again on each path to it would take time factorial in
+    /// the records that refer to each other.
     fn inspectable_in<'scope>(
         &self,
         ty: TypeId,
         params: ItemParams<'scope>,
         records: &'scope HashMap<Symbol, InspectRecord>,
-        visiting: &mut Visiting<'scope>,
+        judged: &mut Judged<'scope>,
     ) -> bool {
-        if !visiting.insert((ty, params)) {
+        if !judged.insert((ty, params)) {
             return true;
         }
         let needs_unknown = self.context.demand().has(Need::Unknown);
-        let result = match self.mir.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::Float
-                | Type::BigInt
-                | Type::String
-                | Type::PyStr
-                | Type::None(_),
-            ) => true,
+        match self.mir.types.get(ty) {
+            Some(scalar) if is_printed_scalar(scalar) || matches!(scalar, Type::BigInt) => true,
             Some(Type::Unknown) => needs_unknown,
             // A type parameter rendered as the erased carrier holds what the
             // carrier holds. One kept as a Rust generic has `SmeltInspect` where
@@ -158,15 +164,12 @@ impl FunctionEmitter<'_> {
                 Some(declared) => declared.contains(name) || needs_unknown,
                 None => needs_unknown && self.renders_erased(ty).unwrap_or(false),
             },
-            Some(Type::Optional(inner, _)) => self.inspectable_in(
-                self.flatten_optional_inner(*inner),
-                params,
-                records,
-                visiting,
-            ),
+            Some(Type::Optional(inner, _)) => {
+                self.inspectable_in(self.flatten_optional_inner(*inner), params, records, judged)
+            }
             Some(Type::List(item)) => {
                 self.context.demand().has(Need::SmeltList)
-                    && self.inspectable_in(*item, params, records, visiting)
+                    && self.inspectable_in(*item, params, records, judged)
             }
             Some(Type::Set(item)) => {
                 let container_emitted = if self.set_container_name(*item) == "SmeltPrimSet" {
@@ -174,25 +177,25 @@ impl FunctionEmitter<'_> {
                 } else {
                     needs_unknown
                 };
-                container_emitted && self.inspectable_in(*item, params, records, visiting)
+                container_emitted && self.inspectable_in(*item, params, records, judged)
             }
             Some(Type::JsMap(key, value)) => {
                 needs_unknown
-                    && self.inspectable_in(*key, params, records, visiting)
-                    && self.inspectable_in(*value, params, records, visiting)
+                    && self.inspectable_in(*key, params, records, judged)
+                    && self.inspectable_in(*value, params, records, judged)
             }
             // Only the `SmeltRecord` backing keeps JavaScript's own-key order;
             // a `HashMap` or a `SmeltJsMap`-backed record has no faithful
             // object rendering.
             Some(Type::Dict(key, value)) => {
                 self.dict_uses_smelt_record(*key)
-                    && self.inspectable_in(*value, params, records, visiting)
+                    && self.inspectable_in(*value, params, records, judged)
             }
             Some(Type::Tuple(items)) => {
                 (1..=console_inspect_prelude::MAX_TUPLE_ARITY).contains(&items.len())
                     && items
                         .iter()
-                        .all(|item| self.inspectable_in(*item, params, records, visiting))
+                        .all(|item| self.inspectable_in(*item, params, records, judged))
             }
             // A regex match inspects through its erasure (the runtime's
             // `impl SmeltInspect for SmeltMatch`), as Node prints a match array.
@@ -204,20 +207,18 @@ impl FunctionEmitter<'_> {
             Some(Type::Class { name, .. }) => {
                 records
                     .get(name)
-                    .is_some_and(|record| self.record_is_inspectable(record, records, visiting))
+                    .is_some_and(|record| self.record_is_inspectable(record, records, judged))
                     && self
                         .carried_type_args(ty)
                         .into_iter()
-                        .all(|arg| self.inspectable_in(arg, params, records, visiting))
+                        .all(|arg| self.inspectable_in(arg, params, records, judged))
             }
             // A union with no generated enum renders as the erased carrier
             // (`FunctionEmitter::rust_type`) and is drawn by its impl.
             Some(Type::Union(_)) if self.concrete_union_members(ty).is_none() => needs_unknown,
-            Some(Type::Union(_)) => self.union_is_inspectable(ty, params, records, visiting),
+            Some(Type::Union(_)) => self.union_is_inspectable(ty, params, records, judged),
             _ => false,
-        };
-        visiting.remove(&(ty, params));
-        result
+        }
     }
 
     /// Whether a record's own properties are all inspectable, its type
@@ -226,14 +227,14 @@ impl FunctionEmitter<'_> {
         &self,
         record: &'scope InspectRecord,
         records: &'scope HashMap<Symbol, InspectRecord>,
-        visiting: &mut Visiting<'scope>,
+        judged: &mut Judged<'scope>,
     ) -> bool {
         record.eligible
             && record
                 .fields
                 .iter()
                 .filter(|field| field.visibility.is_own_property())
-                .all(|field| self.inspectable_in(field.ty, Some(&record.params), records, visiting))
+                .all(|field| self.inspectable_in(field.ty, Some(&record.params), records, judged))
     }
 
     /// Whether a union has a generated enum whose every member is inspectable
@@ -244,7 +245,7 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         params: ItemParams<'scope>,
         records: &'scope HashMap<Symbol, InspectRecord>,
-        visiting: &mut Visiting<'scope>,
+        judged: &mut Judged<'scope>,
     ) -> bool {
         let Some(member_slice) = self.concrete_union_members(ty) else {
             return false;
@@ -252,7 +253,7 @@ impl FunctionEmitter<'_> {
         let members = member_slice.to_vec();
         members.iter().all(|member| {
             !matches!(self.mir.types.get(*member), Some(Type::Generator { .. }))
-                && self.inspectable_in(*member, params, records, visiting)
+                && self.inspectable_in(*member, params, records, judged)
         })
     }
 
@@ -433,6 +434,28 @@ fn record_impl_generics(
         )
 }
 
+/// The object id of `self`, an instance of the reference record `symbol`: the
+/// id its erased view has, so a cycle through both is found, or the address of
+/// its cell in a program without erased values. A widened handle may stand for
+/// another record's cell (`crate::class_widening`), whose address it answers.
+fn inspected_identity(context: &EmitContext, symbol: Symbol) -> String {
+    if context.is_widened_class(symbol) || context.structural_views().retargets(symbol) {
+        "self.smelt_identity() as usize".to_owned()
+    } else if context.demand().has(Need::Unknown) {
+        crate::function_identity::reference_object_id(context, symbol, "self")
+    } else {
+        let address = "::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize";
+        if context.carries_function_identity(symbol) {
+            format!(
+                "self.0.borrow().{}.key().unwrap_or({address})",
+                crate::function_identity::FUNCTION_IDENTITY_FIELD
+            )
+        } else {
+            address.to_owned()
+        }
+    }
+}
+
 /// Whether a source class name is a modeled host class with its own runtime
 /// type (`Request`, `Blob`, …): such a class is not a generated record.
 fn host_class_name(name: &str) -> bool {
@@ -585,7 +608,10 @@ pub(crate) fn emit_console_inspect_support(
             &record.rust_name,
             &emitter.inspected_instance(*symbol, record, &records)?,
             &fields,
-            record.reference,
+            record
+                .reference
+                .then(|| inspected_identity(context, *symbol))
+                .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
             context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
@@ -599,6 +625,9 @@ pub(crate) fn emit_console_inspect_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
+        if context.union_instance(mir, ty).is_some() {
+            continue;
+        }
         let member_types = members.to_vec();
         let params = emitter.union_type_params(ty)?;
         if !emitter.union_is_inspectable(ty, Some(&params), &records, &mut HashSet::new()) {
@@ -618,7 +647,7 @@ pub(crate) fn emit_console_inspect_support(
         };
         text.push('\n');
         text.push_str(&console_inspect_prelude::union_impl_text(
-            &union_name(ty),
+            &context.union_name(mir, ty),
             &inspectors_for(&params)?,
             &inspectors_for(&[])?,
             item.inspect_generics(&params, item.union_impl_generics(&params)?)?
@@ -675,16 +704,8 @@ impl FunctionEmitter<'_> {
     /// dicts and sets of such values.
     pub(super) fn type_has_py_repr(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(
-                Type::Int
-                | Type::PyInt
-                | Type::Float
-                | Type::Bool
-                | Type::String
-                | Type::PyStr
-                | Type::PyValue
-                | Type::None(_),
-            ) => true,
+            Some(Type::PyInt | Type::PyValue) => true,
+            Some(scalar) if is_printed_scalar(scalar) => true,
             Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
                 self.type_has_py_repr(*inner)
             }
@@ -1083,12 +1104,13 @@ impl FunctionEmitter<'_> {
         }
         // A number takes the console's own formatter, as a bare argument does.
         if absent != AbsentSpelling::None
-            && let Some(Type::Int | Type::Float) = self.mir.types.get(ty)
+            && let Some(number @ (Type::Int | Type::FixedInt(_) | Type::Float)) =
+                self.mir.types.get(ty)
         {
-            let width = if matches!(self.mir.types.get(ty), Some(Type::Int)) {
-                " as f64"
-            } else {
+            let width = if matches!(number, Type::Float) {
                 ""
+            } else {
+                " as f64"
             };
             return Ok(RustExpr::chain(format!(
                 "{fn_name}(*{value_text}{width})",

@@ -125,7 +125,7 @@ pub(crate) fn emit_mutable_globals(mir: &Mir, context: &EmitContext) -> Result<S
     }
     writer.line("}");
     if any_fallible_init {
-        emit_module_init_failed(&mut writer);
+        emit_module_init_failed(&mut writer, context);
     }
     Ok(writer.finish())
 }
@@ -168,13 +168,16 @@ fn nullish_constant_at_type(
 /// prints a different message and exits 101, so the two spellings of the same
 /// source failure would disagree. Stdout is flushed first, since `exit` runs
 /// no destructors and a partial line would otherwise be lost.
-fn emit_module_init_failed(writer: &mut CodeWriter) {
+fn emit_module_init_failed(writer: &mut CodeWriter, context: &EmitContext) {
     writer.line("/// A module global's initializer threw during module evaluation: report it as `main` does and exit 1.");
     writer.block(
         format!("fn smelt_module_init_failed(error: {ERROR_BOX}) -> !"),
         |fn_writer| {
             fn_writer.line("let _ = ::std::io::Write::flush(&mut ::std::io::stdout());");
-            fn_writer.line("eprintln!(\"Error: {error:?}\");");
+            fn_writer.line(format!(
+                "{}eprintln!(\"Error: {{error:?}}\");",
+                crate::startup::print_flush(context)
+            ));
             fn_writer.line("::std::process::exit(1)");
         },
     );

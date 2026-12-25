@@ -277,12 +277,16 @@ impl FunctionEmitter<'_> {
         let name = crate::globals::global_static_name(self.mir, global);
         let ty = self.global_ty(global)?;
         let value_text = self.value_at_type(value, ty)?;
-        let result_text = self.rendered_at_type(
-            &RustExpr::path("smelt_global_value"),
-            ty,
-            dest_ty,
-            &self.render_scope(),
-        )?;
+        // `n = null` is `null`, whatever the global can hold.
+        let result_text = match self.mir.types.get(dest_ty) {
+            Some(&Type::None(absence)) => self.absent_value_at(dest_ty, absence)?,
+            _ => self.rendered_at_type(
+                &RustExpr::path("smelt_global_value"),
+                ty,
+                dest_ty,
+                &self.render_scope(),
+            )?,
+        };
         let stored = if Self::global_uses_copy_cell(self.mir.types.get(ty)) {
             "smelt_global_value"
         } else {
@@ -373,6 +377,22 @@ impl FunctionEmitter<'_> {
                 }
             }
         };
+        // A stored setter runs program code, which may use this global: the
+        // handle is taken out and the borrow ends before the store.
+        if self.map_op_uses_smelt_record(ty, key_ty) && self.dict_holds_erased_values(ty) {
+            return Ok(RustExpr::chain(format!(
+                "{name}.with(|smelt_global_cell| {{ let smelt_global_key = {key_text}; let smelt_global_value = {rendered_value}; let smelt_global_record = smelt_global_cell.borrow().clone(); {store}; }})",
+                key_text = key_text.delimited(),
+                rendered_value = rendered_value.delimited(),
+                store = self.dict_store_text(
+                    &RustExpr::path("smelt_global_record"),
+                    ty,
+                    key_ty,
+                    &RustExpr::path("smelt_global_key"),
+                    &RustExpr::path("smelt_global_value"),
+                )
+            )));
+        }
         Ok(RustExpr::chain(format!(
             "{name}.with(|smelt_global_cell| {{              let smelt_global_key = {key_text};              let smelt_global_value = {rendered_value};              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); }})",
             key_text = key_text.delimited(),
@@ -402,6 +422,11 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
+        if let Some((pattern, flags)) = crate::stdlib::regexp_literal(self.mir, class, args) {
+            return Ok(RustExpr::atom(format!(
+                "smelt_regex!({pattern:?}, {flags:?})"
+            )));
+        }
         if crate::stdlib::stdlib_class_of_class_symbol(self.mir, class)
             == Some(smelt_stdlib::StdlibClass::RegExp)
         {

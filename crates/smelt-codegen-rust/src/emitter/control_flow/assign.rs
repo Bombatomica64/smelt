@@ -63,12 +63,17 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
-                ..
-            } => return self.emit_index_write(*base, index, *negative, value, out),
+                bounds,
+            } => {
+                if let Some(slot) = self.proven_slot_text(*base, index, *bounds)? {
+                    return self.emit_proven_store(*base, &slot, value, out);
+                }
+                return self.emit_index_write(*base, index, *negative, value, out);
+            }
             Place::Local(_) => {}
         }
 
-        let dest_ty = self.place_ty(place)?;
+        let dest_ty = self.written_place_ty(place)?;
         // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
         // leaves it.
         if let Rvalue::Binary {
@@ -334,15 +339,13 @@ impl FunctionEmitter<'_> {
         // `SmeltUnknown::Object(..)` patterns the way the erased arm
         // below does (`expected SmeltUnion778, found SmeltUnknown`).
         //
-        // The dispatch rule is the union's OWN arms. When every arm
-        // declares the property, each arm takes its member's typed
-        // field write and nothing is erased. When it does not — the
-        // property belongs to one arm only, which is the shape a
-        // source-level narrowing selects — the write crosses the same
-        // boundary adapter the INDEXED write on a union receiver
-        // already uses (see the `Place::Index` arm below, H26's rule on
-        // the write path): erase out, mutate the erased view, convert
-        // back in and commit. Mutating a copy without committing it
+        // The dispatch rule is the union's OWN arms. An arm that
+        // declares the property takes its member's typed field write
+        // and nothing is erased. For an arm that does not, the write
+        // crosses the same boundary adapter the INDEXED write on a
+        // union receiver already uses (see the `Place::Index` arm
+        // below, H26's rule on the write path): erase out, mutate the
+        // erased view, convert back in and commit. Mutating a copy without committing it
         // would drop the write silently. `x.k = v` and `x["k"] = v` are
         // one operation in TypeScript, so they take one rule here.
         if self.concrete_union_members(base_ty).is_some() {
@@ -352,14 +355,9 @@ impl FunctionEmitter<'_> {
                 out.push('\n');
                 return Ok(true);
             }
-            let unknown_ty = self.type_id(Type::Unknown)?;
-            let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
-            let field_name = self.symbol_source_name(field)?;
-            let union_text = union::union_name(base_ty);
-            let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
             out.push_str(&format!(
-                "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
-                self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited()
+                "    {}\n",
+                self.erased_union_field_write(base, field, value)?
             ));
             return Ok(true);
         }
@@ -483,6 +481,48 @@ impl FunctionEmitter<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// A write to the element `slot` of a list, which is there: no length
+    /// changes, and no other element.
+    ///
+    /// The value is computed first. It may read the same list, whose borrow has
+    /// to end before the write takes its own.
+    fn emit_proven_store(
+        &self,
+        base: LocalId,
+        slot: &str,
+        value: &Rvalue,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Some(&Type::List(item)) = self.mir.types.get(self.local_decl(base)?.ty) else {
+            return Err(EmitError::new("only a list element is proven in bounds"));
+        };
+        let list = self.local_value(base)?;
+        let stored = self.rvalue_expr_for_dest(value, item)?;
+        let rendered = stored.delimited();
+        if list.is_plain_vec() {
+            out.push_str(&format!("    {}[{slot}] = {rendered};\n", list.tight()));
+            return Ok(());
+        }
+        // A view linked to the list follows the write; the hole is never asked for.
+        let store = if self.context.demand().has(Need::LinkedLists) {
+            let hole = self.element_missing_value(item)?;
+            format!(
+                "{}.set_index({slot}, smelt_assign_value, || {})",
+                list.tight(),
+                hole.delimited()
+            )
+        } else {
+            format!(
+                "{}[{slot}] = smelt_assign_value",
+                list_write_expr(&list).tight()
+            )
+        };
+        out.push_str(&format!(
+            "    {{ let smelt_assign_value = {rendered}; {store}; }}\n"
+        ));
+        Ok(())
     }
 
     /// A write to an index place, by what the base holds.
@@ -631,7 +671,7 @@ impl FunctionEmitter<'_> {
                 // A union with no generated enum still renders as
                 // `SmeltUnknown` and keeps the direct call below.
                 if self.concrete_union_members(base_ty).is_some() {
-                    let union_text = union::union_name(base_ty);
+                    let union_text = self.union_name(base_ty);
                     let erased =
                         self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
                     out.push_str(&format!(

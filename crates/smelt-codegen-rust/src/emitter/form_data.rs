@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
             smelt_hir::FormDataOp::Keys => {
                 let list_ty = self.type_id(Type::List(string_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({receiver}.keys().into_iter().map(JsString::from).collect::<Vec<_>>())", receiver = receiver.tight())),
+                    &RustExpr::atom(format!("SmeltList::new({receiver}.keys().into_iter().map(JsString::from).collect::<Vec<_>>())", receiver = receiver.tight())).smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -104,7 +104,7 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(
                     &RustExpr::atom(format!(
                         "SmeltList::new({call}.into_iter().map(|smelt_entry| {arm}).collect::<Vec<_>>())", arm = arm.delimited()
-                    )),
+                    )).smelt_list(),
                     source_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -128,7 +128,7 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(
                     &RustExpr::atom(format!(
                         "SmeltList::new({receiver}.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), {arm})).collect::<Vec<_>>())", receiver = receiver.tight(), arm = arm.delimited()
-                    )),
+                    )).smelt_list(),
                     source_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -236,8 +236,8 @@ impl FunctionEmitter<'_> {
         }
         if self.is_blob_class_type(value_ty)? {
             return Ok(RustExpr::chain(format!(
-                "smelt_form_data_file_value(({value_text}).clone(), {filename_text})",
-                value_text = value_text.delimited()
+                "smelt_form_data_file_value({value_text}, {filename_text})",
+                value_text = value_text.cloned_value().delimited()
             )));
         }
         if let Some(members) = self.concrete_union_members(value_ty) {
@@ -258,13 +258,13 @@ impl FunctionEmitter<'_> {
                 };
                 arms.push(format!(
                     "{}::M{index}(smelt_entry) => {arm}",
-                    union::union_name(value_ty)
+                    self.union_name(value_ty)
                 ));
             }
             return Ok(RustExpr::atom(format!(
-                "match ({value_text}).clone() {{ {} }}",
+                "match {value_text} {{ {} }}",
                 arms.join(", "),
-                value_text = value_text.delimited()
+                value_text = value_text.cloned_value().delimited()
             )));
         }
         Err(EmitError::new(

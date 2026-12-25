@@ -149,12 +149,15 @@ pub(crate) fn emit_structured_clone_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
+        if context.union_instance(mir, ty).is_some() {
+            continue;
+        }
         let arity = members.len();
         if !emitter.structured_cloneable_in(ty, &records, &mut HashSet::new())? {
             continue;
         }
         text.push('\n');
-        text.push_str(&union_impl_text(&super::union::union_name(ty), arity));
+        text.push_str(&union_impl_text(&context.union_name(mir, ty), arity));
     }
     Ok(text)
 }
@@ -338,7 +341,12 @@ impl FunctionEmitter<'_> {
         let rendered =
             || -> Result<String, EmitError> { Ok(self.lexical_rust_type(ty, false)?.to_string()) };
         Ok(match found {
-            Type::Float | Type::Int | Type::Bool | Type::String | Type::None(_) => true,
+            Type::Float
+            | Type::Int
+            | Type::FixedInt(smelt_hir::IntWidth::I32)
+            | Type::Bool
+            | Type::String
+            | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.
             Type::Unknown => self

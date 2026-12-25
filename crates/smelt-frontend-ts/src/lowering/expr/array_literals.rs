@@ -192,34 +192,63 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Project a UNION hint to the arm an array literal can be lowered at.
+    /// The type an array literal is lowered at in a slot of type `type_hint`.
     ///
-    /// Answers the hint unchanged when it is not a union, and `None` -> `None`.
-    /// A union contributes an arm only when exactly ONE of its members is a
-    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
-    /// literal's own elements are the better evidence, which is what the
-    /// no-hint path already uses.
-    fn array_literal_union_arm_hint(
-        &self,
+    /// A literal is never absent, so an optional slot types it as its present
+    /// type does. One whose present type is erased, or is a list of erased
+    /// items, says nothing of the items, which keep their own types: the hint
+    /// stays the optional one.
+    fn array_literal_hint(
+        &mut self,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
         let hint = type_hint?;
-        let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
-            return type_hint;
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0;
+        let arm = self.array_literal_union_arm_hint(present);
+        if present == hint {
+            return arm;
+        }
+        let arm = arm?;
+        let said = match self.ctx.krate.types.get(arm) {
+            Some(Type::List(item)) => *item,
+            _ => arm,
         };
+        Some(if self.is_erased_hint(said) { hint } else { arm })
+    }
+
+    /// Whether `ty` is the erased carrier, or a type parameter it stands for.
+    fn is_erased_hint(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+        )
+    }
+
+    /// Project a UNION hint to the arm an array literal can be lowered at.
+    ///
+    /// Answers any other hint unchanged.
+    /// A union contributes an arm only when exactly ONE of its members is a
+    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
+    /// literal's own elements are the better evidence, which is what the
+    /// no-hint path already uses. Arms are counted through a union that is
+    /// itself an arm, which a computed type may have (`[res] = pair` over a union
+    /// of tuples): a candidate it hides is a candidate.
+    fn array_literal_union_arm_hint(
+        &mut self,
+        hint: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
+            return Some(hint);
+        }
+        let items = self.flatten_union_member_types(hint);
         // A union with an ERASED arm (`unknown[] | unknown`) renders as the
         // erased carrier, so its arms are not distinguishable in Rust and
         // contextual typing at one of them buys nothing: the literal is erased
         // either way, and the erased spelling is the one that round-trips.
-        if items.iter().any(|item| {
-            matches!(
-                self.ctx.krate.types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-            )
-        }) {
-            return type_hint;
+        if items.iter().any(|item| self.is_erased_hint(*item)) {
+            return Some(hint);
         }
-        let mut arms = items.iter().copied().filter(|item| {
+        let mut arms = items.into_iter().filter(|item| {
             matches!(
                 self.ctx.krate.types.get(*item),
                 Some(Type::List(_) | Type::Tuple(_))
@@ -227,7 +256,7 @@ impl ModuleBuilder<'_> {
         });
         let arm = arms.next()?;
         if arms.next().is_some() {
-            return type_hint;
+            return Some(hint);
         }
         Some(arm)
     }
@@ -274,7 +303,7 @@ impl ModuleBuilder<'_> {
         // bound to a typed local first was injected as the union's arm. The arm
         // is the honest hint, and the existing union injection at the call
         // boundary then wraps the concretely typed value.
-        let type_hint = self.array_literal_union_arm_hint(type_hint);
+        let type_hint = self.array_literal_hint(type_hint);
         // An EMPTY literal in a record slot (`map.get(c) || []` where the map
         // holds `Record<number, string>`): TypeScript accepts it because an
         // array is an object of index properties, and the empty one has none,
@@ -639,6 +668,42 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
+    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
+    /// what the callee receives, and any other operand as it is.
+    pub(in crate::lowering) fn spread_argument_value(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(&spread.argument, body)?;
+        self.iterated_argument_value(value, spread.span, body)
+    }
+
+    /// [`Self::spread_argument_value`] for an already lowered `value`.
+    pub(in crate::lowering) fn iterated_argument_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(
+                Type::Set(_)
+                    | Type::Generator {
+                        is_async: false,
+                        ..
+                    }
+            )
+        ) {
+            return Ok(value);
+        }
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(value, list_ty, span, body)
+    }
+
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
     /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
     /// other iterable as the list of its elements.
@@ -685,12 +750,13 @@ impl ModuleBuilder<'_> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut packed = None;
         let mut current_items = Vec::new();
+        let joined_span = self.span(span.start, span.end);
         let mut append = |target: &mut Body, right: smelt_hir::ExprId| {
             packed = Some(packed.map_or(right, |left| {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(span.start, span.end),
+                    span: joined_span,
                 })
             }));
         };
@@ -847,6 +913,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op: smelt_hir::DictProjectionOp::Entries,
                 set: false,
+                checked: false,
                 collection: value,
             },
             ty,
@@ -856,7 +923,7 @@ impl ModuleBuilder<'_> {
 
     /// Convert an iterable spread operand into the list value required by list concatenation.
     pub(in crate::lowering) fn list_expr_from_spread_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: oxc::span::Span,
@@ -909,7 +976,7 @@ impl ModuleBuilder<'_> {
             })),
             Some(Type::Generator {
                 is_async: false, ..
-            }) => Ok(Self::generator_items_expr(
+            }) => Ok(self.generator_items_expr(
                 value,
                 list_ty,
                 self.span(span.start, span.end),

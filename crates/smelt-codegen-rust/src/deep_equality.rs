@@ -136,7 +136,7 @@ fn compares_through_views(
 }
 
 /// Whether `ty` names a type parameter anywhere inside it.
-fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
+pub(crate) fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
     if depth > 32 {
         return true;
     }
@@ -366,7 +366,9 @@ impl DeepEquality {
             return false;
         }
         match mir.types.get(ty) {
-            Some(Type::Float | Type::Bool | Type::String) => true,
+            Some(
+                Type::Float | Type::FixedInt(smelt_hir::IntWidth::I32) | Type::Bool | Type::String,
+            ) => true,
             Some(Type::TypeParam { .. }) => scope == Scope::Impl,
             Some(Type::List(item) | Type::Optional(item, _)) => {
                 self.argument_compares(mir, *item, scope, depth.saturating_add(1))

@@ -66,7 +66,9 @@ impl FunctionEmitter<'_> {
             // stored as `{ single, __smelt_call }`) is in JavaScript a
             // FUNCTION carrying own properties, so a plain function fills its
             // `__smelt_call` with itself (remeda's `purryFromLazy` hands every
-            // `lazy` through this path).
+            // `lazy` through this path). The members carry the function's
+            // identity, by which one that is its own property is found open
+            // (`crate::self_holding`).
             let record_text = json_decode::ts_type_text(self.mir, target);
             let fields = self.structural_record_fields(target).unwrap_or_default();
             let source = record::record_source_expr(
@@ -436,6 +438,15 @@ impl FunctionEmitter<'_> {
         }
         if let Some(present) = self.single_absence_cast(&value_text, source, target) {
             return self.rendered_at_type(&present, target, dest_ty, &self.render_scope());
+        }
+        // To anything else an optional union converts as it does in any other
+        // slot of the target's type.
+        if let Some(Type::Optional(..)) = self.mir.types.get(source)
+            && let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source)
+            && self.concrete_union_members(present).is_some()
+        {
+            let converted = self.value_at_type(unknown_value, target)?;
+            return self.rendered_at_type(&converted, target, dest_ty, &self.render_scope());
         }
         // A value of a polymorphic class cast to one of its descendants (a
         // Python read narrowed by `isinstance`) is the checked downcast of the

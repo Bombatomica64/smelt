@@ -23,9 +23,9 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
-mod liveness;
 mod method_walk_bound;
 mod move_on_last_use;
+mod overwritten_undefined;
 mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
@@ -50,6 +50,7 @@ pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
+pub use overwritten_undefined::OverwrittenUndefined;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
@@ -167,11 +168,15 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
-/// [`AppendInPlace`], [`IntegerRange`], [`CapturedOperands`],
-/// [`InBoundsReads`] and [`EmptyTests`] once each.
+/// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
+/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`InBoundsReads`] and
+/// [`EmptyTests`] once each.
 ///
-/// [`AppendInPlace`] reads the settled shape of a text append, and splits a
-/// store in two where the fixpoint passes only remove statements.
+/// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
+/// fold a temporary into the assignment of a declared local, and it turns such
+/// assignments into the local's definitions. [`AppendInPlace`] reads the settled
+/// shape of a text append, and splits a store in two where the fixpoint passes
+/// only remove statements.
 /// [`InBoundsReads`] needs the integers [`IntegerRange`] found, and a mark holds
 /// only where the read stays, which [`CapturedOperands`] changes. [`EmptyTests`]
 /// is last: it moves no read, and it removes lengths the others learn from.
@@ -299,9 +304,11 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &ProvenUnwrap)?;
     budget.run_pass(mir, &PresentOnce)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run_pass(mir, &OverwrittenUndefined)?;
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run_pass(mir, &MoveOnLastUse::settled())?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
     Ok(())
@@ -360,6 +367,8 @@ pub fn optimize(mir: &mut Mir) {
 fn after_pass(mir: &mut Mir) {
     // A pass that settles a branch strands the block it no longer takes.
     crate::reachability::remove_unreachable_blocks(mir);
+    // One that drops a closure's construction strands its table entry.
+    crate::remove_unconstructed_closures(mir);
     crate::sync_capture_sources(mir);
     mir.clear_index();
 }
@@ -379,8 +388,11 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 
 /// Propagates copies within a function. Returns true if the function was modified.
 ///
-/// `shared` are the locals a closure can write: a copy from or to one is a snapshot,
-/// not an alias, since either side can change at any later call.
+/// `shared` are the locals a closure can write: a copy of one is a snapshot, not an
+/// alias, since the source can change at any later call, and a copy into one is a
+/// variable of its own. So is a variable that starts anew on each iteration
+/// ([`Statement::StorageLive`]): closures keep the one they captured, where its
+/// source may be one variable for the whole loop.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -390,6 +402,17 @@ fn propagate_function(
     let mutated = mutated_locals(function);
     let assigned_counts = function.assignment_counts();
     let unwind_written = unwind_written_locals(function);
+    let started: HashSet<LocalId> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|stmt| match stmt {
+            Statement::StorageLive(local) => Some(*local),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. } => None,
+        })
+        .collect();
 
     for block in &function.blocks {
         for stmt in &block.statements {
@@ -399,8 +422,9 @@ fn propagate_function(
             } = stmt
                 && !mutated.contains(dest)
                 && !mutated.contains(source)
-                && !shared.contains(dest)
                 && !shared.contains(source)
+                && !shared.contains(dest)
+                && !started.contains(dest)
                 && assigned_counts.get(dest) == Some(&1)
                 && !unwind_written.contains(dest)
                 && !function.is_temp(*source)

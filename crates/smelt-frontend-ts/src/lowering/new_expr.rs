@@ -412,7 +412,7 @@ impl ModuleBuilder<'_> {
                 })
                 != Some(scoped_name)
         {
-            let (hints, _) = self.pending_constructor_hints(scoped_name, new_expr)?;
+            let (hints, class_args) = self.pending_constructor_hints(scoped_name, new_expr)?;
             let args = new_expr
                 .arguments
                 .iter()
@@ -421,18 +421,6 @@ impl ModuleBuilder<'_> {
                     self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let class_args = new_expr
-                .type_arguments
-                .as_ref()
-                .map(|type_args| {
-                    type_args
-                        .params
-                        .iter()
-                        .map(|arg| self.ts_type_to_hir(arg))
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?
-                .unwrap_or_default();
             let ty = self.ctx.krate.types.intern(Type::Class {
                 name: scoped_name,
                 args: class_args,
@@ -529,7 +517,7 @@ impl ModuleBuilder<'_> {
                 // Constructor parameter types are known from the prepass even
                 // before the class item exists; see the registered-class path
                 // below for why the arguments need them.
-                let (hints, _) = self.pending_constructor_hints(class_name, new_expr)?;
+                let (hints, class_args) = self.pending_constructor_hints(class_name, new_expr)?;
                 let args = new_expr
                     .arguments
                     .iter()
@@ -540,7 +528,7 @@ impl ModuleBuilder<'_> {
                     .collect::<Result<Vec<_>, _>>()?;
                 let ty = self.ctx.krate.types.intern(Type::Class {
                     name: class_name,
-                    args: Vec::new(),
+                    args: class_args,
                 });
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::New {
@@ -1332,22 +1320,26 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: false,
         }));
-        Ok(Some(outer_body.push_expr(Expr {
-            kind: ExprKind::Closure(ClosureExpr {
-                params: closure_params,
-                rest: expected.rest,
-                required_params: expected.required_params,
-                return_ty,
-                captures: Vec::new(),
-                body: body_id,
-                name: None,
-                length: self.class_value_length(name),
-                function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
+        Ok(Some(
+            outer_body.push_expr(Expr {
+                kind: ExprKind::Closure(ClosureExpr {
+                    params: closure_params,
+                    rest: expected.rest,
+                    required_params: expected.required_params,
+                    return_ty,
+                    captures: Vec::new(),
+                    body: body_id,
+                    name: None,
+                    length: self
+                        .class_value_length(name)
+                        .map(smelt_hir::FunctionLength::Declared),
+                    function_item: None,
+                    this_binding: smelt_hir::ClosureThis::Own,
+                    span,
+                }),
+                ty: closure_ty,
                 span,
             }),
-            ty: closure_ty,
-            span,
-        })))
+        ))
     }
 }

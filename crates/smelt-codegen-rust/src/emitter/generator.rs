@@ -211,6 +211,7 @@ impl FunctionEmitter<'_> {
         generator: &Operand,
         value: Option<&Operand>,
         kind: smelt_hir::GeneratorResumeKind,
+        receiver: &RustExpr,
         method: &str,
     ) -> Result<RustExpr, EmitError> {
         // The value `next(value)` sends is converted to the generator's
@@ -278,10 +279,7 @@ impl FunctionEmitter<'_> {
                 )
             }
         };
-        Ok({
-            let receiver = self.operand_expr(generator)?;
-            receiver.postfix(format!(".{method}({command})"))
-        })
+        Ok(receiver.postfix(format!(".{method}({command})")))
     }
 
     /// A generator resume as the fallible call its terminator makes, with the
@@ -310,20 +308,69 @@ impl FunctionEmitter<'_> {
             yield_ty,
             return_ty,
         })?;
+        // The body the resume runs may reach the generator again, so no borrow
+        // of where it is held may last through it.
+        let receiver = self.operand_expr(generator)?;
         if is_async {
-            let resume = self.generator_next_expr(generator, value, kind, "resume")?;
+            let resume = self.generator_next_expr(generator, value, kind, &receiver, "resume")?;
             let future_ty = self.type_id(Type::Future(result_ty))?;
             return Ok((call::RenderedCall::plain(resume), future_ty));
         }
-        let resume = self.generator_next_expr(generator, value, kind, "try_resume")?;
+        let resume = self.generator_next_expr(generator, value, kind, &receiver, "try_resume")?;
         Ok((call::RenderedCall::propagating(resume), result_ty))
+    }
+
+    /// A step of a built-in iterator, or the values left in one, at `dest_ty`:
+    /// the resumes above for an iterator that runs no program code, whose steps
+    /// answer the value itself where the others answer a `Result`.
+    pub(super) fn builtin_iterator_step_expr(
+        &self,
+        step: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let (Rvalue::GeneratorNext { generator, .. }
+        | Rvalue::GeneratorCollect { generator, .. }
+        | Rvalue::GeneratorTake { generator, .. }) = step
+        else {
+            return Err(EmitError::new("a step needs an iterator to take it of"));
+        };
+        let Some(Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) = self.mir.types.get(self.operand_ty(generator)?).cloned()
+        else {
+            return Err(EmitError::new("an iterator step needs an iterator"));
+        };
+        let receiver = self.operand_borrow_expr(generator)?;
+        let list = |method: String| -> Result<(RustExpr, TypeId), EmitError> {
+            let items = receiver.postfix(method);
+            Ok((
+                RustExpr::atom(format!("SmeltList::new({})", items.delimited())),
+                self.type_id(Type::List(yield_ty))?,
+            ))
+        };
+        let (answer, answer_ty) = if let Rvalue::GeneratorNext { value, kind, .. } = step {
+            (
+                self.generator_next_expr(generator, value.as_ref(), *kind, &receiver, "resume")?,
+                self.type_id(Type::GeneratorResult {
+                    yield_ty,
+                    return_ty,
+                })?,
+            )
+        } else if let Rvalue::GeneratorTake { count, .. } = step {
+            list(format!(".take_yields({count})"))?
+        } else {
+            list(".collect_yields()".to_owned())?
+        };
+        self.rendered_at_type(&answer, answer_ty, dest_ty, &self.render_scope())
     }
 
     /// Whether a generator step result is the completed one.
     pub(super) fn generator_done_expr(&self, result: &Operand) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(format!(
             "matches!({}, SmeltGeneratorResult::Complete(_))",
-            self.operand_expr(result)?.delimited()
+            self.operand_borrow_expr(result)?.delimited()
         )))
     }
 
@@ -808,7 +855,8 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(members)) => {
                 let mut arms = Vec::with_capacity(members.len());
-                for (index, member_ty) in members.iter().copied().enumerate() {
+                let stored = self.context.arms_as_stored(self.mir, generator_ty, members);
+                for (index, member_ty) in stored.iter().copied().enumerate() {
                     let body = match self.mir.types.get(member_ty) {
                         Some(Type::Generator {
                             is_async,
@@ -890,7 +938,7 @@ impl FunctionEmitter<'_> {
                     };
                     arms.push(format!(
                         "{}::M{index}(smelt_arm) => {{ {body} }}",
-                        union::union_name(generator_ty)
+                        self.union_name(generator_ty)
                     ));
                 }
                 Ok(RustExpr::atom(format!(

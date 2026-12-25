@@ -103,6 +103,13 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
+    /// A block that ends in a copy of its own, see [`RustExpr::owned_block`].
+    OwnedBlock,
+    /// A value whose Rust type is `SmeltList<_>`, see
+    /// [`RustExpr::smelt_list`].
+    SmeltList,
+    /// An owned binding read for the last time, see [`RustExpr::given_up`].
+    GivenUp,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -167,6 +174,16 @@ impl RustExpr {
     #[must_use]
     pub fn loose(text: impl Into<String>) -> Self {
         Self::with_precedence(text, Precedence::Loose)
+    }
+
+    /// A block that ends in a value it copied, which [`Self::cloned_value`]
+    /// does not copy again.
+    #[must_use]
+    pub fn owned_block(text: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::OwnedBlock,
+            ..Self::loose(text)
+        }
     }
 
     /// An expression whose producer does not state its form.
@@ -348,7 +365,37 @@ impl RustExpr {
     /// which it consumes.
     #[must_use]
     pub fn vec_into_smelt_list(&self) -> Self {
-        Self::atom(format!("SmeltList::from({})", self.text))
+        Self::atom(format!("SmeltList::from({})", self.text)).smelt_list()
+    }
+
+    /// This expression, recorded as having the Rust type `SmeltList<_>`. A
+    /// list operation may also build a bare `Vec<_>`, which a list-typed slot
+    /// has to wrap; an expression with this fact goes in as it is. Like every
+    /// fact, a postfix builds a new expression without it.
+    #[must_use]
+    pub fn smelt_list(mut self) -> Self {
+        self.fact = ExprFact::SmeltList;
+        self
+    }
+
+    /// This binding, recorded as read for the last time: MIR moves its value
+    /// here, so [`Self::cloned_value`] answers the binding itself. A template
+    /// may still borrow it before it takes it; one that takes it twice binds it
+    /// first, or the generated program does not compile. Only a bare binding
+    /// that owns its value carries the fact, and a binding with another fact
+    /// keeps that one.
+    #[must_use]
+    pub fn given_up(mut self) -> Self {
+        if self.fact == ExprFact::Plain && self.precedence == Precedence::Path {
+            self.fact = ExprFact::GivenUp;
+        }
+        self
+    }
+
+    /// Whether this expression is known to have the type `SmeltList<_>`.
+    #[must_use]
+    pub fn is_smelt_list(&self) -> bool {
+        self.fact == ExprFact::SmeltList
     }
 
     /// The elements of this freshly built list (a `Vec<T>` or a uniquely held
@@ -415,7 +462,10 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
-            | ExprFact::PlainVec => None,
+            | ExprFact::PlainVec
+            | ExprFact::OwnedBlock
+            | ExprFact::SmeltList
+            | ExprFact::GivenUp => None,
         }
     }
 
@@ -438,7 +488,10 @@ impl RustExpr {
         self.precedence
     }
 
-    /// An owned copy of this value, without cloning what is already owned.
+    /// The owned text of this value: a copy, unless it is owned already or
+    /// [given up](Self::given_up) here. Every template that needs an owned
+    /// operand splices this, never the operand's text and `.clone()`: only this
+    /// function knows when the copy is not needed.
     ///
     /// `X.clone().clone()` computes exactly `X.clone()`: `Clone::clone` takes
     /// `&self` and returns an owned value, so a second call re-copies a temporary
@@ -446,6 +499,9 @@ impl RustExpr {
     /// other form is parenthesised so the result splices into a larger expression.
     #[must_use]
     pub fn cloned_value(&self) -> Self {
+        if matches!(self.fact, ExprFact::OwnedBlock | ExprFact::GivenUp) {
+            return self.clone();
+        }
         let owned = self.has_clone_tail();
         match (self.precedence.is_chain(), owned) {
             (true, true) => self.clone(),
@@ -757,6 +813,29 @@ mod tests {
         assert_eq!(
             erased_string(&RustExpr::loose(r#""a".to_owned() + &"b".to_owned()"#)).as_str(),
             r#"SmeltUnknown::String(("a".to_owned() + &"b".to_owned()).into())"#
+        );
+    }
+
+    /// A binding read for the last time is owned as it is; what is built on it is
+    /// an ordinary expression again.
+    #[test]
+    fn a_binding_given_up_is_never_cloned() {
+        let last = RustExpr::path("items").given_up();
+        assert_eq!(last.cloned_value().as_str(), "items");
+        assert_eq!(last.cloned_value().cloned_value().as_str(), "items");
+        assert_eq!(
+            last.postfix(".name").cloned_value().as_str(),
+            "items.name.clone()"
+        );
+        assert_eq!(
+            RustExpr::chain("a.b").given_up().cloned_value().as_str(),
+            "a.b.clone()"
+        );
+        assert!(
+            RustExpr::path("f")
+                .borrowed_callback()
+                .given_up()
+                .is_borrowed_callback()
         );
     }
 

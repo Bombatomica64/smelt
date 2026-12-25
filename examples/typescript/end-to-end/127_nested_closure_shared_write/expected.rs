@@ -587,7 +587,7 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: ();
-    let smelt_capture_cleanups: ::std::rc::Rc<::std::cell::RefCell<SmeltList<::std::rc::Rc<dyn Fn() -> ()>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::std::rc::Rc<dyn Fn() -> ()>> = vec![]; smelt_list_items }))));
+    let smelt_capture_cleanups: ::std::rc::Rc<::std::cell::RefCell<SmeltList<::std::rc::Rc<dyn Fn() -> ()>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltList::from({ let smelt_list_items: Vec<::std::rc::Rc<dyn Fn() -> ()>> = vec![]; smelt_list_items })));
     let _smelt_tmp_4 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_cleanups); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let smelt_capture_cleanups = smelt_capture_cleanups.clone();
     move |closure_arg_0: ::std::rc::Rc<dyn Fn() -> ()>| {
@@ -601,7 +601,7 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     _smelt_tmp_7 = (*smelt_capture_cleanups.borrow()).len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    cleanup = ((*smelt_capture_cleanups.borrow()).borrow()[_smelt_tmp_6].clone()).clone();
+    cleanup = (((*smelt_capture_cleanups.borrow()).borrow()[_smelt_tmp_6]).clone());
     _smelt_tmp_9 = (cleanup)();
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     }

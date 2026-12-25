@@ -22,7 +22,6 @@ impl FunctionEmitter<'_> {
         &self,
         id: smelt_mir::ClosureId,
         closure: &MirClosure,
-        aliased: &dyn Fn(smelt_mir::LocalId) -> bool,
     ) -> Vec<String> {
         let plan = self.context.cycle_plan();
         if !plan.is_enabled() {
@@ -46,10 +45,8 @@ impl FunctionEmitter<'_> {
             if !plan.traces(capture.ty) && !plan.traces(local.ty) {
                 continue;
             }
-            // A capture rebound under an alias gets a fresh cell, and a weak
-            // capture owns nothing: neither is an edge of the closure.
-            if aliased(capture.source_local)
-                || self.is_weak_emitter_capture(id, capture)
+            // A weak capture owns nothing, so it is no edge of the closure.
+            if self.is_weak_emitter_capture(id, capture)
                 || self.is_weak_receiver_capture(id, capture)
                 || self.closure_capture_is_non_escaping_self_reference(closure, capture)
             {

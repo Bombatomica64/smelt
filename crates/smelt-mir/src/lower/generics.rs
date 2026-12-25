@@ -23,33 +23,46 @@ use crate::Mir;
 pub(super) fn lower_effective_interface_decode_facts(
     krate: &smelt_hir::Crate,
     interface: &smelt_hir::Interface,
-    seen: &mut HashSet<Symbol>,
+    state: &mut InterfaceFlattening,
 ) -> Vec<smelt_hir::FieldDecodeFacts> {
-    if !seen.insert(interface.name) {
+    if let Some(facts) = state.decode_facts.get(&interface.name) {
+        return facts.clone();
+    }
+    if !state.seen.insert(interface.name) {
         return Vec::new();
     }
     let mut facts: Vec<smelt_hir::FieldDecodeFacts> = Vec::new();
     for heritage in &interface.extends {
         if let Some(parent) = find_hir_interface(krate, heritage.parent) {
-            facts.extend(lower_effective_interface_decode_facts(krate, parent, seen));
+            facts.extend(lower_effective_interface_decode_facts(krate, parent, state));
         }
     }
-    for own in &interface.decode_facts {
-        facts.retain(|inherited| inherited.name != own.name);
-        facts.push(own.clone());
+    let own: HashSet<Symbol> = interface
+        .decode_facts
+        .iter()
+        .map(|fact| fact.name)
+        .collect();
+    facts.retain(|inherited| !own.contains(&inherited.name));
+    facts.extend(interface.decode_facts.iter().cloned());
+    state.seen.remove(&interface.name);
+    // As for the fields: only a walk that started clean is complete.
+    if state.seen.is_empty() {
+        state.decode_facts.insert(interface.name, facts.clone());
     }
-    seen.remove(&interface.name);
     facts
 }
 
-/// The walk state [`lower_effective_interface_fields`] threads through an
-/// `extends` chain.
+/// The walk state [`lower_effective_interface_fields`] and
+/// [`lower_effective_interface_decode_facts`] thread through an `extends`
+/// chain.
 #[derive(Default)]
 pub(super) struct InterfaceFlattening {
     /// Interfaces on the current path, which cuts an (invalid) cyclic chain.
     seen: HashSet<Symbol>,
     /// Substitution-free flattenings already computed, by interface.
     flattened: HashMap<Symbol, Vec<smelt_hir::Field>>,
+    /// The decode facts already collected, by interface.
+    decode_facts: HashMap<Symbol, Vec<smelt_hir::FieldDecodeFacts>>,
 }
 
 /// Return interface fields with inherited parent fields substituted and flattened.

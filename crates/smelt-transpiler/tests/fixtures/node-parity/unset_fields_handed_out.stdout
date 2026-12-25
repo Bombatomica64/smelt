@@ -1,0 +1,14 @@
+before true true true undefined no
+true TypeError: Cannot read properties of undefined (reading 'n')
+in Seen true true true undefined no
+true TypeError: Cannot read properties of undefined (reading 'n')
+after false false false object yes
+1 hi
+part none
+TypeError: Cannot read properties of undefined (reading 'name')
+part true
+no risk
+false true
+unset
+made
+made

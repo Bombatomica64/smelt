@@ -187,5 +187,36 @@ class LibraryNames(unittest.TestCase):
         self.assertEqual(self.check('"honor" "remedal"'), [])
 
 
+class HandClones(unittest.TestCase):
+    """`hand-clone`."""
+
+    def check(self, text, path="crates/smelt-codegen-rust/src/emitter/list.rs"):
+        """The violations for one file."""
+        return rules.hand_clone_violations({path: text})
+
+    def test_a_copy_spelled_on_an_operand_is_reported(self):
+        for template in (
+            '"f({}.clone())"',
+            '"match ({value_text}).clone() {{ }}"',
+            '"{value_text}.clone().x()"',
+            'text.postfix(".clone().unwrap()")',
+        ):
+            self.assertEqual(len(self.check(template)), 1, template)
+
+    def test_fields_calls_and_bindings_pass(self):
+        for template in (
+            '"{base_text}.{field}.clone()"',
+            '"get(&{key_text}).clone()"',
+            '"or_insert({default_text}).clone()"',
+            '"let {name} = {name}.clone();"',
+            '// `{value_text}.clone()`',
+        ):
+            self.assertEqual(self.check(template), [], template)
+
+    def test_the_owner_of_the_copy_and_tests_pass(self):
+        self.assertEqual(self.check('".clone()"', rules.CLONE_CALL), [])
+        self.assertEqual(self.check('".clone()"', "crates/smelt-codegen-rust/src/tests/a.rs"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

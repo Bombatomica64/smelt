@@ -125,7 +125,7 @@ fn try_flags (FuncId(5)) -> String
   bb2:
     return "bad flags"
   bb3:
-    return copy %1.field27
+    return copy %1.field28
 
 fn new (FuncId(6)) -> UnsupportedPathError
   locals
@@ -359,8 +359,8 @@ fn main (FuncId(7)) -> None throws
   bb43:
     %85 = call @console_log(move %82, move %83, move %84) -> bb44
   bb44:
-    %1 = external_new15("x+", "g")
-    %87 = call @console_log(copy %1.field42, copy %1.field27) -> bb45
+    %1 = external_new16("x+", "g")
+    %87 = call @console_log(copy %1.field42, copy %1.field28) -> bb45
   bb45:
     return undefined
 

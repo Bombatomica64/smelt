@@ -148,7 +148,7 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
 let _smelt_tmp_3: SmeltUnknown;
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
-_smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value.clone());
+_smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value);
 return _smelt_tmp_3;
 } else {
 return value;

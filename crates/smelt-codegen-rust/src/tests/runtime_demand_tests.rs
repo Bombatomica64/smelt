@@ -59,6 +59,26 @@ fn a_generator_demands_its_crate_and_the_carrier() {
     );
 }
 
+/// An array iterator is typed from end to end: holding one carries the state
+/// machine and none of the erased runtime.
+#[test]
+fn a_held_array_iterator_demands_no_carrier() {
+    let demand = demand_of(
+        r"
+function main(): void {
+  const items: string[] = ['a', 'b'];
+  const held = items.values();
+  console.log(held.next().done);
+  for (const item of held) { console.log(item); }
+}
+main();
+",
+    );
+    assert!(demand.has(Need::IteratorResult), "the iterator is held");
+    assert!(!demand.has(Need::Generator), "nothing here has a body");
+    assert!(!demand.has(Need::Unknown), "no erased value exists here");
+}
+
 /// A program with nothing dynamic in it stays out of the carrier entirely.
 #[test]
 fn a_wholly_typed_program_demands_no_carrier() {
@@ -144,6 +164,7 @@ fn every_need_closes_to_a_self_contained_runtime() {
         function_tokens: true,
         cycle_collection: true,
         erased_cycles: true,
+        self_holding_records: true,
     };
     let mut failures = Vec::new();
     for need in Need::ALL {

@@ -1,0 +1,43 @@
+0 | 0
+first deleted | 0
+more deleted, one added k0=100 2| 300
+half deleted k0=100 2| 300
+cleared | 0
+one again last=1 4| 5
+1 k0=0 2| 0
+first deleted | 0
+more deleted, one added k0=100 2| 300
+half deleted | 0
+cleared | 0
+one again last=1 4| 5
+5 k0=0 k1=1 k2=2 k3=3 k4=4 22222| 30
+first deleted k1=1 k2=2 k3=3 k4=4 2222| 30
+more deleted, one added k1=1 k2=2 k0=100 222| 309
+half deleted k1=1 2| 3
+cleared | 0
+one again last=1 4| 5
+12 k0=0 k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 222222222233| 219
+first deleted k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 22222222233| 219
+more deleted, one added k1=1 k2=2 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k0=100 2222222232| 466
+half deleted k1=1 k5=5 k7=7 k9=9 2222| 66
+cleared | 0
+one again last=1 4| 5
+13 k0=0 k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k12=12 2222222222333| 267
+first deleted k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k12=12 222222222333| 267
+more deleted, one added k1=1 k2=2 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k0=100 22222222332| 510
+half deleted k1=1 k5=5 k7=7 k9=9 k11=11 22223| 110
+cleared | 0
+one again last=1 4| 5
+30 k0=0 k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k12=12 k13=13 k14=14 k15=15 k16=16 k17=17 k18=18 k19=19 k20=20 k21=21 k22=22 k23=23 k24=24 k25=25 k26=26 k27=27 k28=28 k29=29 222222222233333333333333333333| 1695
+first deleted k1=1 k2=2 k3=3 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k12=12 k13=13 k14=14 k15=15 k16=16 k17=17 k18=18 k19=19 k20=20 k21=21 k22=22 k23=23 k24=24 k25=25 k26=26 k27=27 k28=28 k29=29 22222222233333333333333333333| 1695
+more deleted, one added k1=1 k2=2 k4=4 k5=5 k6=6 k7=7 k8=8 k9=9 k10=10 k11=11 k12=12 k13=13 k14=14 k15=15 k16=16 k17=17 k18=18 k19=19 k20=20 k21=21 k22=22 k23=23 k24=24 k25=25 k26=26 k27=27 k28=28 k0=100 2222222233333333333333333332| 1870
+half deleted k1=1 k5=5 k7=7 k9=9 k11=11 k13=13 k15=15 k17=17 k19=19 k21=21 k23=23 k25=25 k27=27 2222333333333| 750
+cleared | 0
+one again last=1 4| 5
+queue 93 94 95 96 97 98 99 186188190192194196198
+k3 k4 none k0=0 k1=1 k2=2 k5=5 2222| 24
+k0 k1 k2 k3 k4  0
+k0 k1 k2 k3 k4 k0 k1 k2 k3 k4  0
+k0 k1 k2 k3 k0 k1 k2 k3 k0+ k1+ k2+  7
+k0:4 k2:4 k3:4 k4:4 k0 k2 k3 k4  0
+nested 40 0

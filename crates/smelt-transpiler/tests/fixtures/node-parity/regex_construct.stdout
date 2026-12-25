@@ -1,0 +1,33 @@
+"[" SyntaxError | SyntaxError
+"(" SyntaxError | SyntaxError
+")" SyntaxError | SyntaxError
+"a**" SyntaxError | SyntaxError
+"*" SyntaxError | SyntaxError
+"\\" SyntaxError | SyntaxError
+"(?<n>a)(?<n>b)" SyntaxError | SyntaxError
+"[b-a]" SyntaxError | SyntaxError
+"a{2,1}" SyntaxError | SyntaxError
+"(?<=a)b" made /(?<=a)b/ | made /(?<=a)b/u
+"(?i:a)b" made /(?i:a)b/ | made /(?i:a)b/u
+"a{" made /a{/ | SyntaxError
+"]" made /]/ | SyntaxError
+"}" made /}/ | SyntaxError
+"(?<1a>x)" SyntaxError | SyntaxError
+"" made /(?:)/ | made /(?:)/u
+"a/b" made /a\/b/ | made /a\/b/u
+flags "gg" SyntaxError
+flags "x" SyntaxError
+flags "uv" SyntaxError
+flags "gimsuyd" made /a/dgimsuy
+flags "yg" made /a/gy
+flags "v" made /a/v
+flags "G" SyntaxError
+flags "" made /a/
+class made /[a&&b]/v SyntaxError made /\p{L}/u SyntaxError SyntaxError
+open class true
+called true
+twice the flag true
+unknown flag true
+lone brace true
+valid made }
+caught

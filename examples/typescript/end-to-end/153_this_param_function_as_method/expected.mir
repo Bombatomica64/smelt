@@ -73,7 +73,7 @@ fn add (FuncId(2)) -> None
     goto bb2
   bb2:
     %11 = copy %0.field8
-    %13 = dict_entry_push copy %11[copy %4], move %3 else "Cannot read properties of undefined (reading 'push')"
+    %13 = dict_entry_push copy %11[move %4], move %3 else "Cannot read properties of undefined (reading 'push')"
     return undefined
 
 fn count (FuncId(3)) -> Float
@@ -183,7 +183,7 @@ fn new (FuncId(8)) -> App
     %0 user this: App
     %1 user verbs: List<String>
     %2 user verb: String
-    %3 temp: Optional<List<String>>
+    %3 temp: List<String>
     %4 temp: List<String>
     %5 temp: List<String>
     %6 temp: List<String>
@@ -205,6 +205,7 @@ fn new (FuncId(8)) -> App
     %9 = copy %7 < move %8
     switch move %9 ? bb2 : bb4
   bb2:
+    storage_live %2
     %2 = copy %1[copy %7]!inb
     %10 = closure ClosureId(4) [copy %0, copy %2]
     %0[copy %2] = move %10
@@ -398,7 +399,6 @@ fn main (FuncId(11)) -> None throws
     %56 = closure_call move %6()
     %57 = call @console_log(move %56) -> bb18
   bb18:
-    %7 = ["get", "post"]
     %59 = call fn8() -> bb19
   bb19:
     %8 = move %59
@@ -428,7 +428,7 @@ closure ClosureId(0) -> List<String>
   bb0:
     %4 = move %0 + " "
     %5 = move %4 + move %1
-    %6 = copy %3[copy %5] ?? copy %2
+    %6 = copy %3[move %5] ?? copy %2
     return move %6
 
 closure ClosureId(1) -> List<String>

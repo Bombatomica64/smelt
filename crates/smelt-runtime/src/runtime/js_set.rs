@@ -11,8 +11,8 @@
 // runtime values with `SmeltJsKeyEq::same_js_key` (the same erased-key
 // projection `SmeltJsMap` uses for keys). This makes one uniform,
 // JS-correct container work for every element type that can be erased.
-// Elements are stored in a `Vec` so iteration preserves insertion order
-// like a real JS `Set`.
+// Elements are stored in insertion order (`SmeltSlots`), like a real JS
+// `Set`'s.
 // Carries a stable object `id` — exactly like `SmeltJsMap` — so the
 // identity a `Set` value has in JavaScript survives the erasure
 // round-trip: when the set crosses a dynamic boundary
@@ -30,9 +30,7 @@
 // land in the same bucket (see that function for the per-variant argument).
 // Without it `insert` was `contains` + `push`, so building an n-member set
 // — what `uniq`/`difference`/`intersection` do on every call — cost
-// O(n^2) erasures. `entries` stays a plain insertion-ordered `Vec`, so
-// iteration order, `IntoIterator`, and the erasure adapters are unchanged;
-// the index only narrows which slots a comparison has to look at, and the
+// O(n^2) erasures. The index only narrows which slots a comparison has to look at, and the
 // surviving candidates are still confirmed with `same_member`, so a hash
 // collision costs a comparison and never changes an answer.
 // `unhashed` holds the slots of members that have no hashable identity —
@@ -88,7 +86,7 @@ pub struct SmeltJsSet<T> {
 //~ A hash index over the slots of an insertion-ordered container.
 //~
 //~ Shared by `SmeltJsSet` (its members) and `SmeltJsMap` (its keys): both keep
-//~ their entries in a plain `Vec` so iteration stays insertion-ordered, and both
+//~ their entries in insertion order (`SmeltSlots`), and both
 //~ use this to narrow a lookup to the slots whose entry hashes the same instead
 //~ of scanning every one. The bookkeeping is identical for either container
 //~ because it only ever handles slot numbers, never the entries themselves.
@@ -143,17 +141,16 @@ enum SmeltSlotList {
 impl SmeltSlotList {
     //~ The slots in this bucket, in insertion order.
     fn slots(&self) -> &[usize] { match self { Self::One(slot) => ::std::slice::from_ref(slot), Self::Many(slots) => slots.as_slice() } }
+    fn slots_mut(&mut self) -> &mut [usize] { match self { Self::One(slot) => ::std::slice::from_mut(slot), Self::Many(slots) => slots.as_mut_slice() } }
     //~ Append `slot`, promoting a one-slot bucket to an allocated one.
     fn push(&mut self, slot: usize) { match self { Self::One(first) => *self = Self::Many(::std::vec![*first, slot]), Self::Many(slots) => slots.push(slot) } }
-    //~ Drop `removed` and shift every later slot down by one, mirroring what
-    //~ `entries.remove(removed)` did to the positions this bucket stores.
-    //~ Returns whether the bucket is now empty and should be dropped.
+    //~ Drop `removed`. Returns whether the bucket is now empty and should be
+    //~ dropped.
     fn forget(&mut self, removed: usize) -> bool {
         match self {
-            Self::One(slot) => { if *slot == removed { return true; } if *slot > removed { *slot -= 1; } false }
+            Self::One(slot) => *slot == removed,
             Self::Many(slots) => {
                 slots.retain(|existing| *existing != removed);
-                for existing in slots.iter_mut() { if *existing > removed { *existing -= 1; } }
                 //~ Demote back to the inline form so a bucket that collided once does not
                 //~ keep its allocation for the rest of the container's life.
                 match slots.len() { 0 => true, 1 => { *self = Self::One(slots[0]); false }, _ => false }
@@ -172,9 +169,10 @@ impl SmeltJsSlotIndex {
     fn new() -> Self { Self { hashed: SmeltPreHashedMap::default(), unhashed: Vec::new() } }
     //~ Index the freshly pushed slot `slot` under its entry's hash key.
     fn remember(&mut self, slot: usize, key: Option<u64>) { match key { Some(key) => match self.hashed.entry(key) { ::std::collections::hash_map::Entry::Occupied(mut bucket) => bucket.get_mut().push(slot), ::std::collections::hash_map::Entry::Vacant(bucket) => { bucket.insert(SmeltSlotList::One(slot)); } }, None => self.unhashed.push(slot) } }
-    //~ Drop `slot` from the index and shift every later slot down by one, which
-    //~ is what `entries.remove(slot)` did to the positions the index stores.
-    fn forget(&mut self, slot: usize) { self.hashed.retain(|_, slots| !slots.forget(slot)); self.unhashed.retain(|existing| *existing != slot); for existing in self.unhashed.iter_mut() { if *existing > slot { *existing -= 1; } } }
+    //~ Drop `slot`, whose entry has the hash key `key`, from the index.
+    fn forget(&mut self, slot: usize, key: Option<u64>) { match key { Some(key) => if let ::std::collections::hash_map::Entry::Occupied(mut bucket) = self.hashed.entry(key) && bucket.get_mut().forget(slot) { bucket.remove(); }, None => self.unhashed.retain(|existing| *existing != slot) } }
+    //~ Follow the entries to the slots a removal moved them to.
+    fn renumber(&mut self, moves: &SmeltSlotMoves) { if !moves.is_none() { for slot in self.hashed.values_mut().flat_map(SmeltSlotList::slots_mut).chain(&mut self.unhashed) { *slot = moves.of(*slot); } } }
     //~ The slots that may hold an entry with hash key `key`.
     fn slots(&self, key: Option<u64>) -> &[usize] { match key { Some(key) => self.hashed.get(&key).map_or(&[], SmeltSlotList::slots), None => self.unhashed.as_slice() } }
 }
@@ -191,12 +189,12 @@ enum SmeltSetIndex {
 /// The members of a `SmeltJsSet` plus the membership index over them.
 #[derive(Clone, Debug)]
 struct SmeltJsSetStore<T> {
-    entries: Vec<T>,
+    entries: SmeltSlots<T>,
     index: SmeltSetIndex,
 }
 
 impl<T> SmeltJsSetStore<T> {
-    fn new() -> Self { Self { entries: Vec::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
+    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
 }
 
 impl<T: SmeltJsMember> SmeltJsSetStore<T> {
@@ -223,7 +221,7 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
                 entries.push(item.clone());
             }
         }
-        Some(Self { entries, index: SmeltSetIndex::Dense { first: low, words } })
+        Some(Self { entries: SmeltSlots::from(entries), index: SmeltSetIndex::Dense { first: low, words } })
     }
 
     //~ Once membership has ruled out a duplicate, keep the bitmap for
@@ -262,7 +260,7 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
 
     fn contains(&self, value: &T, hash: impl FnOnce() -> Option<u64>) -> bool {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries[*slot].js_same_member(value)),
+            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries.get(*slot).is_some_and(|member| member.js_same_member(value))),
             SmeltSetIndex::Dense { first, words } => {
                 let Some(key) = value.js_member_integer_key() else { return false };
                 if key < *first { return false; }
@@ -272,11 +270,13 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
         }
     }
 
+    //~ The slot of the member `value`.
     fn position(&self, value: &T, hash: Option<u64>) -> Option<usize> {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries[*slot].js_same_member(value)),
-            //~ A delete shifts every later slot anyway. Scan only on a hit.
-            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.iter().position(|item| item.js_same_member(value))).flatten(),
+            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries.get(*slot).is_some_and(|member| member.js_same_member(value))),
+            //~ The bitmap knows no slots, and the delete that asks turns it into
+            //~ an index. Scan only on a hit.
+            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.find_slot(|item| item.js_same_member(value))).flatten(),
         }
     }
 }
@@ -290,14 +290,28 @@ impl<T> Clone for SmeltJsSet<T> { fn clone(&self) -> Self { Self { id: self.id, 
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsSet"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<T> SmeltJsSet<T> {
-    //~ The member at insertion position `index`, read live (see
-    //~ `SmeltJsMap::smelt_key_at`).
+    //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries.len() }
+    #[inline]
+    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
-    fn smelt_member_at(&self, index: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(index).cloned() }
+    #[inline]
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
     #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(index).map(|member| (member.clone(), member)) }
+    #[inline]
+    fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
+    // @smelt:end
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     //~ Build an empty set that keeps a caller-supplied JavaScript object identity.
     fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
@@ -309,7 +323,7 @@ impl<T> SmeltJsSet<T> {
     const fn is_weak(&self) -> bool { self.weak }
     //~ Drop every member, in the shared store: every handle sees the set empty.
     //~ Needs no `T: Clone` and never copies the members it is about to drop.
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { *self.store.borrow_mut() = SmeltJsSetStore::new(); }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -334,7 +348,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
         if !store.try_append_dense(&value) {
-            let slot = store.entries.len();
+            let slot = store.entries.slot_count();
             store.writable_index().remember(slot, key.unwrap_or_else(|| Self::member_key(&value)));
         }
         store.entries.push(value);
@@ -345,12 +359,13 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
-        store.writable_index().forget(slot);
-        store.entries.remove(slot);
+        store.writable_index().forget(slot, key);
+        let (_removed, moves) = store.entries.take(slot);
+        store.writable_index().renumber(&moves);
         true
     }
     //~ The members, in insertion order, as an owned snapshot.
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.clone().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
@@ -368,11 +383,11 @@ impl<T: SmeltJsMember> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_
 //~ last one and copies them only when it is not, so the `T: Clone` bound is
 //~ the price of the shared store (every generated element type is `Clone`).
 impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_js_set_into_members(self.store).into_iter() } }
-impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.clone().into_iter() } }
+impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
 impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 /// Take the members out of a set store, reusing them when this is the last handle.
-fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries, Err(shared) => shared.borrow().entries.clone() } }
+fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries.into_vec(), Err(shared) => shared.borrow().entries.to_vec() } }
 // @smelt:if unknown
 //~ Erase a `Set` to a marker-bearing object: `{ __smelt_set: [members...] }`
 //~ stamped with the set's stable `id`. This is the dynamic boundary adapter

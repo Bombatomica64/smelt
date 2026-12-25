@@ -26,6 +26,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         excluded_modules: Vec<String>,
     ) -> Self {
         let module_key = ctx.module_key(&path);
+        let recursive_literals = ctx
+            .module_graph
+            .recursive_aliases()
+            .literals_of(&module_key);
         let type_alias_fields = ctx.type_alias_fields.clone();
         let interface_extends = ctx.interface_extends.clone();
         let interface_index_values = ctx.interface_index_values.clone();
@@ -62,6 +66,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             ),
             types: TypeScope::new(type_alias_fields, callable_fields, callable_object_aliases),
             current_class: None,
+            this_type: None,
             static_initializer_class: None,
             stage: super::super::Stage::Items,
             unmarked_bindings: std::collections::BTreeSet::new(),
@@ -105,10 +110,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
             type_param_owners: HashMap::new(),
             receiver_frames: Vec::new(),
             kept_receivers: Vec::new(),
+            iterated_constants: HashMap::new(),
             enum_folding_scope: None,
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
+            recursive_literals,
+            type_origin: super::super::TypeOrigin::Module,
+            open_intersections: Vec::new(),
             checked_early_reads: HashSet::new(),
             assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
             unproven_reads: HashMap::new(),

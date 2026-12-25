@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
 mod early_reads;
 mod erasure;
@@ -48,6 +49,8 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod this_types;
+mod to_primitive;
 mod tuple_rest;
 mod ty;
 mod type_args;
@@ -58,6 +61,7 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
+mod unset_fields;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -718,6 +722,19 @@ pub fn predeclare_type_declarations_with_facts(
     ctx: &mut HirCtx,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
 ) -> Result<(), Vec<SmeltError>> {
+    predeclare_due_types(source, file_id, path, ctx, ts_facts, |_| true)
+}
+
+/// [`predeclare_type_declarations_with_facts`] for the aliases and interfaces
+/// whose place in the source `is_due`.
+fn predeclare_due_types(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    is_due: impl Fn(std::ops::Range<u32>) -> bool,
+) -> Result<(), Vec<SmeltError>> {
     if is_generated_declaration_file(path, source) {
         return Ok(());
     }
@@ -747,7 +764,7 @@ pub fn predeclare_type_declarations_with_facts(
     // exporting module's rendering (see `predeclare_import_provenance`).
     builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
-    builder.predeclare_type_alias_items(&program);
+    builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
@@ -763,6 +780,40 @@ pub fn predeclare_type_declarations_with_facts(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
+    Ok(())
+}
+
+/// [`predeclare_type_declarations_with_facts`] for each of `modules` (its path,
+/// its source and its file), in the order they lower.
+///
+/// A type may need one of a module that lowers after its own, by a type-only
+/// import or in an import cycle. It is predeclared again once that one is.
+///
+/// # Errors
+///
+/// Returns the path of the first module that is not valid TypeScript, with its
+/// parse diagnostics.
+pub fn predeclare_program_types(
+    modules: &[(&str, &str, FileId)],
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+) -> Result<(), (String, Vec<SmeltError>)> {
+    let order: Vec<ModuleKey> = modules
+        .iter()
+        .map(|(path, ..)| ctx.module_key(path))
+        .collect();
+    let rounds = ctx.module_graph.recursive_aliases().rounds_across(&order);
+    let most = order.iter().map(|module| rounds.of(module)).max();
+    for round in 0..most.unwrap_or_default() {
+        for (&(path, source, file_id), module) in modules.iter().zip(&order) {
+            if round < rounds.of(module) {
+                predeclare_due_types(source, file_id, path, ctx, ts_facts, |place| {
+                    round < rounds.within(module, place)
+                })
+                .map_err(|errors| (path.to_owned(), errors))?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -783,6 +834,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -1286,6 +1338,15 @@ enum EmptyLiteralLowering {
     NoFieldRecord,
 }
 
+/// Where a type is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeOrigin {
+    /// In the module being lowered.
+    Module,
+    /// In text that spells a checker type: its spans are not the module's.
+    Respelled,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -1318,6 +1379,10 @@ struct ModuleBuilder<'ctx> {
     /// owned-member probe lowered and kept (see
     /// [`stdlib::call_dispatch::KeptReceiver`]).
     kept_receivers: Vec<Option<stdlib::call_dispatch::KeptReceiver>>,
+    /// The built-in iterators made where a constant is declared and iterated
+    /// at the constant's one use, by where that use starts: the constant holds
+    /// the collection (`Self::collection_iterated_once`).
+    iterated_constants: HashMap<u32, Expr>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable
@@ -1346,6 +1411,14 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
+    /// The object types and intersections of this module on the cycle of a
+    /// recursive alias, by where they start and end (`crate::recursive_aliases`).
+    recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
+    /// Where the type being lowered is written.
+    type_origin: TypeOrigin,
+    /// The intersections of records being combined, outermost first
+    /// (`lowering::ty::annotations::record_intersections`).
+    open_intersections: Vec<ty::OpenIntersection>,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1401,6 +1474,8 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// What `this` names in a type annotation, inside a class ([`this_types`]).
+    this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the

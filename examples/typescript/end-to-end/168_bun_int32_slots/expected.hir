@@ -47,7 +47,7 @@ module examples/typescript/end-to-end/168_bun_int32_slots/input.ts (ModuleId(0))
     #31: String = "y"
     #32: Float = 4.0
     #33: Float = Neg #32
-    #34: Dict<String, Float> = {#29: #30, #31: #33}
+    #34: Pixel = {#29: #137, #31: #138}
     #35: Pixel = %1
     #36: i32 = #35.x
     #37: Float = primitive_cast_float #36
@@ -79,7 +79,7 @@ module examples/typescript/end-to-end/168_bun_int32_slots/input.ts (ModuleId(0))
     #63: Float = 2.0
     #64: String = "alpha"
     #65: Float = 255.0
-    #66: Dict<String, Float> = {#60: #61, #62: #63, #64: #65}
+    #66: Pixel = {#60: #139, #62: #140, #64: #141}
     #67: Pixel = %2
     #68: Optional<i32> = #67.alpha
     #69: Optional<Float> = primitive_cast_float #68
@@ -95,13 +95,13 @@ module examples/typescript/end-to-end/168_bun_int32_slots/input.ts (ModuleId(0))
     #79: Float = 65536.0
     #80: Float = 65536.0
     #81: fn(i32, i32) -> i32 = @1(mix)
-    #82: i32 = call #81(#137, #138)
+    #82: i32 = call #81(#142, #143)
     #83: Float = primitive_cast_float #82
     #84: Float = 7.0
     #85: Float = Neg #84
     #86: Float = 3.0
     #87: fn(i32, i32) -> i32 = @1(mix)
-    #88: i32 = call #87(#139, #140)
+    #88: i32 = call #87(#144, #145)
     #89: Float = primitive_cast_float #88
     #90: None = @13(console_log)
     #91: None = call #90(#83, #89)
@@ -150,10 +150,15 @@ module examples/typescript/end-to-end/168_bun_int32_slots/input.ts (ModuleId(0))
     #134: i32 = primitive_cast_int32 #2
     #135: i32 = primitive_cast_int32 #7
     #136: i32 = primitive_cast_int32 #20
-    #137: i32 = primitive_cast_int32 #79
-    #138: i32 = primitive_cast_int32 #80
-    #139: i32 = primitive_cast_int32 #85
-    #140: i32 = primitive_cast_int32 #86
+    #137: i32 = primitive_cast_int32 #30
+    #138: i32 = primitive_cast_int32 #33
+    #139: i32 = primitive_cast_int32 #61
+    #140: i32 = primitive_cast_int32 #63
+    #141: i32 = primitive_cast_int32 #65
+    #142: i32 = primitive_cast_int32 #79
+    #143: i32 = primitive_cast_int32 #80
+    #144: i32 = primitive_cast_int32 #85
+    #145: i32 = primitive_cast_int32 #86
   stmts
     s0: let %0: Cursor = #0
     s1: #18

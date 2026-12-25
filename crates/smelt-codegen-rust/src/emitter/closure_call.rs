@@ -47,8 +47,8 @@ impl FunctionEmitter<'_> {
                 )
             };
             return Ok(RustExpr::atom(format!(
-                "{{ let mut smelt_bound_object = {object}.clone(); let smelt_bound_this = {receiver_text}; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object }}",
-                object = self.operand_expr(callee)?.tight(),
+                "{{ let mut smelt_bound_object = {object}; let smelt_bound_this = {receiver_text}; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object }}",
+                object = self.operand_expr(callee)?.cloned_value().delimited(),
                 receiver_text = receiver_text.delimited(),
             )));
         }
@@ -177,7 +177,7 @@ impl FunctionEmitter<'_> {
             } else {
                 direct_call
             };
-            return Ok(RustExpr::atom(format!(
+            let bound = RustExpr::atom(format!(
                 "{{ let smelt_bound_callee = {callee};                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); smelt_bound }}",
                 callee = self.operand_expr(callee)?.cloned_value().tight(),
                 // `impl Trait` is illegal in a `let` annotation, and the
@@ -185,7 +185,8 @@ impl FunctionEmitter<'_> {
                 // here, so the boxed `dyn` spelling is required.
                 ty = self.rendered_type(callee_ty)?,
                 forwarded = forwarded.delimited(),
-            )));
+            ));
+            return self.record_bound_target(callee, &function, bound);
         }
         {
             Ok(RustExpr::chain(format!(
@@ -233,25 +234,10 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         let closure = self.mir_closure(id)?;
-        // Only a `'static` handle keys the registry: an escaping closure owns
-        // every capture (`compute_owned_callback_params`), and one capturing
-        // no parameter of the enclosing function holds no borrow. A local
-        // closure over a parameter may borrow it (`compare: &dyn Fn`); like
-        // a constructor mark, its length is recorded where it is erased
-        // (`coercion::erase`).
-        let captures_parameter = closure.captures.iter().try_fold(false, |found, capture| {
-            Ok::<_, EmitError>(
-                found
-                    || matches!(
-                        self.local_decl(capture.source_local)?.kind,
-                        LocalKind::Param { .. }
-                    ),
-            )
-        })?;
-        if !closure.escapes && captures_parameter {
+        if self.captures_borrowed_callback(closure)? {
             return Ok(value);
         }
-        let length = function_name::closure_length(closure);
+        let length = self.static_length_of(closure)?;
         // A trailing parameter typed `Option<T>` may be optional in another
         // signature of the same Rust type (`(a, b) => ..` stored in a
         // `(a: number, b?: number) => number` slot, no adapter between them),
@@ -267,22 +253,47 @@ impl FunctionEmitter<'_> {
                 )
                 .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))))
         });
-        let every_parameter_counts = fixed.is_some_and(|counted| counted.len() == length);
+        let every_parameter_counts = fixed.is_some_and(|counted| Some(counted.len()) == length);
         if every_parameter_counts
-            && length == function_name::signature_length(signature)
+            && length == Some(function_name::signature_length(signature))
             && !optional_tail
         {
             return Ok(value);
         }
-        let rendered = self.rendered_type(dest_ty)?.to_string();
-        if !rendered.starts_with("::std::rc::Rc<") || rendered.contains('\'') {
+        if !self.is_shared_function_type(dest_ty)? {
             return Ok(value);
         }
+        // Read before the closure takes the target it may be read off.
+        let (measure, own_length) = match length {
+            Some(known) => (String::new(), format!("{known}.0")),
+            None => (
+                format!(
+                    " let smelt_own_length = {};",
+                    self.created_length_expr(closure)?.delimited()
+                ),
+                "smelt_own_length".to_owned(),
+            ),
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_function_value = {value}; {register}(&smelt_function_value, {length}.0); smelt_function_value }}",
+            "{{{measure} let smelt_function_value = {value}; {register}(&smelt_function_value, {own_length}); smelt_function_value }}",
             value = value.delimited(),
             register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
         )))
+    }
+
+    /// Whether `closure` holds a callback its function only borrows
+    /// (`compare: &dyn Fn`).
+    ///
+    /// Such a closure is not `'static`, so its allocation cannot carry a length
+    /// or a name. Nothing reads them: the callback is owned wherever a closure
+    /// over it is read (`compute_owned_callback_params`).
+    fn captures_borrowed_callback(&self, closure: &MirClosure) -> Result<bool, EmitError> {
+        for capture in &closure.captures {
+            if self.capture_is_borrowed_callback_param(capture.source_local)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// A named closure created as a typed `Rc<dyn Fn>` in a program that
@@ -297,23 +308,25 @@ impl FunctionEmitter<'_> {
         value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
-            || !matches!(self.mir.types.get(dest_ty), Some(Type::Function(_)))
-            || !self
-                .rendered_type(dest_ty)?
-                .to_string()
-                .starts_with("::std::rc::Rc<")
+            || !self.is_shared_function_type(dest_ty)?
         {
             return Ok(value);
         }
-        let Some(name) = self
-            .mir_closure(id)
-            .ok()
-            .and_then(|closure| closure.name)
-            .and_then(|name| self.symbol_source_name(name).ok())
-            .filter(|name| !name.is_empty())
-        else {
+        let closure = self.mir_closure(id)?;
+        if self.captures_borrowed_callback(closure)? {
             return Ok(value);
+        }
+        let Some(name) = self.static_name_of(closure)? else {
+            // Read before the closure takes the target it is read off.
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_own_name = {name}; smelt_named_function({value}, smelt_own_name) }}",
+                name = self.bound_name_expr(closure)?.delimited(),
+                value = value.delimited()
+            )));
         };
+        if name.is_empty() {
+            return Ok(value);
+        }
         Ok(RustExpr::atom(format!(
             "smelt_named_function({value}, {name:?})",
             value = value.delimited()
@@ -465,8 +478,8 @@ impl FunctionEmitter<'_> {
             };
             let coerced_call =
                 self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-            let map_expr = callee_text.postfix(format!(
-                ".clone().map(|smelt_function| {coerced_call})",
+            let map_expr = callee_text.cloned_value().postfix(format!(
+                ".map(|smelt_function| {coerced_call})",
                 coerced_call = coerced_call.delimited()
             ));
             // `o.m?.()` is still a member call: the present function runs

@@ -142,16 +142,17 @@ impl FunctionEmitter<'_> {
 
     /// The owned scalar or string handle is independent of the source.
     pub(super) fn project_union_field(&self, p: &Projection) -> Result<String, EmitError> {
-        let name = union::union_name(self.local_decl(p.source)?.ty);
+        let name = self.union_name(self.local_decl(p.source)?.ty);
         let field = self.context.names().field_text(self.mir, p.field);
-        let copy = if matches!(self.mir.types.get(p.ty), Some(Type::String)) {
-            ".clone()"
+        let read = RustExpr::path(format!("value.{field}"));
+        let owned = if matches!(self.mir.types.get(p.ty), Some(Type::String)) {
+            read.cloned_value()
         } else {
-            ""
+            read
         };
         let mut arms = Vec::new();
         for index in &p.arms {
-            arms.push(format!("{name}::M{index}(value) => value.{field}{copy}"));
+            arms.push(format!("{name}::M{index}(value) => {}", owned.delimited()));
         }
         let source_ty = self.local_decl(p.source)?.ty;
         let members = self.concrete_union_members(source_ty).unwrap_or_default();

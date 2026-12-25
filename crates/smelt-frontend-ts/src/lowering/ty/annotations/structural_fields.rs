@@ -148,6 +148,14 @@ impl ModuleBuilder<'_> {
             if let Some(fields) = self.types.alias_fields(symbol).cloned() {
                 return Ok(self.substituted_fields(&fields, &substitutions));
             }
+            // An alias that names a record has the record's properties.
+            let named = self.substitute_type_params(alias.ty, &substitutions);
+            let span = self.span(reference.span.start, reference.span.end);
+            if self.is_record(named)
+                && let Some(record) = self.record_source(named, span)?
+            {
+                return Ok(record.fields);
+            }
         }
         Ok(self.types.alias_fields(symbol).cloned().unwrap_or_default())
     }

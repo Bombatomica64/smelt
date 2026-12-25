@@ -106,8 +106,11 @@ function isEmpty(value: string | number): boolean {
 "#,
     );
 
+    // The one arm that can hold text is tested; nothing is erased to compare.
     assert!(
-        source.contains("SmeltUnknown::String(\"\".into())"),
+        source.contains(
+            "let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
+        ),
         "{source}"
     );
 }
@@ -411,7 +414,7 @@ function pick(opts: { flag?: boolean | number }): boolean {
         "flag should keep its concrete-union storage: {source}"
     );
     assert!(
-        source.contains("match flag.clone().into_smelt_unknown()"),
+        source.contains("match flag.into_smelt_unknown()"),
         "a concrete-union operand must be erased before the truthiness match: {source}"
     );
 }

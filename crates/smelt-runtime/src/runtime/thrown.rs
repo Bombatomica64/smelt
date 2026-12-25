@@ -113,9 +113,9 @@ fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
-fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { /*@if py_print*/smelt_flush_print(); /*@end*/eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
 /// Report a Smelt error through the panic channel, keeping its identity.
-fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
+fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); /*@if py_exception*/smelt_park_exception(&*error); /*@end*/::std::panic::panic_any(smelt_panic_payload(&*error)) }
 /// Recover the message text a `catch` observes from a caught panic.
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
@@ -131,7 +131,7 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 //~ (`SMELT_PANIC_VALUE`), so an error the runtime raises itself, which has no
 //~ value to park, empties the slot: its `catch` must not find the earlier one.
 /// Raise an error that is only its class and message.
-fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/::std::panic::panic_any(error) }
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if py_exception*/SMELT_PANIC_EXCEPTION.with(::std::cell::RefCell::take); /*@end*//*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/::std::panic::panic_any(error) }
 
 // @smelt:item-end
 
@@ -158,18 +158,6 @@ fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class
 #[cold]
 #[inline(never)]
 fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
-
-// @smelt:item-end
-
-// @smelt:item smelt_throw_union_copy when union_arm_copied
-/// Throw the `TypeError` of a union value that fits its target type but could
-/// only enter it as a copy.
-//~ JavaScript passes the object itself, so a copy would lose the writes made
-//~ through it and compare unequal to it, silently. `reason` says what keeps
-//~ the two types from sharing one object.
-#[cold]
-#[inline(never)]
-fn smelt_throw_union_copy(expected: &str, actual: &str, reason: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: {actual} would have to be copied to become {expected}: {reason}") }) }
 
 // @smelt:item-end
 
@@ -223,7 +211,7 @@ fn smelt_throw(value: SmeltUnknown) -> Box<dyn ::std::error::Error> { Box::new(S
 //~ a Smelt `throw`) has no payload, so it is presented as an erased `Error`
 //~ record built from its `Display` text -- the shape a `catch` saw before the
 //~ payload ABI existed.
-fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String(error.to_string().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } /*@if py_exception*/if let Some(exception) = error.downcast_ref::<SmeltPyException>() { return exception.thrown_value(); } /*@end*/SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String(error.to_string().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 //~ Emits the payload-projecting halves of the panic route.
 //~
 //~ Only well-formed inside the prelude's `needs_unknown` region: both items name

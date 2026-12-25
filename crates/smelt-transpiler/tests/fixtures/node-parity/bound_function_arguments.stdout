@@ -1,0 +1,12 @@
+3 0
+k:x,2 k:x,2,y 0
+a:1,b,2 a:1,z,a:1
+7
+many 7
+-1 0 1
+0 1 7 bound add
+2 4 0 bound wrap
+9 3 1 bound max
+13 function
+a-b10 10
+4 0 bound slow

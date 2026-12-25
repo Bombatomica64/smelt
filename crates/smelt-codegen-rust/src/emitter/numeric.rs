@@ -1,7 +1,6 @@
 //! Numeric emission helpers.
 
 use super::*;
-use crate::emitter::union::union_name;
 use crate::rust::RustExpr;
 use smelt_hir::NumericFormatMethod;
 
@@ -23,8 +22,8 @@ impl FunctionEmitter<'_> {
     /// function identity instead of its static signature's.
     ///
     /// Only an owned handle (a non-parameter place: a borrowed `&dyn Fn`
-    /// parameter has no `Rc` to key the registry) that is not a closure this
-    /// function defines (whose arity IS its declaration's).
+    /// parameter has no `Rc` to key the registry) that is not known to hold one
+    /// closure (whose arity IS its declaration's).
     fn reads_recorded_function_length(&self, operand: &Operand) -> Result<bool, EmitError> {
         if !self.context.demand().has(Need::FunctionLengths) {
             return Ok(false);
@@ -35,9 +34,10 @@ impl FunctionEmitter<'_> {
         if self.is_function_parameter_place(place)? {
             return Ok(false);
         }
-        if let Some(local) = operand.local()
-            && self.closure_definitions().contains_key(&local)
-        {
+        // A local that can hold only one closure has that closure's length. One
+        // that is assigned again (`let f = narrow; if (wide) f = broad`) asks
+        // the function it holds.
+        if operand.local().is_some() && self.static_closure_length(operand)?.is_some() {
             return Ok(false);
         }
         Ok(true)
@@ -530,7 +530,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if let Some(members) = self.concrete_union_members(operand_ty) {
-                let union_enum_name = union_name(operand_ty);
+                let union_enum_name = self.union_name(operand_ty);
                 let number_arms = members
                     .iter()
                     .enumerate()
@@ -770,10 +770,10 @@ impl FunctionEmitter<'_> {
                 radix = radix_text.as_cast_operand()
             ));
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {}.clone() {{ SmeltUnknown::Number(smelt_radix_value) => {number_text}, {}_ => {fallback} }}",
-                self.operand_expr(operand)?.tight(),
+                "match {} {{ &SmeltUnknown::Number(smelt_radix_value) => {number_text}, {}_ => {fallback} }}",
+                self.operand_expr(operand)?.borrowed_value().delimited(),
                 self.bigint_unknown_arm(&self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltUnknown::BigInt(smelt_radix_value) => smelt_bigint_to_string_radix(&smelt_radix_value, {radix_text} as f64).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)).into(),", radix_text = radix_text.as_cast_operand()
+                    "SmeltUnknown::BigInt(smelt_radix_value) => smelt_bigint_to_string_radix(smelt_radix_value, {radix_text} as f64).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)).into(),", radix_text = radix_text.as_cast_operand()
                 ))), number_text = number_text.delimited(), fallback = fallback.delimited()
             ))));
         }

@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
                     };
                     branches.push(format!(
                         "{}::M{index}(smelt_item) => {exact}",
-                        super::union::union_name(source)
+                        self.union_name(source)
                     ));
                 }
                 Ok(Some(format!(
@@ -672,6 +672,20 @@ impl FunctionEmitter<'_> {
                 default: None,
             } => self.python_dict_pop_call(dict, key)?,
             Rvalue::DictPopItem { dict } => self.python_dict_popitem_call(dict)?,
+            Rvalue::CheckedCollectionNext {
+                set,
+                collection,
+                after,
+                size,
+                seen,
+            } => (
+                RenderedCall::propagating(
+                    self.checked_collection_next_expr(*set, collection, after, size, seen)?,
+                ),
+                dest_ty.ok_or_else(|| {
+                    EmitError::new("a step of a walk has a place for its position")
+                })?,
+            ),
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
             Rvalue::PyCollectionNew {
@@ -720,10 +734,10 @@ impl FunctionEmitter<'_> {
                 key,
                 index,
             } => self.integrity_guard_call(object, *change, key, index)?,
-            Rvalue::GeneratorCollect { generator } => self.generator_collect_call(generator)?,
-            Rvalue::GeneratorTake { generator, count } => {
-                self.generator_take_call(generator, *count)?
-            }
+            Rvalue::GeneratorCollect { generator, .. } => self.generator_collect_call(generator)?,
+            Rvalue::GeneratorTake {
+                generator, count, ..
+            } => self.generator_take_call(generator, *count)?,
             Rvalue::GeneratorDelegate { generator } => {
                 self.generator_delegate_call(generator, dest_ty)?
             }
@@ -731,6 +745,7 @@ impl FunctionEmitter<'_> {
                 generator,
                 value,
                 kind,
+                ..
             } => self.generator_next_call(generator, value.as_ref(), *kind)?,
             Rvalue::StaticDispatch {
                 receiver,

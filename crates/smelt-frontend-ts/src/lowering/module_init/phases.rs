@@ -158,7 +158,7 @@ impl ModuleBuilder<'_> {
         // `ModuleBuilder::source_shadows_global`.
         self.types
             .declare_module_type_names(Self::program_type_declaration_names(program));
-        self.predeclare_type_alias_items(program);
+        self.predeclare_type_items(program, |_| true);
         self.collect_module_enums(program);
         self.collect_module_globals(program);
         ModuleTypesDeclared {
@@ -269,6 +269,7 @@ impl ModuleBuilder<'_> {
         self.collect_overload_signatures(program, &facts.implemented_functions);
         self.collect_forward_function_types(program, &facts.implemented_functions);
         self.predeclare_function_items(program, &facts.implemented_functions, errors);
+        self.declare_module_class_fields(program);
         self.declare_class_shells(program, &Self::classes_read_above(program), errors);
         // Type predicates carried by arrows, predicate-typed variables and class
         // methods are recorded before any body is lowered, like the function
@@ -291,7 +292,8 @@ impl ModuleBuilder<'_> {
         (SignaturesDeclared { _sealed: () }, facts)
     }
 
-    /// Closing step: publish the module's exported bindings.
+    /// Closing step: publish the module's exported bindings, and list the functions
+    /// that only the module can call.
     ///
     /// Takes the [`SignaturesDeclared`] token by value, the last use of the
     /// typestate: a binding is read off the module scope once everything the
@@ -299,9 +301,11 @@ impl ModuleBuilder<'_> {
     /// and the statement lowering that follows it.
     pub(in crate::lowering) fn record_module_exports(
         &mut self,
+        program: &Program<'_>,
         module: &Module,
         _lowered: SignaturesDeclared,
     ) {
         self.publish_module_bindings(&module.items);
+        self.record_private_functions(program, &module.items);
     }
 }

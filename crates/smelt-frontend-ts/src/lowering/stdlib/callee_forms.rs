@@ -51,6 +51,15 @@ impl ModuleBuilder<'_> {
             ) {
                 return Ok(call);
             }
+            // An array, a `Set`, a `Map` or a string answers its live iterator.
+            if matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                Some(Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::String)
+            ) && let Some(iterator) =
+                self.fresh_iterator(receiver, self.span(call.span.start, call.span.end), body)?
+            {
+                return Ok(iterator);
+            }
             self.roll_back_to(mark, body);
         }
         self.computed_member_value_call_inner(call, member, body)
@@ -334,8 +343,16 @@ impl ModuleBuilder<'_> {
             None => self.call_expression(callee_call, body)?,
         };
         let callee_ty = Self::expr_ty(body, callee);
+        // A rest parameter of a known element type takes the spread as any
+        // function value's does, below.
+        let fills_typed_rest = match self.ctx.krate.types.get(callee_ty) {
+            Some(Type::Function(function)) => self
+                .list_rest_param(function)
+                .is_some_and(|rest| self.ctx.krate.types.get(rest.item_ty) != Some(&Type::Unknown)),
+            _ => false,
+        };
         // `f(x)(...args)`: the spread list is the argument list, not one argument.
-        if Self::call_has_spread_arguments(call) {
+        if Self::call_has_spread_arguments(call) && !fills_typed_rest {
             // not a new erasure: names the runtime call-ABI carrier type only.
             let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
             self.ctx.krate.types.intern(Type::List(unknown_ty));
@@ -471,13 +488,17 @@ impl ModuleBuilder<'_> {
         // Statically typed under-application: every omitted parameter is
         // optional or absorbed by the rest slot, so the call keeps its typed
         // ABI. Missing optional parameters become typed `None` values.
-        let args = self.typed_under_applied_closure_arguments(
-            &mut callee,
-            &function,
-            &call.arguments,
-            call.span,
-            body,
-        )?;
+        let args = if fills_typed_rest && Self::call_has_spread_arguments(call) {
+            self.value_call_arguments(&mut callee, &function, call, body)?
+        } else {
+            self.typed_under_applied_closure_arguments(
+                &mut callee,
+                &function,
+                &call.arguments,
+                call.span,
+                body,
+            )?
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
             ty: function.return_ty,

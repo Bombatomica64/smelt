@@ -30,10 +30,8 @@ impl ModuleBuilder<'_> {
     /// * `member_optional` — whether the ACCESS was optional (`o?.m()`); the
     ///   CALL's own optionality (`o.m?.()`) is read from `call.optional`.
     ///
-    /// Three results are possible: `ExprKind::ListNext` for the iterator
-    /// protocol's `next()` on a list receiver, `ExprKind::OptionalMethod` when
-    /// either the access or the receiver type is optional, and
-    /// `ExprKind::Method` otherwise. A call that resolved to neither a concrete
+    /// Two results are possible: `ExprKind::OptionalMethod` when either the
+    /// access or the receiver type is optional, and `ExprKind::Method` otherwise. A call that resolved to neither a concrete
     /// method item nor a typed return is a dynamic boundary: an erased member call.
     pub(in crate::lowering) fn member_call(
         &mut self,
@@ -44,26 +42,6 @@ impl ModuleBuilder<'_> {
         member_optional: bool,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if property_name == "next" && call.arguments.is_empty() {
-            let receiver = self.expression(object, body)?;
-            let receiver_ty = Self::expr_ty(body, receiver);
-            if let Some(Type::List(item_ty)) = self.ctx.krate.types.get(receiver_ty) {
-                // An iterator result is a type of its own: `IteratorResult<T, undefined>`.
-                // `.done` and `.value` read that protocol, and a field of those
-                // names on an `Optional` value is that value's own field.
-                let yield_ty = *item_ty;
-                let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let ty = self.ctx.krate.types.intern(Type::GeneratorResult {
-                    yield_ty,
-                    return_ty,
-                });
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListNext { list: receiver },
-                    ty,
-                    span: self.span(call.span.start, call.span.end),
-                }));
-            }
-        }
         let receiver = self.expression(object, body)?;
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
@@ -388,7 +366,7 @@ impl ModuleBuilder<'_> {
         ) {
             return Vec::new();
         }
-        let Ok(method_ty) = self.class_field_type(receiver_ty, method) else {
+        let Ok(method_ty) = self.member_type_at_receiver(receiver_ty, method) else {
             return Vec::new();
         };
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
@@ -420,7 +398,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -539,7 +517,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
