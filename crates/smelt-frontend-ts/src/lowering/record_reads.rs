@@ -674,6 +674,10 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
         Some(TsTypeKind::Union { members, .. }) => {
             members.iter().all(|member| always_present(facts, *member))
         }
+        // `T & {}`: one member that is never absent settles it.
+        Some(TsTypeKind::Intersection(members)) => {
+            members.iter().any(|member| always_present(facts, *member))
+        }
         Some(
             TsTypeKind::Any
             | TsTypeKind::Unknown
@@ -681,7 +685,8 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
             | TsTypeKind::Void
             | TsTypeKind::Null
             | TsTypeKind::TypeParameter { .. }
-            | TsTypeKind::Deferred(_),
+            | TsTypeKind::Deferred(_)
+            | TsTypeKind::Truncated,
         )
         | None => false,
         Some(_) => true,
