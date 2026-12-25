@@ -696,6 +696,8 @@ pub(crate) fn python_typed_class_impl_text(
         MirClassProtocol::Str { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Add { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::Eq { .. }
+        | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum
         | MirClassProtocol::PyException { .. } => None,
@@ -734,6 +736,12 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     };
+    if context.demand().has(Need::PyObjectEq) {
+        fields.push_str(&format!(
+            ", asks: {}",
+            crate::dataclass_equality::object_equality(mir, context, class.name, &own_type)?
+        ));
+    }
     let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(
@@ -880,6 +888,8 @@ fn class_add_text(
         MirClassProtocol::Add { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::Eq { .. }
+        | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum
         | MirClassProtocol::PyException { .. } => None,

@@ -12,6 +12,9 @@ impl ModuleBuilder<'_> {
         if !matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
             return Ok(None);
         }
+        if let Some(answer) = self.compare_by_method(op, (lhs, rhs), span, body)? {
+            return Ok(Some(answer));
+        }
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         if lhs_ty != rhs_ty {
             for (value, slot) in [(lhs, rhs_ty), (rhs, lhs_ty)] {
@@ -27,7 +30,6 @@ impl ModuleBuilder<'_> {
         };
         if left == right {
             return match op {
-                CmpOp::Eq | CmpOp::NotEq if lhs_ty == rhs_ty => self.compare_possibly_unset(op, (left, lhs, rhs), span, body),
                 CmpOp::Is | CmpOp::IsNot if self.compared_dataclass_fields(left).is_some() => {
                     let ty = self.intern_type(Type::Bool);
                     let identity = if op == CmpOp::Is { BinOp::JsStrictEq } else { BinOp::JsStrictNotEq };
@@ -92,32 +94,5 @@ impl ModuleBuilder<'_> {
         };
         let hierarchy = self.program_classes.hierarchy();
         hierarchy.below(left_name).iter().any(|below| hierarchy.below(right_name).contains(below))
-    }
-
-    /// `==` of two instances of `class`, a dataclass some compared field of
-    /// which an instance may be without: the comparison its `__eq__` writes,
-    /// `self is other or self.a == other.a and ..`, whose reads raise.
-    fn compare_possibly_unset(&mut self, op: CmpOp, (class, lhs, rhs): (Symbol, smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let has_subclass = self.ctx.krate.symbols.get(class).is_none_or(|name| !self.program_classes.hierarchy().below(name).is_empty());
-        let Some(fields) = self.compared_dataclass_fields(class).filter(|fields| !has_subclass && fields.iter().any(|field| self.may_be_unset(class, *field))) else {
-            return Ok(None);
-        };
-        let ty = Self::expr_ty(body, lhs);
-        let block = body.push_block(span);
-        let (left, right) = (self.bind_temporary(lhs, span, body, block), self.bind_temporary(rhs, span, body, block));
-        let read = |local, target: &mut Body| target.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
-        let bool_ty = self.intern_type(Type::Bool);
-        let mut equal: Option<smelt_hir::ExprId> = None;
-        for field in fields {
-            let (left_read, right_read) = (read(left, body), read(right, body));
-            let (left_value, right_value) = (self.attribute_read(left_read, field, span, body)?, self.attribute_read(right_read, field, span, body)?);
-            let same = self.compare_pair(CmpOp::Eq, left_value, right_value, span, body)?;
-            equal = Some(equal.map_or(same, |previous| self.short_circuit(BinOp::And, previous, same, span, body)));
-        }
-        let (left_read, right_read) = (read(left, body), read(right, body));
-        let is_same = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::JsStrictEq, lhs: left_read, rhs: right_read }, ty: bool_ty, span });
-        let answer = equal.map_or(is_same, |all| self.short_circuit(BinOp::Or, is_same, all, span, body));
-        let told = if op == CmpOp::NotEq { body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: answer }, ty: bool_ty, span }) } else { answer };
-        Self::block_result(Some(block), told, body).map(Some)
     }
 }

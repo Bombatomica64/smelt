@@ -7,8 +7,9 @@
 //! instances (`crate::classify::reference_classes`), whose cell address is the
 //! identity. A class nothing compares keeps its by-value struct.
 //!
-//! A dataclass compares its fields and a class with an `__eq__` calls it, so
-//! neither is lifted, nor is a class with one of them above or below it: a
+//! A class whose `==` runs a method (`MirClassProtocol::Eq`) is one too: `in`
+//! finds an object that is the item before it asks. A dataclass compares its
+//! fields, so it is not lifted, nor is a class with one above or below it: a
 //! value of the base type may be an instance of the other. No two members of an
 //! `Enum` are equal, so its by-value struct already tells them apart.
 //!
@@ -50,9 +51,11 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
         .map(|class| class.name)
         .filter(|name| !mir.class_named(*name).is_some_and(is_enum))
         .filter(|name| {
-            !mir.class_mro(*name)
-                .iter()
-                .any(|base| by_value.contains(base))
+            crate::dataclass_equality::equality_method(mir, *name).is_some()
+                || !mir
+                    .class_mro(*name)
+                    .iter()
+                    .any(|base| by_value.contains(base))
         })
         .collect()
 }

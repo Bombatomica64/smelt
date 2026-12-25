@@ -174,6 +174,7 @@ impl LoweringCtx<'_> {
     ) -> Result<Operand, LowerError> {
         if !self.takes_function(&value)
             && !self.converts_to_record(&value)
+            && !self.asks_equality_method(&value)
             && !self.iterates_erased(&value)
             && !matches!(
                 value,

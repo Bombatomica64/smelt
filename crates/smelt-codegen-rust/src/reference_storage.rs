@@ -577,12 +577,16 @@ pub(crate) fn emit_reference_record_storage(
         let slot = context.names().field_text(mir, field.name);
         format!("smelt_left.{slot} == smelt_right.{slot}")
     };
-    let contents = if context.is_widened_class(*declared_name) || view_target {
+    let asked = crate::dataclass_equality::method_equality(mir, context, *declared_name)?;
+    let runs_method = asked.is_some();
+    let contents = if asked.is_some() {
+        asked
+    } else if context.is_widened_class(*declared_name) || view_target {
         None
     } else {
         crate::dataclass_equality::contents_equality(mir, context, *declared_name, &compare)?
     };
-    let compared = if contents.is_none() {
+    let compared = if contents.is_none() || runs_method {
         String::new()
     } else if polymorphic {
         crate::dataclass_equality::polymorphic_bounds(
@@ -610,7 +614,7 @@ pub(crate) fn emit_reference_record_storage(
         format!("impl{impl_generics} PartialEq for {name}{type_args}{compared}"),
         |impl_writer| {
             impl_writer.block("fn eq(&self, other: &Self) -> bool", |fn_writer| {
-                if context.is_widened_class(*declared_name) || wrapped_view {
+                if !runs_method && (context.is_widened_class(*declared_name) || wrapped_view) {
                     // A widened handle may be a placeholder over a view: the
                     // object is the cell the view roots at
                     // (`crate::class_widening`, `crate::view_retarget`).
@@ -644,7 +648,19 @@ pub(crate) fn emit_reference_record_storage(
     // `PartialEq` above, and the hash is the cell's address, which every
     // handle equal under it shares (a widened handle compares through its
     // view's cell, so it keeps the linear scan).
-    if needs_unknown
+    let is_member = crate::class_keys::keyed_classes(mir).contains(declared_name);
+    if needs_unknown && is_member {
+        writer.block(
+            format!("impl{impl_generics} SmeltJsKeyEq for {name}{type_args}"),
+            |impl_writer| {
+                impl_writer.line(
+                    "fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }",
+                );
+                impl_writer
+                    .line("fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }");
+            },
+        );
+    } else if needs_unknown
         && crate::classify::identity_keyed_classes(mir).contains(declared_name)
         && contents.is_none()
     {
@@ -1015,7 +1031,8 @@ fn emit_reference_inner_fields(
 ///
 /// The trait's own methods answer the same through an erased object built for
 /// each instance compared. A widened class keeps them: the object is its
-/// view's. So does a class compared by contents.
+/// view's. So does a class compared by contents. A Python class that is a key
+/// has the ones of its `__eq__` and `__hash__` (`crate::class_keys`).
 fn write_member_identity(
     writer: &mut CodeWriter,
     mir: &Mir,
@@ -1024,6 +1041,7 @@ fn write_member_identity(
 ) {
     if context.is_widened_class(class)
         || !crate::classify::identity_keyed_classes(mir).contains(&class)
+        || crate::class_keys::keyed_classes(mir).contains(&class)
         || crate::dataclass_equality::may_compare_contents(mir, context, class)
     {
         return;
@@ -1065,6 +1083,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     let strays = context.strays().stores_any(class);
+    let member_methods = crate::class_keys::member_methods(mir, context, class)?;
     let has_own_methods = classes::find_class(mir, class)
         .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
     // A polymorphic handle may hold an instance of a subclass, which erases as
@@ -1078,6 +1097,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
         writer.block(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
+                if let Some(methods) = &member_methods {
+                    impl_writer.line(methods.clone());
+                }
                 impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
                 write_member_identity(impl_writer, mir, context, class);
             },
@@ -1115,11 +1137,15 @@ fn emit_reference_class_into_smelt_unknown_impl(
         Some(class),
         fields,
     )?;
+    let is_inherent = polymorphic || view_accessors.is_some();
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
         impl_header,
         |impl_writer| {
+            if let Some(methods) = member_methods.as_ref().filter(|_| !is_inherent) {
+                impl_writer.line(methods.clone());
+            }
             impl_writer.block(fn_header, |fn_writer| {
                 // A placeholder erases as the object it views
                 // (`crate::class_widening`).

@@ -468,6 +468,19 @@ pub enum MirClassProtocol {
         /// MIR function implementing the protocol.
         method: FuncId,
     },
+    /// Python `==` of two instances (`smelt_hir::ClassProtocol::Eq`).
+    Eq {
+        /// MIR function implementing the protocol.
+        method: FuncId,
+        /// The class's `__eq__` for an operand of any type, when it has one.
+        written: Option<FuncId>,
+    },
+    /// Python `hash()` of an instance (`smelt_hir::ClassProtocol::Hash`).
+    Hash {
+        /// MIR function implementing the protocol; `None` for a class whose
+        /// instances cannot be hashed.
+        method: Option<FuncId>,
+    },
     /// `object`'s `__repr__` (`smelt_hir::ClassProtocol::ObjectRepr`).
     ObjectRepr {
         /// The class's qualified name after its module's.

@@ -120,6 +120,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     collect_bound_receiver_triggers(mir, &mut references);
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
+    compared.extend(crate::class_keys::keyed_classes(mir));
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));

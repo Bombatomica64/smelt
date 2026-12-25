@@ -1063,4 +1063,70 @@ impl<'a> ::std::iter::Sum<&'a Self> for SmeltPyInt {
     }
 }
 
+// @smelt:if py_hash
+/// The modulus `CPython` hashes numbers by, `2^61 - 1`, so that an `int` and the
+/// `float` equal to it hash the same.
+const SMELT_PY_HASH_MODULUS: u64 = (1 << 61) - 1;
+
+/// A hash as `CPython` answers it: `-1` is its error value, so that is `-2`.
+const fn smelt_py_hash_value(hash: i64) -> SmeltPyInt {
+    SmeltPyInt::Small(if hash == -1 { -2 } else { hash })
+}
+
+impl SmeltPyInt {
+    /// Python's `hash(n)`: the magnitude modulo `2^61 - 1`, with the sign.
+    fn py_hash(&self) -> Self {
+        let small = |value: i64| {
+            let reduced = i64::try_from(value.unsigned_abs() % SMELT_PY_HASH_MODULUS).unwrap_or_default();
+            smelt_py_hash_value(if value < 0 { -reduced } else { reduced })
+        };
+        match self {
+            Self::Big(value) => small(::num_traits::ToPrimitive::to_i64(&(&**value % ::num_bigint::BigInt::from(SMELT_PY_HASH_MODULUS))).unwrap_or_default()),
+            value => small(value.to_i64_saturating()),
+        }
+    }
+}
+
+/// Python's `hash(x)` of a `float`, `CPython`'s `_Py_HashDouble`: `x` is
+/// `mantissa * 2^exponent`, and `2^61` is `1` modulo `2^61 - 1`. A `NaN` hashes
+/// by which object it is, which a `float` here is not.
+#[allow(dead_code)]
+fn smelt_py_hash_float(value: f64) -> SmeltPyInt {
+    if value.is_nan() {
+        return SmeltPyInt::Small(0);
+    }
+    if value.is_infinite() {
+        return SmeltPyInt::Small(if value > 0.0 { 314_159 } else { -314_159 });
+    }
+    let bits = value.to_bits();
+    let (field, fraction) = ((bits >> 52) & 0x7ff, bits & ((1 << 52) - 1));
+    let (mantissa, exponent) = if field == 0 { (fraction, -1074) } else { (fraction | (1 << 52), i64::try_from(field).unwrap_or_default() - 1075) };
+    let turn = u32::try_from(exponent.rem_euclid(61)).unwrap_or_default();
+    let wide = (u128::from(mantissa) << turn) % u128::from(SMELT_PY_HASH_MODULUS);
+    let hash = i64::try_from(wide).unwrap_or_default();
+    smelt_py_hash_value(if value < 0.0 { -hash } else { hash })
+}
+
+/// Python's `hash(text)`. `CPython` answers another number in every process.
+#[allow(dead_code)]
+fn smelt_py_hash_text(text: &str) -> SmeltPyInt {
+    let mut hasher = ::std::collections::hash_map::DefaultHasher::new();
+    ::std::hash::Hash::hash(text, &mut hasher);
+    smelt_py_hash_value(::std::hash::Hasher::finish(&hasher).cast_signed())
+}
+
+/// Python's `hash` of a tuple whose items hash to `hashes`, `CPython`'s
+/// `tuple_hash` (xxHash's 64-bit rounds).
+#[allow(dead_code)]
+fn smelt_py_hash_tuple(hashes: &[SmeltPyInt]) -> SmeltPyInt {
+    const ROUND: [u64; 3] = [0x9E37_79B1_85EB_CA87, 0xC2B2_AE3D_27D4_EB4F, 0x27D4_EB2F_1656_67C5];
+    let mixed = hashes.iter().fold(ROUND[2], |state, hash| state.wrapping_add(hash.to_i64_saturating().cast_unsigned().wrapping_mul(ROUND[1])).rotate_left(31).wrapping_mul(ROUND[0]));
+    let length = u64::try_from(hashes.len()).unwrap_or_default();
+    match mixed.wrapping_add(length ^ (ROUND[2] ^ 0x35_D373)) {
+        u64::MAX => SmeltPyInt::Small(1_546_275_796),
+        hash => smelt_py_hash_value(hash.cast_signed()),
+    }
+}
+
+// @smelt:end
 // @smelt:item-end

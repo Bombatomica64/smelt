@@ -207,6 +207,22 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(arg(0)?)?.delimited(),
                 self.operand_expr(arg(1)?)?.delimited()
             )),
+            PyNumericOp::HashInt => method("py_hash", 1)?,
+            PyNumericOp::HashFloat => RustExpr::chain(format!(
+                "smelt_py_hash_float({})",
+                self.operand_expr(arg(0)?)?.delimited()
+            )),
+            PyNumericOp::HashText => RustExpr::chain(format!(
+                "smelt_py_hash_text(&{})",
+                self.operand_borrow_expr(arg(0)?)?.tight()
+            )),
+            PyNumericOp::HashTuple => RustExpr::chain(format!(
+                "smelt_py_hash_tuple(&[{}])",
+                (0..args.len())
+                    .map(|index| Ok(self.operand_expr(arg(index)?)?.delimited().to_owned()))
+                    .collect::<Result<Vec<_>, EmitError>>()?
+                    .join(", ")
+            )),
         };
         Ok(text)
     }

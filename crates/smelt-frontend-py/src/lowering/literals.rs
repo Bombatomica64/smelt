@@ -1948,7 +1948,11 @@ impl ModuleBuilder<'_> {
             | PyNumericOp::Shl
             | PyNumericOp::Shr
             | PyNumericOp::RoundToInt
-            | PyNumericOp::RoundInt => Type::PyInt,
+            | PyNumericOp::RoundInt
+            | PyNumericOp::HashInt
+            | PyNumericOp::HashFloat
+            | PyNumericOp::HashText
+            | PyNumericOp::HashTuple => Type::PyInt,
             PyNumericOp::ToFloat
             | PyNumericOp::TrueDiv
             | PyNumericOp::PowFloat
@@ -2224,7 +2228,7 @@ impl ModuleBuilder<'_> {
                 Item::Function(function) => Some(function.return_ty),
                 _ => None,
             },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
+            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
         })
     }
 
@@ -2458,6 +2462,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(c.range);
+        if let Some(compared) = self.exact_class_comparison(c, body)? {
+            return Ok(compared);
+        }
         // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
@@ -2626,7 +2633,7 @@ impl ModuleBuilder<'_> {
         }
         let haystack_ty = Self::expr_ty(body, haystack);
         let needle = match self.ctx.krate.types.get(haystack_ty) {
-            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.number_beside(needle, item, body),
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(needle, item, body),
             _ => needle,
         };
         let needle_ty = Self::expr_ty(body, needle);
@@ -2711,7 +2718,25 @@ impl ModuleBuilder<'_> {
     /// ([`Self::number_beside`]).
     pub(crate) fn compared_item(&mut self, expr: &Expr, item: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expr, body)?;
-        Ok(self.number_beside(value, item, body))
+        Ok(self.instance_beside(value, item, body))
+    }
+
+    /// `value` as one looked up among items of type `item`: a number at the
+    /// type of the items, an instance at that of a class above its own, and one
+    /// of the kinds of value the items may be at the type of them all.
+    fn instance_beside(&self, value: smelt_hir::ExprId, item: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let is_a_member = match self.ctx.krate.types.get(item) {
+            Some(Type::Optional(inner, _)) => ty == *inner || matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))),
+            Some(Type::Union(members)) => members.contains(&ty),
+            Some(Type::PyValue) => true,
+            _ => false,
+        };
+        if ty == item || (!is_a_member && !self.instances_fit(ty, item)) {
+            return self.number_beside(value, item, body);
+        }
+        let span = Self::expr_span(body, value);
+        body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: item, span })
     }
 
     /// `value` converted to `slot` when that only stores numbers of it where a

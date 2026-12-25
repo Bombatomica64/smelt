@@ -278,23 +278,17 @@ impl ModuleBuilder<'_> {
         }
         self.record_unlowered_ancestry(&members, targets);
         let mut passing = Vec::new();
-        let mut subclass = None;
+        let mut may_be_below = false;
         for &member in &members {
             match self.instance_answer(member, targets) {
                 InstanceAnswer::Always => passing.push(member),
                 InstanceAnswer::Never => {}
-                InstanceAnswer::Subclass(class) => subclass = Some(class),
+                InstanceAnswer::Subclass(_) => may_be_below = true,
             }
         }
-        if let Some(class) = subclass {
-            // A class value whose runtime class may be the target's subclass.
-            if members.len() != 1 {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "isinstance() of a union member whose subclass is the target is not supported",
-                ));
-            }
-            return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class, rebound: false }, ty: bool_ty, span })));
+        if may_be_below {
+            // A class value whose runtime class may be below its static one.
+            return self.runtime_class_test(value, targets, span, body).map(InstanceTest::Dynamic);
         }
         if passing.len() == members.len() {
             return Ok(InstanceTest::Always);
@@ -317,6 +311,39 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         })))
+    }
+
+    /// Whether `value`, an instance of a class or of one below it, or a union
+    /// with one, is an instance of a class in `targets`.
+    fn runtime_class_test(&mut self, value: smelt_hir::ExprId, targets: &[PyInstanceTarget], span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let bool_ty = self.intern_type(Type::Bool);
+        let value_ty = Self::expr_ty(body, value);
+        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::Union(_))) {
+            return self.union_member_dispatch(value, span, body, |this, member, inner| match this.instance_test(member, targets, span, inner)? {
+                InstanceTest::Dynamic(test) => Ok(test),
+                decided => Ok(inner.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(matches!(decided, InstanceTest::Always))), ty: bool_ty, span })),
+            });
+        }
+        let classes: Vec<Symbol> = targets
+            .iter()
+            .filter_map(|target| match self.instance_answer(value_ty, &[*target]) {
+                InstanceAnswer::Subclass(class) => Some(class),
+                InstanceAnswer::Always | InstanceAnswer::Never => None,
+            })
+            .collect();
+        if let [class] = classes.as_slice() {
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class: *class, rebound: false }, ty: bool_ty, span }));
+        }
+        let block = body.push_block(span);
+        let local = self.bind_temporary(value, span, body, block);
+        let mut answer: Option<smelt_hir::ExprId> = None;
+        for class in classes {
+            let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
+            let test = body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value: read, class, rebound: false }, ty: bool_ty, span });
+            answer = Some(answer.map_or(test, |previous| self.short_circuit(BinOp::Or, previous, test, span, body)));
+        }
+        let told = answer.ok_or_else(|| SmeltError::unsupported(span, "internal: a class test with no class"))?;
+        Self::block_result(Some(block), told, body)
     }
 
     /// The types `isinstance`'s second argument names.
@@ -522,7 +549,7 @@ impl ModuleBuilder<'_> {
                 facts
             }
             Expr::Call(call) => self.isinstance_facts(call, body).unwrap_or_default(),
-            Expr::Compare(compare) => self.none_test_facts(compare, body).unwrap_or_default(),
+            Expr::Compare(compare) => self.none_test_facts(compare, body).or_else(|| self.class_comparison_facts(compare, body)).unwrap_or_default(),
             // `None` is falsy, so a truthy value is present. A falsy one may be
             // either `None` or an empty payload, which proves nothing.
             Expr::Name(_) | Expr::Attribute(_) => {

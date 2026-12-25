@@ -794,6 +794,14 @@ include!("lowering/default_params.rs");
 include!("lowering/specialization.rs");
 include!("lowering/class.rs");
 include!("lowering/class_comparison.rs");
+// The methods that answer `==` for classes that write `__eq__`.
+include!("lowering/equality_methods.rs");
+// `==` of instances whose classes answer it with a method.
+include!("lowering/method_comparison.rs");
+// `type(x) is type(y)` and `type(x) is C`.
+include!("lowering/exact_class_tests.rs");
+// The builtin `hash()`, and how an instance of a class hashes.
+include!("lowering/hashing.rs");
 include!("lowering/class_type_params.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");

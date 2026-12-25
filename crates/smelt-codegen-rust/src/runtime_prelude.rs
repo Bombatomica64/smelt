@@ -448,6 +448,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
+        "py_hash" => Need::PyHash,
+        "py_object_eq" => Need::PyObjectEq,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
         "global_regexp" => Need::GlobalRegexp,

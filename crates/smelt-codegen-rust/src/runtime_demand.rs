@@ -301,6 +301,10 @@ declare_needs! {
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
     IntBools,
+    /// `==` of a Python value of no static type runs a class's own `__eq__`.
+    PyObjectEq,
+    /// Python's `hash()` of a number, a `str` and a tuple.
+    PyHash,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
@@ -616,6 +620,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
+    (Need::PyHash, &[Need::PyInt]),
     (
         Need::PyStrMethods,
         &[Need::PyException, Need::PyStrPositions],
@@ -1289,6 +1294,16 @@ impl RuntimeDemand {
                     demand.add(Need::PyException);
                     demand.add(Need::PyRepr);
                 }
+                if matches!(protocol, smelt_mir::MirClassProtocol::Eq { .. }) {
+                    demand.add(Need::PyObjectEq);
+                }
+                if let smelt_mir::MirClassProtocol::Eq { method, .. } = protocol
+                    && mir
+                        .function(*method)
+                        .is_some_and(|function| function.can_throw)
+                {
+                    demand.add(Need::PanicRoute);
+                }
                 if let smelt_mir::MirClassProtocol::Str { method }
                 | smelt_mir::MirClassProtocol::Repr { method } = protocol
                 {
@@ -1302,6 +1317,10 @@ impl RuntimeDemand {
                     }
                 }
             }
+        }
+        if crate::class_keys::hashing_can_raise(mir) {
+            demand.add(Need::PyException);
+            demand.add(Need::PanicRoute);
         }
         for closure in &mir.closures {
             demand.scan_body_in(

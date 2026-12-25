@@ -59,6 +59,9 @@ pub struct ProgramClasses {
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of the program's `@contextmanager` functions.
     context_managers: HashSet<String>,
+    /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
+    /// than only writing `==`.
+    names_equality: bool,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
     /// How the classes are related, worked out when first asked.
@@ -99,6 +102,7 @@ impl ProgramClasses {
         self.own_stores.extend(module.own_stores);
         self.sketches.extend(module.sketches);
         self.context_managers.extend(module.context_managers);
+        self.names_equality |= module.names_equality;
     }
 }
 
@@ -123,6 +127,8 @@ struct ClassAttributeStores {
     sketches: std::collections::BTreeMap<String, ClassSketch>,
     /// The names of its `@contextmanager` functions.
     context_managers: HashSet<String>,
+    /// Whether it reads an attribute `__eq__`.
+    names_equality: bool,
     /// The enclosing class names while walking, innermost last.
     classes: Vec<String>,
 }
@@ -185,6 +191,11 @@ impl ClassAttributeStores {
 }
 
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        self.names_equality |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__eq__");
+        ruff_python_ast::visitor::walk_expr(self, expr);
+    }
+
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::ClassDef(class) => {

@@ -614,6 +614,8 @@ impl ModuleBuilder<'_> {
             own_methods: Vec::new(),
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
+        let extended = self.with_equality_methods(class, class_name_str, class_ty)?;
+        let class = extended.as_ref().unwrap_or(class);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).
@@ -1097,6 +1099,8 @@ impl ModuleBuilder<'_> {
             let name = format!("{}.{class_name_str}", self.module_name());
             protocols.push(ClassProtocol::ObjectRepr { name: self.intern_synthesized_name(&name) });
         }
+        protocols.extend(self.equality_protocol(class_name_str, class_ty));
+        protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
         protocols.extend(self.enum_classes.contains_key(class_name_str).then_some(ClassProtocol::PyEnum));
         let class_item = Item::Class(Box::new(Class {
@@ -2099,7 +2103,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic

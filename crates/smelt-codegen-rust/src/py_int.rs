@@ -54,7 +54,11 @@ pub(crate) const fn py_numeric_op_result(
         | PyNumericOp::Shl
         | PyNumericOp::Shr
         | PyNumericOp::RoundToInt
-        | PyNumericOp::RoundInt => Type::PyInt,
+        | PyNumericOp::RoundInt
+        | PyNumericOp::HashInt
+        | PyNumericOp::HashFloat
+        | PyNumericOp::HashText
+        | PyNumericOp::HashTuple => Type::PyInt,
         PyNumericOp::ToFloat
         | PyNumericOp::TrueDiv
         | PyNumericOp::PowFloat

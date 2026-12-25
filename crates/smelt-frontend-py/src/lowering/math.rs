@@ -575,7 +575,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !matches!(name, "round" | "divmod" | "pow" | "chr" | "ord" | "hex" | "bin" | "oct" | "format") {
+        if !matches!(name, "round" | "divmod" | "pow" | "chr" | "ord" | "hex" | "bin" | "oct" | "format" | "hash") {
             return Ok(None);
         }
         if let Some(formatted) = self.radix_and_format_call(name, call, body, span)? {
@@ -594,6 +594,8 @@ impl ModuleBuilder<'_> {
         let wrong = || SmeltError::unsupported(span, format!("{name}() is not supported for these argument types"));
         match (name, args.as_slice()) {
             ("round", [Some(value)] | [Some(value), None]) => self.round_to_int(*value, span, body).map(Some),
+            ("hash", [None]) => Ok(Some(self.none_hash(span, body))),
+            ("hash", [Some(value)]) => self.python_hash(*value, span, body).map(Some),
             ("round", [Some(value), Some(ndigits)]) => {
                 if kind(self, *ndigits, body) != Some(Type::PyInt) {
                     return Err(wrong());

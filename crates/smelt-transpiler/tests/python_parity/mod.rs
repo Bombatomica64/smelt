@@ -42,3 +42,4 @@ mod type_parameter_text;
 mod union_type_arguments;
 mod unset_attributes;
 mod value_positions;
+mod written_equality;

@@ -1,0 +1,127 @@
+//! `==` by a class's own `__eq__`, keys by its `__hash__`, and tests of the
+//! class itself.
+
+use crate::common::{TestResult, ensure, generated_method, smelt, utf8_path};
+use crate::{python_fixtures, verified_program};
+
+/// Behaviour, against `CPython`: `==`, `!=`, `in`, `index`, `count`, `remove`
+/// and the `==` of lists, tuples, dicts and dataclasses run the `__eq__` the
+/// class writes, and take one object for equal to itself in a container.
+///
+/// Type preservation: two operands of one class compare as `&Self`, and the
+/// `__eq__` for any object is gone where nothing can ask it.
+#[test]
+fn a_written_eq_answers_every_comparison() -> TestResult {
+    let program = verified_program("written_equality")?;
+    ensure(
+        generated_method(&program, "src_smelt_equals")?.starts_with(", other: Point) -> bool"),
+        "the operand of `==` lost its class",
+    )?;
+    ensure(
+        !program.contains("other: SmeltPyValue"),
+        "an `__eq__` nothing asks is kept",
+    )?;
+    verified_program("equality_inside_dataclasses")?;
+    verified_program("equality_in_methods").map(drop)
+}
+
+/// An `__eq__` that raises does so out of `==`, `in`, `index`, `remove` and
+/// the `==` of a container around it, and an `except` there catches it. So does
+/// the one `@dataclass` generates when a compared field has no value.
+#[test]
+fn an_eq_that_raises_is_caught() -> TestResult {
+    for name in [
+        "equality_that_raises",
+        "equality_that_raises_in_containers",
+        "equality_of_unset_fields",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// The operand of the class below answers first, `NotImplemented` asks the
+/// other one, and two that both decline are equal when they are one object.
+#[test]
+fn a_subclass_answers_first() -> TestResult {
+    verified_program("equality_of_subclasses")?;
+    verified_program("equality_of_a_second_base")?;
+    verified_program("equality_by_exact_class").map(drop)
+}
+
+/// An operand that is no instance of a related class: a `str`, `None`, an
+/// unrelated class, a member of a union, a value declared `object`.
+#[test]
+fn an_eq_can_take_another_type_for_equal() -> TestResult {
+    for name in [
+        "equality_with_other_types",
+        "equality_with_none_and_strangers",
+        "equality_of_dynamic_values",
+        "equality_with_an_object",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Instances as dict keys and set items: by the class's `__hash__` and
+/// `__eq__`, by the fields of a frozen dataclass, and by identity. A method that
+/// raises does so out of the store and the lookup.
+#[test]
+fn instances_are_keys_by_their_own_hash() -> TestResult {
+    for name in [
+        "written_hash",
+        "hash_of_subclasses",
+        "hash_that_raises",
+        "frozen_dataclass_keys",
+        "identity_keys",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// `hash()` of numbers and tuples of them gives the number `CPython` does.
+#[test]
+fn hash_of_builtins() -> TestResult {
+    verified_program("hash_of_builtins").map(drop)
+}
+
+/// `type(x) is C` holds for instances of exactly `C`, and `isinstance` with a
+/// tuple for those of every class in it.
+#[test]
+fn tests_of_an_instances_class() -> TestResult {
+    verified_program("exact_class_tests")?;
+    verified_program("instance_of_several_classes").map(drop)
+}
+
+/// Neither the comparisons nor the hashes cost a value its static type where
+/// the source gives it one.
+#[test]
+fn comparisons_keep_the_types() -> TestResult {
+    for name in [
+        "written_equality",
+        "equality_that_raises",
+        "equality_of_unset_fields",
+        "written_hash",
+        "hash_of_subclasses",
+        "frozen_dataclass_keys",
+        "identity_keys",
+        "hash_of_builtins",
+        "instance_of_several_classes",
+    ] {
+        let fixture = utf8_path(&python_fixtures()?.join(format!("{name}.py")))?;
+        let text = smelt(&["typedness-report", &fixture, "--format", "json"])?;
+        let report: serde_json::Value = serde_json::from_str(&text)?;
+        for kind in ["values", "reads", "calls"] {
+            let erased = report
+                .pointer(&format!("/total/{kind}/erased"))
+                .and_then(serde_json::Value::as_u64);
+            ensure(
+                erased == Some(0),
+                format!("{name}: {kind} without a static type: {erased:?}"),
+            )?;
+        }
+    }
+    Ok(())
+}

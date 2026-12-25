@@ -58,17 +58,30 @@ pub(crate) fn text_method_call(
     function: &MirFunction,
     receiver: &str,
 ) -> Result<String, EmitError> {
+    protocol_method_call(mir, context, function, (receiver, ""))
+}
+
+/// `receiver.function(args)`, where a trait's method that answers no error
+/// calls a class's own: an exception it raises goes through the panic route.
+pub(crate) fn protocol_method_call(
+    mir: &Mir,
+    context: &EmitContext,
+    function: &MirFunction,
+    (receiver, args): (&str, &str),
+) -> Result<String, EmitError> {
     let emitter = FunctionEmitter::new(mir, context, function)?;
     let HirOrigin::ClassMethod { method, .. } = function.origin else {
         return Err(EmitError::new(
-            "a Python __str__/__repr__ protocol target is not an instance method",
+            "a Python protocol target is not an instance method",
         ));
     };
     let name = emitter.method_rust_name(method)?;
     Ok(if function.can_throw {
-        format!("{receiver}.{name}().unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
+        format!(
+            "{receiver}.{name}({args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))"
+        )
     } else {
-        format!("{receiver}.{name}()")
+        format!("{receiver}.{name}({args})")
     })
 }
 

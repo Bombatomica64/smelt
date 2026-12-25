@@ -532,6 +532,8 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 match protocol {
                     MirClassProtocol::Str { .. }
                     | MirClassProtocol::Repr { .. }
+                    | MirClassProtocol::Eq { .. }
+                    | MirClassProtocol::Hash { .. }
                     | MirClassProtocol::ObjectRepr { .. }
                     | MirClassProtocol::PyEnum => {}
                     MirClassProtocol::PyException { builtin_base, args } => {

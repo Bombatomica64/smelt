@@ -24,6 +24,15 @@
 // An attribute the program stores through a class (`Square.side = 8.0`) is
 // looked up when it is read instead (`live_class_attributes.rs`).
 
+/// The comparison methods `@dataclass` writes for a class.
+#[derive(Debug, Default)]
+struct GeneratedMethods {
+    /// Whether that is an `__eq__`.
+    equality: bool,
+    /// Whether that is a `__hash__`.
+    hash: bool,
+}
+
 /// What the source says of one class, read before any is lowered.
 #[derive(Debug, Default)]
 struct ClassSketch {
@@ -38,6 +47,10 @@ struct ClassSketch {
     /// The attributes a dataclass annotates, and whether its constructor stores
     /// them: not a `ClassVar[T]`, nor `area: int = field(init=False)`.
     fields: HashMap<String, bool>,
+    /// The same, in order, each with whether `==` compares it.
+    dataclass_fields: Vec<ComparedField>,
+    /// The methods `@dataclass` writes for it.
+    generated: GeneratedMethods,
     /// Its functions, a property's among them.
     functions: Vec<StmtFunctionDef>,
     /// Whether `@dataclass` writes its constructor.
@@ -53,6 +66,11 @@ impl ClassSketch {
         let has_metaclass = class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta"));
         let mut sketch = Self {
             is_dataclass: is_decorated_with(&class.decorator_list, "dataclass"),
+            generated: GeneratedMethods {
+                hash: generates_hash(class),
+                equality: is_decorated_with(&class.decorator_list, "dataclass") && generates_equality(class),
+            },
+            dataclass_fields: if is_decorated_with(&class.decorator_list, "dataclass") { declared_compared_fields(class) } else { Vec::new() },
             is_rebuilt: has_metaclass || class.decorator_list.iter().any(|decorator| !is_decorated_with(std::slice::from_ref(decorator), "dataclass")),
             ..Self::default()
         };

@@ -1,0 +1,223 @@
+//! Which operations run a Python class's own `==`.
+//!
+//! `item in items`, `items.index(item)` and `[item] == items` ask the `__eq__`
+//! of what they compare, and a dict or a set the `__hash__` of a key as well.
+//! They are source code, so inside a `try` such an operation needs the handler's
+//! unwind edge like a call.
+
+use std::collections::HashSet;
+
+use smelt_hir::{ClassProtocol, Item, ItemId, Span, Symbol, Type, TypeId};
+
+use super::{LowerError, LoweringCtx};
+use crate::{GlobalProjection, Operand, Place, Rvalue};
+
+impl LoweringCtx<'_> {
+    /// Places an operation that may run a class's `==` or `hash()` where
+    /// nothing else in it can throw.
+    pub(super) fn place_comparison(
+        &mut self,
+        ty: TypeId,
+        span: Span,
+        value: Rvalue,
+    ) -> Result<Operand, LowerError> {
+        if self.asks_equality_method(&value) {
+            self.place_source_call_op(ty, span, value)
+        } else {
+            self.assign_temp(ty, span, value)
+        }
+    }
+
+    /// Stores `value` in the entry of a dict `place` names, when finding it runs
+    /// source code an enclosing `try` takes the exceptions of. Answers whether
+    /// it did.
+    pub(super) fn store_keyed_entry(
+        &mut self,
+        place: &Place,
+        value: &Rvalue,
+        span: Span,
+    ) -> Result<bool, LowerError> {
+        if self.current_exception_handler().is_none() {
+            return Ok(false);
+        }
+        let Rvalue::Use(stored) = value else {
+            return Ok(false);
+        };
+        let (dict_ty, key, global) = match place {
+            Place::Index { base, index, .. } => {
+                let at = usize::try_from(base.0).unwrap_or(usize::MAX);
+                (
+                    self.function.locals.get(at).map(|decl| decl.ty),
+                    index,
+                    None,
+                )
+            }
+            Place::Global {
+                base,
+                projection: GlobalProjection::Index { index, .. },
+            } => (self.global_type(*base), index, Some(*base)),
+            Place::Local(_) | Place::Field { .. } | Place::Global { .. } => return Ok(false),
+        };
+        let Some(ty) = dict_ty else {
+            return Ok(false);
+        };
+        let Some(&Type::Dict(key_ty, _)) = self.krate.types.get(ty) else {
+            return Ok(false);
+        };
+        if !self.compares_one_of(key_ty, &self.asked_classes(), &mut HashSet::new()) {
+            return Ok(false);
+        }
+        // A dict keyed by instances is a handle: the global's own store is
+        // written through it.
+        let dict = match (global, place) {
+            (Some(at), _) => self.assign_temp(ty, span, Rvalue::GlobalGet { global: at })?,
+            (None, Place::Index { base, .. }) => Operand::Copy(Place::Local(*base)),
+            (None, _) => return Ok(false),
+        };
+        let store = Rvalue::DictSet {
+            dict,
+            key: (**key).clone(),
+            value: stored.clone(),
+        };
+        self.place_source_call_op(ty, span, store)?;
+        Ok(true)
+    }
+
+    /// Whether `value` compares instances whose class answers with a method,
+    /// where an enclosing `try` takes what it raises.
+    pub(super) fn asks_equality_method(&self, value: &Rvalue) -> bool {
+        if self.current_exception_handler().is_none() || !compares_values(value) {
+            return false;
+        }
+        let asked = self.asked_classes();
+        if asked.is_empty() {
+            return false;
+        }
+        let mut is_asked = false;
+        value.reads(|operand| {
+            is_asked |= match operand.place() {
+                Some(
+                    Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. },
+                ) => usize::try_from(base.0)
+                    .ok()
+                    .and_then(|index| self.function.locals.get(index))
+                    .is_some_and(|decl| self.compares_one_of(decl.ty, &asked, &mut HashSet::new())),
+                Some(Place::Global { .. }) => true,
+                None => false,
+            };
+        });
+        is_asked
+    }
+
+    /// The type of the mutable global at `index` of [`crate::Mir::globals`].
+    fn global_type(&self, index: u32) -> Option<TypeId> {
+        self.krate.items.iter().enumerate().find_map(|(at, item)| {
+            let Item::MutableGlobal(global) = item else {
+                return None;
+            };
+            let id = ItemId(u32::try_from(at).ok()?);
+            (self.global_ids.get(&id) == Some(&index)).then_some(global.ty)
+        })
+    }
+
+    /// The classes that answer `==` or `hash()` with a method.
+    fn asked_classes(&self) -> HashSet<Symbol> {
+        self.krate
+            .items
+            .iter()
+            .filter_map(|item| {
+                let Item::Class(class) = item else {
+                    return None;
+                };
+                class
+                    .protocols
+                    .iter()
+                    .any(is_equality)
+                    .then_some(class.name)
+            })
+            .collect()
+    }
+
+    /// Whether comparing two values of type `ty` may compare instances of a
+    /// class in `asked`: they are some, or hold some.
+    fn compares_one_of(
+        &self,
+        ty: TypeId,
+        asked: &HashSet<Symbol>,
+        seen: &mut HashSet<TypeId>,
+    ) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
+        let Some(kind) = self.krate.types.get(ty) else {
+            return false;
+        };
+        if matches!(kind, Type::PyValue) {
+            return true;
+        }
+        if let Type::Class { name, .. } = kind {
+            if asked.contains(name) {
+                return true;
+            }
+            let fields = self.krate.items.iter().find_map(|item| {
+                let Item::Class(class) = item else {
+                    return None;
+                };
+                (class.name == *name).then_some(&class.fields)
+            });
+            if fields
+                .into_iter()
+                .flatten()
+                .any(|field| self.compares_one_of(field.ty, asked, seen))
+            {
+                return true;
+            }
+        }
+        kind.children()
+            .any(|child| self.compares_one_of(child, asked, seen))
+    }
+}
+
+/// Whether `protocol` answers `==` or `hash()`.
+const fn is_equality(protocol: &ClassProtocol) -> bool {
+    matches!(
+        protocol,
+        ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. }
+    )
+}
+
+/// Whether `value` compares two values, or looks one up among others.
+const fn compares_values(value: &Rvalue) -> bool {
+    if let Rvalue::Binary { op, .. } = value {
+        op.is_equality()
+    } else {
+        matches!(
+            value,
+            Rvalue::ListContains { .. }
+                | Rvalue::ListCount { .. }
+                | Rvalue::ListIndex { .. }
+                | Rvalue::ListRemove { .. }
+                | Rvalue::ListSearch { .. }
+                | Rvalue::TupleContains { .. }
+                | Rvalue::SetContains { .. }
+                | Rvalue::SetAdd { .. }
+                | Rvalue::SetRemove { .. }
+                | Rvalue::SetUpdate { .. }
+                | Rvalue::SetBinary { .. }
+                | Rvalue::SetRelation { .. }
+                | Rvalue::SetDisjoint { .. }
+                | Rvalue::ListToSet { .. }
+                | Rvalue::Set(_)
+                | Rvalue::DictContainsKey { .. }
+                | Rvalue::DictGet { .. }
+                | Rvalue::DictSet { .. }
+                | Rvalue::DictSetDefault { .. }
+                | Rvalue::DictPop { .. }
+                | Rvalue::DictRemoveKey { .. }
+                | Rvalue::DictUpdate { .. }
+                | Rvalue::ListPairsToDict { .. }
+                | Rvalue::Dict(_)
+                | Rvalue::PythonDictRead { .. }
+        )
+    }
+}

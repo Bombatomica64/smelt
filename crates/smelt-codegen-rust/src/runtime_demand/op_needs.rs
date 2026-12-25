@@ -617,6 +617,15 @@ impl RuntimeDemand {
                 if matches!(op, smelt_hir::PyNumericOp::Chr | smelt_hir::PyNumericOp::Ord) {
                     self.add(Need::PyStrMethods);
                 }
+                if matches!(
+                    op,
+                    smelt_hir::PyNumericOp::HashInt
+                        | smelt_hir::PyNumericOp::HashFloat
+                        | smelt_hir::PyNumericOp::HashText
+                        | smelt_hir::PyNumericOp::HashTuple
+                ) {
+                    self.add(Need::PyHash);
+                }
             }
             Rvalue::PyStrCall { .. } => {
                 self.add(Need::PyStrMethods);

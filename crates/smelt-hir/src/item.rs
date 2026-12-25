@@ -266,6 +266,22 @@ pub enum ClassProtocol {
         /// Method implementing the protocol.
         method: ItemId,
     },
+    /// Python `==` of two instances, where it runs an `__eq__` or reads an
+    /// attribute an instance may be without: `in`, `index`, `count`, `remove`
+    /// and the `==` of a container ask it of two items that are not one object.
+    Eq {
+        /// The method that compares `self` to another instance, taken at the
+        /// class the method is of.
+        method: ItemId,
+        /// The class's `__eq__` for an operand of any type, when it has one.
+        written: Option<ItemId>,
+    },
+    /// Python `hash()` of an instance used as a key, where it is not by the
+    /// fields a dataclass compares or by which object it is.
+    Hash {
+        /// The class's `__hash__`; `None` for one that cannot be hashed.
+        method: Option<ItemId>,
+    },
     /// A Python class that leaves its `__repr__` to `object`: an instance is
     /// shown as `<app.Engine object at 0x7f3c5a1b2d90>`.
     ObjectRepr {
