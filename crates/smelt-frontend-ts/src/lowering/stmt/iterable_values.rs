@@ -357,11 +357,33 @@ impl ModuleBuilder<'_> {
         rebuild_optional(&mut self.ctx.krate.types, list, undefined, null)
     }
 
+    /// [`Self::iterable_shape_hint`] of the slot `hint` for `expression`. A
+    /// ternary is asked for the slot itself: each arm takes its own hint from it,
+    /// and converts by itself (`c ? list : new Set()`).
+    pub(in crate::lowering) fn literal_shape_hint(
+        &mut self,
+        expression: &oxc::ast::ast::Expression<'_>,
+        hint: Option<TypeId>,
+    ) -> Option<TypeId> {
+        let ternary = matches!(
+            crate::lowering::peel::peel(expression, crate::lowering::peel::Wrappers::Parens),
+            oxc::ast::ast::Expression::ConditionalExpression(_)
+        );
+        hint.map(|slot| {
+            if ternary {
+                slot
+            } else {
+                self.iterable_shape_hint(slot)
+            }
+        })
+    }
+
     /// A fresh iterator over `value`, as its `[Symbol.iterator]()` answers it:
     /// the thunk's call for an iterable, the generator itself, a live
     /// iterator over an array, a `Set`'s members or a `Map`'s entries, a
-    /// string's code points, or a class's `[Symbol.iterator]()`. `None` for a
-    /// value Smelt does not iterate this way (an erased one).
+    /// string's code points, a class's `[Symbol.iterator]()`, or whichever of
+    /// these the arm a union value holds has. `None` for a value Smelt does not
+    /// iterate this way (an erased one).
     ///
     /// # Errors
     /// As `iteration_generator`, for a class whose iterator is not typed.
@@ -427,6 +449,187 @@ impl ModuleBuilder<'_> {
             }
             _ => self.iteration_generator(value, span, body)?,
         })
+    }
+
+    /// The iterator `yield*` delegates to for the union `value`, none of whose
+    /// arms completes with a value of its own (only a generator's `return` does,
+    /// which `yield*` answers). `None` for any other value.
+    ///
+    /// # Errors
+    /// As [`Self::fresh_iterator`].
+    pub(in crate::lowering) fn delegated_union(
+        &mut self,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Option<ExprId>, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let completes_with_nothing = |arm: &TypeId| match types.get(*arm) {
+            Some(Type::Generator {
+                is_async,
+                return_ty,
+                ..
+            }) => !is_async && matches!(types.get(*return_ty), Some(Type::None(_))),
+            _ => true,
+        };
+        match types.get(Self::expr_ty(body, value)) {
+            Some(Type::Union(arms)) if arms.iter().all(completes_with_nothing) => {
+                self.iteration_generator(value, span, body)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `value`, the other operand of a join (`entries ?? []`, `c ? entries :
+    /// list`) with an iterable of the type `thunk`, as that iterable: TypeScript
+    /// joins the two to `Iterable<T>` where `value` iterates the same `T`.
+    /// `None` when it does not, or `thunk` is no iterable's type.
+    ///
+    /// # Errors
+    /// As [`Self::iterable_at_slot`].
+    pub(in crate::lowering) fn iterable_beside(
+        &mut self,
+        value: ExprId,
+        thunk: TypeId,
+        body: &mut Body,
+    ) -> Result<Option<ExprId>, SmeltError> {
+        let Some(&Type::Generator { yield_ty, .. }) = self
+            .iterable_thunk_iterator(thunk)
+            .and_then(|iterator| self.ctx.krate.types.get(iterator))
+        else {
+            return Ok(None);
+        };
+        let value_ty = Self::expr_ty(body, value);
+        let item = match self.ctx.krate.types.get(value_ty).cloned() {
+            Some(Type::List(item) | Type::Set(item)) => item,
+            Some(Type::JsMap(key, entry)) => {
+                self.ctx.krate.types.intern(Type::Tuple(vec![key, entry]))
+            }
+            Some(Type::String) => value_ty,
+            Some(Type::Generator {
+                is_async: false,
+                yield_ty: item,
+                ..
+            }) => item,
+            _ => return Ok(None),
+        };
+        if item != yield_ty {
+            return Ok(None);
+        }
+        let seen = self.iterable_at_slot(value, thunk, body)?;
+        Ok(seen.filter(|converted| Self::expr_ty(body, *converted) == thunk))
+    }
+
+    /// A fresh iterator over the union `value`: the one the arm it holds makes
+    /// of itself ([`Self::fresh_iterator`]), each re-typed to the element type
+    /// of the whole, which is the union of the arms'. `None` when some arm has
+    /// no iterator Smelt can drive.
+    ///
+    /// # Errors
+    /// As [`Self::fresh_iterator`].
+    pub(in crate::lowering) fn union_iterator(
+        &mut self,
+        value: ExprId,
+        arms: &[TypeId],
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Option<ExprId>, SmeltError> {
+        // A record is no iterable. `Array.from` still takes one, as an object
+        // with a `length`, and reads the whole value for it.
+        let is_record =
+            |arm: &TypeId| matches!(self.ctx.krate.types.get(*arm), Some(Type::Dict(..)));
+        if arms.iter().any(is_record) {
+            return Ok(None);
+        }
+        let mut iterators = Vec::new();
+        let mut elements = Vec::new();
+        // `[]` in `set ?? []` is a list of nothing: it gives no element type,
+        // and iterates as the empty list of what the others give.
+        let is_empty_literal = |builder: &Self, arm: TypeId| {
+            let types = &builder.ctx.krate.types;
+            matches!(types.get(arm), Some(Type::List(item)) if types.get(*item) == Some(&Type::Never))
+        };
+        let (empty, giving) = arms
+            .iter()
+            .copied()
+            .partition::<Vec<_>, _>(|arm| is_empty_literal(self, *arm));
+        for arm in &giving {
+            let held = body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value,
+                    target: *arm,
+                },
+                ty: *arm,
+                span,
+            });
+            let Some(iterator) = self.fresh_iterator(held, span, body)? else {
+                return Ok(None);
+            };
+            let Some(&Type::Generator { yield_ty, .. }) =
+                self.ctx.krate.types.get(Self::expr_ty(body, iterator))
+            else {
+                return Ok(None);
+            };
+            for element in self.flatten_union_member_types(yield_ty) {
+                if !elements.contains(&element) {
+                    elements.push(element);
+                }
+            }
+            iterators.push((*arm, iterator));
+        }
+        let element = self.union_of_types_or_unknown(elements);
+        let iterator_ty = self.collection_iterator_type(element);
+        for arm in empty {
+            let list_ty = self.ctx.krate.types.intern(Type::List(element));
+            let none = body.push_expr(Expr {
+                kind: ExprKind::ListLit(Vec::new()),
+                ty: list_ty,
+                span,
+            });
+            let iterator = self.list_iterator(ListProjectionOp::Values, none, element, span, body);
+            iterators.push((arm, iterator));
+        }
+        Ok(self.iterator_of_held_arm(value, iterators, iterator_ty, span, body))
+    }
+
+    /// The iterator, among those of `iterators`, of the arm the union `value`
+    /// holds, as one of type `iterator_ty`: the join of the arms converts each
+    /// to that type, sharing its state. `None` without any arm.
+    fn iterator_of_held_arm(
+        &mut self,
+        value: ExprId,
+        iterators: Vec<(TypeId, ExprId)>,
+        iterator_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut chosen = None;
+        // The last arm is what is left when no test before it passed.
+        for (arm, iterator) in iterators.into_iter().rev() {
+            let Some(otherwise) = chosen else {
+                chosen = Some(iterator);
+                continue;
+            };
+            let holds_arm = body.push_expr(Expr {
+                kind: ExprKind::UnionArmTest {
+                    value,
+                    arms: vec![arm],
+                },
+                ty: bool_ty,
+                span,
+            });
+            chosen = Some(body.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond: holds_arm,
+                    then_expr: iterator,
+                    else_expr: otherwise,
+                },
+                ty: iterator_ty,
+                span,
+            }));
+        }
+        chosen
     }
 
     /// `value` in a slot typed `Iterable<T>` (`hint`, an iterable thunk): an

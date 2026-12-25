@@ -89,15 +89,38 @@ export function pickStatus(arg?: number | PlainInit | Response): number {
         rust_fn(&source, "pick_status"),
         r#"fn pick_status(arg: Option<SmeltUnion3>) -> f64 {
 let mut _smelt_tmp_2: f64;
-let _smelt_tmp_3: Option<f64>;
+let _smelt_tmp_3: SmeltUnion3;
+let _smelt_tmp_5: Option<f64>;
 let _smelt_tmp_1: bool = arg.as_ref().is_some_and(|smelt_value| matches!(smelt_value, SmeltUnion3::M0(_)));
 if _smelt_tmp_1 {
-_smelt_tmp_2 = arg.map(|smelt_value| match smelt_value { SmeltUnion3::M0(value) => value, smelt_excluded => smelt_throw_union_arm("number", smelt_excluded.type_name()) }).expect("optional value was absent after narrowing");
+_smelt_tmp_3 = arg.expect("optional value was absent after narrowing");
+_smelt_tmp_2 = match _smelt_tmp_3 { SmeltUnion3::M0(value) => value, smelt_excluded => smelt_throw_union_arm("number", smelt_excluded.type_name()) };
 } else {
-_smelt_tmp_3 = arg.as_ref().and_then(|_smelt_value| match &_smelt_value { SmeltUnion3::M0(_) => None, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.status.clone(), SmeltUnion3::M2(smelt_union_arm) => Some(smelt_union_arm.status()) });
-_smelt_tmp_2 = _smelt_tmp_3.unwrap_or(200.0);
+_smelt_tmp_5 = arg.as_ref().and_then(|_smelt_value| match &_smelt_value { SmeltUnion3::M0(_) => None, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.status.clone(), SmeltUnion3::M2(smelt_union_arm) => Some(smelt_union_arm.status()) });
+_smelt_tmp_2 = _smelt_tmp_5.unwrap_or(200.0);
 }
 return _smelt_tmp_2;
 }"#
+    );
+}
+
+/// The `[]` of `set ?? []` is a list of what the set gives, so the loop walks
+/// the set's own element type, never an erased one.
+#[test]
+fn an_empty_list_beside_a_set_takes_its_element_type() {
+    let source = source_for(
+        r"
+export function joined(names?: Set<string>): string {
+  let text = '';
+  for (const name of names ?? []) text += name;
+  return text;
+}
+",
+    );
+    let joined = rust_fn(&source, "joined");
+    assert!(
+        joined.contains("let mut name: JsString;")
+            && joined.contains("let mut __smelt_generator: SmeltGenerator<JsString, (), ()>;"),
+        "the loop must walk strings:\n{joined}"
     );
 }

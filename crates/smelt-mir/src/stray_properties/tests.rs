@@ -136,3 +136,24 @@ fn an_added_property_reaches_the_reads_at_another_type() {
         assert_eq!(read_can_throw(&source), expected, "{own}");
     }
 }
+
+/// An entry of a dictionary may be one its values have no arm for when the
+/// program has a dictionary with that arm besides all of its own.
+#[test]
+fn a_wider_dictionary_shares_its_entries() {
+    for (wide, expected) in [
+        ("number | string", true),
+        ("number | null", true),
+        // It reads as an entry that is not there.
+        ("number | undefined", false),
+        // Neither has the values of the other, and nothing is narrower.
+        ("string | boolean", false),
+        ("number", false),
+    ] {
+        let source = format!(
+            "function read(o: Record<string, number>) {{ return o['v']; }}\n\
+             function other(o: Record<string, {wide}>): void {{}}\n"
+        );
+        assert_eq!(read_can_throw(&source), expected, "{wide}");
+    }
+}

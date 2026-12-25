@@ -3020,6 +3020,14 @@ macro_rules! op_group_transcribed {
                 count: [Option<usize>],
             }
                 => (format!("erased_iterable_take {value}, {count:?}"));
+            /// The elements `Array.from` reads of a value whose type does not
+            /// say how: what it iterates, or what lies under the indices below
+            /// its `length`. The list is new; `null` and `undefined` throw.
+            ErasedArrayLike {
+                /// Value to read from.
+                value: one @ERASED,
+            }
+                => (format!("erased_array_like {value}"));
             /// Convert a list into a set by collecting unique items.
             ListToSet {
                 /// List value to collect into a set.

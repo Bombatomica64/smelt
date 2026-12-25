@@ -31,7 +31,7 @@ impl<K, V> serde::Serialize for SmeltRecord<K, V> where K: Eq + ::std::hash::Has
             return serde::ser::SerializeMap::end(map);
         }
 // @smelt:end
-        /*@if live_views*/self.store.sync(); /*@end*/let store = self.store.borrow();
+        /*@if linked_stores*/self.store.sync(); /*@end*/let store = self.store.borrow();
         let mut map = serde::Serializer::serialize_map(serializer, Some(store.len()))?;
         for entry in store.entries() { serde::ser::SerializeMap::serialize_entry(&mut map, &entry.key, &entry.value)?; }
         serde::ser::SerializeMap::end(map)
@@ -116,7 +116,7 @@ pub trait SmeltPropertyKey {
     fn smelt_marker_print(&self) -> u32 { self.smelt_key_fingerprint() }
     //~ Whether this key is in the runtime's internal `__smelt` namespace.
     fn smelt_is_internal_key(&self) -> bool;
-// @smelt:if live_views
+// @smelt:if linked_stores
     //~ The JavaScript property name this key spells, for a store that is a
     //~ live view of a typed record (`live_view.rs`). Only a JavaScript string
     //~ key names a record's property; no other key type is ever a view's.
@@ -131,8 +131,8 @@ impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { 
 //~ A JavaScript string key hashes its code units. `[u16]` is the form a
 //~ `JsString` key borrows as (`Borrow<[u16]>`), so a lookup by a `JsStr`
 //~ view passes `view.units()` and finds the stored key.
-impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(JsStr::from_units(self)) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self) } }
-impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(self.as_js_str()) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self.units()) } }
+impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") } /*@if linked_stores*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(JsStr::from_units(self)) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self) } }
+impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() } /*@if linked_stores*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(self.as_js_str()) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self.units()) } }
 // @smelt:end
 // @smelt:if js_key_order
 // @smelt:else
@@ -192,8 +192,8 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
 // @smelt:else
 //=     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) }; record.extend(iter); /*@if unknown*/smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); /*@end*/record }
 // @smelt:end
-    fn len(&self) -> usize { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
-    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if live_views*/if let Some(found) = self.store.live_has(key) { return found; } /*@end*/self.store.borrow().contains_key(key) }
+    fn len(&self) -> usize { /*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
+    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if linked_stores*/if let Some(found) = self.store.live_has(key) { return found; } /*@end*/self.store.borrow().contains_key(key) }
     //~ A value a live view's record took and the view does not keep
     //~ (`live_set`: anything but an erased array, object or function) is the
     //~ record's alone: the view's cached entry is not written, since every
@@ -202,14 +202,14 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ own. There is no previous value to answer with (the cache never was
     //~ one). A reference value is still stored: it replaces the handle the
     //~ view hands out for that key.
-    fn insert(&self, key: K, value: V) -> Option<V> { /*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
-    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if live_views*/self.store.sync(); /*@end*//*@if live_views*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
-    fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/ }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
-    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
+    fn insert(&self, key: K, value: V) -> Option<V> { /*@if linked_stores*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
+    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if record_views*/if self.store.seen.get().is_some() && self.store.live_remove(key) { return self.store.borrow_mut().remove(key); } /*@end*//*@if linked_stores*/self.store.sync(); /*@end*//*@if linked_stores*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
+    fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if linked_stores*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if linked_stores*/)/*@end*/ }
+    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if linked_stores*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
+    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
+    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if linked_stores*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn clear(&self) { /*@if live_views*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default(); }
+    fn clear(&self) { /*@if linked_stores*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default(); }
 // @smelt:if js_key_order
 // @smelt:else
     //~ Remove and return the last entry (Python `dict.popitem()`); only a
@@ -228,20 +228,17 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ absent-key case through it keeps `keys()`/`iter()` ordering identical to
     //~ the copy-back form this replaces. Takes `&self` because a record is a
     //~ reference value with interior mutability, exactly like `insert`.
-// @smelt:if live_views
+// @smelt:if linked_stores
     //~ The guard also hands the value back to the record a live view stands
     //~ for once the caller is done with it (`SmeltEntryMut`).
     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> SmeltEntryMut<'_, K, V> {
 // @smelt:if strays
         self.store.check_kept_key(&key);
 // @smelt:end
-// @smelt:if accessor_dicts
-        self.store.sync_at(&key);
-// @smelt:else
-//=         self.store.sync();
-// @smelt:end
+        self.store.sync_entry(&key);
         let missing = !self.store.borrow().contains_key(&key);
-        if missing { self.insert(key.clone(), default()); }
+        //~ A view stores the value in what it is a view of.
+        if missing { self.insert(key.clone(), default()); if self.store.is_live() { self.store.sync_entry(&key); } }
         let slot = ::std::cell::RefMut::map(self.store.borrow_mut(), { let key = key.clone(); move |store| store.get_mut(&key).expect("record entry just inserted") });
         SmeltEntryMut { slot: Some(slot), store: &self.store, key }
     }
@@ -253,7 +250,7 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
 //=     }
 // @smelt:end
 }
-// @smelt:if live_views
+// @smelt:if linked_stores
 
 /// The entry `SmeltRecord::entry_or_insert` lends out for in-place update.
 //~
@@ -303,7 +300,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> PartialEq for S
     //~ Compared entry-by-entry and order-INSENSITIVELY, matching the `HashMap`
     //~ equality this replaces: JavaScript own-key order is observable through
     //~ enumeration, not through deep equality.
-    fn eq(&self, other: &Self) -> bool { /*@if strays*/if let Some(equal) = self.smelt_kept_eq(other) { return equal; } /*@end*//*@if live_views*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
+    fn eq(&self, other: &Self) -> bool { /*@if strays*/if let Some(equal) = self.smelt_kept_eq(other) { return equal; } /*@end*//*@if linked_stores*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: Eq> Eq for SmeltRecord<K, V> {}

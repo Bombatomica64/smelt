@@ -3126,7 +3126,7 @@ impl ::std::iter::FromIterator<SmeltUnknown> for SmeltArray { fn from_iter<T: In
 impl IntoIterator for SmeltArray { type Item = SmeltUnknown; type IntoIter = ::std::vec::IntoIter<SmeltUnknown>; fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() } }
 impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = SmeltUnknown; type IntoIter = ::std::vec::IntoIter<SmeltUnknown>; fn into_iter(self) -> Self::IntoIter { self.iter() } }
 
-impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); SmeltArray::with_storage(id, list.storage()) } }
+impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); Self::with_storage(id, list.storage()) } }
 impl From<&SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: &SmeltList<SmeltUnknown>) -> Self { SmeltArray::with_storage(list.id(), list.storage()) } }
 /// Hand an erased generic list to an erased-list slot: the same array, never a copy.
 #[inline]
@@ -3582,6 +3582,21 @@ fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> {
     }
 }
 
+/// `Array.from` of an erased value, as a new array: what it iterates, or the
+/// elements under the indices below its `length` when it has no iterator.
+fn smelt_array_from(value: SmeltUnknown) -> SmeltList<SmeltUnknown> {
+    let iterates = match &value {
+        SmeltUnknown::Null => smelt_throw_not_iterable("object null"),
+        SmeltUnknown::Undefined => smelt_throw_not_iterable("undefined"),
+        SmeltUnknown::Object(object) => smelt_is_iterable_object(object),
+        other => matches!(other, SmeltUnknown::Array(_) | SmeltUnknown::String(_)),
+    };
+    if iterates { return SmeltList::new(smelt_unknown_elements(value)); }
+    let length = smelt_unknown_to_number(&smelt_get_unknown_field(&value, "length")).max(0.0).trunc();
+    if length > f64::from(u32::MAX) { smelt_throw_builtin_error("RangeError", "Invalid array length".to_owned()); }
+    SmeltList::new((0..length as usize).map(|index| smelt_get_unknown_field(&value, &index.to_string())).collect())
+}
+
 /// Whether iterating an erased object gives items (see [`smelt_object_items`]).
 fn smelt_is_iterable_object(object: &SmeltObject) -> bool {
     ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker))
@@ -3634,7 +3649,10 @@ fn smelt_unbox_primitive(value: SmeltUnknown) -> SmeltUnknown { match value { Sm
 fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
     match receiver {
         absent @ (SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_throw_absent_member(&absent, "valueOf"),
-        SmeltUnknown::Object(map) => { if let own @ SmeltUnknown::Function(_) = smelt_get_object_field(&map, "valueOf") { return own; } }
+        SmeltUnknown::Object(map) => { if let own @ SmeltUnknown::Function(_) = smelt_get_object_field(&map, "valueOf") { return own; } 
+            let unboxed = smelt_unbox_primitive(SmeltUnknown::Object(map));
+            return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(unboxed.clone())));
+        }
         number @ SmeltUnknown::Number(_) => { if let Some(method) = smelt_unbound_prototype_method(SmeltPrototypeFamily::Number, &number, "valueOf") { return method; } }
         other => { let unboxed = smelt_unbox_primitive(other); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(unboxed.clone()))); }
         _ => {}
@@ -4693,6 +4711,15 @@ fn smelt_unknown_is_nullish(value: &SmeltUnknown) -> bool { matches!(value, Smel
 fn smelt_unknown_is_undefined(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Undefined) }
 #[allow(dead_code)]
 const fn smelt_unknown_is_null(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null) }
+/// An erased value as the `T | null | undefined` it is: `None` for `undefined`,
+/// `Some(None)` for `null`.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_unknown_absences(value: SmeltUnknown) -> Option<Option<SmeltUnknown>> { match value { SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), present => Some(Some(present)) } }
+/// The erased value of a `T | null | undefined`: [`smelt_unknown_absences`] back.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_absences_unknown(value: Option<Option<SmeltUnknown>>) -> SmeltUnknown { value.map_or(SmeltUnknown::Undefined, |held| held.unwrap_or(SmeltUnknown::Null)) }
 fn smelt_missing_property_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 fn smelt_missing_index_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 
@@ -5304,6 +5331,7 @@ impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoS
 impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, T: IntoSmeltUnknown + Clone {
     
     fn into_smelt_unknown(self) -> SmeltUnknown {
+        
         SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))
     }
 }
@@ -6528,7 +6556,7 @@ fn main() {
     _smelt_tmp_32 = { let smelt_needle = SmeltUnion8::M1(JsString::from("two")); mixed.borrow().iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) };
     _smelt_tmp_33 = { let smelt_needle = SmeltUnion8::M0(2.0); mixed.borrow().iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) };
     _smelt_tmp_34 = { let smelt_needle = SmeltUnion8::M2(true); mixed.borrow().iter().position(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) };
-    _smelt_tmp_35 = JsString::join(mixed.borrow().iter().map(|smelt_item| JsString::from({ match (smelt_item.clone().into_smelt_unknown()) { SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values.clone())).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } })), &JsString::from("|"));
+    _smelt_tmp_35 = JsString::join(mixed.borrow().iter().map(|smelt_item| JsString::from({ match smelt_item { SmeltUnion8::M0(smelt_item) => if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) }, SmeltUnion8::M1(smelt_item) => smelt_item.to_string_lossy(), SmeltUnion8::M2(smelt_item) => smelt_item.to_string() } })), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_31), _smelt_tmp_32, _smelt_tmp_33, smelt_console_number(_smelt_tmp_34), _smelt_tmp_35)); };
     _smelt_tmp_37 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M0(1.0), SmeltUnion10::M1(JsString::from("a")), SmeltUnion10::M0(3.0)]; smelt_list_items });
     _smelt_tmp_38 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: i64, _arg1: &SmeltList<SmeltUnion10>| {
@@ -6567,7 +6595,7 @@ fn main() {
     }
     _smelt_tmp_2
     }); let smelt_array = _smelt_tmp_37; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_40 = JsString::join(bumped.borrow().iter().map(|smelt_item| JsString::from({ match (smelt_item.clone().into_smelt_unknown()) { SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values.clone())).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } })), &JsString::from(","));
+    _smelt_tmp_40 = JsString::join(bumped.borrow().iter().map(|smelt_item| JsString::from({ match smelt_item { SmeltUnion10::M0(smelt_item) => if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) }, SmeltUnion10::M1(smelt_item) => smelt_item.to_string_lossy() } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40)); };
     _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0]; smelt_list_items });
     _smelt_tmp_43 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion14> = vec![SmeltUnion14::M0(3.0), SmeltUnion14::M1(_smelt_tmp_42.clone())]; smelt_list_items });

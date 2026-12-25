@@ -293,6 +293,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A Python exception kept as a thrown value remembers the exception.
         "reference_origins" => Some(
             facts.reference_classes
+                || demand.has(Need::RecordViews)
                 || demand.has(Need::HostOrigins)
                 || has_regexp_origins(demand)
                 || (demand.has(Need::PyException) && demand.has(Need::Unknown))
@@ -371,6 +372,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
+        // A record's store may be a view: of a typed object, or of a record of
+        // another value type (`smelt-runtime/src/runtime/record_view.rs`).
+        "linked_stores" => Some(
+            demand.has(Need::RecordViews) || flag_for(demand, facts, "live_views") == Some(true),
+        ),
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
@@ -419,6 +425,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "method_check" => Need::MethodCheck,
         "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
+        "record_views" => Need::RecordViews,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "py_list_sort" => Need::PyListSort,

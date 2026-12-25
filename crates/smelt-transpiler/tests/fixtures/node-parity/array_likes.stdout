@@ -1,0 +1,30 @@
+[ 7, 8 ] a-b
+[ 1, 'one' ] [ undefined, 'x', undefined ] [ 'x' ]
+[ 'p', undefined, 'q' ] [ 30, 41 ]
+[ undefined, undefined ] [ 0, 1, 4 ] 3
+[ 'first', 'second' ] [ 'second', 'first' ]
+2 7 8 [ 7, 8 ] [ 14, 16 ]
+zy/2 a/1 bc/2
+1 3 -1
+[ 7, 8 ]
+[ 7, 9 ]
+[]
+[ true, undefined ]
+[]
+[ 1 ]
+[]
+[]
+TypeError
+TypeError
+[ 1, [ 2 ] ]
+[ 'h', 'é' ]
+[ 1, 2 ]
+[ [ 'k', 1 ] ]
+[ 1, 2 ]
+[ 1, 2 ] [ 1, 2, 3 ]
+[ 'left', 'right' ]
+[ 'a', 'b' ]
+[ [ 7, 8 ], [ 'x', 'y' ] ]
+TypeError
+TypeError
+[ 8, 7 ]

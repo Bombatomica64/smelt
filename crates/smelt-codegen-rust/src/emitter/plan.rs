@@ -69,9 +69,9 @@ impl RepresentationPlan {
     /// reason to carry the erased runtime is therefore decided without it first. A trial that
     /// needs the carrier abandons that attempt before it answers, and the
     /// program is decided with the carrier. The plan keeps which runtime
-    /// answered, and holds for both: an emission retried with the carrier
-    /// reads this same plan (see `crate_builder::emit_root`). A call part that
-    /// could not be decided would not hold, so it abandons the attempt too.
+    /// answered: an emission retried with the carrier decides again with it
+    /// ([`Self::with_the_carrier`]), because the live views and the linked
+    /// functions exist only in a program that carries it.
     pub(crate) fn decide(mir: &Mir) -> Result<Self, EmitError> {
         let plan = Self::decide_with_the_runtime_needed(mir)?;
         trace_decision("final", Some(plan.generic_functions.len()));
@@ -83,16 +83,15 @@ impl RepresentationPlan {
         if runtime_demand::may_do_without_the_carrier(mir) {
             match Self::decide_with(mir, GenericsCarrier::Speculative) {
                 // A call that failed may have failed for want of the carrier.
-                Ok(plan) if !call_decision::any_failed(&plan.calls) => {
-                    debug_assert!(
-                        plan.holds_with_the_carrier(mir),
-                        "the erased runtime changes the representation plan"
-                    );
-                    return Ok(plan);
-                }
+                Ok(plan) if !call_decision::any_failed(&plan.calls) => return Ok(plan),
                 Ok(_) | Err(_) => trace_decision("abandoned", None),
             }
         }
+        Self::with_the_carrier(mir)
+    }
+
+    /// Decide the plan of a program that carries the erased runtime.
+    pub(crate) fn with_the_carrier(mir: &Mir) -> Result<Self, EmitError> {
         Self::decide_with(mir, GenericsCarrier::Always)
     }
 
@@ -141,18 +140,6 @@ impl RepresentationPlan {
             stored_shapes,
             carrier,
             body_analyses: context.body_analyses,
-        })
-    }
-
-    /// Whether a plan decided without the erased carrier is the one decided
-    /// with it. Checked in debug builds, on a copy: a trial can intern types.
-    fn holds_with_the_carrier(&self, mir: &Mir) -> bool {
-        let demand = |carrier| EmitContext::new_with(mir, carrier).map(|context| *context.demand());
-        if demand(GenericsCarrier::Speculative).ok() == demand(GenericsCarrier::Always).ok() {
-            return true;
-        }
-        Self::decide_with(&mir.clone(), GenericsCarrier::Always).is_ok_and(|with| {
-            with.generic_functions == self.generic_functions && with.list_links == self.list_links
         })
     }
 
@@ -205,18 +192,23 @@ pub(crate) struct PlannedContext(EmitContext);
 impl PlannedContext {
     /// A context to read `program` with: no output is written from it.
     pub(crate) fn for_reading(program: &PreparedProgram<'_>) -> Result<Self, EmitError> {
-        Self::for_emission(program, GenericsCarrier::Always, Vec::new())
+        Self::for_emission(
+            program.mir(),
+            program.plan(),
+            GenericsCarrier::Always,
+            Vec::new(),
+        )
     }
 
-    /// A context to emit `program` from, with the runtime `carrier` gives it
-    /// and the module bodies `startup` run first.
+    /// A context to emit `mir` from under `plan`, with the runtime `carrier`
+    /// gives it and the module bodies `startup` run first.
     pub(crate) fn for_emission(
-        program: &PreparedProgram<'_>,
+        mir: &Mir,
+        plan: &RepresentationPlan,
         carrier: GenericsCarrier,
         startup: Vec<StartupBody>,
     ) -> Result<Self, EmitError> {
-        let plan = program.plan();
-        let mut context = EmitContext::new_with(program.mir(), carrier)?;
+        let mut context = EmitContext::new_with(mir, carrier)?;
         context
             .generic_functions
             .get_mut()

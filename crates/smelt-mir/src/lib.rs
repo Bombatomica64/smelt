@@ -35,6 +35,8 @@
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
+/// Which converted lists are compared once and gone.
+mod compared_lists;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
@@ -63,6 +65,8 @@ pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Record types that can be names of one object.
+pub mod record_storage;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 /// Properties that may hold a value their declared type does not have.
@@ -84,12 +88,14 @@ mod validate;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };
+pub use compared_lists::lists_only_compared;
 pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use getter_names::GetterNames;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
-    analyze_list_escapes, rvalue_mints_fresh_list, rvalue_stored_operands,
+    analyze_list_escapes, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
+    rvalue_stored_operands,
 };
 pub use lower::{LowerError, PENDING_THROWN_LOCAL, lower_hir, read_kept_values};
 pub use traversal::{Body, BodyOwner, Edge, MirBody, MirBodyMut, Read, ReadMut};

@@ -43,10 +43,10 @@ impl SmeltWeakObject {
 impl<V> SmeltRecord<JsString, V> {
     //~ Whether the record has the key spelled by the runtime text `key`.
     #[allow(dead_code)]
-    fn has_text_key(&self, key: &str) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
+    fn has_text_key(&self, key: &str) -> bool { key.with_js_key(|key| /*@if linked_stores*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if linked_stores*/)/*@end*/) }
     //~ The value at the key spelled by the runtime text `key`.
     #[allow(dead_code)]
-    fn get_text(&self, key: &str) -> Option<V> where V: Clone { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
+    fn get_text(&self, key: &str) -> Option<V> where V: Clone { key.with_js_key(|key| /*@if linked_stores*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if linked_stores*/)/*@end*/) }
 }
 // @smelt:item-end
 

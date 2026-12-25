@@ -653,7 +653,26 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_))) {
-            let fallback = self.expression(&logical.right, body)?;
+            let hint = self
+                .iterable_thunk_iterator(ty)
+                .and_then(|_| self.operand_hint(&logical.right, ty));
+            let fallback = self.expression_with_hint(&logical.right, body, hint)?;
+            let iterable = if Self::expr_ty(body, fallback) == ty && hint.is_some() {
+                Some(fallback)
+            } else {
+                self.iterable_beside(fallback, ty, body)?
+            };
+            if let Some(iterable) = iterable {
+                // An iterable is an object, so it is present exactly when truthy.
+                return Ok(Some(body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce {
+                        optional,
+                        fallback: iterable,
+                    },
+                    ty,
+                    span: self.span(logical.span.start, logical.span.end),
+                })));
+            }
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::OptionalCoalesce { optional, fallback },
                 ty: self.erase_with(ErasureReason::DynamicOperator, "|| over function"),
@@ -1399,6 +1418,9 @@ impl ModuleBuilder<'_> {
                     self.expression_with_hint(&logical.right, body, right_hint)?
                 }
             };
+        if let Some(iterable) = self.iterable_beside(fallback, ty, body)? {
+            fallback = iterable;
+        }
         let fallback_ty = Self::expr_ty(body, fallback);
         let joined = number_view
             .and_then(|view| {

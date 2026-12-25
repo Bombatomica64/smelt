@@ -371,6 +371,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/reflection.rs"),
     },
     RuntimeModule {
+        name: "record_view",
+        source: include_str!("runtime/record_view.rs"),
+    },
+    RuntimeModule {
         name: "regexp",
         source: include_str!("runtime/regexp.rs"),
     },

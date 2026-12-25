@@ -21,6 +21,7 @@ mod function_adapter;
 mod prop_key;
 pub(crate) mod record;
 mod record_adapter;
+mod record_view;
 mod shapes;
 mod tag;
 
@@ -29,8 +30,11 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
-pub(in crate::emitter) use extract::{ContainerAdoption, erased_to_bounded_list_expr};
+pub(in crate::emitter) use extract::{
+    ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
+};
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
+pub(in crate::emitter) use function_adapter::AdapterBody;
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
@@ -248,6 +252,13 @@ impl FunctionEmitter<'_> {
         }
         if source_ty == target && !matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return self.operand_expr(operand);
+        }
+        if (self.is_fresh_empty_dict(operand)
+            || self.is_fresh_record_at(operand, source_ty, target))
+            && let Some(rebuilt) =
+                self.dict_entries_rebuilt(&operand_expr, source_ty, target, scope)?
+        {
+            return Ok(rebuilt);
         }
         // A concrete host value used at a RECORD or COLLECTION type goes
         // through its erasure adapter first. Same rule as in
@@ -804,6 +815,9 @@ impl FunctionEmitter<'_> {
                     .postfix(self.carrier_format(self.carrier()?, format_args!("{method}"))))
             }
             Some(Type::Optional(inner, _)) => {
+                if let Some(erased) = self.erased_absences(&smelt_owned_text, ty)? {
+                    return Ok(erased);
+                }
                 let value_wrap =
                     self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
@@ -1117,14 +1131,18 @@ impl FunctionEmitter<'_> {
             // value. The adapter is identity on an existing `SmeltUnknown` and
             // preserves the backing array id, so already-erased callers are
             // unaffected.
-            Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None))
+            Some(Type::List(item))
+                if self.list_items_render_as_unknown(target, scope)
+                    || self.stores_erased_without_a_scope(*item) =>
+            {
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), None, ContainerAdoption::None, None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
                     &RustExpr::path("smelt_ch"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                     self.container_adoption(*item),
                     None,
                 ))
@@ -1136,6 +1154,7 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
                     &RustExpr::chain("smelt_ch.to_string()"),
+                    self.erased_array_link(*item, scope)?.as_ref(),
                     self.container_adoption(*item),
                     None,
                 ))
@@ -1160,7 +1179,7 @@ impl FunctionEmitter<'_> {
                     )?,
                 };
                 let placed = self.placed_items(target, *item, shared.use_text(), scope)?;
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref()));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.erased_array_link(*item, scope)?.as_ref(), self.container_adoption(*item), placed.as_deref()));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {
@@ -1438,9 +1457,68 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_erased_future = ({text}).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, {ERROR_BOX}>({extracted})) }}", text = text.delimited(), extracted = extracted.delimited()
                 ))))
             }
+            Some(&Type::Generator { .. }) => self.extract_generator(text, target, scope),
+            Some(&Type::GeneratorResult { yield_ty, return_ty }) => {
+                let (yielded, returned) = self.extract_step_values(yield_ty, return_ty, scope)?;
+                Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                    "smelt_erased_step(&({text}).into_smelt_unknown(), {yielded}, {returned})", text = text.delimited()
+                ))))
+            }
             other => Err(EmitError::new(format!(
                 "checked extraction from unknown expression `{text}` to {other:?} is not implemented yet", text = text.delimited()
             ))),
         }
+    }
+
+    /// The erased `text` read as the iterator `target`: its protocol methods are
+    /// called as the typed one is stepped, so nothing is read ahead.
+    fn extract_generator(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Generator {
+            yield_ty,
+            return_ty,
+            next_ty,
+            ..
+        }) = self.mir.types.get(target)
+        else {
+            return Err(EmitError::new("an iterator is extracted as a generator"));
+        };
+        let value = RustExpr::path("smelt_value");
+        let mut inward = Vec::new();
+        for ty in [next_ty, return_ty] {
+            inward.push(format!(
+                "|smelt_value| {}",
+                self.erase_rendered(&value, ty)?.delimited()
+            ));
+        }
+        let (yielded, returned) = self.extract_step_values(yield_ty, return_ty, scope)?;
+        Ok(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "<{target_text}>::from_erased(({text}).into_smelt_unknown(), {inward}, {yielded}, {returned})",
+                target_text = self.collected_container_type(target, scope)?,
+                text = text.delimited(),
+                inward = inward.join(", ")
+            ),
+        )))
+    }
+
+    /// The closures that read an erased step's `value` as what a typed step
+    /// yields and as what it completes with.
+    fn extract_step_values(
+        &self,
+        yield_ty: TypeId,
+        return_ty: TypeId,
+        scope: &RenderScope,
+    ) -> Result<(String, String), EmitError> {
+        let read = |ty| {
+            let value = self.extract_rendered(&RustExpr::path("smelt_value"), ty, scope)?;
+            Ok::<_, EmitError>(format!("|smelt_value: SmeltUnknown| {}", value.delimited()))
+        };
+        Ok((read(yield_ty)?, read(return_ty)?))
     }
 }

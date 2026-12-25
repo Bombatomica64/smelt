@@ -100,6 +100,10 @@ declare_needs! {
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
+    /// A record read at another value type, one object with the record it was
+    /// (`SmeltSeenRecord`). Recorded by the emitter when it writes such a
+    /// conversion ([`EMITTED_NEEDS`]).
+    RecordViews,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
     /// The walks over a typed list that hold no borrow while a callback runs
@@ -418,8 +422,8 @@ declare_needs! {
     /// An erased record that can store a getter as one of its properties
     /// (`smelt_mir::getters::stores_getters`): a read of a property calls it.
     StoredGetters,
-    /// Such a record read as a typed dictionary, which is a live view of it
-    /// (`SmeltAccessorObject`).
+    /// Such a record, or a `Proxy`, read as a typed dictionary, which is a live
+    /// view of it (`SmeltAccessorObject`).
     AccessorDicts,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
@@ -700,6 +704,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
     (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it
@@ -1106,6 +1111,7 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
+    Need::RecordViews,
     Need::AbsentRead,
     Need::BuiltinRecord,
     Need::PanicRaise,
@@ -1239,9 +1245,12 @@ impl RuntimeDemand {
         }
         if smelt_mir::getters::stores_getters(mir) {
             demand.add(Need::StoredGetters);
-            if crate::emitter::live_view::program_reads_stored_getters_typed(mir) {
-                demand.add(Need::AccessorDicts);
-            }
+        }
+        // A proxy answers a read by its trap, as a getter does.
+        if (demand.has(Need::StoredGetters) || smelt_mir::getters::makes_proxies(mir))
+            && crate::emitter::live_view::program_reads_stored_getters_typed(mir)
+        {
+            demand.add(Need::AccessorDicts);
         }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
@@ -2007,6 +2016,9 @@ impl RuntimeDemand {
                 {
                     self.add(Need::Unknown);
                 }
+                if logs_a_value_where(locals, terminator, |ty| may_hold_a_function(mir, ty)) {
+                    self.add(Need::FunctionNames);
+                }
                 // Python's `print` writes `str(value)` through `SmeltPyRepr`
                 // (`emitter::console_inspect`'s `console_value`).
                 if let Terminator::Call {
@@ -2749,7 +2761,10 @@ impl RuntimeDemand {
             Some(Place::Local(local)) => local_type(locals, *local),
             _ => crate::place_types::operand_ty(mir, locals, operand),
         };
-        if let Some(&Type::Optional(inner, _)) = ty.and_then(|declared| mir.types.get(declared))
+        // Under several absences, the innermost value is the one asked.
+        if let Some(declared) = ty
+            && matches!(mir.types.get(declared), Some(Type::Optional(..)))
+            && let (inner, _, _) = smelt_hir::type_normalize::peel_optional(&mir.types, declared)
             && crate::classify::fixed_typeof(mir, inner).is_none()
         {
             self.add(Need::Unknown);
@@ -2821,10 +2836,20 @@ fn host_flow_coerces_to_collection(
     })
 }
 
+/// Whether a value of type `ty` can hold a function, which the console draws
+/// by its name: one of a function type, or an erased one.
+fn may_hold_a_function(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    crate::classes::type_holds(mir, ty, crate::classes::NominalStorage::Followed, &|held| {
+        matches!(
+            held,
+            Type::Function(_) | Type::Unknown | Type::TypeParam { .. }
+        )
+    })
+}
+
 /// Whether `terminator` is a `console.log` of a value whose storage holds a
-/// function. `util.inspect` has no typed impl for a callable, so such a value
-/// is printed through its erasure (`emitter::console_inspect`'s `console_arg`
-/// falls back to the carrier, which draws `[Function: name]`).
+/// function. One with properties of its own is drawn as the erased object it
+/// is (`impl SmeltInspect for Rc<F>`).
 fn logs_a_value_holding_a_function(
     mir: &Mir,
     locals: &[LocalDecl],
