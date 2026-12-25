@@ -1490,7 +1490,7 @@ pub(crate) fn view_impl_text(
         };
         let (lend_read, lend_write) = slot.lent();
         let (read, write) = guard_types(context, target, field.name);
-        let (held, wanted) = if concrete == target {
+        let (stored_ty, wanted) = if concrete == target {
             (Some(field.ty), field.ty)
         } else {
             instance
@@ -1516,7 +1516,7 @@ pub(crate) fn view_impl_text(
         let leaves = context.strays().leaves(target, field.name);
         let strays = context.strays().stores(concrete, field.name);
         let order = own_keys_text(context, concrete, &concrete_type, &concrete_generics);
-        let Some(held) = held else {
+        let Some(held) = stored_ty else {
             let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
             let absent = crate::stray_storage::AbsentField {
                 crossing: &crossing,

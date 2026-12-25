@@ -59,37 +59,39 @@ fn main (FuncId(7)) -> None throws
     %8 temp: Symbol
     %9 temp: Symbol
     %10 temp: Holder
-    %11 temp: None
-    %12 temp: Float
-    %13 temp: None
-    %14 temp: String
-    %15 temp: None
-    %16 temp: String
+    %11 temp: Float
+    %12 temp: None
+    %13 temp: Float
+    %14 temp: None
+    %15 temp: String
+    %16 temp: None
     %17 temp: String
     %18 temp: String
-    %19 temp: None
-    %20 temp: String
-    %21 temp: None
+    %19 temp: String
+    %20 temp: None
+    %21 temp: String
+    %22 temp: None
   bb0:
     %10 = call fn6() -> bb1
   bb1:
     %5 = move %10
-    %11 = call @console_log(copy %5.field3) -> bb2
+    %11 = copy %5.field3
+    %12 = call @console_log(move %11) -> bb2
   bb2:
-    %12 = closure_call copy %5.field2(1.0)
-    %13 = call @console_log(move %12) -> bb3
+    %13 = closure_call copy %5.field2(1.0)
+    %14 = call @console_log(move %13) -> bb3
   bb3:
-    %14 = closure_call copy %5.field4()
-    %15 = call @console_log(move %14) -> bb4
+    %15 = closure_call copy %5.field4()
+    %16 = call @console_log(move %15) -> bb4
   bb4:
-    %16 = closure_call copy %5.field5()
-    %17 = closure_call copy %5.field6()
-    %18 = move %16 + move %17
-    %19 = call @console_log(move %18) -> bb5
+    %17 = closure_call copy %5.field5()
+    %18 = closure_call copy %5.field6()
+    %19 = move %17 + move %18
+    %20 = call @console_log(move %19) -> bb5
   bb5:
-    %20 = call fn5(move %5) -> bb6
+    %21 = call fn5(move %5) -> bb6
   bb6:
-    %21 = call @console_log(move %20) -> bb7
+    %22 = call @console_log(move %21) -> bb7
   bb7:
     return undefined
 

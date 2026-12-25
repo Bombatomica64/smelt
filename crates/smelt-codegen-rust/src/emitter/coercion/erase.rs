@@ -973,11 +973,15 @@ impl FunctionEmitter<'_> {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
                         return self.accessor_property_statement(*name, field, &slot);
                     }
-                    let optional_read = self.slot_read_at_substituted_abi(
-                        field_place(field.name, &field_name)?.cloned_value(),
-                        target,
-                        field.name,
-                    )?;
+                    let stored = field_place(field.name, &field_name)?.cloned_value();
+                    // A callable field is erased at the ABI its class declares
+                    // (above). One a generic base stores is bridged to it.
+                    let optional_read = if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
+                        self.record_slot_read_at_substituted_abi(&stored, target, field)?
+                            .unwrap_or(stored)
+                    } else {
+                        self.slot_read_at_substituted_abi(stored, target, field.name)?
+                    };
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
                     // `undefined` erases to `undefined`.
@@ -1092,6 +1096,17 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::chain(format!(
                 "IntoSmeltUnknown::into_smelt_unknown({})",
                 value_text.cloned_value().delimited()
+            )));
+        }
+        // A handle of a widened class may be a view, whose own cell is empty: it
+        // erases as the object it stands for (`crate::class_widening`).
+        if crate::class_widening::handle_may_be_view(self.mir, self.context, target) {
+            let handle = RustExpr::path("smelt_object_handle");
+            let own = self.concrete_class_unknown_object_expr(&handle, target)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_object_handle = {value}; match smelt_object_handle.smelt_view() {{ Some(smelt_view) => smelt_view.smelt_erase(), None => {own} }} }}",
+                value = value_text.delimited(),
+                own = own.delimited(),
             )));
         }
         self.concrete_class_unknown_object_expr(value_text, target)

@@ -165,7 +165,7 @@ fn slot_of(ts: &str, source: &str, target: &str) -> Option<Slot> {
     let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
     let (from, to, field) = (symbol(source)?, symbol(target)?, symbol("b")?);
     let views = StructuralViews::plan(&mir);
-    let strays = crate::stray_storage::StrayPlan::of(&mir, &views);
+    let strays = stray_storage::StrayPlan::of(&mir, &views);
     Some(if !views.converts(from, to) {
         Slot::Copy
     } else if strays.may_be_undeclared(to, field) {
@@ -368,7 +368,12 @@ fn a_view_is_decided_as_its_proof_says() {
     };
     let mut answers = HashSet::new();
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().into_iter().flatten() {
+    for case in cases
+        .get("cases")
+        .and_then(|list| list.as_array())
+        .into_iter()
+        .flatten()
+    {
         let views: Vec<Vec<String>> = case["views"]
             .as_array()
             .into_iter()

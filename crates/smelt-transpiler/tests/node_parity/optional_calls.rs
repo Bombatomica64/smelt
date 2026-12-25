@@ -63,3 +63,11 @@ fn optional_calls_on_host_objects() -> TestResult {
         format!("the receiver is not tested before the call:\n{listen}"),
     )
 }
+
+/// Behaviour, against Node: a method called through `?.` throws to the `catch`
+/// around it, also where its arguments run code and the chain tests its
+/// receiver first.
+#[test]
+fn optional_calls_throw_to_the_catch() -> TestResult {
+    verified_program("optional_calls_throw_to_the_catch", &[]).map(drop)
+}

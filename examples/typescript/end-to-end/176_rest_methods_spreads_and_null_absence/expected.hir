@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/input.ts (ModuleId(0))
   body BodyId(8)
   items
-    class Bag fields [Public items: List<Float>] constructor Some(ItemId(6)) methods [ItemId(2), ItemId(3), ItemId(5)] implements []
+    class Bag fields [Public items: List<Float>] constructor Some(ItemId(8)) methods [ItemId(4), ItemId(5), ItemId(7)] implements []
     interface Label fields [Public __smelt_call: fn(String, Optional<String>) -> String] methods []
     interface Entry fields [Public key: String, Public value: Nullable<String>] methods []
     fn show owner Module
@@ -60,11 +60,11 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #41: String = "b"
     #42: String = "c"
     #43: List<String> = [#40, #41, #42]
-    #44: fn(String, ...List<String>) -> String = @4(join)
+    #44: fn(String, ...List<String>) -> String = @6(join)
     #45: String = call #44(#39, #43)
     #46: String = "+"
     #47: List<String> = []
-    #48: fn(String, ...List<String>) -> String = @4(join)
+    #48: fn(String, ...List<String>) -> String = @6(join)
     #49: String = call #48(#46, #47)
     #50: String = "x"
     #51: String = "y"

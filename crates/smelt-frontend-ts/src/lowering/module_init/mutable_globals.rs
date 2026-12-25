@@ -186,7 +186,7 @@ impl ModuleBuilder<'_> {
         // A body lowered before a binding's declaration (it stands above it)
         // reads the binding from an item context too, and cannot reach an
         // item the declaration's own statement creates later.
-        let read_above = Self::collect_reads_above_declarations(program);
+        let read_above = self.collect_reads_above_declarations(program);
         read_outside_the_body.extend(read_above.iter().cloned());
         // The order does not matter: each name is marked on its own.
         read_outside_the_body
@@ -430,14 +430,19 @@ impl ModuleBuilder<'_> {
                                 || source_erased
                         })
                 });
-            // A function's body can call what no pass has lowered yet; the checker
-            // knows its type all the same.
+            // The initializer can call what no pass has lowered yet. The checker
+            // knows its type all the same, and says so when the source makes it
+            // `any` or `unknown`.
             let ty = ty.or_else(|| {
-                (decl.kind != oxc::ast::ast::VariableDeclarationKind::Const)
-                    .then(|| self.checker_binding_type(binding.span.start, binding.span.end))
-                    .flatten()
+                if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
+                    return None;
+                }
+                self.checker_binding_type(binding.span.start, binding.span.end)
                     .filter(|checked| {
                         !matches!(self.ctx.krate.types.get(*checked), Some(Type::Unknown))
+                    })
+                    .or_else(|| {
+                        source_erased.then(|| self.unknown_type(NotNewErasure::ErasedUpstream))
                     })
             });
             let Some(ty) = ty else {

@@ -486,6 +486,38 @@ impl ModuleBuilder<'_> {
         Some(found)
     }
 
+    /// Whether an object of the declared type `source` stores a property of a
+    /// type other than `value`, one named in `replaced` aside.
+    ///
+    /// Such an object spread into a dictionary of `value`s makes it a dictionary
+    /// of more than those.
+    pub(in crate::lowering) fn stores_other_than(
+        &mut self,
+        source: TypeId,
+        value: TypeId,
+        replaced: &[String],
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let source = match types.get(source) {
+            Some(Type::Optional(present, _)) => *present,
+            _ => source,
+        };
+        let Some(Type::Class { name, args }) = types.get(source).cloned() else {
+            return false;
+        };
+        self.stored_fields(name, args).is_some_and(|fields| {
+            fields.iter().any(|field| {
+                field.ty != value
+                    && !self
+                        .ctx
+                        .krate
+                        .symbols
+                        .source(field.name)
+                        .is_some_and(|name| replaced.iter().any(|written| written == name))
+            })
+        })
+    }
+
     /// Whether an instance of the class `value` enters the interface `slot`
     /// through an adapter: a method or a getter of the class answers a member
     /// the interface declares, on the instance itself. A plain property beside

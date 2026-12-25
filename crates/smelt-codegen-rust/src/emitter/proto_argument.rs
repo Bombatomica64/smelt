@@ -44,8 +44,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         let ty = self.local_decl(param)?.ty;
         let scope = self.render_scope();
-        let value = self.extract_rendered(&RustExpr::atom(erased), ty, &scope)?;
-        let value = RustExpr::atom(convert(value.into_string()));
+        let extracted = self.extract_rendered(&RustExpr::atom(erased), ty, &scope)?;
+        let value = RustExpr::atom(convert(extracted.into_string()));
         Ok(match self.parameter_passing(param)? {
             ParameterPassing::MutableReference => {
                 format!("&mut ({value})", value = value.delimited())

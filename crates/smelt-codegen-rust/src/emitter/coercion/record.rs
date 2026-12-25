@@ -810,8 +810,10 @@ pub(crate) fn function_field_text(
         Some(Type::Optional(inner, _)) => *inner,
         _ => ty,
     };
-    let inherited =
-        class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
+    let inherited = class.and_then(|own| {
+        let storing = emitter.nested_slot_level(own, field.name);
+        crate::classes::inherited_generic_slot(mir, own, storing, field.name)
+    });
     let converted = emitter.rendering_a_decided_type(|| match inherited {
         Some((declared, arguments))
             if let Some(Type::Function(function)) = mir.types.get(present(declared)) =>
@@ -925,9 +927,9 @@ pub(crate) fn emit_function_field(
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
         }
         assign.block("if !smelt_unknown_is_nullish(&smelt_field)", |held| {
-            if let Some(whole) = whole {
+            if let Some(flag) = whole {
                 held.line(format!(
-                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {whole} = false; }}",
+                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {flag} = false; }}",
                     smelt_stdlib::runtime_symbols::markers::SMELT_CALL
                 ));
             }
@@ -1079,6 +1081,9 @@ pub(crate) fn erased_function_field_expr(
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
+    if let Some(container) = erased_function_container_expr(mir, context, value_text, ty) {
+        return Some(container);
+    }
     let (optional, function_ty) = match mir.types.get(ty)? {
         Type::Optional(inner, _) => (true, *inner),
         _ => (false, ty),
@@ -1162,6 +1167,23 @@ pub(crate) fn erased_function_field_expr(
             value_text = value_text.cloned_value().tight()
         )))
     })
+}
+
+/// The erased form of a field that is a container of functions
+/// (`hooks: Map<string, Handler>`), where the program shares those with its
+/// erased calls: a live view of the field, as a method called through an erased
+/// value gets and keeps it.
+fn erased_function_container_expr(
+    mir: &Mir,
+    context: &EmitContext,
+    value_text: &RustExpr,
+    ty: TypeId,
+) -> Option<RustExpr> {
+    let shared = context
+        .demand()
+        .has(crate::runtime_demand::Need::ArgumentAliases)
+        && super::super::is_container_of_functions(mir, ty, context.linked_functions());
+    shared.then(|| value_text.postfix(".smelt_shared_erasure()"))
 }
 
 /// Whether a value of `ty` holds a function anywhere inside it.

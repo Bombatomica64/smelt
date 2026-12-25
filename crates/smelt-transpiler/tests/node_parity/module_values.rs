@@ -71,3 +71,12 @@ fn unread_module_values() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a module `let` nothing assigns again, whose
+/// initializer calls a function declared below it, is made once.
+///
+/// The source types each one `any` or `unknown`, so their slots are dynamic.
+#[test]
+fn unassigned_let_is_made_once() -> TestResult {
+    verified_program("unassigned_let_is_made_once", &[]).map(drop)
+}

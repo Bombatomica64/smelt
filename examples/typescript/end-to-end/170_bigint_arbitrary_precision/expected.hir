@@ -347,12 +347,12 @@ module examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts (M
     #328: String = "generic:"
     #329: BigInt = %0
     #330: BigInt = %2
-    #331: fn(T, T) -> List<T> = @3(both)<#20 = type 0>
+    #331: fn(T, T) -> List<T> = @3(both)<#21 = type 0>
     #332: List<BigInt> = call #331(#329, #330)
     #333: BigInt = 1n
     #334: BigInt = 1n
     #335: BigInt = Neg #334
-    #336: fn(T, T) -> List<T> = @3(both)<#20 = type 0>
+    #336: fn(T, T) -> List<T> = @3(both)<#21 = type 0>
     #337: List<BigInt> = call #336(#333, #335)
     #338: Float = len #337
     #339: None = @25(console_log)
@@ -515,8 +515,8 @@ interned types
   t0 = BigInt
   t1 = String
   t2 = Map<BigInt, String>
-  t3 = Unknown
-  t4 = Set<BigInt>
+  t3 = Set<BigInt>
+  t4 = List<BigInt>
   t5 = Float
   t6 = List<Float>
   t7 = fn(List<Float>) -> BigInt
@@ -529,9 +529,8 @@ interned types
   t14 = fn(BigInt, BigInt) -> BigInt
   t15 = Bool
   t16 = BigInt | Float
-  t17 = List<BigInt>
-  t18 = fn(T, T) -> List<T>
-  t19 = Optional<String>
-  t20 = fn(BigInt, BigInt) -> Float
-  t21 = Int
-  t22 = fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt
+  t17 = fn(T, T) -> List<T>
+  t18 = Optional<String>
+  t19 = fn(BigInt, BigInt) -> Float
+  t20 = Int
+  t21 = fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt

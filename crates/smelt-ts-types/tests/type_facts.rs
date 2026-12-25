@@ -1198,8 +1198,8 @@ fn missing(source: &str) -> Result<Vec<String>, String> {
         .filter(|(start, _)| {
             // A quoted name starts at its quote.
             let quoted = source[..*start].ends_with('\'');
-            u32::try_from(*start - usize::from(quoted))
-                .is_ok_and(|start| facts.member_may_be_missing(FILE, start))
+            u32::try_from(start.saturating_sub(usize::from(quoted)))
+                .is_ok_and(|position| facts.member_may_be_missing(FILE, position))
         })
         .map(|(_, name)| name.to_owned())
         .collect())

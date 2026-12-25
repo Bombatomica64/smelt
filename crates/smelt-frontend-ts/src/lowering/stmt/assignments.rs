@@ -1290,11 +1290,15 @@ impl ModuleBuilder<'_> {
         let span = target_expr.span;
         // `record.key ??= v` reads the key as `record["key"] ??= v` does.
         if matches!(target_expr.kind, ExprKind::Field { .. }) {
-            let read = target_expr.clone();
-            let read = body.push_expr(read);
+            let copy = target_expr.clone();
+            let read = body.push_expr(copy);
             let current = self.record_lookup(read, body);
-            // A property that is no lookup is the target itself, read once.
-            return if current == read { target } else { current };
+            // A property that is no lookup stays a property, and is the target
+            // itself, read once.
+            let is_lookup = body
+                .expr_at(current)
+                .is_some_and(|found| !matches!(found.kind, ExprKind::Field { .. }));
+            return if is_lookup { current } else { target };
         }
         let ExprKind::Index { receiver, index } = target_expr.kind else {
             return target;

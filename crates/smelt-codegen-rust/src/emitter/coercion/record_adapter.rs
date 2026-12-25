@@ -980,42 +980,44 @@ impl FunctionEmitter<'_> {
                         "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
                     )
                 };
-                // A polymorphic class also takes back an erased instance of
-                // a subclass, as the same object (`crate::class_polymorphism`).
-                let subclass_origins = match crate::classes::find_class(self.mir, *name) {
-                    Some(class) if self.context.is_polymorphic_class(*name) => {
-                        let arg_texts = self.listed_args_here(*name, args)?;
-                        let mut origins = crate::class_polymorphism::subclass_origins_at(
+                let mut subclass_origins = Vec::new();
+                let polymorphic = self.context.is_polymorphic_class(*name);
+                let widened = self.context.is_widened_class(*name);
+                if (polymorphic || widened)
+                    && let Some(class) = crate::classes::find_class(self.mir, *name)
+                {
+                    let arg_texts = self.listed_args_here(*name, args)?;
+                    // A polymorphic class also takes back an erased instance of
+                    // a subclass, as the same object (`crate::class_polymorphism`).
+                    if polymorphic {
+                        subclass_origins = crate::class_polymorphism::subclass_origins_at(
                             self.mir,
                             self.context,
                             class,
                             &arg_texts,
                             &|index, ty| args.get(index) == Some(&ty),
                         )?;
-                        // A widened class also takes back an instance at
-                        // other arguments, as the same object
-                        // (`crate::class_widening`).
-                        if self.context.is_widened_class(*name) {
-                            let carried = self
-                                .context
-                                .type_param_elision()
-                                .retain_carried(*name, arg_texts);
-                            let path = if carried.is_empty() {
-                                target_name
-                            } else {
-                                format!("{target_name}::<{}>", carried.join(", "))
-                            };
-                            origins.extend(crate::class_widening::instantiation_origins(
-                                self.mir,
-                                self.context,
-                                class,
-                                &path,
-                            )?);
-                        }
-                        origins
                     }
-                    _ => Vec::new(),
-                };
+                    // A widened class also takes back an instance at other
+                    // arguments, as the same object (`crate::class_widening`).
+                    if widened {
+                        let carried = self
+                            .context
+                            .type_param_elision()
+                            .retain_carried(*name, arg_texts);
+                        let path = if carried.is_empty() {
+                            target_name
+                        } else {
+                            format!("{target_name}::<{}>", carried.join(", "))
+                        };
+                        subclass_origins.extend(crate::class_widening::instantiation_origins(
+                            self.mir,
+                            self.context,
+                            class,
+                            &path,
+                        )?);
+                    }
+                }
                 crate::reference_origin::restore_subclass_or_rebuild_expr(
                     &RustExpr::path("smelt_record_map"),
                     &kept,

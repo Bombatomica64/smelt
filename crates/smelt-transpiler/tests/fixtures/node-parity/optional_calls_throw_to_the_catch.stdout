@@ -1,0 +1,29 @@
+left two
+two  ok 0 nothing
+left two
+two /a ok 1 a
+left two
+two /a/b ok 2 a
+left two
+two /a/b/c caught long 3 -2 caught lost 3
+left strict
+strict  ok 0 nothing
+left strict
+strict /a caught strict 1 a
+left strict
+strict /a/b ok 2 a
+left strict
+strict /a/b/c caught long 3 -2 caught lost 3
+left none
+none  ok -1 nothing
+left none
+none /a ok -1 nothing
+left none
+none /a/b ok -1 nothing
+left none
+none /a/b/c ok -1 nothing
+undefined
+1 caught many 2
+caught no self
+ok 0 caught strict
+ a a+b a+b+c a

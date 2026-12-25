@@ -156,16 +156,13 @@ impl FunctionEmitter<'_> {
         let future_into_union_arm = self
             .concrete_union_members(target_function.return_ty)
             .is_some_and(|members| members.contains(&source_function.return_ty));
+        // A promise answers a promise: its value converts as it settles.
+        let answers_future = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::Future(_)));
         if source == target
             || !self.can_adapt_rendered_function_value(source, target)
-            || (matches!(
-                self.mir.types.get(source_function.return_ty),
-                Some(Type::Future(_))
-            ) && !future_into_union_arm)
-            || matches!(
-                self.mir.types.get(target_function.return_ty),
-                Some(Type::Future(_))
-            )
+            || (answers_future(source_function.return_ty)
+                != answers_future(target_function.return_ty)
+                && !future_into_union_arm)
         {
             return Ok(None);
         }

@@ -643,10 +643,12 @@ impl ModuleBuilder<'_> {
         let mut sources = Vec::new();
         // Which of `sources` are the literal's own properties.
         let mut own = Vec::new();
+        // The type of each spread source, with the properties written after it.
+        let mut spread_types: Vec<(smelt_hir::TypeId, &[ObjectPropertyKind<'_>])> = Vec::new();
         let mut pending_entries = Vec::new();
         let mut erased_spread_requires_unknown_record = false;
 
-        for property in &object.properties {
+        for (position, property) in object.properties.iter().enumerate() {
             match property {
                 ObjectPropertyKind::ObjectProperty(object_property) => {
                     // An accessor is stored in a record of erased values, as
@@ -702,6 +704,10 @@ impl ModuleBuilder<'_> {
                         if hinted { record_ty } else { None },
                     )?;
                     let source_ty = Self::expr_ty(body, source);
+                    spread_types.push((
+                        source_ty,
+                        object.properties.get(position..).unwrap_or_default(),
+                    ));
                     // Unhinted: a record source whose value type differs from
                     // the pieces so far joins them into the erased record
                     // rather than being judged against the first piece.
@@ -770,6 +776,25 @@ impl ModuleBuilder<'_> {
         );
         if !hinted {
             self.note_spread_chunk_join(&sources, &mut chunks, record_ty, &mut heterogeneous, body);
+        }
+        // An object of a declared type joins with each property it stores.
+        if !hinted
+            && !heterogeneous
+            && let Some(&Type::Dict(_, value_ty)) =
+                record_ty.and_then(|record| self.ctx.krate.types.get(record))
+        {
+            heterogeneous = spread_types.iter().any(|(source_ty, later)| {
+                let replaced = later
+                    .iter()
+                    .filter_map(|property| match property {
+                        ObjectPropertyKind::ObjectProperty(written) => {
+                            Some(written.key.static_name()?.into_cow_str()?.into_owned())
+                        }
+                        ObjectPropertyKind::SpreadProperty(_) => None,
+                    })
+                    .collect::<Vec<_>>();
+                self.stores_other_than(*source_ty, value_ty, &replaced)
+            });
         }
         let key_ty = self.ctx.krate.types.intern(Type::String);
         if heterogeneous {

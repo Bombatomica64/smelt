@@ -218,10 +218,10 @@ impl FunctionEmitter<'_> {
         class: smelt_hir::Symbol,
         property: smelt_hir::Symbol,
     ) -> Result<RustExpr, EmitError> {
-        let (owner, others) =
+        let (declaring_class, others) =
             crate::class_getter_slots::getter_owners(self.mir, class, property)
                 .ok_or_else(|| EmitError::new("a getter slot names no getter of its class"))?;
-        let owner = self.symbol_source_name(owner)?;
+        let owner = self.symbol_source_name(declaring_class)?;
         if others.is_empty() || !self.context.is_polymorphic_class(class) {
             return Ok(RustExpr::atom(format!("{owner:?}")));
         }
