@@ -118,7 +118,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(..) | Type::List(_) | Type::Unknown)
         ) {
             let erased = self.erase_at(
-                smelt_hir::ErasureReason::RuntimeNarrowing,
+                ErasureReason::RuntimeNarrowing,
                 span,
                 "Reflect.deleteProperty target",
             );
@@ -188,7 +188,7 @@ impl ModuleBuilder<'_> {
             },
             bool_ty,
         );
-        let refused = read(&ExprKind::Literal(smelt_hir::Literal::Bool(false)), bool_ty);
+        let refused = read(&ExprKind::Literal(Literal::Bool(false)), bool_ty);
         let deleted = self.delete_key_of(deleted_from, deleted_key, span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
