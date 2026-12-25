@@ -1557,6 +1557,35 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The type `declared` in the signature of the method `function`, with the
+    /// arguments `receiver_ty` gives the class's parameters. It stays as
+    /// declared where the receiver does not say what each one is.
+    pub(super) fn member_type_at_receiver(
+        &self,
+        function: &MirFunction,
+        receiver_ty: TypeId,
+        declared: TypeId,
+    ) -> TypeId {
+        let class_params = self.callee_class_type_params(function);
+        if !self.type_mentions_any(declared, &class_params) {
+            return declared;
+        }
+        let Some(instance) = self.declaring_class_instantiation(function, receiver_ty) else {
+            return declared;
+        };
+        let bindings = crate::generic_bindings::bind_class_type_params_in_scope(
+            self.mir,
+            &self.callee_class_type_param_names(function),
+            instance,
+            &self.current_function_type_params(),
+            self,
+        );
+        if !bindings.all_concrete() {
+            return declared;
+        }
+        substituted_type_id(self.mir, declared, &bindings).unwrap_or(declared)
+    }
+
     /// The receiver of a class method call, seen as an instance of the
     /// method's DECLARING class.
     ///

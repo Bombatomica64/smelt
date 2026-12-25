@@ -10,6 +10,7 @@ mod builtin_static_values;
 pub(in crate::lowering) mod call_dispatch;
 mod callee_forms;
 mod collections;
+mod console_format;
 mod crypto;
 mod date;
 mod event_emitter;

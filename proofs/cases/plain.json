@@ -1,0 +1,21 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "written", "definitions": [["x", {"text": "id"}]], "asked": "x", "answer": "printed"},
+    {"name": "written_with_percent", "definitions": [["x", {"text": "50%"}]], "asked": "x", "answer": "formatted"},
+    {"name": "given", "definitions": [["x", null]], "asked": "x", "answer": "formatted"},
+    {"name": "one_of_two_given", "definitions": [["x", {"text": "id"}], ["x", null]], "asked": "x", "answer": "formatted"},
+    {"name": "joined", "definitions": [["y", {"text": "a"}], ["x", {"both": ["y", {"text": "b"}]}]], "asked": "x", "answer": "printed"},
+    {"name": "joined_with_given", "definitions": [["y", null], ["x", {"both": [{"text": "b"}, "y"]}]], "asked": "x", "answer": "formatted"},
+    {"name": "grows", "definitions": [["x", {"text": ""}], ["x", {"both": ["x", {"text": "-"}]}]], "asked": "x", "answer": "printed"},
+    {"name": "grows_with_percent", "definitions": [["x", {"text": ""}], ["x", {"both": ["x", {"text": "%"}]}]], "asked": "x", "answer": "formatted"},
+    {"name": "part_of_plain", "definitions": [["y", {"text": "name"}], ["x", {"part": "y"}]], "asked": "x", "answer": "printed"},
+    {"name": "part_of_given", "definitions": [["y", null], ["x", {"part": "y"}]], "asked": "x", "answer": "formatted"},
+    {"name": "part_leaves_the_percent_out", "definitions": [["x", {"part": {"text": "a%"}}]], "asked": "x", "answer": "formatted"},
+    {"name": "two_that_take_each_other", "definitions": [["x", {"text": "a"}], ["x", "y"], ["y", {"text": "b"}], ["y", "x"]], "asked": "x", "answer": "printed"},
+    {"name": "two_that_take_each_other_and_given", "definitions": [["x", {"text": "a"}], ["x", "y"], ["y", "x"], ["y", null]], "asked": "x", "answer": "formatted"},
+    {"name": "three_away", "definitions": [["x", "y"], ["y", "z"], ["z", "w"], ["w", null]], "asked": "x", "answer": "formatted"},
+    {"name": "flows_the_other_way", "definitions": [["x", {"text": "a"}], ["y", "x"], ["y", null]], "asked": "x", "answer": "printed"},
+    {"name": "given_two_away_from_another", "definitions": [["x", {"text": "a"}], ["y", "z"], ["z", null]], "asked": "x", "answer": "printed"}
+  ]
+}

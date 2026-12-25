@@ -388,7 +388,8 @@ impl ListUses<'_> {
         | Rvalue::ListFlat { list: operand, .. }
         | Rvalue::PrimitiveCast { operand, .. }
         | Rvalue::StructuredClone { operand, .. }
-        | Rvalue::JsonStringify { value: operand, .. } = value
+        | Rvalue::JsonStringify { value: operand, .. }
+        | Rvalue::ConsoleText { value: operand, .. } = value
         {
             vec![operand]
         } else {

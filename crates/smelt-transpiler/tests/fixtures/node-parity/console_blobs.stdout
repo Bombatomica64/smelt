@@ -1,0 +1,39 @@
+File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 }
+Blob { size: 5, type: 'text/plain' }
+x File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 } Blob { size: 5, type: 'text/plain' }
+File {
+  size: 3,
+  type: 'text/plain',
+  name: 'a very long file name that does not fit on one line of the console.txt',
+  lastModified: 5
+}
+{
+  one: Blob { size: 5, type: 'text/plain' },
+  list: [
+    Blob { size: 5, type: 'text/plain' },
+    File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 }
+  ],
+  deep: { deeper: { deepest: [Blob], long: [File] } }
+}
+[
+  File {
+    size: 3,
+    type: 'text/plain',
+    name: 'a very long file name that does not fit on one line of the console.txt',
+    lastModified: 5
+  },
+  Blob { size: 5, type: 'text/plain' }
+]
+Blob [Object] Blob { size: 5, type: 'text/plain' } File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 } {} NaN
+File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 } [
+  File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 }
+]
+File [Object] File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 } File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 } {} NaN
+Map(1) { 'a' => Blob { size: 5, type: 'text/plain' } }
+File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 }
+null
+{ inner: { blob: Blob { size: 5, type: 'text/plain' } } } [ [ Blob { size: 5, type: 'text/plain' } ] ] {
+  inner: {
+    any: File { size: 3, type: 'text/plain', name: "it's a.txt", lastModified: 5 }
+  }
+}

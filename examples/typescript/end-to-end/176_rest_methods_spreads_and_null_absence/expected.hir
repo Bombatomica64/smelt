@@ -71,7 +71,7 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #52: List<String> = [#50, #51]
     #53: String = "/"
     #54: String = string_join #52, #53
-    #55: None = @11(console_log)
+    #55: None = @11(console_format)
     #56: None = call #55(#45, #49, #54)
     #57: String = "a"
     #58: (String) = (#57)
@@ -121,7 +121,7 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #102: String = #100[#101]
     #103: fn(String, Optional<String>) -> String = assert_type #93
     #104: String = closure_call #103(#99, #102)
-    #105: None = @12(console_log)
+    #105: None = @12(console_format)
     #106: None = call #105(#70, #80, #91, #104)
     #107: None = none
     #108: String = "key"
@@ -138,7 +138,7 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #119: Entry = {#115: #116, #117: #118}
     #120: fn(Entry) -> String = @0(show)
     #121: String = call #120(#119)
-    #122: None = @13(console_log)
+    #122: None = @13(console_format)
     #123: None = call #122(#114, #121)
     #124: None = none
     #125: fn(Nullable<String>) -> String = @1(describe)
@@ -147,26 +147,22 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #128: fn(Nullable<String>) -> String = @1(describe)
     #129: String = call #128(#127)
     #130: Nullable<String> = %7
-    #131: String = "null"
-    #132: String = #130 ?? #131
-    #133: String = "key"
-    #134: String = "c"
-    #135: String = "value"
-    #136: None = none
-    #137: Entry = {#133: #134, #135: #136}
-    #138: String = json_stringify #137
-    #139: None = @14(console_log)
-    #140: None = call #139(#126, #129, #132, #138)
-    #141: Nullable<String> = %7
-    #142: String = "done"
-    #143: String = %7
-    #144: Headers = headers_new
-    #145: String = "missing"
-    #146: Nullable<String> = headers_get #144, #145
-    #147: String = "null"
-    #148: String = #146 ?? #147
-    #149: None = @15(console_log)
-    #150: None = call #149(#143, #148)
+    #131: String = "key"
+    #132: String = "c"
+    #133: String = "value"
+    #134: None = none
+    #135: Entry = {#131: #132, #133: #134}
+    #136: String = json_stringify #135
+    #137: None = @14(console_format)
+    #138: None = call #137(#126, #129, #130, #136)
+    #139: Nullable<String> = %7
+    #140: String = "done"
+    #141: String = %7
+    #142: Headers = headers_new
+    #143: String = "missing"
+    #144: Nullable<String> = headers_get #142, #143
+    #145: None = @15(console_format)
+    #146: None = call #145(#141, #144)
   stmts
     s0: let %0: Bag = #0
     s1: let %1: List<Float> = #3
@@ -180,9 +176,9 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     s9: #106
     s10: let %7: Nullable<String> = #107
     s11: #123
-    s12: #140
-    s13: #141 = #142
-    s14: #150
+    s12: #138
+    s13: #139 = #140
+    s14: #146
 
 interned types
   t0 = Float

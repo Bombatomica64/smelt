@@ -107,6 +107,7 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     let program = Program::new(mir);
     let mut observations = Vec::new();
     let mut deleted = BTreeSet::new();
+    let mut deleted_untyped = ErasedKeys::default();
     let functions = mir
         .functions
         .iter()
@@ -121,6 +122,7 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                 if let Statement::Assign { value, .. } = statement {
                     program.observation_of(locals, value, &mut observations);
                     deleted.extend(program.deleted_property(locals, value));
+                    program.untyped_deletion(locals, value, &mut deleted_untyped);
                 }
             }
             if let Some(Terminator::Call {
@@ -130,6 +132,7 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             {
                 program.observation_of(locals, rvalue, &mut observations);
                 deleted.extend(program.deleted_property(locals, rvalue));
+                program.untyped_deletion(locals, rvalue, &mut deleted_untyped);
             }
         }
     }
@@ -163,6 +166,9 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             }
         }
     }
+    // A record loses the key a `delete` through an untyped value names.
+    erased.every |= deleted_untyped.every;
+    erased.keys.extend(deleted_untyped.keys);
     if !erased.is_empty() {
         for record in program.records_reaching_erased_slots() {
             if erased.every {
@@ -182,7 +188,7 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                 .filter(|field| {
                     program.admits_undefined(field)
                         && program.source_name(field.name).is_some_and(|name| {
-                            deleted.contains(name)
+                            (deleted_untyped.every || deleted.contains(name))
                                 && !(matches!(name, "stack" | "cause")
                                     && has_built_in_base(mir, class))
                         })
@@ -428,6 +434,27 @@ impl<'a> Program<'a> {
             )
         });
         (!entry).then_some(key.as_str())
+    }
+
+    /// Adds the key `rvalue` deletes from an untyped value, if it does.
+    fn untyped_deletion(&self, locals: &[LocalDecl], rvalue: &Rvalue, keys: &mut ErasedKeys) {
+        let Rvalue::DictRemoveKey { dict, key } = rvalue else {
+            return;
+        };
+        let untyped = self.operand_ty(locals, dict).is_some_and(|ty| {
+            matches!(
+                self.mir.types.get(ty),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            )
+        });
+        if !untyped {
+            return;
+        }
+        if let Operand::Const(crate::Constant::String(name)) = key {
+            keys.keys.insert(name.clone());
+        } else {
+            keys.every = true;
+        }
     }
 
     /// The JavaScript spelling of the property `name`.

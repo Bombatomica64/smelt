@@ -30,7 +30,7 @@
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
 //! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes (`Request`, `Error`, …) whose Node rendering
+//! type parameters kept as Rust generics, host classes other than `Blob` and `File` (`Request`, `Error`, …) whose Node rendering
 //! is not a field listing, a class whose base chain leaves the program, and a
 //! string-keyed `Record` stored in a `HashMap` (its iteration order is not
 //! JavaScript's insertion order, so no faithful rendering exists).
@@ -76,7 +76,7 @@ type Judged<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
 /// `SmeltPyRepr` for how each is stored. The one list every question about
 /// printing asks, so a scalar added here is printed bare, in an optional, and
 /// inside every list, record and class alike.
-const fn is_printed_scalar(ty: &Type) -> bool {
+pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool
@@ -130,7 +130,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether every Rust type a value of `ty` can hold implements
     /// `SmeltInspect`. See the module docs for what is rejected and why.
-    fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
+    pub(super) fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
         let records = inspect_records(self.mir, self.context);
         self.inspectable_in(ty, None, &records, &mut HashSet::new())
     }
@@ -203,6 +203,21 @@ impl FunctionEmitter<'_> {
                 if self.match_class_kind(*name).ok().flatten().is_some() =>
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
+            }
+            // A `Blob` or a `File`, one runtime type.
+            Some(Type::Class { name, .. })
+                if self
+                    .symbol_name(*name)
+                    .ok()
+                    .and_then(smelt_stdlib::typescript_stdlib_class)
+                    .is_some_and(smelt_stdlib::StdlibClass::is_blob_runtime_type) =>
+            {
+                self.context.demand().has(Need::Blob)
+            }
+            Some(Type::Class { .. })
+                if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
+            {
+                self.context.demand().has(Need::Date)
             }
             Some(Type::Class { name, .. }) => {
                 records
@@ -299,6 +314,9 @@ impl FunctionEmitter<'_> {
         let mut instance = InspectedInstance::of(&record.constructor);
         if record.is_shape {
             return Ok(instance);
+        }
+        if let Some(class) = crate::classes::find_class(self.mir, symbol) {
+            instance.conversions = self.own_conversion_text(class)?;
         }
         if self.context.is_polymorphic_class(symbol) {
             for concrete in crate::class_polymorphism::concrete_classes(
@@ -495,8 +513,18 @@ pub(crate) fn emit_console_inspect_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context.console_inspect_used() {
-        return Ok(String::new());
+    if !context.console_inspect_used() && !context.demand().has(Need::InspectStyles) {
+        let mut quoting = crate::rust::CodeWriter::new();
+        if context.demand().has(Need::ConsoleFormat) {
+            crate::runtime_prelude::emit_entries(
+                &mut quoting,
+                smelt_runtime::order::CONSOLE_QUOTE,
+                mir,
+                context,
+                &context.settled_demand(),
+            )?;
+        }
+        return Ok(quoting.finish());
     }
     let Some(function) = mir.functions.first() else {
         return Ok(String::new());
@@ -924,43 +952,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.tight()
                 ),
             ))
-        } else if absent == AbsentSpelling::Undefined
-            && matches!(self.mir.types.get(ty), Some(Type::GeneratorResult { .. }))
-        {
-            // An iterator result is the `{ value, done }` object, and the erased
-            // carrier is what draws an object.
-            self.context.mark_console_inspect_used();
-            Ok((
-                "{}",
-                format!(
-                    "{}::{}(&{})",
-                    console_inspect_prelude::INSPECT_TRAIT,
-                    console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.erase(operand)?.tight()
-                ),
-            ))
-        } else if absent == AbsentSpelling::Undefined
-            && (matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))
-                || matches!(
-                    self.mir.types.get(ty),
-                    Some(
-                        Type::List(_)
-                            | Type::Dict(_, _)
-                            | Type::Tuple(_)
-                            | Type::Set(_)
-                            | Type::JsMap(..)
-                            | Type::Class { .. }
-                            | Type::Union(_)
-                    )
-                ) && self.type_mentions_any(ty, &self.current_function_type_params())
-                || matches!(self.mir.types.get(ty), Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key)))
-        {
-            // A container, class or union of a Rust generic has no
-            // `SmeltInspect` impl to call: the generic carries no such bound,
-            // so its values print through the erased carrier their bound provides.
-            // A record backed by a `SmeltJsMap` (its keys are not plain
-            // strings) has no object rendering of its own either; erased, it
-            // is the object JavaScript prints, keyed by property-key strings.
+        } else if absent == AbsentSpelling::Undefined && self.console_draws_erased(ty) {
             self.context.mark_console_inspect_used();
             Ok((
                 "{}",
@@ -1067,6 +1059,32 @@ impl FunctionEmitter<'_> {
                 self.erase_rendered(&self.operand_expr(operand)?, ty)?
                     .into_string(),
             ))
+        }
+    }
+
+    /// Whether a JavaScript console draws a `ty` through its erased form.
+    ///
+    /// An iterator result is the `{ value, done }` object, and the erased
+    /// carrier is what draws an object. A container, class or union of a Rust
+    /// generic has no `SmeltInspect` impl to call: the generic carries no such
+    /// bound, so its values print through the erased carrier their bound
+    /// provides. A record backed by a `SmeltJsMap` (its keys are not plain
+    /// strings) has no object rendering of its own either; erased, it is the
+    /// object JavaScript prints, keyed by property-key strings.
+    pub(super) fn console_draws_erased(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::GeneratorResult { .. } | Type::TypeParam { .. }) => true,
+            Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key) => true,
+            Some(
+                Type::List(_)
+                | Type::Dict(_, _)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::JsMap(..)
+                | Type::Class { .. }
+                | Type::Union(_),
+            ) => self.type_mentions_any(ty, &self.current_function_type_params()),
+            _ => false,
         }
     }
 

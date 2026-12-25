@@ -26,7 +26,7 @@ module examples/typescript/end-to-end/76_base64_globals/input.ts (ModuleId(0))
     #16: String = "abc"
     #17: fn(String) -> String = @0(encode)
     #18: String = call #17(#16)
-    #19: None = @7(console_log)
+    #19: None = @7(console_format)
     #20: None = call #19(#12, #15, #18)
     #21: String = "ÿ "
     #22: fn(String) -> String = @0(encode)
@@ -52,7 +52,7 @@ module examples/typescript/end-to-end/76_base64_globals/input.ts (ModuleId(0))
     #42: String = "YWJj"
     #43: fn(String) -> String = @1(decode)
     #44: String = call #43(#42)
-    #45: None = @11(console_log)
+    #45: None = @11(console_format)
     #46: None = call #45(#38, #41, #44)
     #47: String = "aGVsbG8"
     #48: fn(String) -> String = @1(decode)

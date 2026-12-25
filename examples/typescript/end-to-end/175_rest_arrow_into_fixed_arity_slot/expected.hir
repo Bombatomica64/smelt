@@ -22,7 +22,7 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     #10: String = "b"
     #11: String = "gone"
     #12: String = closure_call #9(#10, #11)
-    #13: None = @6(console_log)
+    #13: None = @6(console_format)
     #14: None = call #13(#7, #12)
     #15: String = "c"
     #16: List<String> = [#15]
@@ -53,7 +53,7 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     #41: Int = 1
     #42: String = #40[#41]
     #43: String = #34.direct(#39, #42)
-    #44: None = @7(console_log)
+    #44: None = @7(console_format)
     #45: None = call #44(#31, #43)
   stmts
     s0: let %0: Ctx = #0

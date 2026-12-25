@@ -191,7 +191,7 @@ async fn main (FuncId(9)) -> None throws
   bb1:
     %4 = call fn0() -> bb2
   bb2:
-    %5 = call @console_log(move %3, move %4) -> bb3
+    %5 = call @console_log_format(move %3, move %4) -> bb3
   bb3:
     %6 = call fn1("json") -> bb4
   bb4:
@@ -206,10 +206,10 @@ async fn main (FuncId(9)) -> None throws
   bb6:
     %14 = call @json_parse("{"maxAge": 12.7}") -> bb7
   bb7:
-    %15 = copy %14.field33 | 0.0
+    %15 = copy %14.field34 | 0.0
     %16 = call @json_parse("{"maxAge": "7"}") -> bb8
   bb8:
-    %17 = copy %16.field33 | 0.0
+    %17 = copy %16.field34 | 0.0
     %18 = call @console_log(move %15, move %17) -> bb9
   bb9:
     %19 = call fn3() -> bb10

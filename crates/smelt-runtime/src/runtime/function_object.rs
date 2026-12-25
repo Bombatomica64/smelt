@@ -450,13 +450,6 @@ fn smelt_class_value_view(map: &SmeltObject) -> Option<SmeltRecord<JsString, Sme
 //~ program reads the store directly.
 /// An erased object as a dictionary of its enumerable string-keyed properties.
 fn smelt_object_dict_view(object: &SmeltObject) -> SmeltRecord<JsString, SmeltUnknown> { smelt_class_value_view(object).unwrap_or_else(|| object.smelt_shared_record()) }
-//~ The entries a spread (`{ ...value }`) or an object rest copies out of an
-//~ erased object: its own entries, in a new record carrying its id. A class
-//~ value copies its own enumerable static fields (not the inherited ones a
-//~ spread never copies), not its `name`, methods and markers.
-/// The own entries a spread or object rest copies out of an erased object.
-fn smelt_object_copy_record(object: SmeltObject) -> SmeltRecord<JsString, SmeltUnknown> { match smelt_class_value_view(&object) { Some(view) => SmeltRecord::with_id_from_entries(object.id, view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:"))), None => SmeltRecord::with_id_from_entries(object.id, object.into_iter()) } }
-
 //~ The entries a typed dictionary copies out of an erased object it is
 //~ converted to (`const v: { version: number } = Config`, `Config as
 //~ Record<string, F>`): the object's store, so a static method or any other

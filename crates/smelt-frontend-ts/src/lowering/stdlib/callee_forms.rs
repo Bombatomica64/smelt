@@ -147,48 +147,18 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let stderr = matches!(member.property.name.as_str(), "warn" | "error");
+        let span = self.span(call.span.start, call.span.end);
+        if Self::call_has_spread_arguments(call) {
+            return self.spread_console_call(stderr, call, body);
+        }
         let mut args = Vec::new();
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
             let value = self.inspected_value(body, value);
-            // An absent `null` prints as `null`. Only where printing the
-            // value's string conversion is printing the value itself: a
-            // top-level string prints raw, and a boolean prints its word
-            // (a number does not: `-0` prints as `-0`, `String(-0)` is `0`).
-            let prints_as_its_string = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-                Some(Type::Optional(inner, _)) => {
-                    matches!(
-                        self.ctx.krate.types.get(*inner),
-                        Some(Type::String | Type::Bool)
-                    )
-                }
-                _ => false,
-            };
-            args.push(if prints_as_its_string {
-                self.string_conversion_operand(value, arg.span().start, arg.span().end, body)
-            } else {
-                value
-            });
+            args.push((value, arg.span()));
         }
-        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let callee_item = self.ensure_console_item(
-            if matches!(member.property.name.as_str(), "warn" | "error") {
-                smelt_hir::CONSOLE_ERROR_SYMBOL
-            } else {
-                smelt_hir::CONSOLE_LOG_SYMBOL
-            },
-            self.span(member.span.start, member.span.end),
-        );
-        let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-            ty,
-            span: self.span(member.span.start, member.span.end),
-        });
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::Call { callee, args },
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        }))
+        self.formatted_console_call(stderr, args, span, body)
     }
 
     /// `process.stdout.write(text)` or `process.stderr.write(text)` of one

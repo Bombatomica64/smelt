@@ -139,7 +139,7 @@ fn main (FuncId(7)) -> None
     %7 = {"limit": 9.0}
     %8 = call fn0(move %7) -> bb3
   bb3:
-    %9 = call @console_log(move %4, move %6, move %8) -> bb4
+    %9 = call @console_log_format(move %4, move %6, move %8) -> bb4
   bb4:
     %10 = {"value": "a", "count": 2.0}
     %11 = call fn1(move %10) -> bb5
@@ -161,7 +161,7 @@ fn main (FuncId(7)) -> None
   bb10:
     %21 = call fn3(move %20) -> bb11
   bb11:
-    %22 = call @console_log(move %18, move %19, move %21) -> bb12
+    %22 = call @console_log_format(move %18, move %19, move %21) -> bb12
   bb12:
     return undefined
 

@@ -27,7 +27,7 @@ module examples/typescript/end-to-end/178_object_aliases_and_erased_symbol_reads
     #11: Options = {#9: #10}
     #12: fn(Optional<Options>) -> String = @2(configure)
     #13: String = call #12(#11)
-    #14: None = @10(console_log)
+    #14: None = @10(console_format)
     #15: None = call #14(#3, #8, #13)
     #16: String = "value"
     #17: String = "a"
@@ -58,7 +58,7 @@ module examples/typescript/end-to-end/178_object_aliases_and_erased_symbol_reads
     #42: Request = new Request(#41)
     #43: fn(Request) -> String = @5(context_of)
     #44: String = call #43(#42)
-    #45: None = @12(console_log)
+    #45: None = @12(console_format)
     #46: None = call #45(#37, #40, #44)
   stmts
     s0: let %0: Symbol = #1
