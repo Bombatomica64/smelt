@@ -1466,7 +1466,7 @@ impl FunctionEmitter<'_> {
                 "array iterator destination must be an iterator",
             ));
         };
-        let source = self.operand_expr(list)?;
+        let list_expr = self.operand_expr(list)?;
         // The array an erased receiver holds is read through its own handle,
         // each element converted to the type the iterator yields.
         let erased = !matches!(
@@ -1494,11 +1494,11 @@ impl FunctionEmitter<'_> {
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
-                let element = element.delimited();
+                let element_text = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element})")
+                    format!("(smelt_at as i64, {element_text})")
                 } else {
-                    element.to_owned()
+                    element_text.to_owned()
                 };
                 format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
             }
@@ -1508,11 +1508,11 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}",
-                    source.cloned_value().delimited()
+                    list_expr.cloned_value().delimited()
                 ),
             )
         } else {
-            source.cloned_value().delimited().to_owned()
+            list_expr.cloned_value().delimited().to_owned()
         };
         Ok(RustExpr::chain(format!(
             "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
