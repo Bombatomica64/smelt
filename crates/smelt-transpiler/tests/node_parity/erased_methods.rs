@@ -52,3 +52,22 @@ fn erased_method_direct_calls() -> TestResult {
         "a method of the program has no erased adapter",
     )
 }
+
+/// Lists, sets, maps, dictionaries and nested lists of functions, typed by the
+/// caller or not: the method keeps the caller's container, and each function read
+/// back from it is the same one.
+#[test]
+fn erased_method_functions() -> TestResult {
+    let program = verified_program("erased_method_functions", &[])?;
+    ensure(
+        !program.contains("smelt_unbridged_member(\""),
+        "a method of the program has no erased adapter",
+    )
+}
+
+/// The same program may keep functions beside an object and link a list of them
+/// to an `unknown[]`, although no method called through `any` takes one.
+#[test]
+fn erased_calls_beside_functions() -> TestResult {
+    verified_program("erased_calls_beside_functions", &[]).map(drop)
+}
