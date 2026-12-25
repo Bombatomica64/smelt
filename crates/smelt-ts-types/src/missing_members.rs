@@ -35,7 +35,7 @@
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use tsrs_ast::{Kind, Node, SourceFile, Symbol, SymbolFlags};
 use tsrs_checker::{ContextFlags, ObjectFlags, SignatureKind, Type, TypeFlags};
@@ -63,8 +63,10 @@ struct LeftOut {
     name: String,
 }
 
-/// How deep the members of two related types are compared.
-pub(crate) const MAX_DEPTH: usize = 3;
+/// How deep the members of a type are followed: past the records a program writes
+/// down, short of a generic type that contains ever larger instances of itself.
+/// Whoever stops there answers for what it did not see.
+pub(crate) const MAX_DEPTH: usize = 24;
 
 /// The members left out so far, by the declaration of each.
 #[derive(Default)]
@@ -81,6 +83,8 @@ pub(crate) struct MissingMembers {
     seen_as: HashMap<Member, HashSet<Member>>,
     /// The type pairs already compared.
     compared: HashSet<Use>,
+    /// Whether two types were too deep to compare, so that some step is not known.
+    unfollowed: bool,
 }
 
 impl MissingMembers {
@@ -126,6 +130,12 @@ impl MissingMembers {
         self.without_key.extend(members);
     }
 
+    /// Whether a value can be read as a member that is not known. Each member
+    /// that admits `undefined` then counts as one a value can lack.
+    pub(crate) const fn has_unknown_step(&self) -> bool {
+        self.unfollowed
+    }
+
     /// Whether no value lacks anything, so nothing can be passed on.
     pub(crate) fn is_empty(&self) -> bool {
         self.missing.is_empty() && self.without_key.is_empty()
@@ -141,7 +151,7 @@ impl MissingMembers {
                 let target = converter
                     .checker()
                     .get_type_from_type_node_exported(asserted);
-                self.relate(converter, own, target, 0);
+                self.relate(converter, own, target);
             }
             if !holds_a_value(node) {
                 return;
@@ -153,38 +163,47 @@ impl MissingMembers {
                 return;
             };
             let own = converter.checker().get_type_at_location(node);
-            self.relate(converter, own, expected, 0);
+            self.relate(converter, own, expected);
         });
     }
 
     /// Records that a value of type `own` is used as an `expected`.
-    fn relate(
-        &mut self,
-        converter: &mut Converter<'_>,
-        own: P<Type>,
-        expected: P<Type>,
-        depth: usize,
-    ) {
-        if own == expected || depth > MAX_DEPTH || !self.compared.insert((own, expected)) {
-            return;
-        }
-        for from in arms(own) {
-            for to in arms(expected) {
-                self.relate_arms(converter, from, to, depth);
+    ///
+    /// The nearest members come first, so that a pair is met at its least depth.
+    fn relate(&mut self, converter: &mut Converter<'_>, own: P<Type>, expected: P<Type>) {
+        let mut work = VecDeque::from([((own, expected), 0_usize)]);
+        while let Some(((held, wanted), depth)) = work.pop_front() {
+            if held == wanted || !self.compared.insert((held, wanted)) {
+                continue;
+            }
+            if depth > MAX_DEPTH {
+                self.unfollowed = true;
+                continue;
+            }
+            for from in arms(held) {
+                for to in arms(wanted) {
+                    let inner = self.relate_arms(converter, from, to);
+                    work.extend(
+                        inner
+                            .into_iter()
+                            .map(|pair| (pair, depth.saturating_add(1))),
+                    );
+                }
             }
         }
     }
 
-    /// [`Self::relate`] for two types that are no unions.
+    /// [`Self::relate`] for two types that are no unions. Answers the uses inside
+    /// them.
     fn relate_arms(
         &mut self,
         converter: &mut Converter<'_>,
         own: P<Type>,
         expected: P<Type>,
-        depth: usize,
-    ) {
+    ) -> Vec<Use> {
+        let mut inner = Vec::new();
         if own == expected || !is_object(own) || !is_object(expected) {
-            return;
+            return inner;
         }
         // Two instances of one generic type differ in their arguments alone.
         if own.symbol().is_some() && own.symbol() == expected.symbol() {
@@ -192,9 +211,7 @@ impl MissingMembers {
                 type_arguments(converter, own),
                 type_arguments(converter, expected),
             );
-            for (held, wanted) in from.into_iter().zip(to) {
-                self.relate(converter, held, wanted, depth.saturating_add(1));
-            }
+            inner.extend(from.into_iter().zip(to));
         }
         for kind in [SignatureKind::Call, SignatureKind::Construct] {
             let from = converter
@@ -207,7 +224,7 @@ impl MissingMembers {
                 let checker = converter.checker();
                 let answered = checker.get_return_type_of_signature_exported(own_call);
                 let wanted = checker.get_return_type_of_signature_exported(expected_call);
-                self.relate(converter, answered, wanted, depth.saturating_add(1));
+                inner.push((answered, wanted));
             }
         }
         for &wanted in converter
@@ -236,9 +253,10 @@ impl MissingMembers {
             if declared_members(wanted).next().is_some() {
                 let from = converter.checker().get_type_of_symbol_exported(held);
                 let to = converter.checker().get_type_of_symbol_exported(wanted);
-                self.relate(converter, from, to, depth.saturating_add(1));
+                inner.push((from, to));
             }
         }
+        inner
     }
 
     /// Every member a value can lack: those left out, and those their values

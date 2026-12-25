@@ -37,3 +37,12 @@ const left: Left = { cut: 1, own: undefined }; const right: Right = left; delete
 console.log(left, "cut" in left, Object.keys(left), "cut" in right);
 interface Held<T> { value: T; maybe: T | undefined }
 const held = JSON.parse('{"value":1}') as Held<number | undefined>; console.log(held.value, "value" in held, "maybe" in held, Object.keys(held));
+interface Leaf { deep: number | undefined; near: number }
+interface Deep { a: { b: { c: { d: { e: Leaf } } } } }
+interface Bare { a: { b: { c: { d: { e: { near: number } } } } } }
+const bare: Bare = { a: { b: { c: { d: { e: { near: 1 } } } } } };
+const five = (bare as Deep).a.b.c.d.e; console.log(five, "deep" in five, Object.keys(five));
+interface Eaf { deep: number | undefined }
+interface Seen { a: { b: { c: { d: { e: Eaf } } } } }
+const again: Seen = JSON.parse('{"a":{"b":{"c":{"d":{"e":{"near":2}}}}}}') as Deep;
+const eaf = again.a.b.c.d.e; console.log("deep" in eaf, Object.keys(eaf));

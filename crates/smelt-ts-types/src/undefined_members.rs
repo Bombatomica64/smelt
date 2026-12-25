@@ -14,7 +14,9 @@
 //! - an assertion from an object type that does not have the member, or has it
 //!   optional: that member;
 //! - `delete value.tag`: every member named `tag`, since the same object can be
-//!   in use at any other type, and for a key that is not known every member.
+//!   in use at any other type, and for a key that is not known every member;
+//! - types nested deeper than [`MAX_DEPTH`], as those of a generic type that holds
+//!   ever larger instances of itself are: every member.
 //!
 //! Only members whose type admits `undefined` are looked at. The field of any
 //! other one changes its type when a value can lack it, which
@@ -29,7 +31,7 @@
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use tsrs_ast::{Kind, Node, SourceFile, Symbol, SymbolFlags};
 use tsrs_checker::{ContextFlags, LiteralValue, Signature, SignatureKind, Type, TypeFlags};
@@ -55,6 +57,9 @@ pub(crate) struct UndefinedMembers<'files> {
     fills_type_parameter: bool,
     /// The names of the properties the program deletes.
     deleted: Deleted,
+    /// Whether an unchecked value reaches types too deep to follow, so that it can
+    /// lack any member.
+    unfollowed: bool,
 }
 
 /// Which properties a program deletes.
@@ -76,6 +81,7 @@ impl<'files> UndefinedMembers<'files> {
             compared: HashSet::new(),
             fills_type_parameter: false,
             deleted: Deleted::default(),
+            unfollowed: false,
         }
     }
 
@@ -137,9 +143,14 @@ impl<'files> UndefinedMembers<'files> {
         });
     }
 
-    /// The members found.
-    pub(crate) fn into_members(self) -> HashSet<Member> {
-        self.missing
+    /// Records that a value can lack any member.
+    pub(crate) const fn lack_any(&mut self) {
+        self.unfollowed = true;
+    }
+
+    /// The members found so far, which are given away.
+    pub(crate) fn found(&mut self) -> HashSet<Member> {
+        std::mem::take(&mut self.missing)
     }
 
     /// Records what the assertion `node` lets a value lack.
@@ -151,7 +162,7 @@ impl<'files> UndefinedMembers<'files> {
         let target = converter
             .checker()
             .get_type_from_type_node_exported(asserted);
-        self.compare(converter, own, target, 0);
+        self.compare(converter, own, target);
     }
 
     /// Records the members that parameters the function `node` annotates take
@@ -209,15 +220,17 @@ impl<'files> UndefinedMembers<'files> {
         }
     }
 
-    /// Records the members of `file` the program deletes from some object.
+    /// Records the members of `file` the program deletes from some object, and each
+    /// one when a value can lack members that are not known.
     pub(crate) fn collect_deleted(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
-        if !self.deleted.any && self.deleted.names.is_empty() {
+        let every = self.unfollowed || self.deleted.any;
+        if !every && self.deleted.names.is_empty() {
             return;
         }
         for_each_node(file.as_node(), &mut |node| {
             if node.kind() == Kind::PropertySignature
                 && let Some(property) = node.symbol()
-                && (self.deleted.any || self.deleted.names.contains(property.name()))
+                && (every || self.deleted.names.contains(property.name()))
             {
                 self.lack(converter, property);
             }
@@ -235,42 +248,44 @@ impl<'files> UndefinedMembers<'files> {
     }
 
     /// Records what a value of type `own` asserted to `target` can lack.
-    fn compare(
-        &mut self,
-        converter: &mut Converter<'_>,
-        own: P<Type>,
-        target: P<Type>,
-        depth: usize,
-    ) {
-        if is_unchecked(own) {
-            self.reach(converter, target);
-            return;
-        }
-        if own == target || depth > MAX_DEPTH || !self.compared.insert((own, target)) {
-            return;
-        }
-        for from in arms(own) {
-            for to in arms(target) {
-                if from != to && is_object(from) && is_object(to) {
-                    self.compare_objects(converter, from, to, depth.saturating_add(1));
+    ///
+    /// The nearest members come first, so that a pair is met at its least depth.
+    fn compare(&mut self, converter: &mut Converter<'_>, own: P<Type>, target: P<Type>) {
+        let mut work = VecDeque::from([((own, target), 0_usize)]);
+        while let Some(((held, wanted), depth)) = work.pop_front() {
+            if held == wanted || !self.compared.insert((held, wanted)) {
+                continue;
+            }
+            if is_unchecked(held) || depth > MAX_DEPTH {
+                self.reach(converter, wanted);
+                continue;
+            }
+            for from in arms(held) {
+                for to in arms(wanted) {
+                    if from != to && is_object(from) && is_object(to) {
+                        let inner = self.compare_objects(converter, from, to);
+                        work.extend(
+                            inner
+                                .into_iter()
+                                .map(|pair| (pair, depth.saturating_add(1))),
+                        );
+                    }
                 }
             }
         }
     }
 
-    /// [`Self::compare`] for two different object types.
+    /// [`Self::compare`] for two different object types. Answers the pairs inside
+    /// them.
     fn compare_objects(
         &mut self,
         converter: &mut Converter<'_>,
         own: P<Type>,
         target: P<Type>,
-        depth: usize,
-    ) {
+    ) -> Vec<(P<Type>, P<Type>)> {
         let held_arguments = type_arguments(converter, own);
         let wanted_arguments = type_arguments(converter, target);
-        for (from, to) in held_arguments.into_iter().zip(wanted_arguments) {
-            self.compare(converter, from, to, depth);
-        }
+        let mut inner: Vec<_> = held_arguments.into_iter().zip(wanted_arguments).collect();
         for &wanted in converter.checker().get_properties_of_type_exported(target) {
             if !self.is_declared_here(wanted) {
                 continue;
@@ -282,19 +297,24 @@ impl<'files> UndefinedMembers<'files> {
                 Some(present) if !present.flags().intersects(SymbolFlags::Optional) => {
                     let has = converter.checker().get_type_of_symbol_exported(present);
                     let wants = converter.checker().get_type_of_symbol_exported(wanted);
-                    self.compare(converter, has, wants, depth);
+                    inner.push((has, wants));
                 }
                 _ => self.lack(converter, wanted),
             }
         }
+        inner
     }
 
     /// Records that an unchecked value is used as a `ty`: it can lack every
     /// member the type reaches.
     fn reach(&mut self, converter: &mut Converter<'_>, ty: P<Type>) {
-        let mut work = vec![(ty, 0)];
-        while let Some((next, depth)) = work.pop() {
-            if depth > MAX_REACH || !self.unchecked.insert(next) {
+        let mut work = VecDeque::from([(ty, 0_usize)]);
+        while let Some((next, depth)) = work.pop_front() {
+            if !self.unchecked.insert(next) {
+                continue;
+            }
+            if depth > MAX_DEPTH {
+                self.unfollowed = true;
                 continue;
             }
             for arm in arms(next) {
@@ -308,7 +328,7 @@ impl<'files> UndefinedMembers<'files> {
                         .map(|argument| (argument, depth.saturating_add(1))),
                 );
                 for info in converter.checker().get_index_infos_of_type_exported(arm) {
-                    work.push((info.value_type(), depth.saturating_add(1)));
+                    work.push_back((info.value_type(), depth.saturating_add(1)));
                 }
                 for &property in converter.checker().get_properties_of_type_exported(arm) {
                     // The members of a library type are functions and the
@@ -316,7 +336,7 @@ impl<'files> UndefinedMembers<'files> {
                     if self.is_declared_here(property) {
                         self.lack(converter, property);
                         let held = converter.checker().get_type_of_symbol_exported(property);
-                        work.push((held, depth.saturating_add(1)));
+                        work.push_back((held, depth.saturating_add(1)));
                     }
                 }
             }
@@ -328,11 +348,6 @@ impl<'files> UndefinedMembers<'files> {
         declared_members(property).any(|(file, _)| self.files.contains(&file))
     }
 }
-
-/// How deep the members an unchecked value can lack are followed: past the
-/// records a program writes down, short of a generic type that contains ever
-/// larger instances of itself.
-const MAX_REACH: usize = 24;
 
 /// The text a value of type `ty` always is.
 fn literal_text(ty: P<Type>) -> Option<String> {

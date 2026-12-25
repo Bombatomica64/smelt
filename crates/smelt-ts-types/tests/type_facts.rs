@@ -1362,6 +1362,39 @@ const written: Written = { m_written: undefined }
     Ok(())
 }
 
+/// A member is found however deep an assertion or a use at another type brings
+/// it, and where a generic type holds ever larger instances of itself, every
+/// member that admits `undefined` counts: what lies deeper was not looked at.
+#[test]
+fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
+    let nested = |name: &str, levels: usize, member: &str| {
+        let open = "{ next: ".repeat(levels);
+        format!(
+            "type {name} = {open}{{ {member} }}{}\n",
+            " }".repeat(levels)
+        )
+    };
+    let asserted = [5, 23].map(|levels| {
+        let types = nested("Own", levels, "a?: number")
+            + &nested("Deep", levels, "a?: number; m_deep: number | undefined");
+        types + "declare const own: Own\nexport const deep = own as Deep\n"
+    });
+    // The member asked about is the first one of its name.
+    let used = nested("Seen", 5, "m_same: number | undefined")
+        + &nested("Cast", 5, "m_same: number | undefined")
+        + "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
+           const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n";
+    let endless = "interface Grow<T> { m_value: T | undefined; more: Grow<Grow<T>> }\n\
+         interface Other { m_other: number | undefined; m_plain: number }\n\
+         declare const text: string\nexport const grown = JSON.parse(text) as Grow<number>\n";
+    for source in &asserted {
+        assert_eq!(missing(source)?, ["m_deep"], "{source}");
+    }
+    assert_eq!(missing(&used)?, ["m_same"]);
+    assert_eq!(missing(endless)?, ["m_value", "m_other"]);
+    Ok(())
+}
+
 /// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
 /// each as a program whose types declare `tag`, use one another's values, take
 /// an unchecked one and delete the property.

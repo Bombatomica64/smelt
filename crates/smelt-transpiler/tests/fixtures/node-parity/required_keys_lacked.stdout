@@ -23,3 +23,5 @@ false [] true
 { c: undefined } [ 'c' ]
 { own: undefined } false [ 'own' ] false
 1 true false [ 'value' ]
+{ near: 1 } false [ 'near' ]
+false [ 'near' ]

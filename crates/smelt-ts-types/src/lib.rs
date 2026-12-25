@@ -199,14 +199,23 @@ fn missing_members(
     }
     for &file in &files {
         undefined.collect_instances(converter, file);
+    }
+    for &file in &files {
         undefined.collect_deleted(converter, file);
     }
-    missing.add_undefined(undefined.into_members());
+    missing.add_undefined(undefined.found());
     if missing.is_empty() {
         return Ok(HashSet::new());
     }
-    for file in files {
+    for &file in &files {
         missing.collect_uses(converter, file);
+    }
+    if missing.has_unknown_step() {
+        undefined.lack_any();
+        for file in files {
+            undefined.collect_deleted(converter, file);
+        }
+        missing.add_undefined(undefined.found());
     }
     let reached = missing.reached();
     converter.mark_missing(&reached);
