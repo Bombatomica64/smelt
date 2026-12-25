@@ -1,0 +1,19 @@
+a 3 a=1 b=2 c=3 reg
+["a",1],["b",2],["c",3]
+true true
+x|y 2 "x","y"
+x|y|z 3 true true
+3 2 reg
+4 4
+got 1
+got 2
+[ 4, 5, 6 ]
+7 null
+Registry(4) [Map] {
+  'a' => 1,
+  'b' => 2,
+  'c' => 3,
+  'd' => 4,
+  label: 'reg'
+} Tags(3) [Set] { 'x', 'y', 'z' }
+false true

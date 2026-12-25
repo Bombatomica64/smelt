@@ -996,20 +996,26 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
     // nested object must be the one the caller's `target.a` is, or the keys
     // merged into it land on a snapshot. So the records held by a viewed
     // record's fields (at any depth of their element types) are viewed too.
+    // A record another trigger lifted is viewed as well, so what it holds is
+    // looked at whether or not this one adds it.
+    let mut seen = HashSet::new();
     while let Some(name) = viewed.pop() {
-        if !references.insert(name) {
+        references.insert(name);
+        if !seen.insert(name) {
             continue;
         }
-        let Some(interface) = mir
+        let interface = mir
             .interfaces
             .iter()
-            .find(|interface| interface.name == name)
-        else {
-            continue;
+            .find(|interface| interface.name == name);
+        let fields = match (interface, mir.class_named(name)) {
+            (Some(shape), _) => crate::classes::effective_interface_fields(mir, shape),
+            (None, Some(class)) => crate::classes::effective_class_fields(mir, class),
+            (None, None) => continue,
         };
-        for field in crate::classes::effective_interface_fields(mir, interface) {
+        for field in fields {
             for_each_held_record(mir, field.ty, 0, &mut |held| {
-                if liftable(held) && !references.contains(&held) {
+                if liftable(held) {
                     viewed.push(held);
                 }
             });

@@ -200,16 +200,15 @@ impl FunctionEmitter<'_> {
         // Both tests read the operand, which is evaluated once.
         let operand = RustExpr::path("smelt_operand");
         let by_storage = self.host_instance_of_expr(&operand, class, value_ty, class_name)?;
-        let by_class = self.extends_container_check(&operand, value_ty, class_name)?;
-        Ok(match by_class {
-            Some(check) => RustExpr::atom(format!(
-                "{{ let smelt_operand = {}; {} || {} }}",
-                value.borrowed_value().delimited(),
-                by_storage.delimited(),
-                check.delimited()
-            )),
-            None => by_storage,
-        })
+        let Some(check) = self.extends_container_check(&operand, value_ty, class_name)? else {
+            return Ok(by_storage);
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_operand = {}; {} || {} }}",
+            value.borrowed_value().delimited(),
+            by_storage.delimited(),
+            check.delimited()
+        )))
     }
 
     /// `value instanceof Object` and `value instanceof Function`, the two classes

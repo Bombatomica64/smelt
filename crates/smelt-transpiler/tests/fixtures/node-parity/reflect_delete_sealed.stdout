@@ -1,0 +1,4 @@
+false true SealedPair { a: 1, b: 2 }
+false { k: 1 }
+true {}
+true

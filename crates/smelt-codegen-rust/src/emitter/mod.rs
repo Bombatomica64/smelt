@@ -2588,6 +2588,10 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// by-value ABI an inherited copy gives it everywhere else
     /// (`callback_signature::param_type_is_by_shared_reference`).
     declared_slot_abi: std::cell::Cell<bool>,
+    /// Whether the text goes into an impl whose type parameters carry
+    /// `SmeltFromUnknown` (a record's `SmeltLiveObject`), so a container of
+    /// them has a live view as one of any other type does.
+    recovers_type_params: std::cell::Cell<bool>,
     /// Set while rendering text that is HOISTED to module level.
     ///
     /// `function_item_erased_accessor` builds the body of a module-level

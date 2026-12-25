@@ -73,3 +73,10 @@ fn a_container_subclass_is_built_without_arguments() -> TestResult {
 fn an_object_joins_the_set_it_holds() -> TestResult {
     verify_node_parity("sets_of_objects")
 }
+
+/// The same instances walked, called and tested with `instanceof` as `any`, and
+/// listeners kept in a `Set` of callbacks.
+#[test]
+fn a_container_class_is_used_untyped() -> TestResult {
+    verify_node_parity("container_classes_as_any")
+}
