@@ -45,3 +45,30 @@ function quiet(): string {
 }
 o.xs = [1, 2, 3];
 console.log(named(4), named(8), quiet());
+
+// maps, unions, dictionaries and tuples that are compared, then read for good
+type Either = { kind: 'l'; xs: number[] } | { kind: 'n'; n: number };
+const held: any = { maps: [new Map([['k', [1]]])], opts: [[1], 'w'], eithers: [{ kind: 'l', xs: [1] }], sets: [new Set([1])], nest: [{ a: { x: [1] } }], pair: [[[1], 'p']] };
+function maps(): boolean { const l = held.maps as Map<string, number[]>[]; return l.includes(new Map()); }
+function opts(): boolean { const l = held.opts as (number[] | string)[]; return l.includes('w'); }
+function eithers(): boolean { const l = held.eithers as Either[]; return l.includes({ kind: 'n', n: 1 }); }
+function nest(): boolean { const l = held.nest as Record<string, Marks>[]; return l.includes({}); }
+function pair(): boolean { const l = held.pair as [number[], string][]; return l.join() === ''; }
+console.log(maps(), opts(), eithers(), nest(), pair());
+const map = held.maps[0] as Map<string, number[]>; map.get('k')!.push(2); held.maps[0].get('k').push(3);
+const w = held.opts[0] as number[] | string; if (typeof w !== 'string') w.push(2); held.opts[0].push(3);
+const e = held.eithers[0] as Either; if (e.kind === 'l') { e.xs.push(2); held.eithers[0].xs.push(3); console.log(e.xs.length); }
+const n = held.nest[0] as Record<string, Marks>; n.a.x.push(2); held.nest[0].a.x.push(3);
+const t = held.pair[0] as [number[], string]; t[0].push(2); held.pair[0][0].push(3);
+console.log(map.get('k')!.length, w.length, n.a.x.length, t[0].length, maps(), opts(), eithers(), nest(), pair());
+console.log(JSON.stringify(held), held.maps[0].get('k').length);
+
+// a function compared first and called later writes the array it is given
+type Grow = (list: number[]) => void;
+const f: any = { fns: [(list: any) => { list.push(9); }], recs: [{ run: (list: any) => { list.push(8); } }] };
+function isFn(g: Grow): boolean { const l = f.fns as Grow[]; return l.includes(g); }
+const grown = f.fns[0] as Grow;
+const mine: number[] = [1];
+console.log(isFn(grown)); grown(mine); console.log(isFn(grown), mine);
+function runs(): string { const l = f.recs as { run: Grow }[]; return l.join(); }
+console.log(runs()); (f.recs[0] as { run: Grow }).run(mine); console.log(runs(), mine);

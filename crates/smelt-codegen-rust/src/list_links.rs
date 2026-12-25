@@ -445,41 +445,31 @@ fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>
     }
 }
 
-/// Whether converting a value of type `ty` converts lists only at `ty`'s own
-/// depth, so that copying their elements leaves nothing behind that outlives
-/// the value. A record keeps its identity: converting it twice gives one
-/// record, so a list inside it is linked however the first one is used, as is
-/// one a dictionary or an arm of a union holds. A function converts its lists when it is called.
+/// Whether converting a value of type `ty` converts every list inside it now, so
+/// that copying their elements leaves nothing behind that outlives the value. A
+/// function converts its lists when it is called, and it is the same function
+/// however often it is converted.
 pub(crate) fn converts_in_place(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::TypeParam { .. } | Type::Unknown) | None => false,
-        Some(Type::Class { .. } | Type::Union(_) | Type::Dict(..) | Type::JsMap(..)) => {
-            !reaches_a_list(mir, ty, &mut HashSet::new())
-        }
-        Some(other) => other.children().all(|child| converts_in_place(mir, child)),
-    }
+    !reaches_a_function(mir, ty, &mut HashSet::new())
 }
 
-/// Whether a value of type `ty` holds a list or a function, its records' fields
-/// included, or a value that may.
-fn reaches_a_list(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+/// Whether a value of type `ty` holds a function, its records' fields included,
+/// or a value that may.
+fn reaches_a_function(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
     if !seen.insert(ty) {
         return false;
     }
     match mir.types.get(ty) {
-        Some(Type::List(_) | Type::Function(_) | Type::TypeParam { .. } | Type::Unknown) | None => {
-            true
-        }
+        Some(Type::Function(_) | Type::TypeParam { .. } | Type::Unknown) | None => true,
         Some(Type::Class { name, args }) => {
-            let fields = crate::classify::record_fields(mir, *name);
-            args.iter().any(|arg| reaches_a_list(mir, *arg, seen))
-                || fields
+            args.iter().any(|arg| reaches_a_function(mir, *arg, seen))
+                || crate::classify::record_fields(mir, *name)
                     .iter()
-                    .any(|field| reaches_a_list(mir, field.ty, seen))
+                    .any(|field| reaches_a_function(mir, field.ty, seen))
         }
         Some(other) => other
             .children()
-            .any(|child| reaches_a_list(mir, child, seen)),
+            .any(|child| reaches_a_function(mir, child, seen)),
     }
 }
 
