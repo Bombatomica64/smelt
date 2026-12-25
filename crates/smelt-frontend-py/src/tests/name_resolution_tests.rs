@@ -383,7 +383,7 @@ fn class_named<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, 
         .items
         .iter()
         .find_map(|item| match item {
-            Item::Class(class) if symbol(ctx, class.name).ok()? == name => Some(class),
+            Item::Class(class) if symbol(ctx, class.name).ok()? == name => Some(class.as_ref()),
             _ => None,
         })
         .ok_or_else(|| format!("missing class {name}"))
@@ -434,7 +434,10 @@ fn dataclass_decorator_lowers_for_every_import_spelling() -> TestResult {
             let class = class_named(&ctx, "Point")?;
             ensure_eq(
                 &class.kind,
-                &smelt_hir::ClassKind::DataclassLike { frozen },
+                &smelt_hir::ClassKind::DataclassLike {
+                    frozen,
+                    compared: Some(class.fields.iter().map(|field| field.name).collect()),
+                },
                 &source,
             )?;
             ensure(class.constructor.is_some(), "synthesized __init__")?;
@@ -618,8 +621,7 @@ fn generic_marker_lowers_type_params_for_every_import_spelling() -> TestResult {
         let field = class.fields.first().ok_or("missing field")?;
         let field_ty = ctx.krate.types.get(field.ty).ok_or("missing field type")?;
         ensure(
-            matches!(field_ty, Type::Class { name, args }
-                if args.is_empty() && symbol(&ctx, *name).ok() == Some("T")),
+            matches!(field_ty, Type::TypeParam { name } if symbol(&ctx, *name).ok() == Some("T")),
             format!("field should keep the type parameter, got {field_ty:?}"),
         )?;
     }

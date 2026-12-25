@@ -100,13 +100,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// Convert relative import metadata to the package/module key stored by previous files.
+    ///
+    /// One leading dot is the module's own package, each further one the
+    /// package around it.
     fn resolve_import_from_module(&self, module: &str, level: u32) -> String {
         if level == 0 {
             return module.to_owned();
         }
-        let package = package_name_from_path(&self.path);
-        match (package.as_deref(), module.is_empty()) {
-            (Some(package_name), true) => package_name.to_owned(),
+        let package = self.program_module_name().map_or_else(
+            || package_name_from_path(&self.path),
+            |name| {
+                let is_package = Path::new(&self.path).file_stem().is_some_and(|stem| stem == "__init__");
+                let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
+                let parts: Vec<&str> = name.split('.').collect();
+                let kept = parts.len().saturating_sub(above);
+                Some(parts.into_iter().take(kept).collect::<Vec<_>>().join(".")).filter(|package| !package.is_empty())
+            },
+        );
+        match (package, module.is_empty()) {
+            (Some(package_name), true) => package_name,
             (Some(package_name), false) => format!("{package_name}.{module}"),
             (None, _) => module.to_owned(),
         }
@@ -132,7 +144,9 @@ impl ModuleBuilder<'_> {
         if namespace.is_empty() {
             return;
         }
-        for module_name in module_names_from_path(&self.path) {
+        let mut names = module_names_from_path(&self.path);
+        names.extend(self.program_module_name().filter(|name| !names.contains(name)));
+        for module_name in names {
             self.ctx
                 .module_namespaces
                 .insert(module_name.clone(), namespace.clone());
@@ -172,28 +186,16 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let class_sym = class.name;
-        let init = class.constructor;
         let span = self.span(assign.range);
-        let class_ty = self.intern_type(Type::Class {
-            name: class_sym,
-            args: vec![],
-        });
         let mut init_body = Body::new(None, span);
         // An exception class's constructor may take its arguments packed as
         // `args` too (`user_exception_new`).
         let value = if self.exception_classes.contains_key(constructor) {
             self.user_exception_new(constructor, Some(call), span, &mut init_body)?
         } else {
-            let callee = MemberCallee { item: init, label: &format!("class '{constructor}'"), is_bound: true };
-            let args = self.member_call_args(call, callee, &mut init_body)?;
-            init_body.push_expr(HirExpr {
-                kind: ExprKind::New {
-                    class: class_sym,
-                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
-                ty: class_ty,
-                span,
-            })
+            self.construction(call, class_sym, None, &mut init_body)?
         };
+        let class_ty = Self::expr_ty(&init_body, value);
         init_body.push_stmt(HirStmt::Return(Some(value)));
         let body_id = self.ctx.krate.push_body(init_body);
         let name_sym = self.intern_name(name);

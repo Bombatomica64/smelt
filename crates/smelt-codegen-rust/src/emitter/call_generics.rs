@@ -452,6 +452,7 @@ impl FunctionEmitter<'_> {
                 function,
                 &return_only,
                 destination,
+                &caller_generics,
             ));
         }
         // The destination's wider types come before the ones the call states.

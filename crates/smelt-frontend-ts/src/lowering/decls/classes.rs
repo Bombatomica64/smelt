@@ -1325,7 +1325,7 @@ impl ModuleBuilder<'_> {
                     .filter_map(|imp| this.implements_reference(imp).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 this.inject_error_marker_fields(base, class_span, &mut fields);
-                let class_item = Item::Class(Class {
+                let class_item = Item::Class(Box::new(Class {
                     name: class_name,
                     span: this.span(class.span.start, class.span.end),
                     kind: if class.r#abstract {
@@ -1348,7 +1348,7 @@ impl ModuleBuilder<'_> {
                     extra_bases: Vec::new(),
                     statics_of: None,
                     own_methods,
-                });
+                }));
                 let item = this.declare_item(&class_source_name, class_item);
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(

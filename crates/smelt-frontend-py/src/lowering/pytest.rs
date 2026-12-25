@@ -140,6 +140,21 @@ impl ModuleBuilder<'_> {
             .map_or_default(|list| list.iter().map(|param| param.name().as_str().to_owned()).collect())
     }
 
+    /// The declarations of the type parameters called `names`, at `span`.
+    fn type_param_defs(&mut self, names: &[String], span: Span) -> Vec<TypeParamDef> {
+        names
+            .iter()
+            .map(|name| TypeParamDef {
+                name: self.intern_name(name),
+                constraint: None,
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            })
+            .collect()
+    }
+
     /// The type parameters of `func`: its PEP 695 list, then every module
     /// `TypeVar` one of its annotations names.
     fn function_type_param_names(&self, func: &StmtFunctionDef) -> Vec<String> {
@@ -392,17 +407,7 @@ impl ModuleBuilder<'_> {
             .parameters
             .iter_non_variadic_params()
             .position(|param| param.default.is_some());
-        let type_params = type_param_names
-            .iter()
-            .map(|param| TypeParamDef {
-                name: self.intern_name(param),
-                constraint: None,
-                default: None,
-                span: func_span,
-                implicit_param: None,
-                callable_view: None,
-            })
-            .collect();
+        let type_params = self.type_param_defs(type_param_names, func_span);
         let item = Item::Function(Function {
             name,
             span: func_span,

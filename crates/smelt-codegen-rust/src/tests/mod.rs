@@ -298,6 +298,7 @@ mod bigint_tests;
 mod blocker_site_tests;
 mod call_attribution_tests;
 mod carrier_trial_tests;
+mod class_equality_tests;
 mod class_observation_tests;
 mod class_prototype_methods_tests;
 mod class_upcast_tests;

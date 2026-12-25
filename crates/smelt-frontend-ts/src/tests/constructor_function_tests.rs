@@ -9,7 +9,9 @@ use smelt_hir::Class;
 /// Find a synthesized class by its source name in the lowered crate.
 fn class_by_name<'a>(ctx: &'a HirCtx, name: &str) -> Option<&'a Class> {
     ctx.krate.items.iter().find_map(|item| match item {
-        Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+        Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+            Some(class.as_ref())
+        }
         _ => None,
     })
 }

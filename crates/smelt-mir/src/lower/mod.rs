@@ -812,6 +812,10 @@ fn lower_class_table_entry(
                     .get(method)
                     .copied()
                     .map(|function| crate::MirClassProtocol::Repr { method: function }),
+                smelt_hir::ClassProtocol::ObjectRepr { name } => {
+                    Some(crate::MirClassProtocol::ObjectRepr { name: *name })
+                }
+                smelt_hir::ClassProtocol::PyEnum => Some(crate::MirClassProtocol::PyEnum),
                 smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
                     .get(args)
                     .copied()
@@ -1154,6 +1158,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: normalized types. Establishes: every type an inherited member
     // copy is emitted at is in the table, so its declaration is emitted.
     passes::inherited_types::intern_inherited_member_types(mir);
+    // Requires: final types. Establishes: a method a class holds as its own is
+    // typed in that class, also when its body is a generic base's.
+    passes::inherited_types::retype_filed_base_methods(mir);
     // Requires: every type the program spells is in the table. Establishes: a
     // static call states one type argument per type parameter of its callee, in
     // order, each the spelled type where there is one.

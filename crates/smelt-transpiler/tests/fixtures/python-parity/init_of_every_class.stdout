@@ -1,0 +1,10 @@
+other: failure 1 Failure('failure 1') ('failure 1',)
+late: late 2 2 ('late 2',)
+late: late 9 9 ('late 9',)
+aa ('a',) a
+BBB ('b', 3) ('b', 3)
+Config(size=1, names=['config 1'], area=1) ['x', 'config 2']
+['strict 4'] 16
+['n', 'named'] 9
+Alone(low=1, high=2)
+3 > 2

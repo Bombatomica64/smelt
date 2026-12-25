@@ -70,8 +70,13 @@ impl<'mir> FunctionEmitter<'mir> {
     }
 
     /// Force an own item's type parameters out of scope, whatever the crate
-    /// decision says (the typedness measurement of closures with no owner).
+    /// decision says (the typedness measurement of closures with no owner). An
+    /// inherited copy keeps what its class gives the base's.
     pub(crate) fn erase_own_generics(&mut self) {
+        if let emit_role::EmitRole::InheritedCopy { generics, .. } = &mut self.role {
+            *generics = emit_role::OwnGenerics::Erased;
+            return;
+        }
         self.role = emit_role::EmitRole::Own {
             generics: emit_role::OwnGenerics::Erased,
         };
@@ -425,13 +430,16 @@ impl<'mir> FunctionEmitter<'mir> {
         };
         // `null` stored at `T | null` of an own `T`: the erased
         // `Option<SmeltUnknown>` keeps it apart from `undefined`
-        // (`Some(SmeltUnknown::Null)`), an `Option<T>` cannot.
+        // (`Some(SmeltUnknown::Null)`), an `Option<T>` cannot. Python has the
+        // one absent value.
+        let has_two_absences = self.function.language != smelt_hir::Language::Python;
         let null_into_own_optional = |ty: TypeId| {
-            matches!(
-                self.mir.types.get(ty),
-                Some(Type::Optional(inner, _))
-                    if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { name }) if own.contains(name))
-            )
+            has_two_absences
+                && matches!(
+                    self.mir.types.get(ty),
+                    Some(Type::Optional(inner, _))
+                        if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { name }) if own.contains(name))
+                )
         };
         let mut pending: Vec<(&[LocalDecl], &[BasicBlock], BodyOwner)> = vec![(
             &self.function.locals,

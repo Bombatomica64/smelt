@@ -12,8 +12,8 @@
 // A type with a None of its own is kept in a one-item tuple, so that None is a
 // value like any other; so is a one-item tuple, which keeps the two apart.
 //
-// Classes whose constructor is not in the source (a dataclass, a NamedTuple, a
-// class with `__new__` or a metaclass) keep plain fields.
+// Classes whose constructor is not in the source (a NamedTuple, a class with
+// `__new__` or a metaclass) keep plain fields; a dataclass's is known.
 
 /// The classes above and below one class of the program.
 #[derive(Debug, Default)]
@@ -141,10 +141,20 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_function(name))
     }
 
+    /// Whether `name` is a property of the instances of `class`.
+    fn has_property(&self, class: &str, name: &str) -> bool {
+        self.sketches_above(class).flat_map(|sketch| &sketch.functions).any(|function| function.name.as_str() == name && is_decorated_with(&function.decorator_list, "property"))
+    }
+
     /// Whether building an instance of exactly `class` can leave it without the
     /// attribute `name`, or look for it too early.
     fn leaves_unset(&self, class: &str, name: &str) -> bool {
         let is_complete = self.hierarchy().relatives.get(class).is_some_and(|relatives| relatives.is_complete);
+        // What an instance has of an attribute its class answers for is only
+        // what is stored on it.
+        if self.is_live(class, name) {
+            return !is_complete || self.sketches.get(class).is_some_and(|sketch| sketch.is_rebuilt) || self.construction_use(class, name) != AttributeUse::Stored;
+        }
         let sketches = self.sketches_above(class).collect::<Vec<_>>();
         if !is_complete
             || sketches.iter().any(|sketch| sketch.valued.contains(name))
@@ -190,8 +200,8 @@ impl ProgramClasses {
             return known;
         }
         let sharing = self.sharing_attribute(class, name);
-        let is_altered = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_altered);
-        let answer = !self.has_function(class, name) && !is_altered && sharing.iter().any(|owner| self.leaves_unset(owner, name));
+        let is_rebuilt = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_rebuilt);
+        let answer = !self.has_function(class, name) && (!is_rebuilt || self.is_live(class, name)) && sharing.iter().any(|owner| self.leaves_unset(owner, name));
         self.unset.borrow_mut().insert(asked, answer);
         answer
     }
@@ -284,6 +294,17 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let tested = body.push_expr(HirExpr { kind: ExprKind::Local(given), ty: storage, span });
+        // While the instance has none, its class may answer.
+        let owner_name = match self.ctx.krate.types.get(class_ty) {
+            Some(&Type::Class { name, .. }) => Some(name),
+            _ => None,
+        };
+        if owner_name.is_some_and(|class| self.is_live_attribute(class, field))
+            && let Some(of_class) = self.looked_up_in_class(owner_read, field, span, body)
+        {
+            let value = self.present_or(tested, of_class, body);
+            return Self::block_result(Some(block), value, body);
+        }
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let is_absent = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: tested, rhs: none }, ty: bool_ty, span });
         let raise = body.push_block(span);
@@ -330,7 +351,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The field of `receiver` that keeps its attribute `field`.
-    fn attribute_place(&self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn attribute_place(&mut self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = self.field_storage_type(Self::expr_ty(body, receiver), field)?;
         Ok(body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty, span }))
     }

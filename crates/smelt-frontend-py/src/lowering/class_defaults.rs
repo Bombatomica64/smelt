@@ -21,8 +21,8 @@
 //   subclass's value, which it takes as one more parameter
 //   (`__smelt$class$<name>`), left out by every other caller.
 //
-// An attribute the program stores through its class (`Square.side = 8.0`) is
-// one live value instead (`class_variables.rs`), and has no instance field.
+// An attribute the program stores through a class (`Square.side = 8.0`) is
+// looked up when it is read instead (`live_class_attributes.rs`).
 
 /// What the source says of one class, read before any is lowered.
 #[derive(Debug, Default)]
@@ -35,24 +35,45 @@ struct ClassSketch {
     declared: HashSet<String>,
     /// Those its `__init__` stores somewhere.
     initialized: HashSet<String>,
+    /// The attributes a dataclass annotates, and whether its constructor stores
+    /// them: not a `ClassVar[T]`, nor `area: int = field(init=False)`.
+    fields: HashMap<String, bool>,
     /// Its functions, a property's among them.
     functions: Vec<StmtFunctionDef>,
     /// Whether `@dataclass` writes its constructor.
     is_dataclass: bool,
-    /// Whether a decorator or a metaclass may change what it is.
-    is_altered: bool,
+    /// Whether a decorator other than `@dataclass`, or a metaclass, may change
+    /// what it is.
+    is_rebuilt: bool,
 }
 
 impl ClassSketch {
     /// Read `class`.
     fn of(class: &StmtClassDef) -> Self {
+        let has_metaclass = class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta"));
         let mut sketch = Self {
             is_dataclass: is_decorated_with(&class.decorator_list, "dataclass"),
-            is_altered: !class.decorator_list.is_empty() || class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta")),
+            is_rebuilt: has_metaclass || class.decorator_list.iter().any(|decorator| !is_decorated_with(std::slice::from_ref(decorator), "dataclass")),
             ..Self::default()
         };
         for stmt in &class.body {
+            if let Stmt::AnnAssign(StmtAnnAssign { target, annotation, value, .. }) = stmt
+                && sketch.is_dataclass
+                && let Some(name) = expr_simple_name(target)
+            {
+                let is_left_out = value.as_deref().and_then(field_call_without_value).is_some_and(|call| is_keyword_false(call, "init"));
+                sketch.fields.insert(name.to_owned(), !is_left_out && !is_class_only(annotation));
+            }
             match stmt {
+                // A value for the constructor alone is no attribute.
+                Stmt::AnnAssign(StmtAnnAssign { annotation, .. }) if sketch.is_dataclass && is_init_only(annotation) => {}
+                // Nor is what the constructor `@dataclass` writes would make.
+                Stmt::AnnAssign(StmtAnnAssign { target, value: Some(value), .. })
+                    if sketch.is_dataclass && (field_call_without_value(value).is_some() || writes_init(class) && field_factory(value).is_some()) =>
+                {
+                    let name = expr_simple_name(target).map(ToOwned::to_owned);
+                    sketch.declared.extend(name);
+                }
                 Stmt::AnnAssign(StmtAnnAssign { target, value, .. }) => {
                     let names = if value.is_some() { &mut sketch.valued } else { &mut sketch.declared };
                     names.extend(expr_simple_name(target).map(ToOwned::to_owned));
@@ -62,7 +83,8 @@ impl ClassSketch {
                 _ => {}
             }
         }
-        sketch.initialized = sketch.initializer().map_or_default(Self::initialized_by);
+        let finisher = sketch.functions.iter().filter(|function| sketch.is_dataclass && function.name.as_str() == "__post_init__");
+        sketch.initialized = sketch.initializer().into_iter().chain(finisher).flat_map(Self::initialized_by).collect();
         sketch
     }
 
@@ -238,7 +260,7 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        found.retain(|default| !default.value.mutable && mro.iter().any(|owner| self.declares_instance_field(*owner, default.value.name)));
+        found.retain(|default| !self.is_live_attribute(class, default.value.name) && mro.iter().any(|owner| self.declares_instance_field(*owner, default.value.name)));
         found
     }
 
@@ -266,12 +288,6 @@ impl ModuleBuilder<'_> {
             }
         }
         false
-    }
-
-    /// Whether the program stores `name` through something that is not one of
-    /// its classes, which may be an instance.
-    fn is_stored_on_an_instance(&self, name: &str) -> bool {
-        self.program_classes.stores.iter().any(|(receiver, attribute)| attribute == name && !self.program_classes.sketches.keys().any(|class| bare_class_name(class) == receiver))
     }
 
     /// What building an instance of `class` does with attribute `name`.

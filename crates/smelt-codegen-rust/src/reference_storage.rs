@@ -15,7 +15,10 @@ use crate::classes::{
     class_type_args_text, class_type_params_text, effective_class_fields, effective_class_methods,
     inherited_static_slots, materialized_static_value, type_holds_function,
 };
-use crate::derive_impls::{emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type};
+use crate::derive_impls::{
+    emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
+    trait_where_clause_for_field_types,
+};
 use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
@@ -568,10 +571,43 @@ pub(crate) fn emit_reference_record_storage(
     // identity, so `==`/`===`/`toBe` compare whether two handles share the same
     // cell (`Rc::ptr_eq`), never the cell contents. A Python dataclass is the
     // exception: its generated `__eq__` compares the fields
-    // (`dataclass_contents_equality`). This also avoids requiring
+    // (`crate::dataclass_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
+    let compare = |field: &smelt_mir::MirField| {
+        let slot = context.names().field_text(mir, field.name);
+        format!("smelt_left.{slot} == smelt_right.{slot}")
+    };
+    let contents = if context.is_widened_class(*declared_name) || view_target {
+        None
+    } else {
+        crate::dataclass_equality::contents_equality(mir, context, *declared_name, &compare)?
+    };
+    let compared = if contents.is_none() {
+        String::new()
+    } else if polymorphic {
+        crate::dataclass_equality::polymorphic_bounds(
+            mir,
+            context,
+            *declared_name,
+            &record_param_idents,
+        )
+    } else {
+        let rust_type = |field: &smelt_mir::MirField| {
+            FunctionEmitter::rust_type_with_scoped_type_params(
+                mir,
+                context,
+                field.ty,
+                &TypeSubstitution::lexical(&scoped_type_params),
+            )
+        };
+        let compared_types = fields
+            .iter()
+            .map(rust_type)
+            .collect::<Result<Vec<_>, _>>()?;
+        trait_where_clause_for_field_types(&compared_types, "PartialEq")
+    };
     writer.block(
-        format!("impl{impl_generics} PartialEq for {name}{type_args}"),
+        format!("impl{impl_generics} PartialEq for {name}{type_args}{compared}"),
         |impl_writer| {
             impl_writer.block("fn eq(&self, other: &Self) -> bool", |fn_writer| {
                 if context.is_widened_class(*declared_name) || wrapped_view {
@@ -579,6 +615,8 @@ pub(crate) fn emit_reference_record_storage(
                     // object is the cell the view roots at
                     // (`crate::class_widening`, `crate::view_retarget`).
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
+                } else if let Some(body) = &contents {
+                    fn_writer.line(body.clone());
                 } else if context.strays().stands_in(*declared_name) {
                     // One of them may stand in for the other
                     // (`crate::stray_storage::records`).
@@ -594,8 +632,6 @@ pub(crate) fn emit_reference_record_storage(
                         "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let smelt_left = self.0.borrow().{field}.key(); smelt_left.is_some() && smelt_left == other.0.borrow().{field}.key() }}",
                         field = crate::function_identity::FUNCTION_IDENTITY_FIELD
                     ));
-                } else if let Some(contents) = dataclass_contents_equality(mir, context, *declared_name, fields) {
-                    fn_writer.line(contents);
                 } else {
                     fn_writer.line("::std::rc::Rc::ptr_eq(&self.0, &other.0)");
                 }
@@ -610,7 +646,7 @@ pub(crate) fn emit_reference_record_storage(
     // view's cell, so it keeps the linear scan).
     if needs_unknown
         && crate::classify::identity_keyed_classes(mir).contains(declared_name)
-        && dataclass_contents_equality(mir, context, *declared_name, fields).is_none()
+        && contents.is_none()
     {
         let hash = if context.is_widened_class(*declared_name) {
             "None"
@@ -677,7 +713,7 @@ pub(crate) fn emit_reference_record_storage(
                     let field_ty = FunctionEmitter::type_text_for_with_scoped_type_params(
                         mir,
                         context,
-                        field.ty,
+                        classes::static_accessor_ty(mir, field),
                         &TypeSubstitution::lexical(&scoped_type_params),
                     )
                     .unwrap_or_else(|_| "SmeltUnknown".to_owned());
@@ -738,7 +774,7 @@ pub(crate) fn emit_reference_record_storage(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
                     impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
-                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
+                    write_member_identity(impl_writer, mir, context, *declared_name);
                 },
             );
             writer.block(
@@ -766,7 +802,7 @@ pub(crate) fn emit_reference_record_storage(
                         }
                         fn_writer.line(live_view);
                     });
-                    write_member_identity(impl_writer, mir, context, *declared_name, fields);
+                    write_member_identity(impl_writer, mir, context, *declared_name);
                     // `JSON.stringify` of the record writes its fields from
                     // its cell while its shape is closed (`crate::json_typed`).
                     if impl_generics.is_empty()
@@ -985,11 +1021,10 @@ fn write_member_identity(
     mir: &Mir,
     context: &EmitContext,
     class: smelt_hir::Symbol,
-    fields: &[smelt_mir::MirField],
 ) {
     if context.is_widened_class(class)
         || !crate::classify::identity_keyed_classes(mir).contains(&class)
-        || dataclass_contents_equality(mir, context, class, fields).is_some()
+        || crate::dataclass_equality::may_compare_contents(mir, context, class)
     {
         return;
     }
@@ -1044,7 +1079,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
                 impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
-                write_member_identity(impl_writer, mir, context, class, fields);
+                write_member_identity(impl_writer, mir, context, class);
             },
         );
         (
@@ -1332,80 +1367,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 fn_writer.line("smelt_finish_reference_view(__smelt_id, __smelt_view, __smelt_entries)");
             });
             if !polymorphic && view_accessors.is_none() {
-                write_member_identity(impl_writer, mir, context, class, fields);
+                write_member_identity(impl_writer, mir, context, class);
             }
         },
     );
     Ok(())
-}
-
-/// The `PartialEq::eq` body of a Python `@dataclass` emitted as a reference
-/// class: one object, or equal fields in declaration order, as the
-/// dataclass's generated `__eq__` compares `(self.a, self.b) == (other.a,
-/// other.b)`. A value dataclass derives the same field-wise equality; a
-/// reference one (shared by aliases the program mutates through) needs it
-/// written over the cell.
-///
-/// `None`, keeping identity, for any other class, for a dataclass with no
-/// fields, and for one with a field whose type has no value equality (a
-/// callable, an erased value). The caller has already excluded polymorphic,
-/// widened and view-target classes, whose handles may hold another class's
-/// cell.
-fn dataclass_contents_equality(
-    mir: &Mir,
-    context: &EmitContext,
-    class_name: smelt_hir::Symbol,
-    fields: &[smelt_mir::MirField],
-) -> Option<String> {
-    let class = classes::find_class(mir, class_name)?;
-    if !matches!(class.kind, smelt_hir::ClassKind::DataclassLike { .. }) || fields.is_empty() {
-        return None;
-    }
-    if fields
-        .iter()
-        .any(|field| !type_has_value_equality(mir, field.ty, 0))
-    {
-        return None;
-    }
-    let compared = fields
-        .iter()
-        .map(|field| {
-            let name = context.names().field_text(mir, field.name);
-            format!("smelt_left.{name} == smelt_right.{name}")
-        })
-        .collect::<Vec<_>>()
-        .join(" && ");
-    Some(format!(
-        "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {compared} }}"
-    ))
-}
-
-/// Whether values of `ty` compare by value with `==` in generated Rust: no
-/// callable and no erased value anywhere in the type.
-fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool {
-    use smelt_hir::Type;
-    if depth > 32 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(
-            Type::Function(_)
-            | Type::Unknown
-            | Type::TypeParam { .. }
-            | Type::Future(_)
-            | Type::Generator { .. },
-        )
-        | None => false,
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_has_value_equality(mir, *item, depth.saturating_add(1))
-        }
-        Some(Type::Dict(key, value)) => {
-            type_has_value_equality(mir, *key, depth.saturating_add(1))
-                && type_has_value_equality(mir, *value, depth.saturating_add(1))
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
-        Some(_) => true,
-    }
 }

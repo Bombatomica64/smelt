@@ -101,6 +101,23 @@ fn str_format_fields_it_cannot_resolve_are_refused() -> TestResult {
 }
 
 #[test]
+fn a_post_init_without_its_init_vars_is_refused() -> TestResult {
+    ensure_refused(
+        py!(r"
+from dataclasses import InitVar, dataclass
+
+@dataclass
+class Item:
+    size: InitVar[int]
+
+    def __post_init__(self) -> None:
+        print(1)
+"),
+        "`__post_init__` takes 0 arguments and the class declares 1 `InitVar`s",
+    )
+}
+
+#[test]
 fn dataclass_field_with_other_options_is_refused() -> TestResult {
     ensure_refused(
         py!(r#"
@@ -109,8 +126,8 @@ from dataclasses import dataclass, field
 @dataclass
 class Item:
     name: str
-    tags: list[str] = field(default_factory=list, repr=False)
+    tags: list[str] = field(default_factory=list, hash=False)
 "#),
-        "exactly one of `default=` or `default_factory=`",
+        "not with this `hash`",
     )
 }
