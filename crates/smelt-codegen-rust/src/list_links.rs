@@ -246,7 +246,8 @@ fn present(mir: &Mir, mut ty: TypeId) -> TypeId {
 pub(crate) struct SettledLinks {
     /// Whether some list at an erased-element slot is linked.
     pub(crate) links: bool,
-    /// The function types inside the linked elements. A function's erasure
+    /// The function types inside the linked elements, and inside what is kept
+    /// beside an object (`crate::stray_storage`). A function's erasure
     /// records the typed callable it wraps, so each converts back to the same
     /// `Rc`; the program gives them the inbound conversion the link's runtime
     /// asks of an element (`emitter::emit_linked_function_impls`).
@@ -264,6 +265,15 @@ pub(crate) fn settle(
         links: false,
         functions: HashSet::new(),
     };
+    // A value kept beside its object's cell (`crate::stray_storage`) comes back
+    // from there erased. One over a type parameter converts where the parameter
+    // is in scope.
+    for ty in context.strays().kept_types(mir) {
+        collect_function_types(mir, ty, &mut settled.functions);
+    }
+    settled
+        .functions
+        .retain(|function| links_source(mir, *function));
     for element in elements_at_erased_slots(mir, context, calls)? {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
@@ -274,6 +284,13 @@ pub(crate) fn settle(
         }
     }
     Ok(settled)
+}
+
+/// [`collect_function_types`], as a set.
+pub(crate) fn function_types(mir: &Mir, ty: TypeId) -> HashSet<TypeId> {
+    let mut functions = HashSet::new();
+    collect_function_types(mir, ty, &mut functions);
+    functions
 }
 
 /// The function types a value of type `ty` holds in its own representation: a

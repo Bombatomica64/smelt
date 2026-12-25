@@ -933,7 +933,8 @@ impl FunctionEmitter<'_> {
         // the erased-function Rust type does not implement `IntoSmeltUnknown`.
         // Wrap it into a `SmeltUnknown::Function` at the boundary first, then
         // extract from that erased value.
-        if matches!(self.mir.types.get(source_ty), Some(Type::Function(_))) {
+        // So is a container of functions, which has no impl either.
+        if self.holds_bare_function(source_ty) {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }

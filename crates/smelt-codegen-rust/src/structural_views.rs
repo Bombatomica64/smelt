@@ -165,6 +165,8 @@ use smelt_hir::record_views::{
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
+use crate::generic_lifting::holds_bare_function;
+use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
 
 /// The Rust name of the view trait of a view target whose handle type is
@@ -1468,6 +1470,11 @@ pub(crate) fn view_impl_text(
     let instance = view_instance(mir, concrete, target);
     let names = accessor_names(mir, context, fields);
     let view_trait = view_trait_name(&target_type);
+    let crossing = Crossing {
+        mir,
+        context,
+        scope: &scope,
+    };
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let Some(accessors) = names.get(&field.name) else {
@@ -1512,15 +1519,15 @@ pub(crate) fn view_impl_text(
         let Some(held) = held else {
             let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
             let absent = crate::stray_storage::AbsentField {
-                mir,
+                crossing: &crossing,
                 name: field.name,
                 wanted: (wanted, &wanted_text),
                 keyed: slot.target_keyed,
                 view_trait: &view_trait,
             };
-            let current = absent.current(strays, false);
-            let replaced = absent.current(strays, true);
-            let on_write = absent.written(&accessors.get_mut, leaves);
+            let current = absent.current(strays, false)?;
+            let replaced = absent.current(strays, true)?;
+            let on_write = absent.written(&accessors.get_mut, leaves)?;
             methods.push(format!(
                 "fn {}(&self) -> {read}<'_, {answered}> {{ SmeltFieldRead::Owned({current}) }}",
                 accessors.get
@@ -1546,7 +1553,7 @@ pub(crate) fn view_impl_text(
         let held_text = scoped_type_text(mir, context, held, &scope)?;
         let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
         let stray = crate::stray_storage::StrayField {
-            mir,
+            crossing: &crossing,
             name: field.name,
             held: (held, &held_text),
             wanted: (wanted, &wanted_text),
@@ -1563,17 +1570,15 @@ pub(crate) fn view_impl_text(
             ),
             Some(FieldAccess::Converted) if strays => {
                 let seen =
-                    slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
-                let current = stray.current(&seen, false);
-                let replaced = stray.current(&seen, true);
+                    slot.seen(&|value| widened_value_text(&crossing, value, held, wanted))?;
+                let current = stray.current(&seen, false)?;
+                let replaced = stray.current(&seen, true)?;
                 let on_write = if leaves {
-                    let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
+                    let fit = fitting_value_text(&crossing, "smelt_held", wanted, held)?;
                     stray.written(&accessors.get_mut, "smelt_held", &fit)
                 } else {
                     // Nothing in the program writes it through this view.
-                    slot.kept(&|value| {
-                        narrowed_value_text(mir, context, value, wanted, held, &scope)
-                    })?
+                    slot.kept(&|value| narrowed_value_text(&crossing, value, wanted, held))?
                 };
                 (
                     format!("SmeltFieldRead::Owned({current})"),
@@ -1584,10 +1589,9 @@ pub(crate) fn view_impl_text(
             }
             Some(FieldAccess::Converted) => {
                 let seen =
-                    slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
-                let kept = slot.kept(&|value| {
-                    narrowed_value_text(mir, context, value, wanted, held, &scope)
-                })?;
+                    slot.seen(&|value| widened_value_text(&crossing, value, held, wanted))?;
+                let kept =
+                    slot.kept(&|value| narrowed_value_text(&crossing, value, wanted, held))?;
                 (
                     format!("SmeltFieldRead::Owned({seen})"),
                     format!("SmeltFieldWrite::converted({seen}, move |smelt_value| {{ {kept} }})"),
@@ -1617,7 +1621,7 @@ pub(crate) fn view_impl_text(
             cell_param(leaves)
         ));
         if leaves {
-            methods.push(stray.store_text(&accessors.get_mut, &order));
+            methods.push(stray.store_text(&accessors.get_mut, &order)?);
         }
     }
     methods.push(
@@ -1699,6 +1703,13 @@ pub(crate) fn static_side_text(
     let target_type = context.names().type_name(target)?.as_str().to_owned();
     let side = static_side_name(context.names().type_name(class)?.as_str());
     let names = accessor_names(mir, context, fields);
+    // A static property has no type parameter in scope.
+    let scope = HashSet::new();
+    let crossing = Crossing {
+        mir,
+        context,
+        scope: &scope,
+    };
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let (Some(accessors), Some(held)) = (
@@ -1711,16 +1722,8 @@ pub(crate) fn static_side_text(
                 "a class viewed as an object lacks a property of the view",
             ));
         };
-        let current = widened_value_text(mir, context, &held.read, held.ty, field.ty)?;
-        let stored = narrowed_value_text(
-            mir,
-            context,
-            "smelt_value",
-            field.ty,
-            held.ty,
-            // A static property has no type parameter in scope.
-            &HashSet::new(),
-        )?;
+        let current = widened_value_text(&crossing, &held.read, held.ty, field.ty)?;
+        let stored = narrowed_value_text(&crossing, "smelt_value", field.ty, held.ty)?;
         methods.push(format!(
             "fn {}(&self) -> SmeltFieldRead<'_, {field_type}> {{ SmeltFieldRead::Owned({current}) }}",
             accessors.get
@@ -1896,12 +1899,12 @@ pub(crate) fn guard_types(
 /// `wanted` ([`property_widens`]): erased, wrapped in `Some`, or injected into the
 /// union arm `held` is.
 fn widened_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     held: TypeId,
     wanted: TypeId,
 ) -> Result<String, crate::EmitError> {
+    let Crossing { mir, context, .. } = *crossing;
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => value.to_owned(),
         Some(Type::Optional(inner, _))
@@ -1909,13 +1912,13 @@ fn widened_value_text(
         {
             format!(
                 "{value}.map(|smelt_present| {})",
-                widened_value_text(mir, context, "smelt_present", *stored, *inner)?
+                widened_value_text(crossing, "smelt_present", *stored, *inner)?
             )
         }
         Some(Type::Optional(inner, _)) => {
             format!(
                 "Some({})",
-                widened_value_text(mir, context, value, held, *inner)?
+                widened_value_text(crossing, value, held, *inner)?
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
@@ -1937,6 +1940,7 @@ fn widened_value_text(
             format!("({value} as f64)")
         }
         // `unknown`, or a union the generated crate stores erased.
+        _ if holds_bare_function(mir, held) => crossing.erased(held, value)?,
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
 }
@@ -1950,14 +1954,25 @@ fn widened_value_text(
 /// what the field cannot hold (`crate::stray_storage`); any other value reaching
 /// here is converted (`smelt_view_store`), and the field is never erased.
 fn narrowed_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     wanted: TypeId,
     held: TypeId,
-    scope: &HashSet<Symbol>,
 ) -> Result<String, crate::EmitError> {
+    let Crossing {
+        mir,
+        context,
+        scope,
+    } = *crossing;
     let held_text = scoped_type_text(mir, context, held, scope)?;
+    // The field's value made of the erased `value`.
+    let taken = |erased: &str| {
+        if holds_bare_function(mir, held) {
+            crossing.taken((held, &held_text), erased)
+        } else {
+            Ok(format!("smelt_view_store::<{held_text}>({erased})"))
+        }
+    };
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => value.to_owned(),
         Some(Type::Optional(inner, _))
@@ -1965,12 +1980,13 @@ fn narrowed_value_text(
         {
             format!(
                 "{value}.map(|smelt_present| {})",
-                narrowed_value_text(mir, context, "smelt_present", *inner, *stored, scope)?
+                narrowed_value_text(crossing, "smelt_present", *inner, *stored)?
             )
         }
         Some(Type::Optional(inner, _)) => format!(
-            "match {value} {{ Some(smelt_present) => {}, None => smelt_view_store::<{held_text}>(SmeltUnknown::Undefined) }}",
-            narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
+            "match {value} {{ Some(smelt_present) => {}, None => {} }}",
+            narrowed_value_text(crossing, "smelt_present", *inner, held)?,
+            taken("SmeltUnknown::Undefined")?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
@@ -1978,16 +1994,15 @@ fn narrowed_value_text(
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = arms.get(arm).copied().unwrap_or(held);
-            let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
+            let kept = narrowed_value_text(crossing, "smelt_present", own, held)?;
             format!(
-                "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                context.union_name(mir, wanted)
+                "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => {} }}",
+                context.union_name(mir, wanted),
+                taken("IntoSmeltUnknown::into_smelt_unknown(smelt_other)")?
             )
         }
-        Some(Type::Float) => {
-            format!("smelt_view_store::<{held_text}>(SmeltUnknown::Number({value}))")
-        }
-        _ => format!("smelt_view_store::<{held_text}>({value})"),
+        Some(Type::Float) => taken(&format!("SmeltUnknown::Number({value})"))?,
+        _ => taken(value)?,
     })
 }
 
@@ -1997,12 +2012,12 @@ fn narrowed_value_text(
 /// An erased value is left to the store that tells whether it is one of
 /// `held`'s (`crate::stray_storage`).
 fn fitting_value_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
+    crossing: &Crossing<'_>,
     value: &str,
     wanted: TypeId,
     held: TypeId,
 ) -> Result<String, crate::EmitError> {
+    let Crossing { mir, context, .. } = *crossing;
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => format!("Ok({value})"),
         Some(Type::Optional(inner, _))
@@ -2010,13 +2025,13 @@ fn fitting_value_text(
         {
             format!(
                 "match {value} {{ None => Ok(None), Some(smelt_present) => ({}).map(Some) }}",
-                fitting_value_text(mir, context, "smelt_present", *inner, *stored)?
+                fitting_value_text(crossing, "smelt_present", *inner, *stored)?
             )
         }
         Some(Type::Optional(inner, absence)) => format!(
             "match {value} {{ None => Err({}), Some(smelt_present) => {} }}",
             crate::stray_storage::absent_text(*absence),
-            fitting_value_text(mir, context, "smelt_present", *inner, held)?
+            fitting_value_text(crossing, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
@@ -2024,7 +2039,7 @@ fn fitting_value_text(
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = arms.get(arm).copied().unwrap_or(held);
-            let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
+            let fits = fitting_value_text(crossing, "smelt_present", own, held)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
                 context.union_name(mir, wanted)

@@ -1343,8 +1343,13 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(list_ty), Some(Type::List(_)))
             && matches!(self.mir.types.get(dest_ty), Some(Type::List(_)))
         {
-            let read =
-                self.extract_rendered(&self.operand_expr(list)?, dest_ty, &self.render_scope())?;
+            // A container of functions has no impl that erases it.
+            let source = if self.holds_bare_function(list_ty) {
+                self.erase(list)?
+            } else {
+                self.operand_expr(list)?
+            };
+            let read = self.extract_rendered(&source, dest_ty, &self.render_scope())?;
             return Ok(RustExpr::atom(format!(
                 "SmeltList::fresh_copy(&{})",
                 read.delimited()
