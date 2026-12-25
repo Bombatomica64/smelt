@@ -1,0 +1,14 @@
+three true undefined false undefined
+three true thirty true undefined
+undefined false five true undefined
+undefined false undefined false undefined
+undefined false three true undefined
+undefined false thirty true undefined
+undefined false undefined false five
+false three 2
+false 3 true 2 false true 1
+false five
+false undefined
+Map(3) { 1 => 2, 5 => 5, 7 => 8 } 5 83
+w true w true 0
+Box { v: 6, rest: undefined } 6 9 3

@@ -4452,7 +4452,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6061,7 +6061,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
         let smelt_async_value = {
     let _smelt_tmp_2: f64 = closure_arg_1.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 * 2.0;
-    closure_arg_0.insert(closure_arg_1.clone(), _smelt_tmp_3);
+    closure_arg_0.insert(closure_arg_1, _smelt_tmp_3);
     closure_arg_0
         };
         Ok::<SmeltRecord<JsString, f64>, Box<dyn std::error::Error>>(smelt_async_value)
@@ -6108,7 +6108,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     letter = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_7 = match counts.get(&letter) { Some(smelt_value) => smelt_value, None => 0.0 };
     _smelt_tmp_8 = _smelt_tmp_7 + 1.0;
-    counts.insert(letter.clone(), _smelt_tmp_8);
+    counts.insert(letter, _smelt_tmp_8);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     } else {
     return counts;

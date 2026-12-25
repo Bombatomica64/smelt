@@ -4488,7 +4488,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5742,11 +5742,11 @@ impl SmeltFromUnknown for Context {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Context", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "store") { result.0.borrow_mut().store = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Context", "store"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "headers") { result.0.borrow_mut().headers = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Context", "headers"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "reads") { result.0.borrow_mut().reads = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Context", "reads"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "store") { smelt_result.0.borrow_mut().store = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Context", "store"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "headers") { smelt_result.0.borrow_mut().headers = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Context", "headers"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "reads") { smelt_result.0.borrow_mut().reads = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Context", "reads"); }
+        smelt_result
     }
 }
 
@@ -5815,7 +5815,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _ = c.header(JsString::from("x-one"), Some(JsString::from("1")), None::<SetHeaderOptions>);
     _smelt_tmp_14 = SmeltRecord::from([(JsString::from("append"), true)]);
-    let _ = c.header(JsString::from("x-one"), Some(JsString::from("2")), Some({ let smelt_record_map = _smelt_tmp_14.clone(); SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
+    let _ = c.header(JsString::from("x-one"), Some(JsString::from("2")), Some({ let smelt_record_map = _smelt_tmp_14; SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
     let _ = c.header(JsString::from("x-two"), Some(JsString::from("2")), None::<SetHeaderOptions>);
     let _ = c.header(JsString::from("x-two"), None::<JsString>, None::<SetHeaderOptions>);
     _smelt_tmp_18 = c.0.borrow().headers.get(&JsString::from("x-one"));

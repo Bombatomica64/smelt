@@ -4427,7 +4427,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5487,9 +5487,9 @@ impl SmeltFromUnknown for Ctx {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Ctx", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Sub>() { return Ctx(smelt_subclass_origin.0.clone()); }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "status") { result.0.borrow_mut().status = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Ctx", "status"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "status") { smelt_result.0.borrow_mut().status = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Ctx", "status"); }
+        smelt_result
     }
 }
 
@@ -5549,10 +5549,10 @@ impl SmeltFromUnknown for Sub {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Sub", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "status") { result.0.borrow_mut().status = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Sub", "status"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "extra") { result.0.borrow_mut().extra = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Sub", "extra"); }
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "status") { smelt_result.0.borrow_mut().status = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Sub", "status"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "extra") { smelt_result.0.borrow_mut().extra = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Sub", "extra"); }
+        smelt_result
     }
 }
 

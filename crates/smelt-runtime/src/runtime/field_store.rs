@@ -496,6 +496,13 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ Whether this store is a live view of a typed record.
     #[inline]
     fn is_live(&self) -> bool { self.live.borrow().is_some() }
+    //~ Whether a typed record built from this store may become its object: it
+    //~ stands for no typed value yet and carries none of the runtime's keys.
+    fn is_adoptable(&self) -> bool { !self.is_live() && self.origin().is_none() && !self.borrow().has_internal_keys() }
+    //~ What gives a record the identity of this object, where it may adopt it
+    //~ (`SmeltOpenRecord`).
+    #[allow(dead_code)]
+    fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
     //~ Refresh a live view's data entries from its record, before a
     //~ whole-store read; nothing to do for any other store. A store already
     //~ borrowed was refreshed by that borrower and is left as it is.

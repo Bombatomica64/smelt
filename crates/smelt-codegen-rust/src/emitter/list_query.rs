@@ -95,6 +95,30 @@ fn walked_array(borrow: ElementBorrow) -> String {
     }
 }
 
+/// The searched value of a scan that compares every element with it: the
+/// statement that builds it once before the scan, and the reference the
+/// comparison reads. A binding is read in place and needs no statement.
+pub(super) fn search_needle(value: &RustExpr) -> (String, String) {
+    let borrowed = value.borrowed_value().into_string();
+    if value.is_trivial_place() || value.has_clone_tail() {
+        (String::new(), borrowed)
+    } else {
+        (
+            format!("let smelt_needle = {borrowed}; "),
+            "smelt_needle".to_owned(),
+        )
+    }
+}
+
+/// `value` after the statements in `binding`, if there are any.
+pub(super) fn in_block(binding: &str, value: RustExpr) -> RustExpr {
+    if binding.is_empty() {
+        value
+    } else {
+        RustExpr::atom(format!("{{ {binding}{} }}", value.as_block_value()))
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a list search operation to Rust text.
     ///
@@ -180,9 +204,10 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            return Ok(borrowed_list_text.postfix(format!(
-                ".iter().{method_name}(|smelt_item| smelt_item == &{item_text}).map_or(-1.0, |smelt_idx| smelt_idx as f64)", item_text = item_text.tight()
-            )));
+            let (binding, needle) = search_needle(&item_text);
+            return Ok(in_block(&binding, borrowed_list_text.postfix(format!(
+                ".iter().{method_name}(|smelt_item| smelt_item == {needle}).map_or(-1.0, |smelt_idx| smelt_idx as f64)"
+            ))));
         };
         // The `fromIndex` form keeps absolute element indexes while restricting
         // the searched window, so it enumerates and applies the same match
@@ -938,7 +963,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1024,7 +1049,7 @@ impl FunctionEmitter<'_> {
         };
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1070,7 +1095,7 @@ impl FunctionEmitter<'_> {
         }
         if !matches!(
             self.mir.types.get(self.operand_ty(capacity)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("list capacity must be numeric"));
         }
@@ -1095,10 +1120,45 @@ impl FunctionEmitter<'_> {
                 self.float_operand_expr(length)?.delimited()
             )));
         }
+        // An integer `IntegerRange` proved to be a length already.
+        match self.mir.types.get(self.operand_ty(length)?) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => return self.operand_expr(length),
+            Some(Type::FixedInt(_)) => {
+                return Ok(RustExpr::cast(format!(
+                    "{} as usize",
+                    self.operand_expr(length)?.as_cast_operand()
+                )));
+            }
+            _ => {}
+        }
         Ok(RustExpr::cast(format!(
             "({} as f64).max(0.0).floor() as usize",
             self.operand_expr(length)?.as_cast_operand()
         )))
+    }
+
+    /// [`Rvalue::ArrayLength`]: `length`, checked to be one an array can have,
+    /// at the type of `dest_ty`.
+    pub(super) fn checked_array_length_expr(
+        &self,
+        length: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let width = match self.mir.types.get(dest_ty) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+                return self.array_length_expr(length, true);
+            }
+            Some(Type::FixedInt(width)) => Some(width.rust_name()),
+            _ => None,
+        };
+        let checked = format!(
+            "smelt_array_length({})",
+            self.float_operand_expr(length)?.delimited()
+        );
+        Ok(match width {
+            Some(name) => RustExpr::cast(format!("{checked} as {name}")),
+            None => RustExpr::atom(checked),
+        })
     }
 
     /// Converts an array reduce callback into Rust `fold` text.
@@ -1368,11 +1428,14 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().filter(|smelt_item| smelt_item.same_js_key(&smelt_needle)).count() as i64 }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(RustExpr::opaque(format!(
-            "{list_text}.iter().filter(|smelt_item| *smelt_item == &{item_text}).count() as i64",
-            list_text = list_text.tight(),
-            item_text = item_text.tight()
-        )))
+        let (binding, needle) = search_needle(&item_text);
+        Ok(in_block(
+            &binding,
+            RustExpr::opaque(format!(
+                "{list_text}.iter().filter(|smelt_item| *smelt_item == {needle}).count() as i64",
+                list_text = list_text.tight()
+            )),
+        ))
     }
 
     /// Converts a numeric list sum operation to Rust text.

@@ -4510,7 +4510,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -5756,18 +5756,18 @@ impl SmeltFromUnknown for Shape {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Square>() { return Shape(smelt_subclass_origin.0.clone().smelt_as_Shape()); }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Tile>() { return Shape(smelt_subclass_origin.0.clone()); }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("name") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().name = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().name = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "name").is_none() { smelt_throw_missing_record_field("value", "Shape", "name"); }
         if let Some(smelt_field) = smelt_object.get("sides") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().sides = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().sides = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "sides").is_none() { smelt_throw_missing_record_field("value", "Shape", "sides"); }
-        result
+        smelt_result
     }
 }
 
@@ -5842,18 +5842,18 @@ impl SmeltFromUnknown for Square {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Square", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Tile>() { return Square(smelt_subclass_origin.0.clone()); }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("name") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().name = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().name = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "name").is_none() { smelt_throw_missing_record_field("value", "Square", "name"); }
         if let Some(smelt_field) = smelt_object.get("sides") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().sides = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().sides = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "sides").is_none() { smelt_throw_missing_record_field("value", "Square", "sides"); }
-        result
+        smelt_result
     }
 }
 
@@ -5921,18 +5921,18 @@ impl SmeltFromUnknown for Tile {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Tile", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("name") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().name = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().name = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "name").is_none() { smelt_throw_missing_record_field("value", "Tile", "name"); }
         if let Some(smelt_field) = smelt_object.get("sides") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().sides = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().sides = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "sides").is_none() { smelt_throw_missing_record_field("value", "Tile", "sides"); }
-        result
+        smelt_result
     }
 }
 
@@ -6007,14 +6007,14 @@ impl SmeltFromUnknown for Counter {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Counter", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Plain>() { return Counter(smelt_subclass_origin.0.clone()); }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Counter", "items"); }
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { smelt_result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Counter", "items"); }
         if let Some(smelt_field) = smelt_object.get("accept") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().accept = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().accept = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "accept").is_none() { smelt_throw_missing_record_field("value", "Counter", "accept"); }
-        result
+        smelt_result
     }
 }
 
@@ -6082,14 +6082,14 @@ impl SmeltFromUnknown for Plain {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Plain", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Plain", "items"); }
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "items") { smelt_result.0.borrow_mut().items = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number[]", "Plain", "items"); }
         if let Some(smelt_field) = smelt_object.get("accept") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().accept = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().accept = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "accept").is_none() { smelt_throw_missing_record_field("value", "Plain", "accept"); }
-        result
+        smelt_result
     }
 }
 
@@ -6166,23 +6166,23 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Parser", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("validate") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().validate = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().validate = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "validate").is_none() { smelt_throw_missing_record_field("value", "Parser", "validate"); }
         if let Some(smelt_field) = smelt_object.get("parse") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().parse = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().parse = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "parse").is_none() { smelt_throw_missing_record_field("value", "Parser", "parse"); }
         if let Some(smelt_field) = smelt_object.get("fallback") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().fallback = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().fallback = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "fallback").is_none() { smelt_throw_missing_record_field("value", "Parser", "fallback"); }
-        result
+        smelt_result
     }
 }
 
@@ -6257,23 +6257,23 @@ impl SmeltFromUnknown for YearParser {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("YearParser", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<StrictYear>() { return YearParser(smelt_subclass_origin.0.clone()); }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("validate") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().validate = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().validate = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "validate").is_none() { smelt_throw_missing_record_field("value", "YearParser", "validate"); }
         if let Some(smelt_field) = smelt_object.get("parse") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().parse = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().parse = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "parse").is_none() { smelt_throw_missing_record_field("value", "YearParser", "parse"); }
         if let Some(smelt_field) = smelt_object.get("fallback") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().fallback = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().fallback = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "fallback").is_none() { smelt_throw_missing_record_field("value", "YearParser", "fallback"); }
-        result
+        smelt_result
     }
 }
 
@@ -6341,23 +6341,23 @@ impl SmeltFromUnknown for StrictYear {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("StrictYear", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
+        let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_object.get("validate") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().validate = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().validate = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "validate").is_none() { smelt_throw_missing_record_field("value", "StrictYear", "validate"); }
         if let Some(smelt_field) = smelt_object.get("parse") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().parse = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().parse = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "parse").is_none() { smelt_throw_missing_record_field("value", "StrictYear", "parse"); }
         if let Some(smelt_field) = smelt_object.get("fallback") {
             let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().fallback = smelt_origin; }
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { smelt_result.0.borrow_mut().fallback = smelt_origin; }
         }
         if smelt_erased_member(&smelt_object, "fallback").is_none() { smelt_throw_missing_record_field("value", "StrictYear", "fallback"); }
-        result
+        smelt_result
     }
 }
 

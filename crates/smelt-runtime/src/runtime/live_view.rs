@@ -288,14 +288,19 @@ fn smelt_live_keys(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<JsString>
     smelt_live_entries(object).into_iter().map(|(key, _)| key).collect()
 }
 
-/// Give `record`, just built from the erased object `id` with `entries`, that
-/// object's identity, own-key order and undeclared properties.
-fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+/// Give `record` the identity of the erased object `id` it is built from.
+fn smelt_live_identify<T: SmeltLiveObject + ?Sized>(record: &T, id: usize) {
     let cell = record.smelt_live_cell();
     SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
         if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
         *identities.borrow_mut().slot(&cell, || id) = id;
     });
+}
+
+/// Give `record`, just built from the erased object `id` with `entries`, that
+/// object's identity, own-key order and undeclared properties.
+fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+    smelt_live_identify(record, id);
     let names = record.smelt_field_names();
     let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect::<Vec<_>>();
     let order = entries.iter().map(|(key, _)| key.clone()).filter(|key| present.contains(key) || !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();

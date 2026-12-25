@@ -905,7 +905,7 @@ export function groupBy<T, K extends PropertyKey>(
             "the guard block ends in a goto at the join: {output}"
         );
         assert!(
-            output.contains("%14 = dict_entry_push copy %2[copy %5], move %4\n"),
+            output.contains("%14 = dict_entry_push copy %2[move %5], move %4\n"),
             "the entry mutation still inserts the key: {output}"
         );
         // The seeding block is gone. Old requirement: it survived as an
@@ -915,7 +915,7 @@ export function groupBy<T, K extends PropertyKey>(
         // so the validator checks every block and the emitter is never handed
         // a block that reads locals no path assigned. The join the guard falls
         // through to is renumbered from bb6 to bb5 accordingly.
-        assert!(!output.contains("%2[copy %5] = move %12"), "{output}");
+        assert!(!output.contains("] = move %12"), "{output}");
     }
 
     /// Appends a second reader of the `dict_contains_key` temporary to the join
@@ -1069,12 +1069,12 @@ export function countBy<T, K extends PropertyKey>(
         let output = optimized_mir_text(COUNT_BY);
 
         assert!(
-            output.contains("entry_update %2[copy %4] ?? 0.0 as %9 = move %9 + 1.0"),
+            output.contains("entry_update %2[move %4] ?? 0.0 as %9 = move %9 + 1.0"),
             "the triple becomes one entry update: {output}"
         );
         // Neither the separate entry read nor the write-back survives.
-        assert!(!output.contains("%9 = copy %2[copy %4]"), "{output}");
-        assert!(!output.contains("%2[copy %4] = "), "{output}");
+        assert!(!output.contains("%9 = copy %2["), "{output}");
+        assert!(!output.contains("\n    %2["), "{output}");
     }
 
     /// Where an entry-read/compute/write-back triple sits, and what it writes.

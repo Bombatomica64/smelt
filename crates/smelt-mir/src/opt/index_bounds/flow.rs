@@ -27,7 +27,7 @@ const MAX_ROUNDS: usize = 40;
 const THRESHOLDS: [i64; 2] = [-1, 0];
 
 /// Entry state per reached block.
-type States = HashMap<usize, Facts>;
+pub(super) type States = HashMap<usize, Facts>;
 
 /// State along each edge `(from, to)`; `None` when no run takes it.
 type EdgeStates = HashMap<(usize, usize), Option<Facts>>;

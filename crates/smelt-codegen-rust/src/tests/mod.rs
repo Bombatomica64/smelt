@@ -342,6 +342,7 @@ mod representation_plan_tests;
 mod reserved_name_tests;
 mod runtime_demand_tests;
 mod runtime_manifest_tests;
+mod self_holding_tests;
 mod snapshot_family_tests;
 mod snapshot_tests;
 mod static_call_arg_precedence_tests;

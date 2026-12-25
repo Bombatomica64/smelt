@@ -1653,7 +1653,9 @@ impl FunctionEmitter<'_> {
             // `.clone()` copies the handle (an `Rc`), and reads through a
             // borrowed item of a container walk as well as an owned operand.
             Some(Type::Class { .. }) if self.is_live_record_type(ty) => RustExpr::atom(format!(
-                "smelt_live_deep_eq({left_receiver}.clone(), {right_receiver}.clone())"
+                "smelt_live_deep_eq({}, {})",
+                left.cloned_value().delimited(),
+                right.cloned_value().delimited()
             )),
             Some(Type::Class { .. })
                 if self

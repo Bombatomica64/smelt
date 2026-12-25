@@ -1393,10 +1393,9 @@ impl FunctionEmitter<'_> {
         // handle holds it (`into_owned_vec`).
         let items_text = match self.owned_last_list_handle(list)? {
             Some(owned) => format!("{}.into_owned_vec()", owned.tight()),
-            None => format!(
-                "{}.clone()",
-                list_read_expr(&self.operand_borrow_expr(list)?).tight()
-            ),
+            None => list_read_expr(&self.operand_borrow_expr(list)?)
+                .cloned_value()
+                .into_string(),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
         let value_text = self.operand_expr(value)?;
@@ -1724,7 +1723,7 @@ impl FunctionEmitter<'_> {
                     Some(Type::Optional(inner, _))
                         if self.mir.types.get(*inner) == Some(&Type::Float) =>
                     {
-                        Ok(text.postfix(".clone().unwrap_or(1.0)"))
+                        Ok(text.cloned_value().postfix(".unwrap_or(1.0)"))
                     }
                     Some(Type::Float) => Ok(text),
                     _ => Err(EmitError::new("array flat depth must be numeric")),

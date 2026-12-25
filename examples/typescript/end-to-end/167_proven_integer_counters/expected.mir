@@ -21,7 +21,7 @@ fn sum_pairs (FuncId(0)) -> Float
     switch move %5 ? bb2 : bb4
   bb2:
     %6 = copy %2 + 1
-    %7 = copy %0[copy %2]!inb * copy %0[copy %6]!inb
+    %7 = copy %0[copy %2]!inb * copy %0[move %6]!inb
     %1 = move %1 + move %7
     goto bb3
   bb3:
@@ -51,7 +51,7 @@ fn last_index_down (FuncId(1)) -> Float
     %5 = copy %0[copy %1]!inb == "stop"
     switch move %5 ? bb4 : bb5
   bb3:
-    %7 = primitive_cast_float copy %1
+    %7 = primitive_cast_float move %1
     return move %7
   bb4:
     goto bb3
@@ -97,7 +97,7 @@ fn step_two (FuncId(2)) -> String
     goto bb1
   bb4:
     %11 = move %2 + "end="
-    %14 = primitive_cast_float copy %1
+    %14 = primitive_cast_float move %1
     %12 = move %11 + move %14
     return move %12
 
@@ -175,7 +175,7 @@ fn grid (FuncId(4)) -> Float
     switch move %8 ? bb6 : bb8
   bb6:
     %9 = copy %2 + 1
-    %15 = primitive_cast_float copy %9
+    %15 = primitive_cast_float move %9
     %10 = copy %3[copy %4]!inb * move %15
     %16 = primitive_cast_float copy %4
     %11 = move %10 + move %16
@@ -310,7 +310,7 @@ fn from_start (FuncId(9)) -> Float
     %2 = move %2 + 1
     goto bb1
   bb3:
-    %9 = primitive_cast_float copy %2
+    %9 = primitive_cast_float move %2
     %8 = move %3 + move %9
     return move %8
 
@@ -498,7 +498,7 @@ fn main (FuncId(11)) -> None
     %71 = primitive_cast_float copy %0
     %53 = move %71 / 2.0
     %72 = primitive_cast_float copy %0
-    %73 = primitive_cast_float copy %51
+    %73 = primitive_cast_float move %51
     %54 = call @console_log(move %72, move %49, move %50, move %73, move %52, move %53) -> bb32
   bb30:
     %0 = move %0 + 1
@@ -528,7 +528,7 @@ fn main (FuncId(11)) -> None
     switch move %63 ? bb38 : bb40
   bb38:
     %3 = copy %2 - 1
-    %74 = primitive_cast_float copy %3
+    %74 = primitive_cast_float move %3
     %75 = primitive_cast_float copy %2
     %1 = move %74 * move %75
     %66 = call @console_log(move %1) -> bb41

@@ -2256,7 +2256,7 @@ impl FunctionEmitter<'_> {
                 // full-arity erased function it forwards to; that function, not
                 // a fresh wrapper limited to the narrowed parameters, is the
                 // value's erased form.
-                "{{ let smelt_source_fn = {function_text}.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) {{ smelt_narrowed_fn }} else {{ {inner} }}; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); {register}(&smelt_erased_fn, {length}.0); {class_registration}smelt_erased_fn }}",
+                "{{ let smelt_source_fn = {function_text}; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) {{ smelt_narrowed_fn }} else {{ {inner} }}; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); {register}(&smelt_erased_fn, {length}.0); {class_registration}smelt_erased_fn }}",
                 // A length recorded when the function was created is its
                 // own; the one its type implies stands in for none.
                 register = if self.context.demand().has(Need::FunctionLengths) {
@@ -2268,7 +2268,7 @@ impl FunctionEmitter<'_> {
                 class_registration = self
                     .constructed_class_registration_expr(source.return_ty)
                     .delimited(),
-                function_text = function_text.tight(),
+                function_text = function_text.cloned_value().delimited(),
                 inner = inner.delimited(),
             ))));
         }

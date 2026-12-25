@@ -773,10 +773,10 @@ impl FunctionEmitter<'_> {
                 radix = radix_text.as_cast_operand()
             ));
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {}.clone() {{ SmeltUnknown::Number(smelt_radix_value) => {number_text}, {}_ => {fallback} }}",
-                self.operand_expr(operand)?.tight(),
+                "match {} {{ &SmeltUnknown::Number(smelt_radix_value) => {number_text}, {}_ => {fallback} }}",
+                self.operand_expr(operand)?.borrowed_value().delimited(),
                 self.bigint_unknown_arm(&self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltUnknown::BigInt(smelt_radix_value) => smelt_bigint_to_string_radix(&smelt_radix_value, {radix_text} as f64).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)).into(),", radix_text = radix_text.as_cast_operand()
+                    "SmeltUnknown::BigInt(smelt_radix_value) => smelt_bigint_to_string_radix(smelt_radix_value, {radix_text} as f64).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)).into(),", radix_text = radix_text.as_cast_operand()
                 ))), number_text = number_text.delimited(), fallback = fallback.delimited()
             ))));
         }

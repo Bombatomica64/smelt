@@ -157,7 +157,20 @@ impl FunctionEmitter<'_> {
                 {
                     return Ok(self.place_expr(place)?.cloned_value());
                 }
-                self.place_expr(place)
+                let moved = self.place_expr(place)?;
+                Ok(
+                    if matches!(place, Place::Local(_))
+                        && !self.place_type_is_copy_scalar(place)?
+                        && !matches!(
+                            self.mir.types.get(self.place_ty(place)?),
+                            Some(Type::Function(_))
+                        )
+                    {
+                        moved.given_up()
+                    } else {
+                        moved
+                    },
+                )
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }

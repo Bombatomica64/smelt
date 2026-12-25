@@ -3,12 +3,14 @@
 -- `if (xs.length !== 0)` says that the list has an item, since a length is not negative.
 from Prim.Native.Nat use ℕ, ◌<◌
 from native.Bool use ltb, ltb-eq-true_iff
-from native.Int use linear, ℤ, 𝟘, 𝟙, ◌-◌, ◌≤◌
+from native.Int use linear, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌≤◌
 use smelt.Answer
+use smelt.Halve
 from smelt.Answer use Answer, ask, malformed, proved, unproved, unreachable
 from smelt.Closure use State
 from smelt.Fact use AllTrue, Fact, Operand, fact, value
 from smelt.Forget use set, set_other
+from smelt.Halve use half, halve, halve_sound
 from smelt.Int32 use to_int32, whole
 from smelt.Point use
     At, Point, Runs, Step, anything, anything_sound, assume, havoc, implies, implies_sound, merge,
@@ -71,6 +73,7 @@ pub data Move : Type 0 where
   apart : Operand → Operand → Move  -- a guard found them different
   shrinks : Operation → ℕ → Operand → Operand → Move  -- `x = a o b`
   cuts : ℕ → Operand → Move  -- `x = a | 0`
+  halves : ℕ → Operand → Operand → Move  -- `x = a + b >> 1`
 
 abbrev pub Goes : List Move → State → State → Type 0
 Goes [] σ τ = (i : ℕ) → τ i ≡ σ i
@@ -79,6 +82,7 @@ Goes (apart a b ∷ ms) σ τ = (value σ a ≢ value σ b) × Goes ms σ τ
 Goes (shrinks o x a b ∷ ms) σ τ =
     (0 ≢ x) × (σ 0 ≡ 𝟘) × ((r : ℤ) × Gives o (value σ a) (value σ b) r × Goes ms (set σ x r) τ)
 Goes (cuts x a ∷ ms) σ τ = (σ 0 ≡ 𝟘) × Goes ms (set σ x (to_int32 (whole (value σ a)))) τ
+Goes (halves x a b ∷ ms) σ τ = Goes ms (set σ x (half (value σ a + value σ b))) τ
 
 -- some path, from some state in which zero is 0, ends in τ
 abbrev pub Arrives : List (List Move) → State → Type 0
@@ -95,6 +99,8 @@ walk n (shrinks o x a b ∷ ms) p =
       (walk n ms (step n (havoc x) p))
 walk n (cuts x a ∷ ms) p =
     cond (ltb 0 n && ltb a.0 n) (walk n ms (cut n x a p)) (walk n ms (step n (havoc x) p))
+walk n (halves x a b ∷ ms) p =
+    cond (ltb a.0 n && ltb b.0 n) (walk n ms (halve n x a b p)) (walk n ms (step n (havoc x) p))
 
 unfoldable pub arrivals : ℕ → List (List Move) → Point
 arrivals n [] = none
@@ -166,6 +172,22 @@ walk_sound n (cuts x a ∷ ms) p σ τ h (z, m) = go (ltb 0 n && ltb a.0 n) refl
     go false e rest =
         rest (step n (havoc x) p)
           (step_sound n (havoc x) p σ (set σ x v) h (λ i ne. set_other σ x v i ne))
+walk_sound n (halves x a b ∷ ms) p σ τ h m = go (ltb a.0 n && ltb b.0 n) refl (λ q k. walk_sound n ms q (set σ x v) τ k m)
+  where
+    v : ℤ
+    v = half (value σ a + value σ b)
+
+    go : (t : Bool)
+        → (ltb a.0 n && ltb b.0 n) ≡ t
+        → ((q : Point) → At n q (set σ x v) → At n (walk n ms q) τ)
+        → At n (cond t (walk n ms (halve n x a b p)) (walk n ms (step n (havoc x) p))) τ
+    go true e rest =
+        let f = both (ltb a.0 n) (ltb b.0 n) e in
+        rest (halve n x a b p)
+          (halve_sound n x a b p σ ((ltb-eq-true_iff a.0 n).0 f.0) ((ltb-eq-true_iff b.0 n).0 f.1) h)
+    go false e rest =
+        rest (step n (havoc x) p)
+          (step_sound n (havoc x) p σ (set σ x v) h (λ i ne. set_other σ x v i ne))
 
 arrivals_sound : (n : ℕ) (ps : List (List Move)) (τ : State) → Arrives ps τ → At n (arrivals n ps) τ
 unfolding arrivals
@@ -224,5 +246,5 @@ walked_unreachable n ps x y c e τ h = go (ltb x n && ltb y n) e
 
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
-unfolding Answer.runs Shrink.runs tightened differ walk arrivals walked
+unfolding Answer.runs Shrink.runs Halve.runs tightened differ walk arrivals walked
 runs = tt

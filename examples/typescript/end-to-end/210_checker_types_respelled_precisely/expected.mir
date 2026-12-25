@@ -65,7 +65,7 @@ fn tally (FuncId(4)) -> Dict<String, Float>
     switch move %6 ? bb2 : bb4
   bb2:
     %2 = copy %0[copy %4]!inb
-    entry_update %1[copy %2] ?? 0.0 as %7 = move %7 + 1.0
+    entry_update %1[move %2] ?? 0.0 as %7 = move %7 + 1.0
     goto bb3
   bb3:
     %4 = copy %4 + 1

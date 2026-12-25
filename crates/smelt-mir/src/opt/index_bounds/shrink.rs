@@ -7,7 +7,7 @@
 
 use smelt_hir::BinOp;
 
-use super::zone::{Reached, Var, ZERO, Zone, fact};
+use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 
 /// A variable plus a constant (the model's `Operand`).
 pub(super) type Operand = (Var, i64);
@@ -102,6 +102,42 @@ pub(super) fn shrink(
         .iter()
         .filter(|(limit, _)| *limit != var)
         .try_for_each(|(limit, most)| zone.assume(fact(var, *limit, Some(*most))))
+}
+
+/// What `var = left + right >> 1`, or `(left + right) / 2`, adds to what
+/// [`shrink`] says: the half lies between the two, and where one is at most `g`
+/// above the other, it is at most half of `g` above that one (the model's `halve`,
+/// in `Halve`). `/` rounds toward 0, which is down only for a sum that is not
+/// negative.
+pub(super) fn middle(
+    zone: &Zone,
+    var: Var,
+    operation: Operation,
+    left: Operand,
+    right: Operand,
+) -> Vec<Fact> {
+    if operation == Operation::Quotient && !(at_least(zone, left, 0) && at_least(zone, right, 0)) {
+        return Vec::new();
+    }
+    let half = |bound: Bound| bound.map(|value| value.div_euclid(2));
+    let negated = |bound: Bound| bound.and_then(i64::checked_neg);
+    [(left, right), (right, left)]
+        .into_iter()
+        .flat_map(|((upper, above), (lower, below))| {
+            // `upper + above - (lower + below) <= gap`.
+            let gap = plus(zone.bound(upper, lower), above.checked_sub(below));
+            [
+                fact(var, lower, plus(half(gap), Some(below))),
+                fact(
+                    upper,
+                    var,
+                    plus(negated(half(negated(gap))), above.checked_neg()),
+                ),
+            ]
+        })
+        // What `var` was before is no more.
+        .filter(|known| known.left != known.right)
+        .collect()
 }
 
 /// `var` is the low 32 bits of `operand`, read with their sign: the same number

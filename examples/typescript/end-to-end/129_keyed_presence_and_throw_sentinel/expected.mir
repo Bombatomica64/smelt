@@ -134,7 +134,7 @@ fn insert (FuncId(2)) -> None throws
   bb12:
     goto bb9
   bb13:
-    %22[copy %3] = copy %23
+    %22[move %3] = copy %23
     %4 = move %23
     goto bb6
   bb14:
