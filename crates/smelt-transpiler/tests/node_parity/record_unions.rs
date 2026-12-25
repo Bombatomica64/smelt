@@ -1,7 +1,7 @@
 //! One record read at more than one value type.
 
 use crate::common::TestResult;
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// A union of record types is one object, whichever arm it is written or read
 /// at: every name of it sees an entry added, replaced or deleted through any
@@ -37,4 +37,25 @@ fn widened_records() -> TestResult {
 #[test]
 fn record_views_generic() -> TestResult {
     verified_program("record_views_generic", &[]).map(drop)
+}
+
+/// A read at an arm the record does not hold throws inside the `try` around it:
+/// by key, by a computed key, in a condition, and of every entry at once.
+#[test]
+fn record_union_caught_reads() -> TestResult {
+    verified_program("record_union_caught_reads", &[]).map(drop)
+}
+
+/// The object is the same one out of a class, a list, a record or a promise.
+#[test]
+fn record_views_held() -> TestResult {
+    verified_program("record_views_held", &[]).map(drop)
+}
+
+/// The entry of another type, which Node hands out as it is, throws where the
+/// narrow type is needed; printing it, its JSON and its key do not need it. An
+/// `undefined` reads as an entry that is not there.
+#[test]
+fn record_view_misfits() -> TestResult {
+    verify_decided_difference("record_view_misfits")
 }

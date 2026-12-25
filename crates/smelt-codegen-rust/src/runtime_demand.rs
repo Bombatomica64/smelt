@@ -704,6 +704,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
     (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it

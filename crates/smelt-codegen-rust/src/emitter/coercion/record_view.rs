@@ -13,9 +13,10 @@
 //! conversion of it.
 
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Absence, Type, TypeId};
 use smelt_mir::Operand;
 
+use super::record::type_round_trips_unknown;
 use crate::EmitError;
 use crate::emitter::{FunctionEmitter, RenderScope};
 use crate::generic_bindings::collect_type_param_occurrences;
@@ -72,21 +73,23 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let value = RustExpr::path("smelt_value");
-        let read = self.rendered_at_type(&value, held, seen, scope)?;
-        let write = self.rendered_at_type(&value, seen, held, scope)?;
-        let storage = match widest {
-            Widest::Source => held,
-            Widest::Target => seen,
+        let read = self.record_value_at(held, seen, scope)?;
+        let write = self.record_value_at(seen, held, scope)?;
+        let (method, storage) = match widest {
+            Widest::Source => ("smelt_seen_as", held),
+            Widest::Target => ("smelt_widened", seen),
         };
-        let data = if self.dict_erases_live(storage) && self.dict_erases_live(held) {
-            "_data"
+        let conversions = format!("move |smelt_value| {read}, move |smelt_value| {write}");
+        let call = if self.context.demand().has(Need::Unknown)
+            && type_round_trips_unknown(self.mir, self.context, storage)
+        {
+            let erased = self.erase_rendered(&RustExpr::path("smelt_value"), storage)?;
+            format!(
+                ".{method}_data({conversions}, {})",
+                Self::dict_live_erase_closure(&erased)
+            )
         } else {
-            ""
-        };
-        let method = match widest {
-            Widest::Source => "smelt_seen_as",
-            Widest::Target => "smelt_widened",
+            format!(".{method}({conversions})")
         };
         self.context.note_emitted_need(Need::RecordViews);
         let handle = if self.is_property_keyed(source) {
@@ -94,11 +97,7 @@ impl FunctionEmitter<'_> {
         } else {
             value_text.clone()
         };
-        let view = handle.postfix(format!(
-            ".{method}{data}(move |smelt_value| {read}, move |smelt_value| {write})",
-            read = read.delimited(),
-            write = write.delimited()
-        ));
+        let view = handle.postfix(call);
         if self.is_property_keyed(target) {
             return Ok(Some(RustExpr::chain(format!(
                 "SmeltPropKeyRecord::smelt_over({})",
@@ -106,6 +105,45 @@ impl FunctionEmitter<'_> {
             ))));
         }
         Ok(Some(view))
+    }
+
+    /// `smelt_value`, an entry of the type `from`, as an entry of the type
+    /// `to`: an `Option`, `None` for an `undefined` that `to` does not have. Any
+    /// other value `to` does not have throws.
+    fn record_value_at(
+        &self,
+        from: TypeId,
+        to: TypeId,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let layer = |ty| match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, absence)) => Some((*inner, *absence)),
+            _ => None,
+        };
+        let (_, to_undefined, to_null) = peel_optional(&self.mir.types, to);
+        match layer(from) {
+            Some((present, Absence::Undefined)) if !to_undefined => {
+                let read = self.record_value_at(present, to, scope)?;
+                Ok(format!("smelt_value.and_then(|smelt_value| {read})"))
+            }
+            Some((present, Absence::Undefined)) if !to_null => {
+                let (wanted, _) = layer(to).unwrap_or((to, Absence::Undefined));
+                let read = self.record_value_at(present, wanted, scope)?;
+                Ok(format!("Some(smelt_value.and_then(|smelt_value| {read}))"))
+            }
+            Some((present, Absence::Null)) if !to_null => {
+                self.context.note_emitted_need(Need::UnionArmExcluded);
+                let read = self.record_value_at(present, to, scope)?;
+                Ok(format!(
+                    "match smelt_value {{ Some(smelt_value) => {read}, None => smelt_throw_union_arm(\"a value\", \"null\") }}"
+                ))
+            }
+            _ => {
+                let value =
+                    self.rendered_at_type(&RustExpr::path("smelt_value"), from, to, scope)?;
+                Ok(format!("Some({})", value.delimited()))
+            }
+        }
     }
 
     /// Whether `operand` is a record literal built for this one use and

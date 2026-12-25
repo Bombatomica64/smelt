@@ -33,6 +33,13 @@
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
 //! that plan does not costs a `try` one check that never fails.
+//!
+//! # Which entries
+//!
+//! Two dictionary types of which one's values have every arm of the other's can
+//! be two names of one object (`record_view` in codegen). An entry written at the
+//! wider type may then have no value at the narrower one, so every entry of a
+//! dictionary is one when the program has such a wider type.
 
 use std::collections::{HashMap, HashSet};
 
@@ -180,6 +187,36 @@ fn dictionaries(types: &TypeInterner) -> impl Iterator<Item = TypeId> {
         .zip(0_u32..)
         .filter(|(ty, _)| matches!(ty, Type::Dict(..)))
         .map(|(_, index)| TypeId(index))
+}
+
+/// The dictionaries of text keys whose values lack an arm that another's have
+/// besides all of theirs. A missing `undefined` is none: the entry then reads as
+/// one that is not there.
+fn shared_dictionaries(types: &TypeInterner) -> HashSet<TypeId> {
+    let named = |key: TypeId| matches!(types.get(key), Some(Type::String | Type::PropKey));
+    let values = dictionaries(types)
+        .filter_map(|ty| match types.get(ty) {
+            Some(Type::Dict(key, value)) if named(*key) => {
+                let (base, _, null) = peel_optional(types, *value);
+                Some((ty, null, receiver_types(types, base)))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let widens = |(null, arms): (bool, &[TypeId]), (wide_null, wide): (bool, &[TypeId])| {
+        (wide_null || !null)
+            && (wide_null != null || wide.len() > arms.len())
+            && arms.iter().all(|arm| wide.contains(arm))
+    };
+    values
+        .iter()
+        .filter(|(_, null, arms)| {
+            values
+                .iter()
+                .any(|(_, wide_null, wide)| widens((*null, arms), (*wide_null, wide)))
+        })
+        .map(|(ty, ..)| *ty)
+        .collect()
 }
 
 /// The property a write inside a global names.
@@ -451,6 +488,8 @@ pub struct StrayProperties {
     stored: WiderTypes<Symbol>,
     /// By class, the names its instances answer by a getter or a method.
     computed: HashMap<Symbol, HashSet<Symbol>>,
+    /// The dictionaries that a wider one may share its entries with.
+    shared: HashSet<TypeId>,
 }
 
 impl StrayProperties {
@@ -463,6 +502,7 @@ impl StrayProperties {
             seen: HashMap::new(),
             stored: HashMap::new(),
             computed: HashMap::new(),
+            shared: shared_dictionaries(&mir.types),
         };
         let records = records(mir, &mut found.types);
         found.computed = records
@@ -669,12 +709,19 @@ impl StrayProperties {
     /// the program's own types, can find a value the type read at does not have.
     #[must_use]
     pub fn read_can_throw(&self, receiver: TypeId, key: PropertyKey<'_>) -> bool {
-        !self.is_empty()
-            && usize::try_from(receiver.0).is_ok_and(|index| index < self.known)
-            && receiver_types(&self.types, receiver)
-                .into_iter()
-                .filter_map(|ty| self.seen.get(&ty))
-                .any(|view| self.view_read_can_throw(view, key))
+        if (self.is_empty() && self.shared.is_empty())
+            || !usize::try_from(receiver.0).is_ok_and(|index| index < self.known)
+        {
+            return false;
+        }
+        receiver_types(&self.types, receiver).iter().any(|ty| {
+            self.shared.contains(ty)
+                || (!self.is_empty()
+                    && self
+                        .seen
+                        .get(ty)
+                        .is_some_and(|view| self.view_read_can_throw(view, key)))
+        })
     }
 
     /// [`Self::read_can_throw`] for one type the receiver may have.

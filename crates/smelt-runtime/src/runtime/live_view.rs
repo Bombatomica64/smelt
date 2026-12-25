@@ -408,7 +408,7 @@ impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: se
 impl<V> SmeltLiveDict<V> {
     //~ The storage's object, once the dictionary is a view of a record of
     //~ another value type (`SmeltRecord::smelt_widened`).
-    fn storage(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.record.store.seen.get().and_then(|seen| seen.seen_object()) }
+    fn storage(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.record.store.seen.get()?.seen_object()?.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) }
 }
 // @smelt:end
 
@@ -451,7 +451,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     fn smelt_live_object(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltObject {
         let id = self.id;
 // @smelt:if record_views
-        if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_object()) { return SmeltObject::smelt_live_view_of(id, object); }
+        if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_object()) { return object; }
 // @smelt:end
 // @smelt:if accessor_dicts
         if let Some(object) = self.store.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| held.0.clone())) { return object; }
