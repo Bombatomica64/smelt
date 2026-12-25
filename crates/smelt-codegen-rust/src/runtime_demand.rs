@@ -388,6 +388,10 @@ declare_needs! {
     HostOrigins,
     /// Live erased views of typed `Map`s and `Set`s (`smelt_live_container`).
     LiveContainers,
+    /// A container whose live view the type that holds it asks for: one inside
+    /// another, or a `Set` a generic body erases
+    /// (`SmeltErasure`).
+    NestedContainers,
     /// Live erased views of typed arrays (`SmeltLiveList`).
     LiveArrays,
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
@@ -1096,6 +1100,9 @@ impl RuntimeDemand {
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
         }
+        if crate::emitter::live_view::program_lends_sets(mir) {
+            demand.add(Need::NestedContainers);
+        }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);
         }
@@ -1596,6 +1603,9 @@ impl RuntimeDemand {
                 && matches!(mir.types.get(*key), Some(Type::Optional(..)))
             {
                 self.add(Need::OptionalKeys);
+            }
+            if holds_nested_container(mir, ty) {
+                self.add(Need::NestedContainers);
             }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
@@ -2631,4 +2641,29 @@ fn a_set_holds_both_absences(mir: &Mir, reachable: &ReachableTypes) -> bool {
         }
     }
     generic_set && both
+}
+
+/// Whether `ty` is a container that holds another one, in a tuple or an
+/// optional too.
+fn holds_nested_container(mir: &Mir, ty: &Type) -> bool {
+    let is_container = |ty: &Type| {
+        matches!(
+            ty,
+            Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Dict(..)
+        )
+    };
+    let mut held: Vec<smelt_hir::TypeId> = if is_container(ty) {
+        ty.children().collect()
+    } else {
+        Vec::new()
+    };
+    while let Some(next) = held.pop().and_then(|id| mir.types.get(id)) {
+        if is_container(next) {
+            return true;
+        }
+        if matches!(next, Type::Tuple(_) | Type::Optional(..)) {
+            held.extend(next.children());
+        }
+    }
+    false
 }

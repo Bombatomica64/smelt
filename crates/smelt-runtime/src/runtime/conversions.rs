@@ -214,7 +214,11 @@ impl IntoSmeltUnknown for () {
 //~ nested visit answers with that array instead of expanding again.
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> {
     // @smelt:if live_arrays
-    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
+    // @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<SmeltErasure<T>>>() { *slot = Some(SmeltErasure::of()); } }
+    // @smelt:else
+//=     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
+    // @smelt:end
     // @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
     thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltArray>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
@@ -303,7 +307,30 @@ pub trait SmeltFromUnknown {
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         self.into_smelt_unknown()
     }
+    // @smelt:if nested_containers
+    //~ The same for a value inside a container, whose impl cannot name the
+    //~ erasure of what is inside: `erasure` brings it. A container overrides it
+    //~ with its live view, and a type that holds values with theirs, so that a
+    //~ container is the same object through `any` at every depth.
+    fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown where Self: Sized + 'static {
+        (erasure.value)(self)
+    }
+    // @smelt:end
 }
+
+// @smelt:if nested_containers
+//~ How a value of `T` erases, and how what it holds does
+//~ (`IntoSmeltUnknown::smelt_element_erasure`): a container of `T` hands it on
+//~ to its live view, which converts `T` both ways and cannot ask for both traits.
+pub struct SmeltErasure<T> { value: fn(T) -> SmeltUnknown, parts: fn(&mut dyn ::std::any::Any) }
+impl<T> Clone for SmeltErasure<T> { fn clone(&self) -> Self { *self } }
+impl<T> Copy for SmeltErasure<T> {}
+impl<T: IntoSmeltUnknown + 'static> SmeltErasure<T> { fn of() -> Self { Self { value: T::into_smelt_unknown, parts: T::smelt_element_erasure } } }
+impl<T> SmeltErasure<T> {
+    //~ The erasures of what `T` holds, for a `T` that says them.
+    fn held<Parts: 'static>(self) -> Option<Parts> { let mut parts = None; (self.parts)(&mut parts); parts }
+}
+// @smelt:end
 
 impl SmeltFromUnknown for SmeltUnknown {
     // @smelt:if list_links
@@ -407,12 +434,19 @@ impl SmeltFromUnknown for () {
 //~ each is a copy.
 impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltList<T> {
     // @smelt:if live_arrays
-    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
-        let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
-        //~ While arguments are adopted, what the elements hold is live too.
-        Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_shared_erasure as fn(T) -> SmeltUnknown);/*@end*/
-        match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
+    // @smelt:if nested_containers
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
+    fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
+        match erasure.held::<SmeltErasure<T>>() { Some(held) => self.into_live_smelt_unknown_with(move |value: T| value.smelt_share(held)), None => (erasure.value)(self) }
     }
+    // @smelt:else
+//=     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+//=         let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
+//=         //~ While arguments are adopted, what the elements hold is live too.
+//=         Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_shared_erasure as fn(T) -> SmeltUnknown);/*@end*/
+//=         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
+//=     }
+    // @smelt:end
     // @smelt:end
     /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*//*@if list_links*/if let Some(list) = smelt_shared_list::<T>(&array) { return list; } /*@end*/let id = array.id(); /*@if argument_aliases*/let source = array.clone(); /*@end*/let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); /*@if argument_aliases*/let list = source.smelt_adopt_list(list); /*@end*/list }, _ => SmeltList::new(Vec::new()) } } }
 
@@ -422,10 +456,18 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ either handle is read through the other, and the two are `===`. Without
 //~ the live views (`live_views`), or under another key type, it is a copy.
 impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, V: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*//*@if !argument_aliases*/+ IntoSmeltUnknown /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltRecord<K, V> {
-    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
-        /*@if live_views & argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().smelt_shared_erasure()); }/*@end*//*@if live_views & !argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().into_smelt_unknown()); }/*@end*/
-        self.into_smelt_unknown()
+    // @smelt:if nested_containers
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
+    fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
+        /*@if live_views & argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().smelt_shared_erasure()); }/*@end*//*@if live_views & !argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().smelt_into_shared_unknown()); }/*@end*/
+        (erasure.value)(self)
     }
+    // @smelt:else
+//=     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+//=         /*@if live_views & argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().smelt_shared_erasure()); }/*@end*//*@if live_views & !argument_aliases*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().into_smelt_unknown()); }/*@end*/
+//=         self.into_smelt_unknown()
+//=     }
+    // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { /*@if argument_aliases*/SmeltUnknown::Object(object) if SMELT_ADOPTS.with(::std::cell::Cell::get).is_some() || object.store.is_live() => { if let Some(view) = object.smelt_typed_view(V::smelt_from_unknown, |value: &V| value.clone().smelt_shared_erasure()) && let Some(view) = (&view as &dyn ::std::any::Any).downcast_ref::<Self>() { return view.clone(); } let dictionary = Self::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))); if let Some(typed) = (&dictionary as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { object.smelt_adopt_dictionary(typed.clone()); } dictionary } /*@end*/SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 //~ Un-erase a `Map`. A `__smelt_map` marker object restores the original
@@ -437,11 +479,18 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 //~ the same handle comes back, so writes through it reach every alias.
 impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
     // @smelt:if live_containers
-    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
-        let mut erasure: Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)> = None;
-        Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| (K::smelt_shared_erasure as fn(K) -> SmeltUnknown, V::smelt_shared_erasure as fn(V) -> SmeltUnknown));/*@end*/
-        match erasure { Some((key, value)) => self.into_live_smelt_unknown_with(key, value), None => self.into_smelt_unknown() }
+    // @smelt:if nested_containers
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
+    fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
+        match erasure.held::<(SmeltErasure<K>, SmeltErasure<V>)>() { Some((keys, values)) => self.into_live_smelt_unknown_with(move |key: K| key.smelt_share(keys), move |value: V| value.smelt_share(values)), None => (erasure.value)(self) }
     }
+    // @smelt:else
+//=     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+//=         let mut erasure: Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)> = None;
+//=         Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| (K::smelt_shared_erasure as fn(K) -> SmeltUnknown, V::smelt_shared_erasure as fn(V) -> SmeltUnknown));/*@end*/
+//=         match erasure { Some((key, value)) => self.into_live_smelt_unknown_with(key, value), None => self.into_smelt_unknown() }
+//=     }
+    // @smelt:end
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(map) = smelt_live_container_take::<Self>(&object) { return map; } /*@end*/let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } /*@if argument_aliases*/object.smelt_adopt_container(|| map.clone().into_live_smelt_unknown_with(K::smelt_shared_erasure, V::smelt_shared_erasure)); /*@end*/map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
@@ -452,14 +501,21 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ that is a plain array (e.g. produced outside this stage's marker path,
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
-impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
+impl<T: SmeltFromUnknown/*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for Option<T> { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match (self, erasure.held::<SmeltErasure<T>>()) { (Some(value), Some(held)) => value.smelt_share(held), (value, _) => (erasure.value)(value) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltJsMember + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
-    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
-        let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
-        Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_shared_erasure as fn(T) -> SmeltUnknown);/*@end*/
-        match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
+    // @smelt:if nested_containers
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
+    fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
+        match erasure.held::<SmeltErasure<T>>() { Some(held) => self.into_live_smelt_unknown_with(move |value: T| value.smelt_share(held)), None => (erasure.value)(self) }
     }
+    // @smelt:else
+//=     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+//=         let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
+//=         Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_shared_erasure as fn(T) -> SmeltUnknown);/*@end*/
+//=         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
+//=     }
+    // @smelt:end
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } /*@end*/let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } /*@if argument_aliases*/object.smelt_adopt_container(|| set.clone().into_live_smelt_unknown_with(T::smelt_shared_erasure)); /*@end*/set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
@@ -485,10 +541,10 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ own JS coercion — the same tolerant fallback every container impl
 //~ above takes, rather than a panic on a shape the source already
 //~ declared.
-impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/, B: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/> SmeltFromUnknown for (A, B) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
+impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/, B: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for (A, B) { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match erasure.held::<(SmeltErasure<A>, SmeltErasure<B>)>() { Some((first, second)) => SmeltUnknown::Array(vec![self.0.smelt_share(first), self.1.smelt_share(second)].into()), None => (erasure.value)(self) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
 //~ The one-element tuple (`[string]`, an object-shaped alias's
 //~ `buffer: [string]` field) is the same rule at arity one.
-impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/> SmeltFromUnknown for (A,) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
+impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for (A,) { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match erasure.held::<(SmeltErasure<A>,)>() { Some((a,)) => SmeltUnknown::Array(vec![self.0.smelt_share(a)].into()), None => (erasure.value)(self) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
 
 trait SmeltIntoF64 {
     fn smelt_into_f64(self) -> f64;
@@ -513,6 +569,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+// @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<SmeltErasure<T>>>() { *slot = Some(SmeltErasure::of()); } }
+// @smelt:end
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
 // @smelt:end
@@ -614,6 +673,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnk
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown()].into())
     }
+// @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<A>,)>>() { *slot = Some((SmeltErasure::of(),)); } }
+// @smelt:end
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?])) }
@@ -632,6 +694,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmelt
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown(), self.1.into_smelt_unknown()].into())
     }
+// @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<A>, SmeltErasure<B>)>>() { *slot = Some((SmeltErasure::of(), SmeltErasure::of())); } }
+// @smelt:end
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) && self.1.smelt_same_member(&other.1) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?, self.1.smelt_member_hash_key()?])) }
@@ -687,12 +752,15 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
 //~ not shadow a tuple struct, and the program may declare one named like a
 //~ type parameter (`class A` in es-toolkit, E0530).
 macro_rules! smelt_unknown_tuple {
-    ($($name:ident $value:ident/*@if py_tuple_keys*/ $index:tt/*@end*/),+) => {
+    ($($name:ident $value:ident/*@if tuple_positions*/ $index:tt/*@end*/),+) => {
         impl<$($name: IntoSmeltUnknown/*@if py_tuple_keys*/ + Clone/*@end*/),+> IntoSmeltUnknown for ($($name,)+) {
             fn into_smelt_unknown(self) -> SmeltUnknown {
                 let ($($value,)+) = self;
                 SmeltUnknown::Array(vec![$($value.into_smelt_unknown()),+].into())
             }
+            // @smelt:if nested_containers
+            fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<($(SmeltErasure<$name>,)+)>>() { *slot = Some(($(SmeltErasure::<$name>::of(),)+)); } }
+            // @smelt:end
             // @smelt:if py_tuple_keys
             fn smelt_same_member(&self, other: &Self) -> bool {
                 $(self.$index.smelt_same_member(&other.$index))&&+
@@ -702,7 +770,14 @@ macro_rules! smelt_unknown_tuple {
             }
             // @smelt:end
         }
-        impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {
+        impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {
+            // @smelt:if nested_containers
+            fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
+            fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
+                let Some(held) = erasure.held::<($(SmeltErasure<$name>,)+)>() else { return (erasure.value)(self) };
+                SmeltUnknown::Array(vec![$(self.$index.smelt_share(held.$index)),+].into())
+            }
+            // @smelt:end
             // @smelt:if list_links
             const LIST_ITEM_KIND: &'static str = "array";
             // @smelt:end
@@ -716,16 +791,16 @@ macro_rules! smelt_unknown_tuple {
         }
     };
 }
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/, K smelt_k/*@if py_tuple_keys*/ 10/*@end*/);
-smelt_unknown_tuple!(A smelt_a/*@if py_tuple_keys*/ 0/*@end*/, B smelt_b/*@if py_tuple_keys*/ 1/*@end*/, C smelt_c/*@if py_tuple_keys*/ 2/*@end*/, D smelt_d/*@if py_tuple_keys*/ 3/*@end*/, E smelt_e/*@if py_tuple_keys*/ 4/*@end*/, F smelt_f/*@if py_tuple_keys*/ 5/*@end*/, G smelt_g/*@if py_tuple_keys*/ 6/*@end*/, H smelt_h/*@if py_tuple_keys*/ 7/*@end*/, I smelt_i/*@if py_tuple_keys*/ 8/*@end*/, J smelt_j/*@if py_tuple_keys*/ 9/*@end*/, K smelt_k/*@if py_tuple_keys*/ 10/*@end*/, L smelt_l/*@if py_tuple_keys*/ 11/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/, H smelt_h/*@if tuple_positions*/ 7/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/, H smelt_h/*@if tuple_positions*/ 7/*@end*/, I smelt_i/*@if tuple_positions*/ 8/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/, H smelt_h/*@if tuple_positions*/ 7/*@end*/, I smelt_i/*@if tuple_positions*/ 8/*@end*/, J smelt_j/*@if tuple_positions*/ 9/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/, H smelt_h/*@if tuple_positions*/ 7/*@end*/, I smelt_i/*@if tuple_positions*/ 8/*@end*/, J smelt_j/*@if tuple_positions*/ 9/*@end*/, K smelt_k/*@if tuple_positions*/ 10/*@end*/);
+smelt_unknown_tuple!(A smelt_a/*@if tuple_positions*/ 0/*@end*/, B smelt_b/*@if tuple_positions*/ 1/*@end*/, C smelt_c/*@if tuple_positions*/ 2/*@end*/, D smelt_d/*@if tuple_positions*/ 3/*@end*/, E smelt_e/*@if tuple_positions*/ 4/*@end*/, F smelt_f/*@if tuple_positions*/ 5/*@end*/, G smelt_g/*@if tuple_positions*/ 6/*@end*/, H smelt_h/*@if tuple_positions*/ 7/*@end*/, I smelt_i/*@if tuple_positions*/ 8/*@end*/, J smelt_j/*@if tuple_positions*/ 9/*@end*/, K smelt_k/*@if tuple_positions*/ 10/*@end*/, L smelt_l/*@if tuple_positions*/ 11/*@end*/);
 
 //~ Its own item, so only a program with such a tuple AND the erased carrier
 //~ emits it: a wholly typed program has neither trait to implement.
