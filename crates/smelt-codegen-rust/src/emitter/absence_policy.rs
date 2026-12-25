@@ -238,7 +238,7 @@ impl AbsencePolicies {
 
     /// Whether the type parameter `name` of a class or an interface can be
     /// absent itself.
-    fn absent_in_a_record(&self, name: Symbol) -> bool {
+    pub(super) fn absent_in_a_record(&self, name: Symbol) -> bool {
         self.absent
             .iter()
             .any(|(owner, param)| matches!(owner, Owner::Record(_)) && *param == name)
