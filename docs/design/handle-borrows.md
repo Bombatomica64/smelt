@@ -28,9 +28,8 @@ upper bounds. List locals come from `smelt list-escape-report` (a binary of `t3/
 | B: handle types (test types included) | 17 | 9 | 22 | 63 | 25 | 33 | 89 |
 | B: of those, no visible sign of sharing | 13 | 6 | 10 | 33 | 4 | 1 | 38 |
 
-**Recount after A2, 2026-12-25.** "Field reads repeated in one function" was no measure of A3: nearly all of
-date-fns's and hono's 1,205 are one read per statement that also makes a call. What A3 without calls can use is a
-straight run of statements with no call and no field write that reads one object at least twice:
+**Recount after A2, 2026-12-25.** "Field reads repeated in one function" was no measure of A3: in
+date-fns and hono a call or a write separates nearly all of the 1,205. What A3 without calls can use is a straight run of statements with no call and no field write that reads one object at least twice:
 
 | | radash | remeda | es-toolkit | date-fns | hono | ts-pattern |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
