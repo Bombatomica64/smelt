@@ -165,6 +165,8 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
+        let (then_expr, else_expr) = self.iterable_arms(then_expr, else_expr, type_hint, body)?;
+        let then_ty = Self::expr_ty(body, then_expr);
         let else_ty = Self::expr_ty(body, else_expr);
         // Only where that can hold what the other arm gives. Otherwise the arms
         // join as any others do, and the int32 record enters as itself.
@@ -194,6 +196,36 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(conditional.span.start, conditional.span.end),
         }))
+    }
+
+    /// The arms of a ternary, both as an `Iterable<T>` where the whole is asked
+    /// for as one (`hint`) or one arm is and the other iterates the same `T`.
+    ///
+    /// # Errors
+    /// As [`Self::protocol_value_at_slot`].
+    fn iterable_arms(
+        &mut self,
+        then_expr: smelt_hir::ExprId,
+        else_expr: smelt_hir::ExprId,
+        hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let present = hint
+            .map(|slot| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot).0)
+            .filter(|slot| self.iterable_thunk_iterator(*slot).is_some());
+        if present.is_some() {
+            return Ok((
+                self.protocol_value_at_slot(then_expr, hint, body)?,
+                self.protocol_value_at_slot(else_expr, hint, body)?,
+            ));
+        }
+        let then_ty = Self::expr_ty(body, then_expr);
+        if let Some(seen) = self.iterable_beside(else_expr, then_ty, body)? {
+            return Ok((then_expr, seen));
+        }
+        let else_ty = Self::expr_ty(body, else_expr);
+        let seen = self.iterable_beside(then_expr, else_ty, body)?;
+        Ok((seen.unwrap_or(then_expr), else_expr))
     }
 
     /// Whether `ty` is an object map: `[]` cannot take its type from such an

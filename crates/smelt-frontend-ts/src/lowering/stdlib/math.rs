@@ -306,8 +306,14 @@ impl ModuleBuilder<'_> {
             let lowered = self.argument(argument, body)?;
             if matches!(argument, Argument::SpreadElement(_)) {
                 // The extrema reduction coerces each spread element to `Float`
-                // in the backend, so the list is taken as lowered.
-                spread = Some(lowered);
+                // in the backend, so a list is taken as lowered. Another
+                // iterable is drained into one.
+                let spread_span = self.span(argument.span().start, argument.span().end);
+                let iterated = self.iterated_value(lowered, spread_span, body)?;
+                let items = self.sync_generator_list_ty(Self::expr_ty(body, iterated));
+                spread = Some(items.map_or(iterated, |list_ty| {
+                    self.generator_items_expr(iterated, list_ty, spread_span, body)
+                }));
                 continue;
             }
             let arg = if matches!(

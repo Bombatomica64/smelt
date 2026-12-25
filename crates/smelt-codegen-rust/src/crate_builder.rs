@@ -14,7 +14,7 @@ use crate::classes::{
 };
 use crate::contract::PRELUDE_END_MARKER;
 use crate::deps::GeneratedDep;
-use crate::emitter::plan::PlannedContext;
+use crate::emitter::plan::{PlannedContext, RepresentationPlan};
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::gates::assert_runtime_symbols_defined;
 use crate::globals::emit_mutable_globals;
@@ -67,8 +67,7 @@ pub fn emit_source_with_allocator(
 /// carry the erased runtime is first emitted without it (`GenericsCarrier::Speculative`). The
 /// result is kept when it names no part of the carrier and no runtime symbol it
 /// does not define; otherwise, or when that emission fails, the program is
-/// emitted again with the carrier demanded. Both emissions read `program`'s one
-/// plan, so the retry changes what the runtime carries and no representation.
+/// emitted again with the carrier demanded, under the plan decided with it.
 /// A plan whose trials needed the carrier skips the attempt.
 pub(crate) fn emit_root(
     program: &PreparedProgram<'_>,
@@ -78,7 +77,8 @@ pub(crate) fn emit_root(
 ) -> Result<EmittedRoot, EmitError> {
     if program.plan().carrier() == GenericsCarrier::Speculative
         && let Ok(root) = emit_root_with(
-            program,
+            program.mir(),
+            program.plan(),
             allocator,
             startup.clone(),
             &mut route_free_function,
@@ -88,8 +88,16 @@ pub(crate) fn emit_root(
     {
         return Ok(root);
     }
+    let decided_again;
+    let plan = if program.plan().carrier() == GenericsCarrier::Speculative {
+        decided_again = RepresentationPlan::with_the_carrier(program.mir())?;
+        &decided_again
+    } else {
+        program.plan()
+    };
     emit_root_with(
-        program,
+        program.mir(),
+        plan,
         allocator,
         startup,
         &mut route_free_function,
@@ -99,15 +107,16 @@ pub(crate) fn emit_root(
 
 /// [`emit_root`] under one generics policy.
 fn emit_root_with(
-    program: &PreparedProgram<'_>,
+    mir: &Mir,
+    plan: &RepresentationPlan,
     allocator: GeneratedAllocator,
     startup: Vec<crate::startup::StartupBody>,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
     generics: GenericsCarrier,
 ) -> Result<EmittedRoot, EmitError> {
-    let context = PlannedContext::for_emission(program, generics, startup)?;
+    let context = PlannedContext::for_emission(mir, plan, generics, startup)?;
     let (header, body, module_functions, erasures) =
-        CrateBuilder::with_prelude(program.mir(), &context, allocator)?
+        CrateBuilder::with_prelude(mir, &context, allocator)?
             .emit_free_functions(&mut route_free_function)?
             .emit_class_impls()?
             .emit_bound_traits()?

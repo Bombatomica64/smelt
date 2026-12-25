@@ -81,7 +81,7 @@ impl ModuleBuilder<'_> {
         let anchor = self.expression_span(expression);
         // A value for an `Iterable<T>` slot is spelled as the array it most
         // often is (`[["a", 1]]` takes its tuples from `T`), then converted.
-        let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
+        let shape_hint = self.literal_shape_hint(expression, type_hint);
         let lowered = self.with_erasure_anchor(anchor, |this| {
             this.expression_shape_with_hint(expression, body, shape_hint)
         })?;

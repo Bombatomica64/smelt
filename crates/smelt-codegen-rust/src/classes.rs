@@ -265,6 +265,17 @@ pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId, nominal: NominalStorage
     type_holds_seen(mir, ty, nominal, &is_function, &mut HashSet::new())
 }
 
+/// Whether a value of type `ty` holds one of a type `is_wanted` accepts, by the
+/// walk of [`type_holds_function`].
+pub(crate) fn type_holds(
+    mir: &Mir,
+    ty: TypeId,
+    nominal: NominalStorage,
+    is_wanted: &dyn Fn(&Type) -> bool,
+) -> bool {
+    type_holds_seen(mir, ty, nominal, is_wanted, &mut HashSet::new())
+}
+
 /// Whether a value of type `ty` holds a value of the class `is_wanted` names,
 /// by the walk of [`type_holds_function`] that follows classes.
 pub(crate) fn type_holds_class(mir: &Mir, ty: TypeId, is_wanted: impl Fn(Symbol) -> bool) -> bool {

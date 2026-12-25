@@ -732,13 +732,22 @@ impl ModuleBuilder<'_> {
     /// except for a literal that is no `other`, which takes the type it is asked
     /// for on trust. An object literal with a property no `other` declares
     /// (`point ?? { x: 1, label: "a" }`) would lose it, and an array literal
-    /// (`texts ?? [1]`) would convert its elements.
+    /// (`texts ?? [1]`) would convert its elements. Beside an `Iterable<T>`, an
+    /// array literal is a `T[]`.
     pub(in crate::lowering) fn operand_hint(
         &mut self,
         operand: &Expression<'_>,
         other: TypeId,
     ) -> Option<TypeId> {
-        self.literal_can_be(operand, other).then_some(other)
+        let hint = if matches!(
+            peel(operand, Wrappers::Parens),
+            Expression::ArrayExpression(_)
+        ) {
+            self.iterable_shape_hint(other)
+        } else {
+            other
+        };
+        self.literal_can_be(operand, hint).then_some(hint)
     }
 
     /// Whether the literal `operand` can be a value of `ty`. `true` for any

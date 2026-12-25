@@ -556,21 +556,18 @@ impl ModuleBuilder<'_> {
         // unwrap the backend renders as `.expect(..)`, and an `UnknownCast` off
         // the payload is the arm projection.
         //
-        // Only a NOMINAL CLASS arm takes this path here. A class member is
-        // rendered as an INHERENT Rust method call on the raw receiver text
-        // (`blob_op_expr` is `format!("{receiver}.file_name()")`), so the value
-        // has to already BE the arm. Other arm shapes reach their members
-        // through a type-directed coercion (`value_at_type`) that unwraps the
-        // payload itself, and their extra temporary would just hold an erased
-        // value. A list method also takes its receiver as it
-        // stands, and asks for the arm itself ([`Self::narrowed_receiver`]).
+        // An operator, a predicate (`Number.isInteger(v)`) and an inherent
+        // method call (`v.trim()`) all read the arm's own type, so the value
+        // has to already BE the arm. A container arm is left to the operation
+        // that reads it: a list method takes its receiver as it stands, and
+        // asks for the arm itself ([`Self::narrowed_receiver`]).
         let (inner, _, _) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
         if inner != base_ty
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+            && self.reads_as_projected_arm(ty)
         {
             return Ok(Self::projected_optional_arm(
                 local,
@@ -581,6 +578,26 @@ impl ModuleBuilder<'_> {
             ));
         }
         Ok(local_expr)
+    }
+
+    /// Whether a read narrowed to `ty`, some arm or arms of an optional union,
+    /// is projected where it is read: a class, a primitive, or the union of the
+    /// arms that are left.
+    fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(
+            self.ctx.krate.types.get(ty),
+            Some(
+                Type::Class { .. }
+                    | Type::Float
+                    | Type::Int
+                    | Type::String
+                    | Type::Bool
+                    | Type::BigInt
+                    | Type::Symbol
+                    | Type::PropKey
+                    | Type::Union(_)
+            )
+        )
     }
 
     /// The place a [`FrameAlias`] names: the frame field, reached from its

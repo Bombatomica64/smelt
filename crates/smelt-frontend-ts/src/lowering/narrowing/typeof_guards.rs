@@ -307,6 +307,17 @@ impl ModuleBuilder<'_> {
         kind: &str,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
+        self.typeof_kinds_excluded_type(name, &[kind], body)
+    }
+
+    /// Return the local type proven by excluding every `typeof` kind of
+    /// `kinds`: one for a guard, all the labels for a `switch`'s `default`.
+    pub(in crate::lowering) fn typeof_kinds_excluded_type(
+        &mut self,
+        name: &str,
+        kinds: &[&str],
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
         let local = self.scope.lookup(name)?;
         let local_ty = self
             .narrowed_type(name)
@@ -314,21 +325,23 @@ impl ModuleBuilder<'_> {
         // A record lookup (`lowering::record_reads`) holds an `undefined` its
         // source type does not mention. `typeof v !== "string"` excludes an arm
         // of the value, and leaves that absence.
-        if kind != "undefined"
-            && self.holds_record_lookup(body, local)
-            && let Some(Type::Optional(value_ty, absence)) =
-                self.ctx.krate.types.get(local_ty).cloned()
-        {
-            let remaining = self.remove_typeof_member(value_ty, kind)?;
-            let narrowed = self
-                .ctx
+        let looked_up = (!kinds.contains(&"undefined") && self.holds_record_lookup(body, local))
+            .then(|| self.ctx.krate.types.get(local_ty).cloned())
+            .flatten();
+        let (value_ty, absence) = match looked_up {
+            Some(Type::Optional(value_ty, absence)) => (value_ty, Some(absence)),
+            Some(_) | None => (local_ty, None),
+        };
+        let remaining = kinds
+            .iter()
+            .try_fold(value_ty, |left, kind| self.remove_typeof_member(left, kind))?;
+        let narrowed = absence.map_or(remaining, |missing| {
+            self.ctx
                 .krate
                 .types
-                .intern(Type::Optional(remaining, absence));
-            return Some((name.to_owned(), narrowed));
-        }
-        let remaining = self.remove_typeof_member(local_ty, kind)?;
-        Some((name.to_owned(), remaining))
+                .intern(Type::Optional(remaining, missing))
+        });
+        Some((name.to_owned(), narrowed))
     }
 
     /// Compute the fact proven inside a `switch (typeof x) { case 'k': … }` arm.
@@ -337,7 +350,7 @@ impl ModuleBuilder<'_> {
     /// `if (typeof x === 'k')` guards would: each arm proves `x` is the
     /// member(s) whose runtime `typeof` matches the arm's label(s). Grouped
     /// labels (`case 'a': case 'b':`) union their matching members. When `x`'s
-    /// static type is a union (optionally wrapped in `Optional`), the members are
+    /// static type is a union (under any absences), the members are
     /// filtered structurally via [`Self::type_matches_typeof`] so a
     /// `case 'object'` arm keeps the array/record/class members instead of
     /// widening to `unknown`; a non-union local falls back to the canonical
@@ -355,22 +368,13 @@ impl ModuleBuilder<'_> {
         let current_ty = self
             .narrowed_type(name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        // Look through an `Optional` wrapper: a `typeof` case label never matches
-        // the absent (`undefined`) member unless it is an explicit
-        // `case 'undefined'`, handled by the single-kind fallback below.
-        let inner_ty = match self.ctx.krate.types.get(current_ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => current_ty,
-        };
+        // Each absence answers a kind of its own: `undefined` its name and
+        // `null` `"object"`. The arm keeps the ones its labels name.
+        let (inner_ty, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, current_ty);
         if let Some(Type::Union(items)) = self.ctx.krate.types.get(inner_ty).cloned() {
-            // `typeof null === 'object'`, so a `None` member matches the
-            // `'object'` kind — but a value proven present enough to be
-            // indexed/field-accessed in this arm is never nullish (that is
-            // the null guards' domain). Drop `None` so a `case 'object'`
-            // narrows to the real object-shaped arm, not `string[] | null`.
             let case_keeps = |builder: &Self, item: smelt_hir::TypeId, mapped_any_kind: bool| {
                 match builder.ctx.krate.types.get(item) {
-                    Some(Type::None(_)) => false,
                     // A mapped type over a parameter (`Partial<T>`) is an
                     // object to TypeScript, which narrows it to `never` under
                     // every other kind; the arm leaves the narrowed type the
@@ -406,7 +410,13 @@ impl ModuleBuilder<'_> {
                 retained
             };
             if let Some(narrowed) = self.intern_filtered_union(retained) {
-                return Some((name.to_owned(), narrowed));
+                let kept = smelt_hir::type_normalize::rebuild_optional(
+                    &mut self.ctx.krate.types,
+                    narrowed,
+                    undefined && kinds.iter().any(|kind| kind == "undefined"),
+                    null && kinds.iter().any(|kind| kind == "object"),
+                );
+                return Some((name.to_owned(), kept));
             }
         }
         // Non-union local (or no arm matched the label): the canonical primitive

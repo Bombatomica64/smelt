@@ -154,6 +154,18 @@ impl ModuleBuilder<'_> {
                 ));
             }
             (value, return_ty)
+        } else if let Some(iterator) = self.delegated_union(value, span, body)? {
+            let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, iterator)) {
+                Some(Type::Generator { yield_ty, .. }) => *yield_ty,
+                _ => outer_yield_ty,
+            };
+            if !self.type_assignable_to(item_ty, outer_yield_ty) {
+                return Err(SmeltError::unsupported(
+                    span,
+                    "yield* union item type is not assignable to the outer yield type",
+                ));
+            }
+            (iterator, self.ctx.krate.types.intern(Type::UNDEFINED))
         } else if let Some(members) = match self.ctx.krate.types.get(value_ty).cloned() {
             Some(Type::Union(members)) => Some(members),
             _ => None,

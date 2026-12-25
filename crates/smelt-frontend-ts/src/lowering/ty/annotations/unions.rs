@@ -491,7 +491,8 @@ impl ModuleBuilder<'_> {
                 ..
             }) => {
                 self.union_arm_has_concrete_storage(*yield_ty)
-                    && self.union_arm_has_concrete_storage(*return_ty)
+                    && (matches!(self.ctx.krate.types.get(*return_ty), Some(Type::None(_)))
+                        || self.union_arm_has_concrete_storage(*return_ty))
             }
             Some(Type::Class { name, args }) => {
                 let declared = self.find_class(*name).is_some()
