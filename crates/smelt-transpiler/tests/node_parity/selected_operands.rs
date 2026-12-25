@@ -106,6 +106,21 @@ fn getters_run_by_the_name_read() -> TestResult {
     verified_program("named_getters", &[]).map(drop)
 }
 
+/// Behaviour, against Node: the fallback of `??` and of a default runs only where
+/// the element is missing, for elements whose type has no absence: a missing one
+/// is not the `0` or the `""` of its type.
+#[test]
+fn a_fallback_waits_for_the_element() -> TestResult {
+    verified_program("fallback_waits_for_element", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the same of a record that stores a getter, which runs
+/// once where the key is there.
+#[test]
+fn a_fallback_waits_for_the_getter() -> TestResult {
+    verified_program("fallback_waits_for_getter", &[]).map(drop)
+}
+
 /// Behaviour, against Node: the getter of a class runs where the read is written
 /// when the instance is held untyped, in a program that stores no other getter.
 #[test]

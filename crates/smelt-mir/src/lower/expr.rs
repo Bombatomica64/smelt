@@ -348,7 +348,10 @@ impl LoweringCtx<'_> {
                 )?
             }
             ExprKind::OptionalCoalesce { optional, fallback } => {
-                let lowered_optional = self.lower_expr(*optional)?;
+                let lowered_optional = match self.lower_tested_element(*optional, *fallback)? {
+                    Some(element) => element,
+                    None => self.lower_expr(*optional)?,
+                };
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     (*optional, &lowered_optional),
                     *fallback,
@@ -369,7 +372,10 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::OptionalDefault { optional, fallback } => {
-                let lowered_optional = self.lower_expr(*optional)?;
+                let lowered_optional = match self.lower_tested_element(*optional, *fallback)? {
+                    Some(element) => element,
+                    None => self.lower_expr(*optional)?,
+                };
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     (*optional, &lowered_optional),
                     *fallback,
@@ -1550,7 +1556,8 @@ impl LoweringCtx<'_> {
     /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
     /// value, or the value as is). Where the result is wider than `T` (the union
     /// `T | F`), it reads the `T` first, which then enters the result as itself.
-    /// An element read whose absence is not an `Option` keeps the eager form.
+    /// An element whose absence is not an `Option` is tested where it is stored
+    /// ([`Self::lower_tested_element`]).
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
     /// `undefined` for a parameter default. `selected` is the operand tested, as
@@ -1564,35 +1571,39 @@ impl LoweringCtx<'_> {
     ) -> Result<Option<Operand>, LowerError> {
         let (ty, span) = (expr.ty, expr.span);
         let (written, optional) = selected;
-        let passed = self.checks_passed_by(written)?;
-        if self.hir_expr_is_eager_safe_after(fallback, &passed)? {
+        let is_element = matches!(optional.place(), Some(Place::Index { .. }));
+        let is_held = is_element && self.volatile_locals.is_early_read(self.body.id, written);
+        if !is_held && self.fallback_can_run_early(written, fallback)? {
             return Ok(None);
         }
         // The present arm of an erased result erases the value it reads.
         let erases = self.krate.types.get(ty) == Some(&Type::Unknown);
-        // Only a local is read twice (by the test and by an arm) for free.
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = optional
-        else {
-            return Ok(None);
+        // Only a stored value is read twice (by the test and by an arm) for free.
+        let (read, optional_ty) = match optional {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => (
+                // Read by both the test and an arm, so never moved.
+                Operand::Copy(Place::Local(*local)),
+                self.mir_local(*local)?.ty,
+            ),
+            Operand::Copy(Place::Index { .. }) => (optional.clone(), self.hir_expr(written)?.ty),
+            _ => return Ok(None),
         };
-        let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
+        let base = smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
         // The type the present arm reads before the value enters a wider result.
         let mut narrowed = None;
         if let Some(Type::Optional(inner, _)) = optional_shape {
             if !(*inner == ty || optional_ty == ty || erases) {
-                let base =
-                    smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
                 if self.krate.types.get(base) == Some(&Type::Unknown) {
                     return Ok(None);
                 }
                 narrowed = (base != ty).then_some(base);
             }
+        } else if is_element {
+            narrowed = (optional_ty != ty && !erases).then_some(optional_ty);
         } else if optional_shape != Some(&Type::Unknown) || !erases {
             return Ok(None);
         }
-        // Read by both the test and an arm, so never moved.
-        let read = Operand::Copy(Place::Local(*local));
         let bool_ty = self.loop_bool_ty;
         let cond = self.assign_temp(
             bool_ty,
@@ -1650,6 +1661,64 @@ impl LoweringCtx<'_> {
         self.terminate(Terminator::Goto(join_block))?;
         self.switch_to(join_block);
         Ok(Some(Operand::Copy(Place::Local(dest))))
+    }
+
+    /// Whether nothing tells when `fallback` is evaluated, after `selected` was.
+    fn fallback_can_run_early(
+        &self,
+        selected: ExprId,
+        fallback: ExprId,
+    ) -> Result<bool, LowerError> {
+        let passed = self.checks_passed_by(selected)?;
+        self.hir_expr_is_eager_safe_after(fallback, &passed)
+    }
+
+    /// The element `selected` names, as the place it is stored at, when it is one
+    /// of a type without an absence and `fallback` has to wait for the test of it.
+    ///
+    /// `counts[key]` is a `number` whether the key is there or not. Held in a
+    /// temporary of that type a missing one is a `0`, which no test can tell from a
+    /// stored `0`; in its place it is missing.
+    fn lower_tested_element(
+        &mut self,
+        selected: ExprId,
+        fallback: ExprId,
+    ) -> Result<Option<Operand>, LowerError> {
+        let element = self.hir_expr(selected)?.clone();
+        let ExprKind::Index { receiver, index } = element.kind else {
+            return Ok(None);
+        };
+        let receiver_ty = self.hir_expr(receiver)?.ty;
+        let has_absence = matches!(
+            self.krate.types.get(element.ty),
+            Some(Type::Optional(..) | Type::Unknown)
+        );
+        let names_a_field = self
+            .krate
+            .keyed_record_reads
+            .contains(&(receiver_ty, element.ty));
+        let is_held = self.volatile_locals.is_early_read(self.body.id, selected);
+        if has_absence
+            || names_a_field
+            || !is_held && self.fallback_can_run_early(selected, fallback)?
+        {
+            return Ok(None);
+        }
+        let index_ty = self.hir_expr(index)?.ty;
+        let read = self.lower_indexed_receiver(receiver, index)?;
+        let base = self.materialize_operand_local(read.receiver, receiver_ty, element.span)?;
+        let key = if matches!(read.index, Operand::Const(_)) {
+            read.index
+        } else {
+            let local = self.materialize_operand_local(read.index, index_ty, element.span)?;
+            Operand::Copy(Place::Local(local))
+        };
+        Ok(Some(Operand::Copy(Place::Index {
+            base,
+            index: Box::new(key),
+            negative: self.negative_index_policy(element.span),
+            bounds: self.element_bounds(selected),
+        })))
     }
 
     /// The value of `expr`, which is that of the first of `arms` where `cond`
