@@ -71,3 +71,12 @@ fn erased_method_functions() -> TestResult {
 fn erased_calls_beside_functions() -> TestResult {
     verified_program("erased_calls_beside_functions", &[]).map(drop)
 }
+
+/// date-fns' parser: an object of a generic class goes out erased in the answer of
+/// a method called through a view of its class, and comes back at another type
+/// argument inside a record. It is still the same object, whose methods run; it was
+/// rebuilt from its fields, and a method no erased call can run threw.
+#[test]
+fn erased_generic_subclass_methods() -> TestResult {
+    verified_program("erased_generic_subclass_methods", &[]).map(drop)
+}
