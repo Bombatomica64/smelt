@@ -139,7 +139,12 @@ impl FunctionEmitter<'_> {
         dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         match callee {
-            Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr }) => {
+            Callee::Builtin(BuiltinFn::ConsoleLog {
+                stderr,
+                format: true,
+                ..
+            }) => self.console_format_call(*stderr, args),
+            Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr, .. }) => {
                 self.console_log_call(*absent, *stderr, args)
             }
             Callee::Builtin(BuiltinFn::ErasedListWriteBack) => {

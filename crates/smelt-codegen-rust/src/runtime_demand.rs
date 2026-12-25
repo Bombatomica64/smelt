@@ -249,6 +249,12 @@ declare_needs! {
     PyPrint,
     /// The lines of JavaScript's `console`.
     ConsoleLine,
+    /// A `console` format string that only the running program knows.
+    ConsoleFormat,
+    /// An argument of such a call that is no primitive: a directive reads it erased.
+    ConsoleFormatObject,
+    /// `util.inspect` at the depth a format directive asks for.
+    InspectStyles,
     /// Failed writes remembered until the turn of the event loop ends.
     OutputErrors,
     /// Text written to standard output or error as it is.
@@ -802,7 +808,30 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
-    (Need::ConsoleObject, &[Need::Unknown, Need::ConsoleLine]),
+    (
+        Need::ConsoleObject,
+        &[Need::Unknown, Need::ConsoleLine, Need::ConsoleFormatObject],
+    ),
+    (
+        Need::ConsoleFormat,
+        &[
+            Need::ConsoleLine,
+            Need::JsString,
+            Need::ParseNumber,
+            Need::StringToNumber,
+            Need::PanicRaise,
+        ],
+    ),
+    (
+        Need::ConsoleFormatObject,
+        &[
+            Need::ConsoleFormat,
+            Need::InspectStyles,
+            Need::Unknown,
+            Need::DepSerdeJson,
+            Need::JsonStringifyValue,
+        ],
+    ),
     (Need::StreamWrite, &[Need::ConsoleLine, Need::OutputErrors]),
     (
         Need::Sqlite,
@@ -1196,6 +1225,12 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // An argument its own type cannot draw is drawn erased, which only a
+        // program with the carrier has.
+        if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
+            demand.add(Need::ConsoleFormatObject);
+            demand.close();
+        }
         // With the carrier, every concrete union in the type table gets its
         // enum (`emitter::union::emit_union_definitions`: the emitter derives
         // unions no position holds), and each enum is written against what its
@@ -1797,6 +1832,20 @@ impl RuntimeDemand {
                         self.add(Need::ConsoleLine);
                     }
                 }
+                if let Terminator::Call {
+                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { format: true, .. }),
+                    args,
+                    ..
+                } = terminator
+                {
+                    self.add(Need::ConsoleFormat);
+                    if args.iter().any(|arg| {
+                        crate::place_types::operand_ty(mir, locals, arg)
+                            .is_some_and(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
+                    }) {
+                        self.add(Need::ConsoleFormatObject);
+                    }
+                }
                 // What a decorator printed when Python ran it, written again.
                 if let Terminator::Call {
                     callee:
@@ -1927,6 +1976,24 @@ impl RuntimeDemand {
             && python_sort_follows_cpython(mir, locals, sort_dest, value)
         {
             self.add(Need::PySort);
+        }
+        if let Rvalue::ConsoleText {
+            directive,
+            value: argument,
+        } = value
+            && let Some(ty) = crate::place_types::operand_ty(mir, locals, argument)
+            && !crate::emitter::is_format_scalar(&mir.types, ty)
+        {
+            use smelt_hir::ConsoleDirective::{Hidden, Object, Text};
+            self.add(Need::InspectStyles);
+            if !matches!(directive, Text | Object | Hidden)
+                || matches!(
+                    mir.types.get(ty),
+                    Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+                )
+            {
+                self.add(Need::ConsoleFormatObject);
+            }
         }
         // A `JSON.stringify` typed `string | undefined` answers through the
         // helper that maps a value with no JSON text to `undefined`.

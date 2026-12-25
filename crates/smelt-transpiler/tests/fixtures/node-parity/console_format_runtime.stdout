@@ -1,0 +1,177 @@
+42.5px
+1.5
+-0
+undefined
+null
+true
+{ a: 1, b: [Object] }
+[ 1, 2, 3 ]
+named!
+Plain { x: 1, inner: [Object] } rest
+Json {} { a: 1, b: { c: { d: [Object] } } }
+NaN
+1.5
+-0
+NaN
+0
+1
+NaN
+NaN
+NaN
+NaN rest
+NaN { a: 1, b: { c: { d: [Object] } } }
+42
+1
+0
+NaN
+NaN
+NaN
+NaN
+1
+NaN
+NaN rest
+NaN { a: 1, b: { c: { d: [Object] } } }
+42.5
+1.5
+0
+NaN
+NaN
+NaN
+NaN
+1
+NaN
+NaN rest
+NaN { a: 1, b: { c: { d: [Object] } } }
+"42.5px"
+1.5
+0
+undefined
+null
+true
+{"a":1,"b":{"c":{"d":{"e":1}}}}
+[1,2,3]
+{"x":1}
+{"x":1,"inner":{"deep":1}} rest
+{"j":1} { a: 1, b: { c: { d: [Object] } } }
+'42.5px'
+1.5
+-0
+undefined
+null
+true
+{ a: 1, b: { c: { d: [Object] } } }
+[ 1, 2, 3 ]
+Named { x: 1 }
+Plain { x: 1, inner: { deep: 1 } } rest
+Json {} { a: 1, b: { c: { d: [Object] } } }
+'42.5px'
+1.5
+-0
+undefined
+null
+true
+{
+  a: 1,
+  b: { c: { d: { e: 1 } } }
+}
+[ 1, 2, 3, [length]: 3 ]
+Named { x: 1 }
+Plain { x: 1, inner: { deep: 1 } } rest
+Json {} { a: 1, b: { c: { d: [Object] } } }
+
+
+
+
+
+
+
+
+
+ rest
+ { a: 1, b: { c: { d: [Object] } } }
+%x 42.5px
+%x 1.5
+%x -0
+%x undefined
+%x null
+%x true
+%x { a: 1, b: { c: { d: [Object] } } }
+%x [ 1, 2, 3 ]
+%x Named { x: 1 }
+%x Plain { x: 1, inner: { deep: 1 } } rest
+%x Json {} { a: 1, b: { c: { d: [Object] } } }
+plain 42.5px
+plain 1.5
+plain -0
+plain undefined
+plain null
+plain true
+plain { a: 1, b: { c: { d: [Object] } } }
+plain [ 1, 2, 3 ]
+plain Named { x: 1 }
+plain Plain { x: 1, inner: { deep: 1 } } rest
+plain Json {} { a: 1, b: { c: { d: [Object] } } }
+% 42.5px
+% 1.5
+% -0
+% undefined
+% null
+% true
+% { a: 1, b: { c: { d: [Object] } } }
+% [ 1, 2, 3 ]
+% Named { x: 1 }
+% Plain { x: 1, inner: { deep: 1 } } rest
+% Json {} { a: 1, b: { c: { d: [Object] } } }
+% 42.5px
+% 1.5
+% -0
+% undefined
+% null
+% true
+% { a: 1, b: { c: { d: [Object] } } }
+% [ 1, 2, 3 ]
+% Named { x: 1 }
+% Plain { x: 1, inner: { deep: 1 } } rest
+% Json {} { a: 1, b: { c: { d: [Object] } } }
+é42.5px€
+é1.5€
+é-0€
+éundefined€
+énull€
+étrue€
+é{ a: 1, b: [Object] }€
+é[ 1, 2, 3 ]€
+énamed!€
+éPlain { x: 1, inner: [Object] }€ rest
+éJson {}€ { a: 1, b: { c: { d: [Object] } } }
+<42.5px>%
+<1.5>%
+<-0>%
+<undefined>%
+<null>%
+<true>%
+<{ a: 1, b: [Object] }>%
+<[ 1, 2, 3 ]>%
+<named!>%
+<Plain { x: 1, inner: [Object] }>% rest
+<Json {}>% { a: 1, b: { c: { d: [Object] } } }
+12n
+12n
+12n
+12
+12n
+a 2 %s
+1 2 3 { a: 1 }
+%s
+%%
+<x>
+5 x
+<x>
+undefined x
+<x> <%s>
+{ '%s': 1 } x
+3/true %s
+x!
+n is 3 rest
+a
+b %s

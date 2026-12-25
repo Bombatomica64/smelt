@@ -1537,6 +1537,10 @@ pub enum BuiltinFn {
         absent: AbsentSpelling,
         /// Whether it goes to standard error (`console.error`, `console.warn`).
         stderr: bool,
+        /// Whether the first argument may be a format string (`"%s: %d"`) that
+        /// only the running program knows. A format written in the call is
+        /// applied by the frontend.
+        format: bool,
     },
     /// Write exact text to stdout.
     ConsoleWrite,

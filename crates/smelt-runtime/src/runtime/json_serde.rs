@@ -198,7 +198,9 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
     }
     value
 }
+// @smelt:item-end
 
+// @smelt:item smelt_json_quote when json_quote
 //~ Appends `QuoteJSONString(text)`: `"` and `\` escaped, the short escapes
 //~ for `\b \f \n \r \t`, other control characters and every lone surrogate as
 //~ a lowercase `\uXXXX`, anything else as itself. Written straight from the
@@ -236,7 +238,9 @@ fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     }
     out.push('"');
 }
+// @smelt:item-end
 
+// @smelt:item smelt_json_quote_str when dep_serde_json & unknown
 //~ `QuoteJSONString` of a Rust string (a record key, a Python-side `String`):
 //~ the same escapes over its characters, which cannot hold a lone surrogate.
 #[allow(dead_code)]

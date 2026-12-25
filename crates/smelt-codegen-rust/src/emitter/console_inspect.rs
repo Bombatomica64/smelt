@@ -76,7 +76,7 @@ type Judged<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
 /// `SmeltPyRepr` for how each is stored. The one list every question about
 /// printing asks, so a scalar added here is printed bare, in an optional, and
 /// inside every list, record and class alike.
-const fn is_printed_scalar(ty: &Type) -> bool {
+pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool
@@ -130,7 +130,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether every Rust type a value of `ty` can hold implements
     /// `SmeltInspect`. See the module docs for what is rejected and why.
-    fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
+    pub(super) fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
         let records = inspect_records(self.mir, self.context);
         self.inspectable_in(ty, None, &records, &mut HashSet::new())
     }

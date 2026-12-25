@@ -140,6 +140,7 @@ mod structured_clone;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;
+mod console_format;
 mod console_inspect;
 mod construct;
 mod control_flow;
@@ -261,6 +262,7 @@ mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
+pub(crate) use console_format::is_format_scalar;
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;

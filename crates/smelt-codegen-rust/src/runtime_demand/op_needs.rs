@@ -794,6 +794,8 @@ impl RuntimeDemand {
             | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
             | Rvalue::MethodPlaceholder
+            // Its needs follow from the type of its value (`scan_value`).
+            | Rvalue::ConsoleText { .. }
             | Rvalue::AccessorFunction { .. }
             | Rvalue::AccessorSet { .. } => {}
         }

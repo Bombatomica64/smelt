@@ -5,6 +5,20 @@
 // program's own items, and only when a `console.log` reaches them.
 
 // @smelt:item SmeltInspectContext
+// @smelt:if inspect_styles
+/// How far `util.inspect` draws, and whether hidden properties show.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SmeltInspectStyle {
+    //~ `console.log(value)` and `%O`: two levels below the value.
+    #[default]
+    Console,
+    //~ `%s`: the value alone.
+    Shallow,
+    //~ `%o`: four levels, an array with its `length`.
+    Hidden,
+}
+
+// @smelt:end
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
 #[derive(Default)]
 struct SmeltInspectContext {
@@ -17,9 +31,17 @@ struct SmeltInspectContext {
     //~ `ctx.circular`: the containers found inside themselves; `<ref *n>` is
     //~ the n-th.
     circular: Vec<usize>,
+// @smelt:if inspect_styles
+    //~ `ctx.depth` and `ctx.showHidden`.
+    style: SmeltInspectStyle,
+// @smelt:end
 }
 
 impl SmeltInspectContext {
+// @smelt:if inspect_styles
+    //~ The deepest level a container is drawn at (`ctx.depth`).
+    const fn deepest(&self) -> usize { match self.style { SmeltInspectStyle::Console => 2, SmeltInspectStyle::Shallow => 0, SmeltInspectStyle::Hidden => 4 } }
+// @smelt:end
     //~ The `[Circular *n]` entry for a container that is already being drawn.
     fn circular_text(&mut self, identity: Option<usize>) -> Option<String> {
         let id = identity.filter(|id| self.seen.contains(id))?;
@@ -52,6 +74,13 @@ trait SmeltInspect {
     fn smelt_console_text(&self) -> String { self.smelt_inspect(&mut SmeltInspectContext::default(), 0) }
 }
 
+// @smelt:if inspect_styles
+/// `util.inspect(value)` in a style of its own, for one directive.
+fn smelt_inspect_styled(value: &dyn SmeltInspect, style: SmeltInspectStyle) -> String {
+    value.smelt_inspect(&mut SmeltInspectContext { style, ..SmeltInspectContext::default() }, 0)
+}
+
+// @smelt:end
 /// How one entry of a container is inspected, when not by its Rust type's own impl.
 //~
 //~ The emitter hands one for an element type whose JavaScript rendering differs
@@ -280,9 +309,16 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
         return circular;
     }
     if entries.is_empty() {
+// @smelt:if inspect_styles
+        if ctx.style == SmeltInspectStyle::Hidden { return "[ [length]: 0 ]".to_owned(); }
+// @smelt:end
         return "[]".to_owned();
     }
-    if depth > 2 {
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return "[Array]".to_owned();
     }
     let depth = depth + 1;
@@ -310,6 +346,9 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
+// @smelt:if inspect_styles
+    if ctx.style == SmeltInspectStyle::Hidden { output.push(format!("[length]: {}", entries.len())); }
+// @smelt:end
     let reference = ctx.close(identity);
     smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
 }
@@ -326,7 +365,11 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
     if entries.is_empty() {
         return format!("{open}}}");
     }
-    if depth > 2 {
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
     let depth = depth + 1;
@@ -353,7 +396,11 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identit
     if entries.is_empty() {
         return format!("{open}}}");
     }
-    if depth > 2 {
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return format!("[{kind}]");
     }
     let depth = depth + 1;

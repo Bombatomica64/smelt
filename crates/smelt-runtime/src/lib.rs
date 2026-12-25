@@ -105,6 +105,7 @@ mod runtime {
     include!("runtime/captures.rs");
     include!("runtime/clock.rs");
     include!("runtime/cycle_collector.rs");
+    include!("runtime/console_format.rs");
     include!("runtime/console_inspect.rs");
     include!("runtime/console_object.rs");
     include!("runtime/conversions.rs");
