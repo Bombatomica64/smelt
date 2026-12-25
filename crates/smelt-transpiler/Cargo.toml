@@ -55,8 +55,7 @@ smelt-hir = { path = "../smelt-hir", version = "0.1.1" }
 smelt-mir = { path = "../smelt-mir", version = "0.1.1" }
 smelt-specialize = { path = "../smelt-specialize", version = "0.1.1" }
 smelt-stdlib = { path = "../smelt-stdlib", version = "0.1.1" }
+tempfile = "3.27"
 toml = { workspace = true }
 workspace-hack.workspace = true
 
-[dev-dependencies]
-tempfile = "3.27"

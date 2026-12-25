@@ -8,7 +8,7 @@ use crate::common;
 
 use std::{fs, path::Path, process::Command};
 
-use common::{TempProject, TestResult, ensure};
+use common::{TempProject, TestResult, ensure, tool_missing};
 
 /// Outcome of one run: success, stdout, stderr.
 type RunOutcome = (bool, String, String);
@@ -367,4 +367,44 @@ fn a_manifest_of_any_name_is_lowered_as_a_manifest() -> TestResult {
     let record = programs.get("main.ts").cloned().unwrap_or_default();
     ensure(count(&record, "values", "concrete") > 0, stdout.clone())?;
     ensure(programs.get("Smelt-alt.toml").is_none(), stdout)
+}
+
+/// A source file is measured as `smelt build` emits it: its definition-time
+/// code runs (a property's setter is one), and nothing is left beside it.
+#[test]
+fn a_source_file_is_measured_as_a_build_emits_it() -> TestResult {
+    if tool_missing("typedness of a source file", &["bwrap", "python3"])? {
+        return Ok(());
+    }
+    let project = TempProject::new()?;
+    let dir = project.path();
+    fs::create_dir_all(dir.join("shapes"))?;
+    fs::write(dir.join("shapes/units.py"), "SCALE = 2\n")?;
+    fs::write(
+        dir.join("shapes/main.py"),
+        "from typing import Any\n\nfrom units import SCALE\n\n\nclass Box:\n    def __init__(self) -> None:\n        self.held: list[Any] = []\n\n    @property\n    def size(self) -> int:\n        return len(self.held) * SCALE\n\n    @size.setter\n    def size(self, value: int) -> None:\n        self.held.append(value)\n\n\nbox = Box()\nbox.size = 4\nprint(box.size)\n",
+    )?;
+    let (ok, stdout, stderr) = run(
+        dir,
+        &["typedness-report", "shapes/main.py", "--format", "json"],
+    )?;
+    ensure(ok, stderr)?;
+    let left = fs::read_dir(dir.join("shapes"))?.count();
+    ensure(left == 2, format!("{left} files beside the program, not 2"))?;
+    let measured: serde_json::Value = serde_json::from_str(&stdout)?;
+    fs::write(
+        dir.join("shapes/Smelt.toml"),
+        "[project]\nname = \"shapes\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"main.py\"]\n\n[output]\ntarget = \"dist\"\nbuild = false\n",
+    )?;
+    let (built, _, errors) = run(&dir.join("shapes"), &["build"])?;
+    ensure(built, errors)?;
+    let sidecar = fs::read_to_string(dir.join("shapes/dist/smelt-typedness.json"))?;
+    let emitted: serde_json::Value = serde_json::from_str(&sidecar)?;
+    ensure(
+        measured["total"] == emitted["total"] && !measured["total"].is_null(),
+        format!(
+            "measured {}\nemitted  {}",
+            measured["total"], emitted["total"]
+        ),
+    )
 }
