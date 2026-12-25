@@ -31,3 +31,12 @@ fn selected_records() -> TestResult {
 fn selected_copied_records() -> TestResult {
     verified_program("selected_copied_records", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a getter runs once for each read in the source,
+/// where the expression uses the value twice (a number's truth test, a truthy
+/// `||` that answers its left side), where it uses only the type (`typeof`),
+/// in a loop's test, down a chain, and before what stands to its right.
+#[test]
+fn getter_runs() -> TestResult {
+    verified_program("getter_runs", &[]).map(drop)
+}
