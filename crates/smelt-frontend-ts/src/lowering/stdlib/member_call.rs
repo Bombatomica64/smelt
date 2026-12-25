@@ -375,7 +375,7 @@ impl ModuleBuilder<'_> {
     fn own_value(
         &self,
         receiver: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let Some(place) = body.flow_narrowed(receiver) else {

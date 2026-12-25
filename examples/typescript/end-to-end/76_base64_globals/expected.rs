@@ -1625,6 +1625,7 @@ fn smelt_finish_reference_view(id: usize, view: SmeltObject, entries: Vec<(Strin
 struct SmeltFunctionIdentityState {
     length: ::std::cell::Cell<Option<f64>>,
     name: ::std::cell::RefCell<Option<String>>,
+    kind: ::std::cell::Cell<Option<&'static str>>,
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
     constructor: ::std::cell::Cell<bool>,
 }
@@ -1640,6 +1641,8 @@ impl SmeltFunctionIdentity {
     fn constructor() -> Self { let identity = Self::default(); identity.0.constructor.set(true); identity }
     #[allow(dead_code)]
     fn named(self, name: &str) -> Self { *self.0.name.borrow_mut() = Some(name.to_owned()); self }
+    #[allow(dead_code)]
+    fn of_kind(self, kind: &'static str) -> Self { self.0.kind.set(Some(kind)); self }
 }
 
 impl PartialEq for SmeltFunctionIdentity {
@@ -1801,6 +1804,13 @@ fn smelt_callable_name_or<F: ?Sized>(function: &::std::rc::Rc<F>, fallback: &str
 /// one already; answers `function`.
 fn smelt_named_function<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, name: impl AsRef<str>) -> ::std::rc::Rc<F> {
     smelt_register_function_name_once(&function, name.as_ref());
+    function
+}
+
+/// Record that `console.log` prints `function` as a `kind` (`AsyncFunction`);
+/// answers `function`.
+fn smelt_function_of_kind<F: ?Sized + 'static>(kind: &'static str, function: ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    smelt_canonical_function_identity(&function).0.kind.set(Some(kind));
     function
 }
 
@@ -3471,6 +3481,21 @@ fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> {
         SmeltUnknown::Object(object) if smelt_is_iterable_object(&object) => smelt_object_items(&object, usize::MAX),
         _ => Vec::new(),
     }
+}
+
+/// `Array.from` of an erased value, as a new array: what it iterates, or the
+/// elements under the indices below its `length` when it has no iterator.
+fn smelt_array_from(value: SmeltUnknown) -> SmeltList<SmeltUnknown> {
+    let iterates = match &value {
+        SmeltUnknown::Null => smelt_throw_not_iterable("object null"),
+        SmeltUnknown::Undefined => smelt_throw_not_iterable("undefined"),
+        SmeltUnknown::Object(object) => smelt_is_iterable_object(object),
+        other => matches!(other, SmeltUnknown::Array(_) | SmeltUnknown::String(_)),
+    };
+    if iterates { return SmeltList::new(smelt_unknown_elements(value)); }
+    let length = smelt_unknown_to_number(&smelt_get_unknown_field(&value, "length")).max(0.0).trunc();
+    if length > f64::from(u32::MAX) { smelt_throw_builtin_error("RangeError", "Invalid array length".to_owned()); }
+    SmeltList::new((0..length as usize).map(|index| smelt_get_unknown_field(&value, &index.to_string())).collect())
 }
 
 /// Whether iterating an erased object gives items (see [`smelt_object_items`]).
