@@ -82,12 +82,12 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = Self::with_untyped_builds(Self::with_kept_reads(settled));
-        let keyed = crate::structural_views::presence_of_sources(&settled);
+        let complete = Self::with_untyped_builds(Self::with_kept_reads(settled));
+        let keyed = crate::structural_views::presence_of_sources(&complete);
         if keyed.is_empty() {
-            return Ok(Self { mir: settled });
+            return Ok(Self { mir: complete });
         }
-        let mut copy = settled.into_owned();
+        let mut copy = complete.into_owned();
         copy.presence_fields.extend(keyed);
         copy.presence_fields
             .sort_unstable_by_key(|(record, field)| (record.0, field.0));
