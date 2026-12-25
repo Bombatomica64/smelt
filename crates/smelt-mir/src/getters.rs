@@ -9,10 +9,10 @@
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
-//! A read of a wholly erased value is counted when the program stores a getter of
-//! that name in some object ([`GetterNames`]). The one a class declares is not: an
-//! erased instance rarely carries one, and counting it would add an erased
-//! temporary to every read ahead of one.
+//! A read of a wholly erased value is counted when the program has a getter of
+//! that name ([`GetterNames`]): one an object stores, or one a class declares,
+//! whose instance the value may be. Counting every such read would add an erased
+//! temporary ahead of each.
 
 use std::collections::{HashMap, HashSet};
 
@@ -34,6 +34,8 @@ pub(crate) struct Getters {
     /// name. A typed one is then a view of the object that stores it, and a read of
     /// it can call the getter too.
     stored: GetterNames,
+    /// These and those the classes declare: what an erased value can have.
+    declared: GetterNames,
 }
 
 /// What a type says about the values it admits, as far as it can rule out that
@@ -198,6 +200,7 @@ impl Getters {
         }
         Self {
             stored: GetterNames::stored(krate),
+            declared: GetterNames::declared(krate),
             ..Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
         }
     }
@@ -246,6 +249,7 @@ impl Getters {
         let params: Vec<_> = of_classes.chain(of_functions).collect();
         Self {
             stored: mir.stored_getters.clone(),
+            declared: mir.declared_getters.clone(),
             ..Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
         }
     }
@@ -287,6 +291,7 @@ impl Getters {
         Self {
             members,
             stored: GetterNames::default(),
+            declared: GetterNames::default(),
         }
     }
 
@@ -327,7 +332,7 @@ impl Getters {
                 .any(|arm| self.read_may_run(types, *arm, key));
         }
         if matches!(types.get(present), Some(Type::Unknown)) {
-            return self.stored.may_answer(key);
+            return self.declared.may_answer(key);
         }
         if let Some(Type::Dict(named_by, value)) = types.get(present) {
             return matches!(types.get(*named_by), Some(Type::String | Type::PyStr))
@@ -336,6 +341,35 @@ impl Getters {
                     && self.stored.may_answer(key);
         }
         false
+    }
+
+    /// Whether a read of the property `key` of a value of type `receiver` can run
+    /// a getter that the type does not tell of: the value is erased or a record, or
+    /// the program computes the key, and a getter has that name. A record of typed
+    /// values is no instance of a class, so only a stored getter can be in it.
+    pub(crate) fn may_run_untold_getter(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        key: ReadKey,
+    ) -> bool {
+        let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
+        if let Some(Type::Union(arms)) = types.get(present) {
+            return arms
+                .iter()
+                .any(|arm| self.may_run_untold_getter(types, *arm, key));
+        }
+        if let Some(Type::Dict(_, value)) = types.get(present)
+            && !matches!(types.get(*value), Some(Type::Unknown))
+        {
+            return self.stored.may_answer(key);
+        }
+        let is_untold = match types.get(present) {
+            Some(Type::Unknown | Type::Dict(..)) => true,
+            Some(Type::Class { .. } | Type::TypeParam { .. }) => key.name().is_none(),
+            _ => false,
+        };
+        is_untold && self.declared.may_answer(key)
     }
 
     /// Whether a read of the declared property `member` of a value of type

@@ -2115,7 +2115,7 @@ impl LoweringCtx<'_> {
         } else {
             return Ok(false);
         };
-        Ok(self.volatile_locals.may_run_untold_getter(
+        Ok(self.volatile_locals.getters().may_run_untold_getter(
             &self.krate.types,
             self.hir_expr(receiver)?.ty,
             key,

@@ -77,7 +77,7 @@ use smelt_hir::{
 
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
-use crate::getter_names::{GetterNames, ReadKey};
+use crate::getter_names::ReadKey;
 use crate::getters::Getters;
 
 /// The volatile locals of every HIR body; see the module docs.
@@ -96,10 +96,6 @@ pub(super) struct VolatileLocals {
     erased: ErasedReceivers,
     /// The members a getter can answer.
     getters: Getters,
-    /// The names of the getters a record of typed values could hold.
-    stored_getters: GetterNames,
-    /// Those of the getters an erased value could have.
-    declared_getters: GetterNames,
 }
 
 impl VolatileLocals {
@@ -193,38 +189,7 @@ impl VolatileLocals {
             branches,
             erased,
             getters: getters.getters,
-            stored_getters: GetterNames::stored(krate),
-            declared_getters: GetterNames::declared(krate),
         }
-    }
-
-    /// Whether a read of the property `key` of a value of type `receiver` can run
-    /// a getter that the type does not tell of: the value is erased or a record, or
-    /// the program computes the key, and a getter has that name. A record of typed
-    /// values is no instance of a class, so only a stored getter can be in it.
-    pub(super) fn may_run_untold_getter(
-        &self,
-        types: &TypeInterner,
-        receiver: TypeId,
-        key: ReadKey,
-    ) -> bool {
-        let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
-        if let Some(Type::Union(arms)) = types.get(present) {
-            return arms
-                .iter()
-                .any(|arm| self.may_run_untold_getter(types, *arm, key));
-        }
-        if let Some(Type::Dict(_, value)) = types.get(present)
-            && !matches!(types.get(*value), Some(Type::Unknown))
-        {
-            return self.stored_getters.may_answer(key);
-        }
-        let is_untold = match types.get(present) {
-            Some(Type::Unknown | Type::Dict(..)) => true,
-            Some(Type::Class { .. } | Type::TypeParam { .. }) => key.name().is_none(),
-            _ => false,
-        };
-        is_untold && self.declared_getters.may_answer(key)
     }
 
     /// The members a getter can answer.

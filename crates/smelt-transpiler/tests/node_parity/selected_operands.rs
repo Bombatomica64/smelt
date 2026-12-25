@@ -106,6 +106,13 @@ fn getters_run_by_the_name_read() -> TestResult {
     verified_program("named_getters", &[]).map(drop)
 }
 
+/// Behaviour, against Node: the getter of a class runs where the read is written
+/// when the instance is held untyped, in a program that stores no other getter.
+#[test]
+fn an_untyped_instance_runs_its_getter_in_order() -> TestResult {
+    verified_program("untyped_instance_getter", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a getter under a name the program computes runs where
 /// any read that can name it is written.
 #[test]
