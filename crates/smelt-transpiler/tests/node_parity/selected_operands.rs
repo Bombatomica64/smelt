@@ -66,3 +66,10 @@ fn record_getter_runs_by_use() -> TestResult {
     verified_program("record_getter_runs_once", &[])?;
     verified_program("record_getter_runs_lazily", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a call whose answer is tested and then used runs once inside
+/// a `try`, where each use of `run() || 100` called again.
+#[test]
+fn call_runs_once_in_a_try() -> TestResult {
+    verified_program("call_runs_once_in_a_try", &[]).map(drop)
+}

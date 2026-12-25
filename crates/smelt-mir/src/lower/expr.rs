@@ -812,7 +812,9 @@ impl LoweringCtx<'_> {
                             args: lowered_args,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let instance = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, instance.clone());
+                    return Ok(instance);
                 };
                 let dest = self.push_temp(expr.ty, expr.span);
                 let target = self.function.push_block(expr.span);
@@ -963,7 +965,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest,
