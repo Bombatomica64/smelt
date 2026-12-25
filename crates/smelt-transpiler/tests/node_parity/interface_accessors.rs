@@ -130,3 +130,11 @@ fn a_getter_runs_once_a_read() -> TestResult {
     verified_program("getter_runs", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: the getter of a generic class, of an interface and
+/// of an object literal runs once for each read, whatever a truth test, a
+/// fallback or `typeof` makes of the value.
+#[test]
+fn generic_getter_runs() -> TestResult {
+    verified_program("generic_getter_runs", &[]).map(drop)
+}
