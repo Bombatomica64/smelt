@@ -321,6 +321,20 @@ impl Getters {
         false
     }
 
+    /// Whether a read of the declared property `member` of a value of type
+    /// `receiver` can run a getter: of an instance, of a record, of a type
+    /// parameter bounded by one, or of a union with one among its arms.
+    pub(crate) fn declared_read_may_run(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        member: Symbol,
+    ) -> bool {
+        named_arms(types, receiver)
+            .into_iter()
+            .any(|owner| self.members.contains(&(owner, member)))
+    }
+
     /// Whether `member` of a class instance or a record of type `receiver` can be
     /// an accessor property.
     pub(crate) fn member_may_be_accessor(
