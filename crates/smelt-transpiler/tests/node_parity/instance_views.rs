@@ -98,3 +98,19 @@ fn inherited_optional_deleted() -> TestResult {
 fn untyped_getter_caught() -> TestResult {
     verify_node_parity("untyped_getter_caught")
 }
+
+/// Behaviour, against Node: a record below a property reaches a type through another
+/// one, though it has no property, or only a method, in common with it.
+#[test]
+fn nested_views_through_another() -> TestResult {
+    verify_node_parity("nested_views_through_another")
+}
+
+/// Behaviour, against Node: two types, one of them generic, lie between a record and
+/// the type it is read as, with writes from each; and the order in which the types are
+/// declared changes nothing.
+#[test]
+fn nested_views_two_types_between() -> TestResult {
+    verify_node_parity("nested_views_two_types_between")?;
+    verify_node_parity("nested_views_declared_in_reverse")
+}

@@ -229,12 +229,16 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
 /// source's field (`SmeltFieldRead`/`SmeltFieldWrite`, the guards
 /// `crate::class_widening` introduced): the object stays one object.
 pub(crate) fn shares(mir: &Mir, source: Symbol, target: Symbol) -> bool {
-    view_instance(mir, source, target).is_some_and(|instance| {
-        // With methods alone nothing is shared (`code`'s docs).
-        instance.fields.iter().all(|field| field.code.is_none())
-            || instance.fields.iter().any(|field| field.held.is_some())
-            || code::has_getter(&instance)
-    })
+    view_instance(mir, source, target).is_some_and(|instance| shares_state(&instance))
+}
+
+/// Whether a view that is `instance` shares more than methods with its object: with
+/// those alone nothing is ([`code`]). A property the object lacks is kept beside it,
+/// so the two may have none in common.
+fn shares_state(instance: &ViewInstance) -> bool {
+    instance.fields.iter().all(|field| field.code.is_none())
+        || instance.fields.iter().any(|field| field.held.is_some())
+        || code::has_getter(instance)
 }
 
 /// The instance of a generic view target a source record is.
@@ -1002,58 +1006,6 @@ fn reads_beside_fields(mir: &Mir, source: Symbol, target: Symbol) -> bool {
         .is_some_and(|instance| instance.fields.iter().any(|field| field.held.is_none()))
 }
 
-/// Take out of `edges` those of `asked` that would hand an object to a target
-/// its cell cannot answer for, which `answers` says of a pair of records. An object
-/// built as `X` and seen as `S` is seen as `T` too: `X` may answer by a method what
-/// `S` does not declare. The static side of a class has no place for a property that
-/// is no static.
-fn drop_unanswered(
-    mir: &Mir,
-    edges: &mut BTreeSet<(usize, usize)>,
-    asked: &BTreeSet<(usize, usize)>,
-    name_at: &impl Fn(usize) -> Option<Symbol>,
-    answers: &impl Fn(Symbol, Symbol) -> bool,
-) {
-    let mut statics: Vec<(Symbol, Symbol)> = Vec::new();
-    if !asked.is_empty() {
-        for_each_static_side_view(mir, |class, target| statics.push((class, target)));
-    }
-    loop {
-        let mut onward: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut back: HashMap<usize, Vec<usize>> = HashMap::new();
-        for (from, to) in edges.iter() {
-            onward.entry(*from).or_default().push(*to);
-            back.entry(*to).or_default().push(*from);
-        }
-        let refused = edges.iter().copied().find(|edge| {
-            if !asked.contains(edge) {
-                return false;
-            }
-            let named = |found: BTreeSet<usize>| -> Vec<Symbol> {
-                found.into_iter().filter_map(name_at).collect()
-            };
-            let cells = named(reachable([edge.0], &back));
-            let further = named(reachable([edge.1], &onward));
-            let unanswered = cells.iter().any(|cell| {
-                further
-                    .iter()
-                    .any(|seen| cell != seen && !answers(*cell, *seen))
-            });
-            let of_class = statics.iter().any(|(class, seen)| {
-                cells.contains(seen)
-                    && further
-                        .iter()
-                        .any(|shape| !static_side_shares(mir, *class, *shape))
-            });
-            unanswered || of_class
-        });
-        let Some(edge) = refused else {
-            return;
-        };
-        edges.remove(&edge);
-    }
-}
-
 impl StructuralViews {
     /// Plan the views of `mir`: one `source -> target` conversion per value
     /// flow between two shapes that [`shares`].
@@ -1169,8 +1121,7 @@ impl StructuralViews {
             view_instance(mir, source, target)
                 .is_some_and(|instance| !assigned.replaces_method(mir, &instance))
         };
-        drop_unanswered(mir, &mut edges, &asked, &name_at, &answers);
-        records.drop_unanswered(&mut edges);
+        records.drop_unanswered(&mut edges, &asked, &answers);
         let mut direct_sources: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
         for (from, to) in &edges {
             if let (Some(source), Some(target)) = (name_at(*from), name_at(*to)) {

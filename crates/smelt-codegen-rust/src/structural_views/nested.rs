@@ -32,9 +32,10 @@ use smelt_hir::record_views::{Slot, nested_records, seen_as, slot_of};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
-use super::code::{answered_type, has_getter};
+use super::code::answered_type;
 use super::{
     Subclasses, ViewedField, lends_as_base, reachable, record_instance, record_type_params,
+    shares_state, static_side_shares,
 };
 use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
@@ -54,9 +55,7 @@ fn slots(mir: &Mir, (held, wanted): (TypeId, TypeId)) -> Option<Vec<Slot>> {
     else {
         return None;
     };
-    let instance = record_instance(mir, *name, *seen).filter(|found| {
-        has_getter(found) || found.fields.iter().any(|field| field.held.is_some())
-    })?;
+    let instance = record_instance(mir, *name, *seen).filter(shares_state)?;
     let lent = |cell: &Symbol| lends_as_base(mir, *cell, *name, *seen);
     if !Subclasses::of(mir).descendants(*name).iter().all(lent) {
         return None;
@@ -169,9 +168,62 @@ impl Reach {
             .collect()
     }
 
+    /// The last of the steps between the types of `pair`, those of `asked` where some
+    /// of these are: no other of them follows. On a ring of such steps each is.
+    fn last_steps(
+        &self,
+        pair: (usize, usize),
+        edges: &BTreeSet<(usize, usize)>,
+        asked: &BTreeSet<(usize, usize)>,
+    ) -> Vec<(usize, usize)> {
+        let before = reachable([pair.0], &self.onward);
+        let after = reachable([pair.1], &self.back);
+        let between = |edge: &(usize, usize)| {
+            edge.0 != edge.1 && before.contains(&edge.0) && after.contains(&edge.1)
+        };
+        let all: Vec<_> = edges.iter().copied().filter(between).collect();
+        let beside: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|it| asked.contains(it))
+            .collect();
+        let steps = if beside.is_empty() { all } else { beside };
+        let is_last = |step: &(usize, usize)| {
+            let further = reachable([step.1], &self.onward);
+            !steps
+                .iter()
+                .any(|next| next != step && further.contains(&next.0))
+        };
+        let last: Vec<_> = steps.iter().copied().filter(is_last).collect();
+        if last.is_empty() { steps } else { last }
+    }
+
     /// Whether an object of the first type is seen as the second.
     fn has(&self, (from, to): (usize, usize)) -> bool {
         reachable([from], &self.onward).contains(&to)
+    }
+}
+
+/// Take out of `edges` the [`Reach::last_steps`] of every pair that does not stand,
+/// until all pairs do.
+fn drop_steps(
+    edges: &mut BTreeSet<(usize, usize)>,
+    asked: &BTreeSet<(usize, usize)>,
+    stands: impl Fn((usize, usize), &Reach) -> bool,
+) {
+    loop {
+        let reach = Reach::of(edges);
+        let pairs: BTreeSet<(usize, usize)> =
+            edges.iter().flat_map(|edge| reach.across(*edge)).collect();
+        let refused: BTreeSet<(usize, usize)> = pairs
+            .into_iter()
+            .filter(|pair| !stands(*pair, &reach))
+            .flat_map(|pair| reach.last_steps(pair, edges, asked))
+            .collect();
+        if refused.is_empty() {
+            return;
+        }
+        edges.retain(|edge| !refused.contains(edge));
     }
 }
 
@@ -243,23 +295,54 @@ impl Records<'_, '_> {
         edges.len() > given
     }
 
-    /// Take out of `edges` those that hand an object to a type whose accessors need a
-    /// pair that is not there (any more).
-    pub(super) fn drop_unanswered(&self, edges: &mut BTreeSet<(usize, usize)>) {
-        loop {
-            let reach = Reach::of(edges);
-            let refused = edges.iter().copied().find(|edge| {
-                reach
-                    .across(*edge)
-                    .into_iter()
-                    .flat_map(|pair| self.needed(pair))
-                    .any(|pair| !reach.has(pair))
+    /// Take out of `edges` steps by which an object is handed to a type it cannot
+    /// answer for, until none is left. An object built as `X` and seen as `S` is seen
+    /// as `T` too when an `S` is, and three things can stand against it: `X` is no `T`
+    /// (`answers`), a property of `T` holds a record that is seen as no other through
+    /// `edges` (any more), or the object is the static side of a class, which has no
+    /// place for a property that is no static.
+    ///
+    /// The objects and `T` are kept apart by one step between them. That is one of
+    /// `asked`, the steps that read something beside the object's fields, where there
+    /// is one: the others lend what the object has. Of several it is the last, so the
+    /// object is seen as the types before it. All pairs are judged against the same
+    /// edges, and their steps leave together: the order of the declarations decides
+    /// nothing.
+    pub(super) fn drop_unanswered(
+        &self,
+        edges: &mut BTreeSet<(usize, usize)>,
+        asked: &BTreeSet<(usize, usize)>,
+        answers: &impl Fn(Symbol, Symbol) -> bool,
+    ) {
+        let mut statics: Vec<(Symbol, usize)> = Vec::new();
+        if !edges.is_empty() {
+            super::for_each_static_side_view(self.mir, |class, shape| {
+                statics.extend(self.position.get(&shape).map(|at| (class, *at)));
             });
-            let Some(edge) = refused else {
-                return;
-            };
-            edges.remove(&edge);
         }
+        drop_steps(edges, asked, |pair, reach| {
+            self.stands(pair, reach, &statics, answers)
+        });
+    }
+
+    /// Whether every object that `reach` hands from `pair.0` to `pair.1` answers for
+    /// the second type; `statics` are the static sides and the shapes they are seen as.
+    fn stands(
+        &self,
+        pair: (usize, usize),
+        reach: &Reach,
+        statics: &[(Symbol, usize)],
+        answers: &impl Fn(Symbol, Symbol) -> bool,
+    ) -> bool {
+        let (Some(cell), Some(seen)) = (self.order.get(pair.0), self.order.get(pair.1)) else {
+            return false;
+        };
+        answers(*cell, *seen)
+            && self.needed(pair).into_iter().all(|next| reach.has(next))
+            && statics
+                .iter()
+                .filter(|(_, shape)| *shape == pair.0)
+                .all(|(class, _)| static_side_shares(self.mir, *class, *seen))
     }
 }
 
@@ -347,4 +430,77 @@ fn own_record_option(
     Ok(item
         .structural_view_downcast_expr(wanted, held)?
         .unwrap_or_else(|| "None".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::drop_steps;
+
+    type Edges = BTreeSet<(usize, usize)>;
+
+    /// Every order of `0..count`.
+    fn orders(count: usize) -> Vec<Vec<usize>> {
+        (0..count).fold(vec![Vec::new()], |shorter, next| {
+            shorter
+                .iter()
+                .flat_map(|order| {
+                    (0..=order.len()).map(move |at| {
+                        let mut longer = order.clone();
+                        longer.insert(at, next);
+                        longer
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// The edges left when type `n` is declared at `order[n]`, by type.
+    fn left(
+        order: &[usize],
+        edges: &[(usize, usize)],
+        asked: &[(usize, usize)],
+        refused: &[(usize, usize)],
+    ) -> Edges {
+        let place = |(from, to): &(usize, usize)| Some((*order.get(*from)?, *order.get(*to)?));
+        let mut placed: Edges = edges.iter().filter_map(place).collect();
+        let fails: Edges = refused.iter().filter_map(place).collect();
+        drop_steps(
+            &mut placed,
+            &asked.iter().filter_map(place).collect(),
+            |pair, _reach| !fails.contains(&pair),
+        );
+        edges
+            .iter()
+            .copied()
+            .filter(|edge| place(edge).is_some_and(|at| placed.contains(&at)))
+            .collect()
+    }
+
+    /// Two ways lead from 0 to 3 and one goes on to 4, and an object built as 0 is no
+    /// 3: the last step of each way goes, wherever the types are declared.
+    #[test]
+    fn the_steps_dropped_do_not_depend_on_the_order_of_the_types() {
+        let edges = [(0, 1), (1, 3), (0, 2), (2, 3), (3, 4)];
+        for order in orders(5) {
+            assert_eq!(
+                left(&order, &edges, &[], &[(0, 3)]),
+                Edges::from([(0, 1), (0, 2), (3, 4)]),
+                "{order:?}"
+            );
+            // A step that reads beside the fields goes before one that lends them.
+            assert_eq!(
+                left(&order, &edges, &[(0, 1), (2, 3)], &[(0, 3)]),
+                Edges::from([(1, 3), (0, 2), (3, 4)]),
+                "{order:?}"
+            );
+            // Two pairs that do not stand are judged together.
+            assert_eq!(
+                left(&order, &edges, &[], &[(0, 3), (1, 4)]),
+                Edges::from([(0, 1), (0, 2)]),
+                "{order:?}"
+            );
+        }
+    }
 }
