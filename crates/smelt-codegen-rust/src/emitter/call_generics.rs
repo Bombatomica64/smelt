@@ -1348,6 +1348,11 @@ impl FunctionEmitter<'_> {
         }
         let class_type_params = self.callee_class_type_params(function);
         if self.member_borrows_callback(function, param, target_ty) {
+            if let Some(kind) =
+                self.member_callback_kind(function, receiver, declared_ty, pinned)?
+            {
+                return Ok(kind);
+            }
             // A monomorphized call renders the callback as a free function's:
             // at the DECLARED type (whose by-reference parameters,
             // `&dyn Fn(&T)`, are the callee's ABI) under the call's bindings.
@@ -1372,6 +1377,69 @@ impl FunctionEmitter<'_> {
             Some(kind) => Ok(kind),
             None => self.class_argument_kind(arg, target_ty, &class_type_params),
         }
+    }
+
+    /// How a borrowed callback crosses to a parameter, declared as
+    /// `declared_ty`, that spells type parameters of the method's class.
+    ///
+    /// The callback is the one the emitted signature takes, at the receiver's
+    /// type arguments: `find(f: (x: T) => boolean)` takes `&dyn Fn(&T)`, so
+    /// `Fn(&f64)` on a `Stack<f64>`. A subclass runs the copy of a method it
+    /// inherits, which spells the type its base is extended at: `Fn(JsString)`
+    /// where `Sub extends Stack<string>`. `None` for a parameter that spells
+    /// no type parameter of the class, or a receiver that is no instance.
+    fn member_callback_kind(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+        declared_ty: TypeId,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<Option<StaticArgumentKind>, EmitError> {
+        let class_params = self.callee_class_type_params(function);
+        if !self.type_mentions_any(declared_ty, &class_params) {
+            return Ok(None);
+        }
+        let receiver_ty = self.operand_ty(receiver)?;
+        let (
+            HirOrigin::ClassMethod {
+                class: declaring, ..
+            },
+            Some(Type::Class { name, .. }),
+        ) = (function.origin, self.mir.types.get(receiver_ty))
+        else {
+            return Ok(None);
+        };
+        let Some(class) = crate::classes::find_class(self.mir, *name) else {
+            return Ok(None);
+        };
+        let target_ty = if *name == declaring {
+            declared_ty
+        } else {
+            crate::generic_bindings::substitute_existing_type(
+                self.mir,
+                declared_ty,
+                &crate::classes::inherited_type_substitution(self.mir, *name, declaring),
+            )
+        };
+        let names = class
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        let mut bindings = bind_class_type_params(self.mir, &names, receiver_ty, self);
+        let own = function.type_params.iter().map(|param| param.name);
+        bindings.declare_erased(own.clone());
+        for param in own.filter(|param| !names.contains(param)) {
+            if let Some(crate::generic_bindings::TypeParamBinding::Concrete(bound)) =
+                pinned.and_then(|call| call.bindings.get(param))
+            {
+                bindings.state(param, bound);
+            }
+        }
+        Ok(Some(StaticArgumentKind::MemberCallback {
+            target_ty,
+            bindings,
+        }))
     }
 
     /// Resolve a method parameter type against the argument's own type when it
@@ -1403,6 +1471,31 @@ impl FunctionEmitter<'_> {
         Ok(substituted_type_id(self.mir, target_ty, &bindings).unwrap_or(target_ty))
     }
 
+    /// The type arguments the receiver of a method of a generic class gives the
+    /// class's parameters. `None` for another function, for a return that names
+    /// none of them, and where the receiver does not pin each one concretely.
+    pub(super) fn receiver_class_bindings(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+    ) -> Result<Option<CalleeTypeParamBindings>, EmitError> {
+        let class_params = self.callee_class_type_params(function);
+        if !matches!(function.origin, HirOrigin::ClassMethod { .. })
+            || class_params.is_empty()
+            || !self.type_mentions_any(function.return_ty, &class_params)
+        {
+            return Ok(None);
+        }
+        let ordered = self.callee_class_type_param_names(function);
+        let Some(receiver_ty) =
+            self.declaring_class_instantiation(function, self.operand_ty(receiver)?)
+        else {
+            return Ok(None);
+        };
+        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
+        Ok(bindings.all_concrete().then_some(bindings))
+    }
+
     /// Return a generic class method's return type with the receiver's class
     /// arguments substituted in, when this call really instantiates them.
     ///
@@ -1430,20 +1523,10 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Some(self.operand_ty(receiver)?));
         }
-        let class_params = self.callee_class_type_params(function);
-        if class_params.is_empty() || !self.type_mentions_any(function.return_ty, &class_params) {
-            return Ok(None);
-        }
-        let ordered = self.callee_class_type_param_names(function);
-        let Some(receiver_ty) =
-            self.declaring_class_instantiation(function, self.operand_ty(receiver)?)
-        else {
+        let Some(bindings) = self.receiver_class_bindings(function, receiver)? else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
-        if !bindings.all_concrete() {
-            return Ok(None);
-        }
+        let class_params = self.callee_class_type_params(function);
         let own_params = function
             .type_params
             .iter()
@@ -1455,11 +1538,16 @@ impl FunctionEmitter<'_> {
             return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
         }
         // `T | null` at `T = string | undefined` is a type the program may not
-        // spell anywhere.
-        Ok(crate::generic_bindings::substituted_type_id_interning(
+        // spell anywhere. A union the bindings change stays as declared, and
+        // converts where it sits; what is around it is the receiver's.
+        Ok(crate::generic_bindings::substituted_around_unions(
             self.mir,
             function.return_ty,
             &bindings,
+            &|ty| {
+                matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+                    && self.type_mentions_any(ty, &class_params)
+            },
         ))
     }
 

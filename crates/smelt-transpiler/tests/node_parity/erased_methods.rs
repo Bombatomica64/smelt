@@ -88,3 +88,10 @@ fn erased_generic_subclass_methods() -> TestResult {
 fn erased_callback_list() -> TestResult {
     verified_program("erased_callback_list", &[]).map(drop)
 }
+
+/// An untyped argument whose interface holds lists and dictionaries of functions
+/// in its fields: the method and the caller write to the same ones.
+#[test]
+fn adopted_interface_containers() -> TestResult {
+    verified_program("adopted_interface_containers", &[]).map(drop)
+}

@@ -292,10 +292,10 @@ impl ModuleBuilder<'_> {
         rhs: smelt_hir::ExprId,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
-        match self.logical_operand_type(logical, lhs_ty, rhs_ty) {
-            Some(ty) => self.logical_choice(logical, body, lhs, rhs, ty),
-            None => Ok(None),
-        }
+        let Some(ty) = self.logical_operand_type(logical, lhs_ty, rhs_ty) else {
+            return Ok(None);
+        };
+        self.logical_choice(logical, body, lhs, rhs, ty)
     }
 
     /// The type of the operand `a && b` or `a || b` answers, for operands of the

@@ -6,6 +6,36 @@ use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, Symbol};
 
 impl FunctionEmitter<'_> {
+    /// Statements that end in a callable object of type `ty` with the members of
+    /// `smelt_bound_object`, a copy of the callee, and `slot` as its function.
+    ///
+    /// A copy of an object shared by identity is a handle on that object, which
+    /// keeps the function it has: the result is an object of its own.
+    fn callable_object_with_slot(&self, ty: TypeId, slot: &str) -> Result<String, EmitError> {
+        if !self.is_reference_class_type(ty) {
+            return Ok(format!(
+                "let mut smelt_bound_object = smelt_bound_object; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object"
+            ));
+        }
+        let (Some(Type::Class { name, args }), Some(fields)) =
+            (self.mir.types.get(ty), self.structural_record_fields(ty))
+        else {
+            return Err(EmitError::new("a callable object is a record"));
+        };
+        let mut members = Vec::new();
+        for field in &fields {
+            let member = self.context.names().field_text(self.mir, field.name);
+            members.push(if self.symbol_name(field.name)? == SMELT_CALL {
+                format!("{member}: {slot}")
+            } else {
+                format!("{member}: smelt_bound_object.0.borrow().{member}.clone()")
+            });
+        }
+        Ok(self
+            .callable_record_literal(members, *name, args.len())?
+            .into_string())
+    }
+
     /// Install a receiver on a callable value.
     ///
     /// `receiver` is `None` for `BindOwnThis`: the receiver is the running
@@ -34,21 +64,25 @@ impl FunctionEmitter<'_> {
         if let Some(call_ty) = self.callable_interface_call_field_ty(callee_ty)
             && let Some(Type::Function(function)) = self.mir.types.get(call_ty).cloned()
         {
+            let held = self.callable_slot(&RustExpr::atom("smelt_bound_object"), callee_ty);
             let slot = if self.is_erased_unknown_rest_function(&function) && !function.may_throw {
-                format!("smelt_bound_object.{SMELT_CALL}.smelt_bind_this(smelt_bound_this.clone())")
+                format!("{}.smelt_bind_this(smelt_bound_this.clone())", held.tight())
             } else {
                 let params = (0..function.params.len())
                     .map(|index| format!("smelt_bound_arg_{index}"))
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
-                    "{{ let smelt_bound_callee = smelt_bound_object.{SMELT_CALL}.clone(); let smelt_bound_receiver = smelt_bound_this.clone(); let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{ let _smelt_this_guard = smelt_push_this(smelt_bound_receiver.clone()); (smelt_bound_callee)({params}) }}); smelt_bound }}",
+                    "{{ let smelt_bound_callee = {held}; let smelt_bound_receiver = smelt_bound_this.clone(); let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{ let _smelt_this_guard = smelt_push_this(smelt_bound_receiver.clone()); (smelt_bound_callee)({params}) }}); smelt_bound }}",
+                    held = held.delimited(),
                     ty = self.rendered_type(call_ty)?,
                 )
             };
+            let object = self.operand_expr(callee)?;
+            let bound = self.callable_object_with_slot(callee_ty, &slot)?;
             return Ok(RustExpr::atom(format!(
-                "{{ let mut smelt_bound_object = {object}; let smelt_bound_this = {receiver_text}; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object }}",
-                object = self.operand_expr(callee)?.cloned_value().delimited(),
+                "{{ let smelt_bound_object = {object}; let smelt_bound_this = {receiver_text}; {bound} }}",
+                object = object.cloned_value().delimited(),
                 receiver_text = receiver_text.delimited(),
             )));
         }

@@ -321,9 +321,12 @@ enum Adoption {
 }
 
 /// The types of the class methods' parameters that hold their data in a
-/// container ([`holds_copied_container`]).
-pub(crate) fn method_containers(mir: &Mir) -> impl Iterator<Item = TypeId> {
-    mir.functions
+/// container ([`holds_copied_container`]), and of the fields that do in the
+/// interfaces inside them: such a record is converted with its containers.
+pub(crate) fn method_containers(mir: &Mir) -> HashSet<TypeId> {
+    let mut containers = HashSet::new();
+    let mut pending = mir
+        .functions
         .iter()
         .filter(|function| is_class_method(function))
         .flat_map(|function| {
@@ -332,7 +335,31 @@ pub(crate) fn method_containers(mir: &Mir) -> impl Iterator<Item = TypeId> {
                 .iter()
                 .filter_map(|param| local_decl(function, *param).map(|local| local.ty))
         })
-        .filter(|ty| holds_copied_container(mir, *ty, &mut HashSet::new()))
+        .collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        if holds_copied_container(mir, ty, &mut HashSet::new()) {
+            containers.insert(ty);
+        }
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => {
+                if let Some(interface) = mir.interface_named(*name) {
+                    pending.extend(
+                        crate::classes::effective_interface_fields(mir, interface)
+                            .into_iter()
+                            .map(|field| field.ty),
+                    );
+                }
+            }
+            // What a callback takes and answers is converted by its adapter.
+            Some(Type::Function(_)) | None => {}
+            Some(other) => pending.extend(other.children()),
+        }
+    }
+    containers
 }
 
 /// Whether `function` is an instance or a static method of a class.
