@@ -98,13 +98,11 @@ impl FunctionEmitter<'_> {
     /// erasure when `item` erases differently from its Rust storage type's impl
     /// (`emitter::absent_value`).
     pub(super) fn list_live_erasure(&self, item: TypeId) -> Result<String, EmitError> {
-        Ok(match self.element_erasure_closure(item, "smelt_value")? {
-            Some(erase) => format!(".into_live_smelt_unknown_with({erase})"),
-            None => {
-                self.note_shared_elements(&[item]);
-                ".into_live_smelt_unknown()".to_owned()
-            }
-        })
+        if let Some(erase) = self.element_erasure_closure(item, "smelt_value")? {
+            return Ok(format!(".into_live_smelt_unknown_with({erase})"));
+        }
+        self.note_shared_elements(&[item]);
+        Ok(".into_live_smelt_unknown()".to_owned())
     }
 
     /// Record that a container of `elements` is erased to its live view, which
