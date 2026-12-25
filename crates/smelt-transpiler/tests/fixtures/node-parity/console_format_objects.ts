@@ -1,6 +1,7 @@
 // What a directive reads of an object: `toJSON` with its key, getters, absent
 // fields, cycles, and the built-in objects.
 class Keyed { toJSON(key: string) { return `at:${key}`; } }
+class Wrapped { constructor(readonly tag: string) {} toJSON() { return { tag: this.tag, by: "json" }; } }
 class Self { a = 1; toJSON() { return this; } }
 class Link { next: Link | null = null; constructor(readonly name: string) {} }
 class Amount { constructor(readonly n: number) {} [Symbol.toPrimitive](hint: string) { return hint === "number" ? this.n : `n=${this.n}`; } }
@@ -25,6 +26,7 @@ for (const format of formats) {
   console.log(spec, new Keyed());
   console.log(spec, { in: new Keyed(), next: { deep: new Keyed() } });
   console.log(spec, new Self());
+  console.log(spec, new Wrapped("t"), { held: new Wrapped("in") });
   console.log(spec, new Amount(3));
   console.log(spec, drawn);
   console.log(spec, day);

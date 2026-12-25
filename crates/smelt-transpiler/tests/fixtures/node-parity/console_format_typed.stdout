@@ -12,10 +12,9 @@ named!
 Plain { x: 1, inner: [Object] }
 Priced { cents: 250 }
 Tagged { tag: 't' }
-Wrapped { tag: 't' }
 Special { x: 1, inner: [Object], more: [Array] }
 [ [Tagged], [Tagged] ]
-{ held: [Wrapped], named: [Named] }
+{ held: [Tagged], named: [Named] }
 [ [Named], [Named] ]
 { a: 1, c: false } { a: 1, c: false }
 2024-02-29T12:00:00.000Z 2024-02-29T12:00:00.000Z
@@ -33,7 +32,6 @@ NaN
 NaN
 NaN
 2.5
-NaN
 NaN
 NaN
 NaN
@@ -60,7 +58,6 @@ NaN
 NaN
 NaN
 NaN
-NaN
 NaN { a: 1, c: false }
 NaN 2024-02-29T12:00:00.000Z
 NaN
@@ -71,7 +68,6 @@ NaN
 NaN Lacking { a: undefined, b: null }
 1
 1 []
-NaN
 NaN
 NaN
 NaN
@@ -100,10 +96,9 @@ true
 {"x":1,"inner":{"deep":1}}
 {"cents":250}
 "<t>"
-{"tag":"t","by":"json"}
 {"x":1,"inner":{"deep":1},"more":[1,2]}
 ["<in>","<list>"]
-{"held":{"tag":"in","by":"json"},"named":{"x":1}}
+{"held":"<in>","named":{"x":1}}
 [{"x":1},{"x":1}]
 {"a":1,"c":false} { a: 1, c: false }
 "2024-02-29T12:00:00.000Z" 2024-02-29T12:00:00.000Z
@@ -122,10 +117,9 @@ Named { x: 1 }
 Plain { x: 1, inner: { deep: 1 } }
 Priced { cents: 250 }
 Tagged { tag: 't' }
-Wrapped { tag: 't' }
 Special { x: 1, inner: { deep: 1 }, more: [ 1, 2 ] }
 [ Tagged { tag: 'in' }, Tagged { tag: 'list' } ]
-{ held: Wrapped { tag: 'in' }, named: Named { x: 1 } }
+{ held: Tagged { tag: 'in' }, named: Named { x: 1 } }
 [ Named { x: 1 }, Named { x: 1 } ]
 { a: 1, c: false } { a: 1, c: false }
 2024-02-29T12:00:00.000Z 2024-02-29T12:00:00.000Z
@@ -158,10 +152,9 @@ Named { x: 1 }
 Plain { x: 1, inner: { deep: 1 } }
 Priced { cents: 250 }
 Tagged { tag: 't' }
-Wrapped { tag: 't' }
 Special { x: 1, inner: { deep: 1 }, more: [ 1, 2, [length]: 2 ] }
 [ Tagged { tag: 'in' }, Tagged { tag: 'list' }, [length]: 2 ]
-{ held: Wrapped { tag: 'in' }, named: Named { x: 1 } }
+{ held: Tagged { tag: 'in' }, named: Named { x: 1 } }
 [ Named { x: 1 }, Named { x: 1 }, [length]: 2 ]
 { a: 1, c: false } { a: 1, c: false }
 2024-02-29T12:00:00.000Z 2024-02-29T12:00:00.000Z
