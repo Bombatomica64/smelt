@@ -533,13 +533,21 @@ impl ModuleBuilder<'_> {
         };
 
         let spread_name = self.intern_synthesized_name("__smelt_spread");
-        let operand_local = self.capture_bind_value(operand, operand_ty, spread_name, span, body);
-        let receiver_ty = if optional {
-            self.throw_when_spread_operand_is_absent(operand_local, operand_ty, span, body);
-            tuple_ty
+        // The operand is evaluated where its first element stands, after the
+        // arguments before it. An empty tuple has no such place.
+        let held = if items.is_empty() {
+            self.stmt_sink_block(body)
         } else {
-            operand_ty
+            body.push_block(span)
         };
+        let operand_local = self.with_stmt_block(held, |this| {
+            let local = this.capture_bind_value(operand, operand_ty, spread_name, span, body);
+            if optional {
+                this.throw_when_spread_operand_is_absent(local, operand_ty, span, body);
+            }
+            local
+        });
+        let receiver_ty = if optional { tuple_ty } else { operand_ty };
 
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         let mut expanded = Vec::with_capacity(items.len());
@@ -563,6 +571,9 @@ impl ModuleBuilder<'_> {
                 ty: *item_ty,
                 span,
             }));
+        }
+        if let Some(first) = expanded.first_mut() {
+            *first = Self::block_value(held, *first, span, body);
         }
         Ok(Some(expanded))
     }
