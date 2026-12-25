@@ -60,3 +60,10 @@ fn iterators_held_by_constants() -> TestResult {
         format!("the constant must hold the array:\n{walk}"),
     )
 }
+
+/// A field of a class or an interface holds an iterator, a generator or an
+/// async generator, of a generic class too, and it is one object in a copy.
+#[test]
+fn iterators_in_fields() -> TestResult {
+    verified_program("iterators_in_fields", &[]).map(drop)
+}

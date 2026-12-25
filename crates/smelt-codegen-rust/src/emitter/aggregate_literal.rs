@@ -615,13 +615,19 @@ impl FunctionEmitter<'_> {
                 // A default callback is spelled at the substituted field type;
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
-                let default = self
-                    .absent_member_value(
-                        field.name,
-                        field.ty,
-                        &TypeSubstitution::lexical(&scoped_type_params),
-                    )?
-                    .into_string();
+                let default =
+                    if matches!(self.mir.types.get(field.ty), Some(Type::Generator { .. })) {
+                        // The constructor stores the generator; until then the slot
+                        // holds one that is done, as its type's `Default` says.
+                        "Default::default()".to_owned()
+                    } else {
+                        self.absent_member_value(
+                            field.name,
+                            field.ty,
+                            &TypeSubstitution::lexical(&scoped_type_params),
+                        )?
+                        .into_string()
+                    };
                 let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
                 let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
                 let value = self.constructed_field(class, &field, stored);
