@@ -1248,9 +1248,7 @@ impl RuntimeDemand {
                 demand.add(Need::PanicRoute);
             }
         }
-        if (demand.has(Need::InspectStyles) || demand.has(Need::ConsoleFormat))
-            && demand.has(Need::Unknown)
-        {
+        if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
             demand.add(Need::ConsoleFormatObject);
         }
         demand.close();
@@ -1863,15 +1861,14 @@ impl RuntimeDemand {
                     && *read != ConsoleArgs::Printed
                 {
                     self.add(Need::ConsoleFormat);
-                    // A place without a type is read off an untyped value, in a
-                    // program that has the carrier.
+                    // A place without a type is read off an untyped value.
                     if args.iter().any(|arg| {
                         crate::place_types::operand_ty(mir, locals, arg)
                             .map(|ty| match (read, mir.types.get(ty)) {
                                 (ConsoleArgs::Spread, Some(Type::List(item))) => *item,
                                 _ => ty,
                             })
-                            .is_some_and(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
+                            .is_none_or(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
                     }) {
                         self.add(Need::InspectStyles);
                     }
@@ -2016,7 +2013,7 @@ impl RuntimeDemand {
             let is = |wanted: fn(&smelt_hir::TypeInterner, smelt_hir::TypeId) -> bool| {
                 ty.is_some_and(|found| wanted(&mir.types, found))
             };
-            if ty.is_some() && !is(crate::emitter::is_format_scalar) {
+            if !is(crate::emitter::is_format_scalar) {
                 self.add(Need::InspectStyles);
             }
             if !is(crate::emitter::is_format_object)
