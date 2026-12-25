@@ -22,7 +22,7 @@
 use std::collections::BTreeSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Callee, Mir, Rvalue, Terminator};
+use smelt_mir::{BasicBlock, Callee, Mir, Rvalue, Statement, Terminator};
 
 /// How far type walks recurse.
 const MAX_DEPTH: usize = 16;
@@ -36,30 +36,26 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
             slots.insert(slot.0);
         }
     });
-    // `raw as Plain`: an assertion reads the object at its target in place. Inside
-    // a `try` it is a terminator.
-    let guarded = mir
+    // `raw as Plain`: an assertion reads the object at its target in place. The
+    // same cast takes the arm a test left of a union, which has a type already.
+    let functions = mir
         .functions
         .iter()
-        .flat_map(|function| &function.blocks)
-        .chain(mir.closures.iter().flat_map(|closure| &closure.blocks))
-        .filter_map(|block| match &block.terminator {
-            Some(Terminator::Call {
-                callee: Callee::Op(value, _),
-                ..
-            }) => Some(&**value),
-            _ => None,
-        });
-    slots.extend(
-        crate::stdlib::rvalues(mir)
-            .chain(guarded)
-            .filter_map(|value| {
-                let Rvalue::UnknownCast { target, .. } = value else {
-                    return None;
-                };
-                Some(target.0)
-            }),
-    );
+        .map(|function| (&function.blocks, &function.locals));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.blocks, &closure.locals));
+    for (blocks, locals) in functions.chain(closures) {
+        for value in blocks.iter().flat_map(computed) {
+            if let Rvalue::UnknownCast { value, target } = value
+                && crate::place_types::operand_ty(mir, locals, value)
+                    .is_none_or(|source| holds_untyped(mir, source, 0))
+            {
+                slots.insert(target.0);
+            }
+        }
+    }
     let slots = slots.into_iter().map(TypeId).collect::<Vec<_>>();
     let mut records = smelt_mir::json_extras::records_built_as(mir, &slots);
     records.retain(|name| {
@@ -69,6 +65,23 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
         })
     });
     records
+}
+
+/// The values the block computes. One that can throw inside a `try` is the
+/// block's terminator.
+fn computed(block: &BasicBlock) -> impl Iterator<Item = &Rvalue> {
+    let guarded = match &block.terminator {
+        Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            ..
+        }) => Some(&**value),
+        _ => None,
+    };
+    block
+        .statements
+        .iter()
+        .filter_map(Statement::value)
+        .chain(guarded)
 }
 
 /// Whether a value of type `ty` holds one without a static type: itself, or
