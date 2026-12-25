@@ -137,7 +137,7 @@ impl<T: Clone> SmeltList<T> {
     // @smelt:if linked_lists
     //~ Append one element (JS `arr.push(v)`), keeping a linked
     //~ view in step by that one element (`smelt_list_sync`).
-    fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    fn push_item(&self, value: T) { smelt_list_append(&self.values, value); }
     // @smelt:end
     // @smelt:if list_walks
     //~ Each index below the length the walk starts with and the element there
