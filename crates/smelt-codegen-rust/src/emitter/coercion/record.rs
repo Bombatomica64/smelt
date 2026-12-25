@@ -468,7 +468,8 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
                     fn_writer.block(head, |body| {
                         if let Some(keys) = &keys {
-                            body.line(format!("let object = {};", record_source_expr(context, &record_text, "value", keys)));
+                            // No program name is in scope here for `object` to hide.
+                            body.line(["let object = ", &record_source_expr(context, &record_text, "value", keys), ";"].concat());
                         }
                         // The object's own keys the record type does not
                         // declare stay the record's (`crate::json_extras`).
