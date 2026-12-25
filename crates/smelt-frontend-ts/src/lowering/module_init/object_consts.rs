@@ -5,13 +5,10 @@
 use super::super::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_literal, js_str_text};
-use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::support::source_spelling;
 use crate::{ObjectConst, ObjectConstEntry, ObjectConstEntryValue, ObjectConstValue, SmeltError};
 use indexmap::IndexMap;
-use oxc::ast::ast::{
-    Argument, ArrayExpressionElement, Expression, ObjectPropertyKind, PropertyKey,
-};
+use oxc::ast::ast::{ArrayExpressionElement, Expression, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ConstItem, ErasureReason, Expr, ExprKind, Item, Literal, Span, Type};
 
@@ -27,65 +24,6 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
-    }
-
-    /// Capture a module-level `const NAME = new Map([[key, value], ...])`
-    /// initializer whose keys are static string literals into reusable
-    /// object-constant metadata.
-    ///
-    /// A literal `Map` const is semantically a string-keyed dictionary, the same
-    /// shape the object-literal const path already re-materializes at every
-    /// reference site. Without this, a function that reads a module-level Map
-    /// const (e.g. es-toolkit's `deburr` reading `deburrMap`) inlines an empty
-    /// default dictionary because the real construction only lives in the
-    /// never-called module body. Only entries with static string keys and
-    /// capturable values are accepted; any other shape returns `None` and falls
-    /// back to the existing runtime lowering, so this stays a general rule rather
-    /// than a per-const special case.
-    pub(in crate::lowering) fn map_const_from_initializer(
-        &mut self,
-        expression: &Expression<'_>,
-    ) -> Option<ObjectConst> {
-        let Expression::NewExpression(new_expr) = peel(expression, Wrappers::Transparent) else {
-            return None;
-        };
-        let host = self.host_global(&new_expr.callee)?;
-        if !Self::is_ts_stdlib_class_name(host.name(), smelt_stdlib::StdlibClass::Map) {
-            return None;
-        }
-        let [Argument::ArrayExpression(array)] = new_expr.arguments.as_slice() else {
-            return None;
-        };
-        let mut entries = Vec::new();
-        for element in &array.elements {
-            let ArrayExpressionElement::ArrayExpression(pair) = element else {
-                return None;
-            };
-            let [key_element, value_element] = pair.elements.as_slice() else {
-                return None;
-            };
-            let ArrayExpressionElement::StringLiteral(key_lit) = key_element else {
-                return None;
-            };
-            let value_expr = value_element.as_expression()?;
-            let (value, value_ty) = self.object_const_entry_value(value_expr).ok()?;
-            entries.push(ObjectConstEntry {
-                key: js_str_text(key_lit.value).into_owned(),
-                key_units: key_lit
-                    .value
-                    .as_str()
-                    .is_none()
-                    .then(|| key_lit.value.encode_utf16().collect()),
-                value,
-                value_ty,
-            });
-        }
-        let ty = self.object_const_type(&entries, None);
-        Some(ObjectConst {
-            entries,
-            ty,
-            site: None,
-        })
     }
 
     /// Return the object literal a module-level `const` is initialized with.
@@ -239,6 +177,26 @@ impl ModuleBuilder<'_> {
                 "object namespace methods must lower from function expressions",
             )),
         }
+    }
+
+    /// Whether the constant `name`, declared as `declared`, may be folded from
+    /// its literal `object`.
+    ///
+    /// A folded object has the type its literal gives it. That is another type
+    /// than `declared` for `const bag: any = { n: 1 }`, and code that changes
+    /// the object (`bag.extra = "x"`) needs the declared one. A constant that
+    /// never changes keeps the exact type of its literal.
+    pub(super) fn object_const_keeps_type(
+        &mut self,
+        name: &str,
+        object: &oxc::ast::ast::ObjectExpression<'_>,
+        declared: Option<smelt_hir::TypeId>,
+    ) -> bool {
+        let Some(ty) = declared.filter(|_| self.binding_may_change(name)) else {
+            return true;
+        };
+        self.object_const_from_expression(object, declared)
+            .map_or(true, |value| value.ty == ty)
     }
 
     /// Lower an exported static object constant into importable const metadata.

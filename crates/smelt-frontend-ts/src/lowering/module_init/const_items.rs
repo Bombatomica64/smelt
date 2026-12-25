@@ -65,7 +65,16 @@ impl ModuleBuilder<'_> {
             // transparent TS wrappers (parens, `as`, `satisfies`, `!`) so the
             // arrow/function-initializer dispatch below sees the value
             // expression, matching how the literal folder already unwraps.
-            let init = peel(init, Wrappers::Transparent);
+            // A constant that may change holds what its declared or asserted
+            // type does: an importer may push a string into `[1] as unknown[]`.
+            // One that never changes keeps the exact type of its literal.
+            let written = init;
+            let init = peel(written, Wrappers::Transparent);
+            let (source, declared) = if self.binding_may_change(binding.name.as_str()) {
+                (written, type_hint)
+            } else {
+                (init, None)
+            };
             if let Some(object) = Self::direct_object_initializer(init) {
                 if self.object_namespace_const_declaration(
                     binding.name.as_str(),
@@ -76,6 +85,11 @@ impl ModuleBuilder<'_> {
                 }
             }
             if let Some(object) = Self::object_const_initializer(init) {
+                if !self.object_const_keeps_type(binding.name.as_str(), object, type_hint) {
+                    let item = self.push_expression_const_item(binding, source, declared)?;
+                    items.push(item);
+                    continue;
+                }
                 // Unannotated, the literal takes the type TypeScript inferred
                 // for the binding (`checker_literal_binding_type`).
                 let type_hint = type_hint.or_else(|| {
@@ -124,14 +138,14 @@ impl ModuleBuilder<'_> {
             if self.is_module_global_array_initializer(init)
                 && self.literal_const_expression(init).is_err()
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
             if let Some(identifier) = Self::imported_value_identifier(init)
                 && self.names_import_value(identifier.name.as_str())
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
@@ -140,7 +154,7 @@ impl ModuleBuilder<'_> {
                 Expression::CallExpression(_) | Expression::NewExpression(_)
             ) && self.literal_const_expression(init).is_err()
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
@@ -155,7 +169,7 @@ impl ModuleBuilder<'_> {
             if self.literal_const_expression(init).is_err()
                 && self.is_resolvable_module_reference(init)
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
@@ -172,7 +186,7 @@ impl ModuleBuilder<'_> {
             if Self::is_member_access_initializer(init)
                 && self.literal_const_expression(init).is_err()
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
@@ -192,7 +206,7 @@ impl ModuleBuilder<'_> {
                 && !self.items.contains_key(identifier)
                 && self.literal_const_expression(init).is_err()
             {
-                let item = self.push_expression_const_item(binding, init)?;
+                let item = self.push_expression_const_item(binding, source, declared)?;
                 items.push(item);
                 continue;
             }
@@ -205,7 +219,7 @@ impl ModuleBuilder<'_> {
                 // An expression that does not fold is lowered as one. A const
                 // item is evaluated at each read, so one that runs code is not.
                 Err(_) if !runs_code(init) && !self.chooses_class(init) => {
-                    let item = self.push_expression_const_item(binding, init)?;
+                    let item = self.push_expression_const_item(binding, source, declared)?;
                     items.push(item);
                     continue;
                 }
@@ -326,13 +340,16 @@ impl ModuleBuilder<'_> {
         &mut self,
         binding: &oxc::ast::ast::BindingIdentifier<'_>,
         init: &Expression<'_>,
+        declared: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         let span = self.span(binding.span.start, binding.span.end);
         let mut body = Body::new(None, span);
-        // A list of object literals takes the type TypeScript inferred for the
-        // binding, as one lifted to a slot does (`checker_literal_binding_type`).
-        let literal = self.checker_literal_binding_type(binding.span.start, binding.span.end);
-        let expr = self.expression_with_hint(init, &mut body, literal)?;
+        // The type the caller declares. Without one, a list of object literals
+        // takes the type TypeScript inferred for the binding, as one lifted to a
+        // slot does (`checker_literal_binding_type`).
+        let hint = declared
+            .or_else(|| self.checker_literal_binding_type(binding.span.start, binding.span.end));
+        let expr = self.expression_with_hint(init, &mut body, hint)?;
         let ty = Self::expr_ty(&body, expr);
         let body_id = self.ctx.krate.push_body(body);
         let name_text = binding.name.as_str();
@@ -346,7 +363,11 @@ impl ModuleBuilder<'_> {
         }));
         self.items.insert(name_text.to_owned(), item);
         self.module_globals.insert(name_text.to_owned(), ty);
-        if let Some(collection) = self.const_collection_from_initializer(init, ty) {
+        // A constant typed `any` is read through its item, which knows whether it
+        // builds the array (`const_item_value_read`).
+        if self.has_reference_identity(ty)
+            && let Some(collection) = self.const_collection_from_initializer(init, ty)
+        {
             self.consts
                 .set_collection(name_text.to_owned(), collection.clone());
             self.publish_export(

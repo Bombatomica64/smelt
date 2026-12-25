@@ -2075,7 +2075,7 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if self.has_reference_identity(const_item.ty) {
+        if self.has_reference_identity(const_item.ty) || self.builds_erased_container(const_item) {
             let span = self.span(start, end);
             return self.identity_slot_read(
                 IdentitySlotKey::Item(item),
@@ -2087,6 +2087,29 @@ impl ModuleBuilder<'_> {
             );
         }
         self.const_item_expression(const_item, start, end, body)
+    }
+
+    /// Whether the initializer of `const_item`, typed `any` or `unknown`, builds
+    /// a container (`const list: any = [1, 2]`): one object, whatever its type.
+    fn builds_erased_container(&mut self, const_item: &ConstItem) -> bool {
+        if self.ctx.krate.types.get(const_item.ty) != Some(&Type::Unknown) {
+            return false;
+        }
+        let built = usize::try_from(const_item.body.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.bodies.get(index))
+            .and_then(|body| {
+                let mut expr = body.expr_at(const_item.value)?;
+                while let ExprKind::TypeAssert { value } = &expr.kind {
+                    expr = body.expr_at(*value)?;
+                }
+                let is_literal = matches!(
+                    expr.kind,
+                    ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::SetLit(_)
+                );
+                Some((is_literal, expr.ty))
+            });
+        built.is_some_and(|(is_literal, ty)| is_literal || self.has_reference_identity(ty))
     }
 
     /// A value read of the object constant `name`: its shared slot when the
