@@ -771,7 +771,11 @@ impl ModuleBuilder<'_> {
                 declarator
                     .init
                     .as_ref()
-                    .map(|init| this.expression_with_hint(init, body, annotated_ty))
+                    .map(|init| {
+                        let value = this.expression_with_hint(init, body, annotated_ty)?;
+                        let list = this.iterated_list_at_slot(value, annotated_ty, body)?;
+                        Ok(list.unwrap_or(value))
+                    })
                     .transpose()
             };
             let (value_result, deferred_updates) = if declarator.init.as_ref().is_none_or(
@@ -1328,6 +1332,9 @@ impl ModuleBuilder<'_> {
         slot: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expression, body, slot)?;
+        let value = self
+            .iterated_list_at_slot(value, slot, body)?
+            .unwrap_or(value);
         Ok(self.present_at_slot(value, slot, body))
     }
 

@@ -1,0 +1,8 @@
+literal 3 0|1|2 3 3
+named 2 a|b 2 x
+class 4 1|2|3|4 10 2
+wide 3 3 3 3
+values a|😀|c 1|2 k,1 5|6 7|8 3|4 0|1|2 1|2
+numbers 3 11 15 7 3 6
+lists a|😀|c 1|2 k,1 5|6 7|8 3|4 0|1|2 a|b 1|2
+totals 3 11 15 7 3 6
