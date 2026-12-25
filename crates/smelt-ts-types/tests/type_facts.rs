@@ -1403,11 +1403,14 @@ fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
     Ok(())
 }
 
+/// How a test over a file of shared cases ends.
+type CaseResult = Result<(), Box<dyn std::error::Error>>;
+
 /// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
 /// each as a program whose types declare `tag`, use one another's values, take
 /// an unchecked one and delete the property.
 #[test]
-fn a_member_is_lacked_as_the_proof_says() -> Result<(), Box<dyn std::error::Error>> {
+fn a_member_is_lacked_as_the_proof_says() -> CaseResult {
     let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../proofs/cases/keys.json"
