@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/console-formats
+          ref: fix/view-enum
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/console-formats
+          ref: fix/view-enum
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/console-formats
+          ref: fix/view-enum
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -91,4 +91,4 @@ jobs:
 # round 12
 # round 13
 # round 14
-# round 18
+# round 19
