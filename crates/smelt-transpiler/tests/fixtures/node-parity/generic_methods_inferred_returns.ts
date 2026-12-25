@@ -22,8 +22,8 @@ const d = new B2<number>(); d.v.push(3); console.log(d.first(), d.size(), d.pair
 class Stack<T> {
   items: T[] = [];
   get top() { return this.items[this.items.length - 1]; }
-  static of<U>(x: U) { const s = new Stack<U>(); s.items.push(x); return s; }
-  map<R>(f: (x: T) => R) { const s = new Stack<R>(); for (const i of this.items) s.items.push(f(i)); return s; }
+  static of<U>(x: U): Stack<U> { const s = new Stack<U>(); s.items.push(x); return s; }
+  map<R>(f: (x: T) => R): Stack<R> { const s = new Stack<R>(); for (const i of this.items) s.items.push(f(i)); return s; }
   entries() { return this.items.map((x, i) => [i, x] as [number, T]); }
   find(f: (x: T) => boolean) { for (const i of this.items) if (f(i)) return i; return undefined; }
   async later() { return this.items; }
@@ -58,3 +58,6 @@ class Annotated<T> {
 }
 class AnnotatedSub extends Annotated<string> { all(): [number, string][] { return this.named(); } }
 const ns = new AnnotatedSub(); ns.items.push("annotated"); console.log(ns.all());
+class Chained<T> { held: T[] = []; keep = (x: T): Chained<T> => { this.held.push(x); return this; }; }
+class ChainedSub extends Chained<string> { constructor() { super(); } }
+const ch = new ChainedSub(); console.log(ch.keep("x") === ch, ch.keep("y").held, ch.held.length);

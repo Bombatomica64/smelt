@@ -47,3 +47,46 @@ fn function_records_read_back() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a generic function whose own parameters stay erased
+/// answers a record with an `async` function, called at two instantiations.
+///
+/// Type preservation, on the same source: each call's record holds a function
+/// that promises that call's result. The two promises were taken for one type,
+/// and the program did not compile.
+#[test]
+fn erased_generic_async_member() -> TestResult {
+    let program = verified_program("erased_generic_async_member", &[])?;
+    for promised in [
+        "-> SmeltFuture<f64>>>;",
+        "-> SmeltFuture<Option<JsString>>>>;",
+    ] {
+        ensure(
+            program.contains(promised),
+            format!("no function promises `{promised}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `const f = function named() {}` has the name
+/// `named`, in a module, a function and an object, beside functions named after
+/// their binding.
+#[test]
+fn function_expression_names() -> TestResult {
+    verified_program("function_expression_names", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a literal that spreads an object of a declared type
+/// beside a function keeps the object's boolean and number. It was a dictionary
+/// of functions, and they printed as functions.
+///
+/// Type preservation, on the same source: what is spread stays the declared type.
+#[test]
+fn spread_mixed_members() -> TestResult {
+    let program = verified_program("spread_mixed_members", &[])?;
+    ensure(
+        program.contains("inner: Held") && program.contains("fn make() -> Held"),
+        format!("the object spread is not a `Held`:\n{program}"),
+    )
+}

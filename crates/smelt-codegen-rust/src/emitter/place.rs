@@ -2034,9 +2034,12 @@ impl FunctionEmitter<'_> {
         {
             let base_text = self.local_value(base)?;
             let key = self.symbol_source_name(field)?;
-            return Ok(self
-                .callable_slot(&base_text, base_ty)
-                .postfix(format!(".smelt_property({key:?})")));
+            let slot = if self.is_reference_class_type(base_ty) {
+                self.callable_slot(&base_text, base_ty)
+            } else {
+                base_text.postfix(format!(".{SMELT_CALL}"))
+            };
+            return Ok(slot.postfix(format!(".smelt_property({key:?})")));
         }
         // A declared field of a reference class lives inside the shared
         // cell. Read it through a narrow `borrow()` and clone the value

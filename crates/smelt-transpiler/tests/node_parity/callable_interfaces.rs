@@ -10,7 +10,7 @@ use crate::verified_program;
 /// object. `const c: Call = f` used to be an object with neither.
 ///
 /// Type preservation, on the same source: a `Call` parameter is the function
-/// type itself.
+/// type itself, and so is a member of that type.
 #[test]
 fn callable_interface_values() -> TestResult {
     let program = verified_program("callable_interface_values", &[])?;
@@ -20,8 +20,8 @@ fn callable_interface_values() -> TestResult {
         format!("`use` does not take a function:\n{used}"),
     )?;
     ensure(
-        !program.contains("struct Call "),
-        "`Call` has a record of its own",
+        program.contains("held = SmeltRecord") && !program.contains("= Call {"),
+        "a function is held in a record of `Call`",
     )
 }
 
@@ -38,5 +38,34 @@ fn callable_object_identity() -> TestResult {
     ensure(
         run.contains("dyn Fn(f64) -> f64") && !run.contains("SmeltUnknown"),
         format!("`run` does not take a function:\n{run}"),
+    )
+}
+
+/// Behaviour, against Node: a function, a member and a class field declared at a
+/// callable interface that stands below them take the same function.
+///
+/// Type preservation, on the same source: the parameter is the function type.
+#[test]
+fn callable_interface_forward() -> TestResult {
+    let program = verified_program("callable_interface_forward", &[])?;
+    let used = generated_fn(&program, "use_")?;
+    ensure(
+        used.contains("dyn Fn(f64) -> f64") && !used.contains("SmeltUnknown"),
+        format!("`use` does not take a function:\n{used}"),
+    )
+}
+
+/// Behaviour, against Node: a list of functions read from an untyped value, in a
+/// program whose methods adopt the containers of an untyped argument. Making the
+/// untyped array a view of it needs a conversion a function did not have, and did
+/// not compile.
+///
+/// Type preservation, on the same source: the list holds typed functions.
+#[test]
+fn adopted_function_lists() -> TestResult {
+    let program = verified_program("adopted_function_lists", &[])?;
+    ensure(
+        program.contains("SmeltList<::std::rc::Rc<dyn Fn(Opts) -> Option<JsString>>>"),
+        "the list of functions is not typed",
     )
 }

@@ -29,7 +29,7 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
-pub(in crate::emitter) use extract::erased_to_bounded_list_expr;
+pub(in crate::emitter) use extract::{ContainerAdoption, erased_to_bounded_list_expr};
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
 use smelt_hir::FunctionType;
 
@@ -988,6 +988,31 @@ impl FunctionEmitter<'_> {
         self.extract_erased(text, target, scope)
     }
 
+    /// What an untyped container becomes when the typed one of `item`s is built
+    /// from it: a view, where the program converts arguments of methods and an
+    /// `item` converts both ways. A list or dictionary of functions inside the
+    /// `item` has no conversion of its own.
+    fn container_adoption(&self, item: TypeId) -> Result<ContainerAdoption, EmitError> {
+        if !self.context.demand().has(Need::ArgumentAliases) {
+            return Ok(ContainerAdoption::None);
+        }
+        if !record_coercion::type_round_trips_unknown(self.mir, self.context, item) {
+            return Ok(ContainerAdoption::Refused);
+        }
+        if crate::list_links::function_types(self.mir, item).is_empty() {
+            return Ok(ContainerAdoption::View);
+        }
+        let present = self.flatten_optional_inner(item);
+        if !matches!(self.mir.types.get(present), Some(Type::Function(_))) {
+            return Ok(ContainerAdoption::Refused);
+        }
+        let erased = self.erase_rendered(&RustExpr::path("smelt_typed"), item)?;
+        Ok(ContainerAdoption::ViewWith(format!(
+            "|smelt_typed| {erased}",
+            erased = erased.delimited()
+        )))
+    }
+
     /// [`Self::extract_rendered`] of a value that came as a JavaScript one.
     fn extract_erased(
         &self,
@@ -998,7 +1023,6 @@ impl FunctionEmitter<'_> {
         // `text` is usually already an owned temporary (an operand render clones the local
         // it reads), so take an owned copy rather than deep-copying it a second time.
         let smelt_owned_text = text.cloned_value();
-        let adopts = self.context.demand().has(Need::ArgumentAliases);
         match self.mir.types.get(target) {
             Some(Type::Unknown) => Ok(text.to_owned()),
             // A mapped type's values are stored as its base's.
@@ -1098,14 +1122,14 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), adopts))
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
                     text,
                     Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
                     &RustExpr::path("smelt_ch"),
-                    adopts,
+                    self.container_adoption(*item)?,
                 ))
             }
             Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
@@ -1115,7 +1139,7 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
                     ),
                     &RustExpr::chain("smelt_ch.to_string()"),
-                    adopts,
+                    self.container_adoption(*item)?,
                 ))
             }
             Some(Type::List(item)) => {
@@ -1137,7 +1161,7 @@ impl FunctionEmitter<'_> {
                         scope,
                     )?,
                 };
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, adopts));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item)?));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {
@@ -1175,10 +1199,11 @@ impl FunctionEmitter<'_> {
                     .replace("{item_text}", item_text);
                 // While the argument of an erased call is converted, the object
                 // becomes a view of the dictionary built from it.
-                let copied = if adopts {
-                    format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({copied}) }}")
-                } else {
-                    copied
+                let copied = match self.container_adoption(*item)? {
+                    ContainerAdoption::None => copied,
+                    ContainerAdoption::View => format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({copied}) }}"),
+                    ContainerAdoption::ViewWith(erase) => format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary_with({copied}, {erase}) }}"),
+                    ContainerAdoption::Refused => format!("{{ let smelt_copied = {copied}; smelt_refuse_copied_argument(); smelt_copied }}"),
                 };
                 // A class value is likewise read as a dictionary VIEW of the
                 // class (`SmeltClassStatics`): its statics stay the class's

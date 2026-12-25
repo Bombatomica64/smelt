@@ -6,19 +6,21 @@ use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, Symbol};
 
 impl FunctionEmitter<'_> {
-    /// Another callable object of type `ty` with the members of
-    /// `smelt_bound_object` and `slot` as its function: the object itself keeps
-    /// the function it has.
-    fn callable_object_with_slot(&self, ty: TypeId, slot: &str) -> Result<RustExpr, EmitError> {
+    /// Statements that end in a callable object of type `ty` with the members of
+    /// `smelt_bound_object`, a copy of the callee, and `slot` as its function.
+    ///
+    /// A copy of an object shared by identity is a handle on that object, which
+    /// keeps the function it has: the result is an object of its own.
+    fn callable_object_with_slot(&self, ty: TypeId, slot: &str) -> Result<String, EmitError> {
+        if !self.is_reference_class_type(ty) {
+            return Ok(format!(
+                "let mut smelt_bound_object = smelt_bound_object; smelt_bound_object.{SMELT_CALL} = {slot}; smelt_bound_object"
+            ));
+        }
         let (Some(Type::Class { name, args }), Some(fields)) =
             (self.mir.types.get(ty), self.structural_record_fields(ty))
         else {
             return Err(EmitError::new("a callable object is a record"));
-        };
-        let cell = if self.is_reference_class_type(ty) {
-            ".0.borrow()"
-        } else {
-            ""
         };
         let mut members = Vec::new();
         for field in &fields {
@@ -26,10 +28,12 @@ impl FunctionEmitter<'_> {
             members.push(if self.symbol_name(field.name)? == SMELT_CALL {
                 format!("{name}: {slot}")
             } else {
-                format!("{name}: smelt_bound_object{cell}.{name}.clone()")
+                format!("{name}: smelt_bound_object.0.borrow().{name}.clone()")
             });
         }
-        self.callable_record_literal(members, *name, args.len())
+        Ok(self
+            .callable_record_literal(members, *name, args.len())?
+            .into_string())
     }
 
     /// Install a receiver on a callable value.
@@ -80,7 +84,6 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_bound_object = {object}; let smelt_bound_this = {receiver_text}; {bound} }}",
                 object = object.cloned_value().delimited(),
                 receiver_text = receiver_text.delimited(),
-                bound = bound.delimited(),
             )));
         }
         if let Some(Type::Function(function)) = self.mir.types.get(callee_ty).cloned() {

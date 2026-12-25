@@ -8,4 +8,5 @@ item4
 none [ 'none', 's' ]
 4 [ 4, 's' ]
 [ [ 0, 'annotated' ] ]
+true [ 'x', 'y' ] 2
 later [ 5, 7 ]
