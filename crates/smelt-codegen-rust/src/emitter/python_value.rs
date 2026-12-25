@@ -405,7 +405,8 @@ impl FunctionEmitter<'_> {
         let mixed = lhs_ty != rhs_ty
             && (self.holds_python_value(lhs_ty)
                 || self.holds_python_value(rhs_ty)
-                || instantiates_one_class_twice(self.mir, lhs_ty, rhs_ty));
+                || (self.function.language == Language::Python
+                    && instantiates_one_class_twice(self.mir, lhs_ty, rhs_ty)));
         if !is_python(lhs_ty) && !mixed && !of_argument {
             return Ok(None);
         }

@@ -846,16 +846,9 @@ impl FunctionEmitter<'_> {
                 let rendered_key = self.operand_expr(key)?;
                 let key_text =
                     self.property_key_to_string_expr(&rendered_key, self.operand_ty(key)?)?;
-                // A receiver read from another object (`a.inner`) is a
-                // handle on the object the property leaves.
-                let receiver = match dict {
-                    Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                        format!("&mut {}", self.local_mut_value(*local)?.tight())
-                    }
-                    Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
-                        format!("&{}", self.erase(dict)?.tight())
-                    }
-                };
+                // The receiver is a handle on the object the property leaves,
+                // whether a variable, a captured one or another object holds it.
+                let receiver = format!("&{}", self.erase(dict)?.tight());
                 // The instance an erased view stands for loses the key too
                 // (`emitter::view_write_through`).
                 let through_named = if self.context.erased_view_write_through() {
@@ -867,20 +860,13 @@ impl FunctionEmitter<'_> {
                 // `deleteProperty` trap decides.
                 if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{{ let smelt_delete_key = {key_text}; match smelt_proxy_delete({receiver}, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match {receiver} {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key).is_some() }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }} }} }}",
+                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
                         key_text = key_text.tight()
                     ))));
                 }
-                let removal = if through_named.is_empty() {
-                    format!("smelt_map.remove(&{});", key_text.tight())
-                } else {
-                    format!(
-                        "let smelt_delete_key = {}; {through_named}smelt_map.remove(&smelt_delete_key);",
-                        key_text.delimited()
-                    )
-                };
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {receiver} {{ SmeltUnknown::Object(smelt_map) => {{ {removal} true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }}"
+                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
+                    key_text = key_text.tight()
                 ))));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
@@ -928,14 +914,19 @@ impl FunctionEmitter<'_> {
             } else {
                 (String::new(), self.dict_key_reference_expr(key, *key_ty)?)
             };
-            in_block(
-                &binding,
-                receiver.postfix(format!(
-                    ".{}({}).is_some()",
-                    self.dict_remove_method(dict_ty, *key_ty),
-                    key_text.delimited()
-                )),
-            )
+            let removed = receiver.postfix(format!(
+                ".{}({})",
+                self.dict_remove_method(dict_ty, *key_ty),
+                key_text.delimited()
+            ));
+            // `Map.delete` says whether the key was there; `delete` answers
+            // `true` for a key the object never had too.
+            let answer = if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
+                removed.postfix(".is_some()")
+            } else {
+                RustExpr::atom(format!("{{ {}; true }}", removed.tight()))
+            };
+            in_block(&binding, answer)
         })
     }
 

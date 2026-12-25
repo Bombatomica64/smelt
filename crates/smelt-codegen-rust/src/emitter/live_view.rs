@@ -647,7 +647,9 @@ impl FunctionEmitter<'_> {
             crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
         let entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
+        self.recovers_type_params.set(true);
         let rendered = self.record_view_field_statements(target, name);
+        self.recovers_type_params.set(false);
         drop(entry);
         // A field the emitter cannot erase in this scope must not sink the
         // record: it falls back to the type-directed erasure the record's
