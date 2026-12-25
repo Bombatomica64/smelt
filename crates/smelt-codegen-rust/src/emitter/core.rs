@@ -110,6 +110,7 @@ impl<'mir> FunctionEmitter<'mir> {
             },
             method_name: None,
             declared_slot_abi: std::cell::Cell::new(false),
+            recovers_type_params: std::cell::Cell::new(false),
             hoisted_module_item: std::cell::Cell::new(false),
             inherited_bound_suspended: std::cell::Cell::new(false),
             flow: flow_state::ControlFlowState::default(),

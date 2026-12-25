@@ -106,3 +106,17 @@ fn copied_instances() -> TestResult {
 fn typed_handle_on_untyped_instance() -> TestResult {
     verified_program("typed_handle_on_untyped_instance", &[]).map(drop)
 }
+
+/// `{ ...o }` and `{ ...rest }` of an instance, a generic one, a frozen object and a
+/// plain one: what a property holds is one object, seen by the copy and the source.
+#[test]
+fn copies_share_parts() -> TestResult {
+    verified_program("copies_share_parts", &[]).map(drop)
+}
+
+/// A write through `any` to a dictionary in a list, a `Map` or another dictionary
+/// reaches the typed holder of that dictionary.
+#[test]
+fn dictionaries_in_containers_as_any() -> TestResult {
+    verified_program("dictionaries_in_containers_as_any", &[]).map(drop)
+}

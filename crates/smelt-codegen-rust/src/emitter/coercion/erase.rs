@@ -13,8 +13,9 @@ impl FunctionEmitter<'_> {
     /// writes from the typed store. That hook rebuilds erased keys and values
     /// through `SmeltFromUnknown`, so it is chosen only when every element type
     /// has that impl in this scope: a type the program generates, and no type
-    /// parameter (a generic body does not carry the bound). Anything else keeps
-    /// the snapshot adapter, `.into_smelt_unknown()`.
+    /// parameter (a generic body does not carry the bound, a record's live view
+    /// does: `recovers_type_params`). Anything else keeps the snapshot adapter,
+    /// `.into_smelt_unknown()`.
     pub(super) fn container_erasure_method(
         &self,
         elements: &[TypeId],
@@ -42,7 +43,8 @@ impl FunctionEmitter<'_> {
                 *element,
                 &mut params,
             );
-            params.is_empty() && record::type_round_trips_unknown(self.mir, self.context, *element)
+            (params.is_empty() || self.recovers_type_params.get())
+                && record::type_round_trips_unknown(self.mir, self.context, *element)
         })
     }
 
