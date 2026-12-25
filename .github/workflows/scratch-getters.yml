@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [ '-p smelt-mir', '-p smelt-codegen-rust --lib', '-p smelt-transpiler --test node_parity_tests -- getter accessor order operand class interface record try throw this' ]
+        what: [ '-p smelt-mir', '-p smelt-transpiler --test node_parity_tests -- getter' ]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,4 +23,4 @@ jobs:
           save-if: false
       - uses: ./.github/actions/setup-test-tools
       - run: cargo test ${{ matrix.what }}
-# round 1
+# round 2
