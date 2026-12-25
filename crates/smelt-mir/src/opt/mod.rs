@@ -48,6 +48,7 @@ pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
+pub(crate) use list_copy_elision::element_only_consumer;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use overwritten_undefined::OverwrittenUndefined;

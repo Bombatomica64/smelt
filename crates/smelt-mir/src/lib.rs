@@ -37,6 +37,8 @@ pub mod capture_paths;
 mod closure_sites;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
+/// Which converted lists are compared once and gone.
+mod compared_lists;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 pub mod flow_graph;
@@ -82,6 +84,7 @@ mod validate;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };
+pub use compared_lists::lists_only_compared;
 pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{

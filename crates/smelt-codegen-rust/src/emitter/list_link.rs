@@ -39,7 +39,45 @@ pub(crate) fn emit_linked_function_impls(
     Ok(output)
 }
 
+/// Puts back how the list conversions being rendered treat their elements when
+/// dropped ([`FunctionEmitter::converts_for`]).
+pub(super) struct ConversionGuard<'a> {
+    /// The emitter's record of it.
+    cell: &'a std::cell::Cell<bool>,
+    /// What it held before.
+    previous: bool,
+}
+
+impl Drop for ConversionGuard<'_> {
+    fn drop(&mut self) {
+        self.cell.set(self.previous);
+    }
+}
+
 impl FunctionEmitter<'_> {
+    /// Render, until the guard is dropped, the conversion of a value to the
+    /// type `ty` of the local the current statement defines. A list that is
+    /// only compared ([`smelt_mir::lists_only_compared`]) copies its elements,
+    /// at every depth: nothing can write it or the array it was read from
+    /// before the comparison, unless a value inside it outlives the list
+    /// (`crate::list_links::converts_in_place`).
+    pub(super) fn converts_for(&self, ty: TypeId) -> ConversionGuard<'_> {
+        let copies = self.context.demand().has(Need::ListLinks)
+            && self.list_body.is_some()
+            && self.defined_local().is_some_and(|dest| {
+                self.compared_lists
+                    .get_or_init(|| {
+                        smelt_mir::lists_only_compared(self.function.body(), &self.mir.types)
+                    })
+                    .contains(&dest)
+            })
+            && crate::list_links::converts_in_place(self.mir, ty);
+        ConversionGuard {
+            previous: self.copies_elements.replace(copies),
+            cell: &self.copies_elements,
+        }
+    }
+
     /// Whether a list of `source_item`s converted to the list type `target`,
     /// rendered in `scope`, is linked to it (`crate::list_links`): the program
     /// carries the link, `target`'s element renders as the erased carrier
@@ -67,7 +105,10 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
-        if !self.context.demand().has(Need::ListLinks) || self.stores_erased_without_a_scope(item) {
+        if self.copies_elements.get()
+            || !self.context.demand().has(Need::ListLinks)
+            || self.stores_erased_without_a_scope(item)
+        {
             return Ok(None);
         }
         let unknown = self.type_id(Type::Unknown)?;

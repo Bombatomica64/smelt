@@ -23,3 +23,20 @@ fn an_array_read_from_an_erased_object_is_the_same_array() -> TestResult {
 fn an_erased_array_keeps_elements_of_every_kind() -> TestResult {
     verify_node_parity("erased_array_elements")
 }
+
+/// Behaviour, against Node: an object of an erased array is that object after
+/// typed code reverses, sorts, pops, pushes, splices or swaps the list, also
+/// where another object of the same content is beside it, for a record that is
+/// written through and for one that is not.
+#[test]
+fn records_of_an_erased_array_stay_themselves() -> TestResult {
+    verify_node_parity("erased_array_records")
+}
+
+/// Behaviour, against Node: a list converted for one operation shows a write
+/// made between the conversion and the operation, by the operand, a function or
+/// an earlier turn of a loop, in the arrays inside it too.
+#[test]
+fn a_list_read_once_shows_the_writes_before_the_read() -> TestResult {
+    verify_node_parity("erased_array_compared")
+}
