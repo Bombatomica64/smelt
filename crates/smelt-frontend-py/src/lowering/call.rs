@@ -815,10 +815,9 @@ impl ModuleBuilder<'_> {
     ///
     /// The argument the call evaluates first binds every one of them, so the
     /// receiver still comes before them all. A name, a literal and a function
-    /// do nothing when evaluated and stay where they are. For a name that holds
-    /// only while no argument can rebind a local: a `nonlocal` one or a walrus,
-    /// both refused today, would have to bind it here too
-    /// (`show(b=n, a=bump())` passes the `n` from before `bump`).
+    /// do nothing when evaluated and stay where they are, unless the name is one
+    /// a nested function stores to: `show(b=n, a=bump())` passes the `n` from
+    /// before `bump`.
     ///
     /// This says the order only. What has to be held because a later operand
     /// changes it is the MIR lowering's to decide, as for every other operation
@@ -829,9 +828,12 @@ impl ModuleBuilder<'_> {
         written: &[usize],
         body: &mut Body,
     ) -> Result<(), SmeltError> {
+        let shared = self.scope.locals.iter().filter(|(name, _)| !self.scope.own_names.contains(*name)).map(|(_, local)| *local).collect::<HashSet<_>>();
         let runs = |value: smelt_hir::ExprId, kinds: &Body| {
-            kinds.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).is_some_and(|expr| {
-                !matches!(expr.kind, ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Item(..) | ExprKind::Closure(..))
+            kinds.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).is_some_and(|expr| match expr.kind {
+                ExprKind::Local(local) => shared.contains(&local),
+                ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(..) => false,
+                _ => true,
             })
         };
         let effects = written

@@ -278,6 +278,9 @@ struct FnScope {
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
     local_callbacks: HashMap<String, LocalCallback>,
+    /// The default of each parameter of a nested function, by the function's
+    /// name: a literal, or the name of the local that holds its value.
+    default_sources: HashMap<String, Vec<Option<Expr>>>,
     /// Module variables this function declared `global`: its writes of them
     /// store the module globals.
     globals: HashSet<String>,
@@ -904,6 +907,7 @@ include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
 include!("lowering/closure.rs");
+include!("lowering/nested_functions.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

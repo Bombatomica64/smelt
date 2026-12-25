@@ -174,18 +174,38 @@ impl ModuleBuilder<'_> {
         bound.filter(|name| !declared.contains(name)).map(str::to_owned).collect()
     }
 
-    /// Whether a fact may name the local `name`: no store to it is out of sight
-    /// of the statements that read it.
+    /// Whether a fact about the local `name` is sure until its next store: none
+    /// is out of sight of the statements that read it.
     fn may_be_narrowed(&self, name: &str) -> bool {
         self.scope.own_names.contains(name) || self.scope.single_binding.contains(name)
+    }
+
+    /// Whether another function may store to `local` too. A fact about it is
+    /// tested again after a call, as one about a module variable is.
+    fn is_shared_local(&self, local: smelt_hir::LocalId) -> bool {
+        self.scope.locals.iter().any(|(name, bound)| *bound == local && !self.may_be_narrowed(name))
     }
 
     /// How many times `stmts` store each name, and the names they declare
     /// `global` or `nonlocal`.
     fn name_stores(stmts: &[Stmt]) -> (HashMap<&str, usize>, HashSet<&str>) {
+        Self::name_stores_in(stmts, true)
+    }
+
+    /// [`Self::name_stores`] of one function alone: what the functions, lambdas
+    /// and comprehensions in it store is their own.
+    fn own_name_stores(stmts: &[Stmt]) -> (HashMap<&str, usize>, HashSet<&str>) {
+        Self::name_stores_in(stmts, false)
+    }
+
+    /// The names `stmts` store and declare, with those of the scopes nested in
+    /// them when `is_deep`.
+    fn name_stores_in(stmts: &[Stmt], is_deep: bool) -> (HashMap<&str, usize>, HashSet<&str>) {
         /// Counts every store of a name.
         #[derive(Default)]
         struct Stores<'a> {
+            /// Whether the scopes nested in the statements count.
+            is_deep: bool,
             /// Stores per name.
             counts: HashMap<&'a str, usize>,
             /// Names declared `global` or `nonlocal`.
@@ -226,7 +246,9 @@ impl ModuleBuilder<'_> {
                     }
                     _ => {}
                 }
-                ruff_python_ast::visitor::walk_stmt(self, stmt);
+                if self.is_deep || !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+                    ruff_python_ast::visitor::walk_stmt(self, stmt);
+                }
             }
 
             fn visit_expr(&mut self, expr: &'a Expr) {
@@ -234,6 +256,10 @@ impl ModuleBuilder<'_> {
                     && !matches!(name.ctx, ruff_python_ast::ExprContext::Load)
                 {
                     self.store(name.id.as_str());
+                }
+                let is_scope = matches!(expr, Expr::Lambda(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_) | Expr::Generator(_));
+                if is_scope && !self.is_deep {
+                    return;
                 }
                 ruff_python_ast::visitor::walk_expr(self, expr);
             }
@@ -260,7 +286,7 @@ impl ModuleBuilder<'_> {
                 ruff_python_ast::visitor::walk_pattern(self, pattern);
             }
         }
-        let mut stores = Stores::default();
+        let mut stores = Stores { is_deep, ..Stores::default() };
         for stmt in stmts {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
@@ -398,12 +424,9 @@ impl ModuleBuilder<'_> {
             },
             NarrowKey::GlobalField(_, field) => Self::stored_name(target).and_then(|name| self.module_variable_value(name)).and_then(|(_, receiver)| self.field_type(receiver, field).ok()),
         };
-        let (Some(slot), Some(name)) = (declared, Self::stored_name(target)) else {
+        let Some(slot) = declared else {
             return;
         };
-        if !matches!(key, NarrowKey::Global(_) | NarrowKey::GlobalField(..)) && !self.may_be_narrowed(name) {
-            return;
-        }
         if !matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(..) | Type::Union(_))) {
             return;
         }
@@ -441,7 +464,7 @@ impl ModuleBuilder<'_> {
         };
         let fact = match self.ctx.krate.types.get(slot) {
             Some(&Type::Optional(present, _)) => self.is_present(value, body).then_some(present),
-            Some(Type::Union(members)) if matches!(key, NarrowKey::Local(_)) => self.stored_member(value, members, body),
+            Some(Type::Union(members)) if matches!(key, NarrowKey::Local(local) if !self.is_shared_local(local)) => self.stored_member(value, members, body),
             _ => None,
         };
         if let Some(ty) = fact {
@@ -465,10 +488,8 @@ impl ModuleBuilder<'_> {
             let Some(&ExprKind::Local(local)) = Self::expr_kind(body, *target) else {
                 continue;
             };
-            let is_own = self.scope.locals.iter().any(|(name, bound)| *bound == local && self.may_be_narrowed(name));
             let slot = self.ctx.krate.types.get(Self::local_ty(body, local));
             if let Some(&Type::Optional(present, _)) = slot
-                && is_own
                 && self.is_present(*value, body)
             {
                 self.scope.narrowed.prove(&[(NarrowKey::Local(local), Fact::sure(present))]);
@@ -1022,11 +1043,9 @@ impl ModuleBuilder<'_> {
             Expr::Name(name) => {
                 if let Some((item, ty)) = self.read_module_variable(name.id.as_str()) {
                     (NarrowKey::Global(item), ty)
-                } else if self.may_be_narrowed(name.id.as_str()) {
+                } else {
                     let local = *self.scope.locals.get(name.id.as_str())?;
                     (NarrowKey::Local(local), Self::local_ty(body, local))
-                } else {
-                    return None;
                 }
             }
             Expr::Attribute(attr) => {
@@ -1036,12 +1055,10 @@ impl ModuleBuilder<'_> {
                 let field = self.intern_name(attr.attr.as_str());
                 if let Some((item, receiver_ty)) = self.module_variable_value(name.id.as_str()) {
                     (NarrowKey::GlobalField(item, field), self.field_type(receiver_ty, field).ok()?)
-                } else if self.may_be_narrowed(name.id.as_str()) {
+                } else {
                     let local = *self.scope.locals.get(name.id.as_str())?;
                     let receiver_ty = self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local));
                     (NarrowKey::Field(local, field), self.field_type(receiver_ty, field).ok()?)
-                } else {
-                    return None;
                 }
             }
             _ => return None,
@@ -1260,8 +1277,13 @@ impl ModuleBuilder<'_> {
 
     /// A read of a narrowed local: the local at its optional's payload type
     /// (the narrowing unwrap), then the union member projected out of it.
-    fn narrowed_local_read(&self, local: smelt_hir::LocalId, narrowed: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    /// One another function may store to is read as a module variable is.
+    fn narrowed_local_read(&mut self, local: smelt_hir::LocalId, narrowed: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let mut base_ty = Self::local_ty(body, local);
+        if self.is_shared_local(local) && matches!(self.ctx.krate.types.get(base_ty), Some(&Type::Optional(inner, _)) if inner == narrowed) {
+            let stored = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: base_ty, span });
+            return self.present_read(stored, (NarrowKey::Local(local), narrowed), span, body);
+        }
         if let Some(&Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty) {
             base_ty = inner;
         }
@@ -1333,9 +1355,9 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), payload, body).unwrap_or(payload)
     }
 
-    /// Whether `value` reads an attribute or a module variable.
+    /// Whether `value` reads an attribute or a variable.
     fn is_stored_place(value: smelt_hir::ExprId, body: &Body) -> bool {
-        matches!(Self::expr_kind(body, value), Some(ExprKind::Field { .. } | ExprKind::GlobalGet { .. }))
+        matches!(Self::expr_kind(body, value), Some(ExprKind::Field { .. } | ExprKind::GlobalGet { .. } | ExprKind::Local(_)))
     }
 
     /// Notes how `expr` uses a value it takes from an attribute or a module
