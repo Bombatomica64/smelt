@@ -944,6 +944,9 @@ pub(crate) fn erased_function_field_expr(
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
+    if let Some(container) = erased_function_container_expr(mir, context, value_text, ty) {
+        return Some(container);
+    }
     let (optional, function_ty) = match mir.types.get(ty)? {
         Type::Optional(inner, _) => (true, *inner),
         _ => (false, ty),
@@ -1027,6 +1030,23 @@ pub(crate) fn erased_function_field_expr(
             value_text = value_text.cloned_value().tight()
         )))
     })
+}
+
+/// The erased form of a field that is a container of functions
+/// (`hooks: Map<string, Handler>`), where the program shares those with its
+/// erased calls: a live view of the field, as a method called through an erased
+/// value gets and keeps it.
+fn erased_function_container_expr(
+    mir: &Mir,
+    context: &EmitContext,
+    value_text: &RustExpr,
+    ty: TypeId,
+) -> Option<RustExpr> {
+    let shared = context
+        .demand()
+        .has(crate::runtime_demand::Need::ArgumentAliases)
+        && super::super::is_container_of_functions(mir, ty, context.linked_functions());
+    shared.then(|| value_text.postfix(".smelt_shared_erasure()"))
 }
 
 /// Whether a value of `ty` holds a function anywhere inside it.
