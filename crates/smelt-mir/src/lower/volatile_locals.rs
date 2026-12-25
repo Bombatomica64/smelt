@@ -51,7 +51,8 @@
 //! fact). A field read of a value of that receiver's type is snapshotted when a
 //! LATER sibling contains such an op on a value of the same type:
 //! `log(re.lastIndex, re.test(s))`. The rule is keyed by type, as the field
-//! write rule is, and touches no other read.
+//! write rule is, and touches no other read. A function that contains such an op
+//! writes the fields of that type, like one that assigns them.
 //!
 //! `a && b` and `a || b` between booleans evaluate `b` only when `a` does not
 //! decide. As one operation they evaluate both, which nothing can tell while `b`
@@ -518,7 +519,8 @@ impl FieldWrites {
     }
 }
 
-/// Every field a statement or `Object.assign` of the crate can write.
+/// Every field a statement, an `Object.assign` or a runtime-modelled op of the
+/// crate can write.
 fn assigned_fields(krate: &smelt_hir::Crate) -> FieldWrites {
     let mut writes = FieldWrites::default();
     let ty_of = |body: &Body, id: ExprId| {
@@ -560,6 +562,14 @@ fn assigned_fields(krate: &smelt_hir::Crate) -> FieldWrites {
                 && let Some(ty) = ty_of(body, target)
             {
                 writes.any_field(&krate.types, ty);
+            }
+            // `re.test(s)` writes `re.lastIndex`, in whatever function it is.
+            if let Some(ty) = expr
+                .kind
+                .state_updated_receiver()
+                .and_then(|receiver| ty_of(body, receiver))
+            {
+                writes.any_field_of.insert(ty);
             }
         }
     }
