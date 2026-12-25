@@ -33,3 +33,10 @@ fn members_in_containers() -> TestResult {
 fn enum_members_are_keys() -> TestResult {
     verified_program("enum_keys").map(drop)
 }
+
+/// Behaviour, against `CPython`: containers of different item types are equal
+/// when their items are, a number of one type to that of another among them.
+#[test]
+fn equality_of_containers_of_numbers() -> TestResult {
+    verified_program("equality_of_containers").map(drop)
+}
