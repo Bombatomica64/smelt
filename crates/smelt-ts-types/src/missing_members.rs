@@ -48,7 +48,7 @@ use crate::undefined_members::admits_undefined;
 pub(crate) type Member = (String, u32);
 
 /// A value's own type and the type it is used at.
-type Use = (P<Type>, P<Type>);
+pub(crate) type Use = (P<Type>, P<Type>);
 
 /// A member an object literal writes, with its value when that is an expression.
 type Written = (String, Option<P<Node>>);

@@ -33,6 +33,9 @@ use smelt_stdlib::symbol_keys::is_symbol_storage_key;
 
 use crate::{Constant, LocalId, Operand, Place};
 
+/// The key and the value of an entry of an object literal.
+type LiteralEntry = (ExprId, ExprId);
+
 /// The property a member read asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReadKey {
@@ -264,7 +267,7 @@ fn uncast(body: &Body, mut id: ExprId) -> Option<&ExprKind> {
 }
 
 /// The entries of `id`, when it is a literal of them.
-fn literal_entries(body: &Body, id: ExprId) -> Option<&[(ExprId, ExprId)]> {
+fn literal_entries(body: &Body, id: ExprId) -> Option<&[LiteralEntry]> {
     if let Some(ExprKind::DictLit(entries)) = uncast(body, id) {
         Some(entries)
     } else {

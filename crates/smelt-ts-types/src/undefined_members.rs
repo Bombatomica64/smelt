@@ -39,7 +39,7 @@ use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
 use crate::missing_members::{
-    MAX_DEPTH, Member, arms, declared_members, for_each_node, holds_a_value, is_assertion,
+    MAX_DEPTH, Member, Use, arms, declared_members, for_each_node, holds_a_value, is_assertion,
     is_object, type_arguments,
 };
 
@@ -52,7 +52,7 @@ pub(crate) struct UndefinedMembers<'files> {
     /// The types an unchecked value was already used as.
     unchecked: HashSet<P<Type>>,
     /// The assertions already compared.
-    compared: HashSet<(P<Type>, P<Type>)>,
+    compared: HashSet<Use>,
     /// Whether an unchecked value fills a type parameter.
     fills_type_parameter: bool,
     /// The names of the properties the program deletes.
@@ -282,7 +282,7 @@ impl<'files> UndefinedMembers<'files> {
         converter: &mut Converter<'_>,
         own: P<Type>,
         target: P<Type>,
-    ) -> Vec<(P<Type>, P<Type>)> {
+    ) -> Vec<Use> {
         let held_arguments = type_arguments(converter, own);
         let wanted_arguments = type_arguments(converter, target);
         let mut inner: Vec<_> = held_arguments.into_iter().zip(wanted_arguments).collect();
