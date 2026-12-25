@@ -1,0 +1,25 @@
+name: Scratch build
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-build.yml' ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: fix/setter-throws-in-try
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo build --bin smelt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-h
+          path: target/debug/smelt
+# build 1
