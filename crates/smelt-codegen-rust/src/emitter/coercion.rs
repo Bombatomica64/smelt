@@ -21,6 +21,7 @@ mod function_adapter;
 mod prop_key;
 pub(crate) mod record;
 mod record_adapter;
+mod record_view;
 mod shapes;
 mod tag;
 
@@ -252,7 +253,8 @@ impl FunctionEmitter<'_> {
         if source_ty == target && !matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return self.operand_expr(operand);
         }
-        if self.is_fresh_empty_dict(operand)
+        if (self.is_fresh_empty_dict(operand)
+            || self.is_fresh_record_at(operand, source_ty, target))
             && let Some(rebuilt) =
                 self.dict_entries_rebuilt(&operand_expr, source_ty, target, scope)?
         {

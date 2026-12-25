@@ -1,0 +1,9 @@
+read true 1
+values true
+entries true
+spread true
+branch true
+closure true
+computed true
+finally true false
+{ k: [ 'v' ] } {"k":["v"]} [ 'k' ] undefined

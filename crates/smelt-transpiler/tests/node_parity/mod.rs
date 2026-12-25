@@ -98,6 +98,7 @@ mod printed_functions;
 mod random_program_faults;
 mod record_intersections;
 mod record_key_spelling;
+mod record_unions;
 mod records_in_containers;
 mod records_of_functions;
 mod recursive_aliases;

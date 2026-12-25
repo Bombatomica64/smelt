@@ -2147,15 +2147,11 @@ impl FunctionEmitter<'_> {
             smelt_hir::DictProjectionOp::FromEntries => {
                 return Err(EmitError::new("fromEntries receiver must be erased"));
             }
-            // The keys of a view of an object with getters run none of them.
-            smelt_hir::DictProjectionOp::Keys if self.context.demand().has(Need::AccessorDicts) => {
-                format!(
-                    "{receiver}.keys().filter_map(|key| key.as_string().cloned()).collect::<Vec<_>>()"
-                )
-            }
+            // The keys read no value: a getter does not run, and an entry of
+            // another type is not converted.
             smelt_hir::DictProjectionOp::Keys => {
                 format!(
-                    "{receiver}.string_entries().into_iter().map(|(key, _)| key).collect::<Vec<_>>()"
+                    "{receiver}.keys().filter_map(|key| key.as_string().cloned()).collect::<Vec<_>>()"
                 )
             }
             // `for...in` also walks the inherited members (see the runtime helper).

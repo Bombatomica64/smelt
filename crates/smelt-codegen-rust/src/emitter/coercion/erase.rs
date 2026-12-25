@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
 
     /// How many entries the dictionary literal `operand` is was written with,
     /// when that literal is built for this one use; `None` for any other operand.
-    fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
         else {
             return None;

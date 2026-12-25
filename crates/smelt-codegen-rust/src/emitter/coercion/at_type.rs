@@ -1772,6 +1772,9 @@ impl FunctionEmitter<'_> {
         if let Some(viewed) = self.dict_accessor_narrowing(value_text, source, target, scope)? {
             return Ok(viewed);
         }
+        if let Some(view) = self.record_view(value_text, source, target, scope)? {
+            return Ok(view);
+        }
         if let Some(rebuilt) = self.dict_entries_rebuilt(value_text, source, target, scope)? {
             return Ok(rebuilt);
         }

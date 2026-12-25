@@ -841,10 +841,7 @@ impl FunctionEmitter<'_> {
         let mut structural: Vec<usize> = members
             .iter()
             .enumerate()
-            .filter(|(_, member)| {
-                self.union_member_shape_matches_source(source, **member)
-                    && !self.are_disjoint_records(source, **member)
-            })
+            .filter(|(_, member)| self.union_member_shape_matches_source(source, **member))
             .map(|(index, _)| index)
             .collect();
         // A union of object shapes (`{ a: number } | { b: string }`) leaves
@@ -1451,45 +1448,12 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// Whether no value of `left` is one of `right`, by what each is at run time.
-    fn are_disjoint(&self, left: TypeId, right: TypeId) -> bool {
-        let types = &self.mir.types;
-        let (from, from_undefined, from_null) = peel_optional(types, left);
-        let (to, to_undefined, to_null) = peel_optional(types, right);
-        if from_undefined && to_undefined || from_null && to_null {
-            return false;
-        }
-        match (types.get(from), types.get(to)) {
-            (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.are_disjoint(*arm, to)),
-            (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.are_disjoint(from, *arm)),
-            (Some(held), Some(wanted)) => held
-                .runtime_kind()
-                .zip(wanted.runtime_kind())
-                .is_some_and(|(one, other)| one != other),
-            _ => false,
-        }
-    }
-
-    /// Whether `left` and `right` are records keyed by name of which only an
-    /// empty one is both: `Record<string, string>` and
-    /// `Record<string, string[]>`.
-    fn are_disjoint_records(&self, left: TypeId, right: TypeId) -> bool {
-        let types = &self.mir.types;
-        matches!(
-            (types.get(left), types.get(right)),
-            (Some(Type::Dict(key, held)), Some(Type::Dict(to_key, wanted)))
-                if key == to_key
-                    && types.get(*key) == Some(&Type::String)
-                    && self.are_disjoint(*held, *wanted)
-        )
-    }
-
-    /// `value`, held at the arm `member` of a union, as the array or record type
+    /// `value`, held at the arm `member` of a union, as the array type
     /// `arm` that can hold the same elements, with the test whether it does.
     ///
     /// A tuple read out of an untyped array can be in another arm than the one
     /// its place names: the two say the same of the value. So can an empty
-    /// array, and an empty record. `None` when no value is both.
+    /// array. `None` when no value is both.
     fn value_as_another(
         &self,
         member: TypeId,
@@ -1534,12 +1498,6 @@ impl FunctionEmitter<'_> {
                     )));
                 }
                 None
-            }
-            _ if self.are_disjoint_records(member, arm) => {
-                return Ok(Some((
-                    Some("value.len() == 0".to_owned()),
-                    RustExpr::atom("SmeltRecord::with_id_from_entries(value.id, [])"),
-                )));
             }
             _ => return Ok(None),
         };

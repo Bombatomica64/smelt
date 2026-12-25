@@ -404,10 +404,19 @@ struct SmeltLiveDict<V> {
 
 impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: self.record.clone(), erase: ::std::rc::Rc::clone(&self.erase) } } }
 
+// @smelt:if record_views
+impl<V> SmeltLiveDict<V> {
+    //~ The storage's object, once the dictionary is a view of a record of
+    //~ another value type (`SmeltRecord::smelt_widened`).
+    fn storage(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.record.store.seen.get()?.seen_object()?.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) }
+}
+// @smelt:end
+
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
-    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.record.get(key.units()).map(|value| (self.erase)(&value)) }
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_field_get(key); } /*@end*/self.record.get(key.units()).map(|value| (self.erase)(&value)) }
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+        /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_field_set(key, value); } /*@end*/
         //~ The value fits when the dictionary's own erasure of its
         //~ conversion is of the written value's kind: a number stays a
         //~ number, an absent value stays absent.
@@ -417,13 +426,13 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
         Ok(())
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
-    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_dynamic_entries(); } /*@end*/Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
     //~ A symbol key is stored under its `__smelt_symbol` spelling
     //~ (`smelt_symbol_property_key`); every other `__smelt` key is a marker.
     fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
     fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.record.remove(key.units())); true }
-    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.record.store.clone() }
-    fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
+    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_cell(); } /*@end*/self.record.store.clone() }
+    fn smelt_live_address(&self) -> usize { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_address(); } /*@end*/::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }
     fn smelt_live_become(&self, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool {
         if !self.record.store.is_adoptable() { return false; }
@@ -441,6 +450,9 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     #[allow(dead_code)]
     fn smelt_live_object(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltObject {
         let id = self.id;
+// @smelt:if record_views
+        if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_object()) { return object; }
+// @smelt:end
 // @smelt:if accessor_dicts
         if let Some(object) = self.store.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| held.0.clone())) { return object; }
 // @smelt:end
