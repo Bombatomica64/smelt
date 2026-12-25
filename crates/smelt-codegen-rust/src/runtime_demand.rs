@@ -215,6 +215,8 @@ declare_needs! {
     Url,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
+    /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
+    GuardedWrite,
     /// A `checked` typed-array view construction, which throws `RangeError`.
     TypedArrayViewChecked,
     /// A string repeated a count of times JavaScript may reject.

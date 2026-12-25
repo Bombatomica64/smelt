@@ -629,8 +629,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_structured_clone({text})",
-            text = text.delimited()
+            "smelt_structured_clone(&{text})",
+            text = text.tight()
         )))
     }
 

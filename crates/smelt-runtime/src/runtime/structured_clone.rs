@@ -74,7 +74,7 @@ fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::E
 // @smelt:item smelt_structured_clone when structured_clone
 /// `structuredClone(value)` of an erased value, which throws a
 /// `DataCloneError` where it reaches one it cannot copy.
-fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { smelt_clone_erased(&value, &mut SmeltCloneMemo::default()).unwrap_or_else(|error| smelt_panic_throw(smelt_data_clone_error(error))) }
+fn smelt_structured_clone(value: &SmeltUnknown) -> SmeltUnknown { smelt_clone_erased(value, &mut SmeltCloneMemo::default()).unwrap_or_else(|error| smelt_panic_throw(smelt_data_clone_error(error))) }
 /// The clone of an erased value, one new object for each it reaches.
 fn smelt_clone_erased(value: &SmeltUnknown, memo: &mut SmeltCloneMemo) -> Result<SmeltUnknown, SmeltDataCloneError> {
     let refused = |what: &str| Err(SmeltDataCloneError(format!("{what} could not be cloned.")));

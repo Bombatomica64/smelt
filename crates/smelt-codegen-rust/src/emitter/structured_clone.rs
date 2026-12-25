@@ -264,9 +264,9 @@ fn hierarchy_impl_text(
         ));
     }
     for field in &record.fields {
-        let field = context.names().field(mir, field.name);
+        let stored = context.names().field(mir, field.name);
         text.push_str(&format!(
-            "    let smelt_field = smelt_own.borrow().{field}.smelt_clone_in(memo)?; smelt_cell.borrow_mut().{field} = smelt_field;\n"
+            "    let smelt_field = smelt_own.borrow().{stored}.smelt_clone_in(memo)?; smelt_cell.borrow_mut().{stored} = smelt_field;\n"
         ));
     }
     if record.strays {
@@ -283,9 +283,9 @@ fn hierarchy_impl_text(
     }
     text.push_str("        let smelt_held = self.0.clone().smelt_any();\n");
     for held in &record.cells {
-        let held = context.names().type_name(*held)?;
+        let class = context.names().type_name(*held)?;
         text.push_str(&format!(
-            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<::std::cell::RefCell<{held}Inner>>() {{ return Ok({name}({held}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n"
+            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<::std::cell::RefCell<{class}Inner>>() {{ return Ok({name}({class}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n"
         ));
     }
     text.push_str(

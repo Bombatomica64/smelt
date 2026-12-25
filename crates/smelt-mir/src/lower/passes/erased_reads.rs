@@ -303,10 +303,9 @@ impl GuardedBody<'_> {
         if let Place::Field { field, .. } = place
             && self.has_accessor(*base, *field)
         {
-            let field = *field;
             return Some(Rvalue::AccessorSet {
                 receiver,
-                field,
+                field: *field,
                 value,
             });
         }

@@ -439,6 +439,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "url_search_params" => Need::UrlSearchParams,
         "url" => Need::Url,
         "url_throwing" => Need::UrlThrowing,
+        "guarded_write" => Need::GuardedWrite,
         "text_encoder" => Need::TextEncoder,
         "text_decoder" => Need::TextDecoder,
         "byte_array" => Need::ByteArray,

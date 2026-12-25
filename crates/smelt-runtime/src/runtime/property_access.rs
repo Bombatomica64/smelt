@@ -218,9 +218,9 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
     (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
 }
 
+// @smelt:if guarded_write
 /// Whether a write of the property `key` of `target` may run code of the program: a
 /// setter, or the storage of an instance or a class behind the value.
-#[allow(dead_code)]
 fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
     match target {
         SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
@@ -231,7 +231,6 @@ fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> 
 
 impl<K, V> SmeltRecord<K, V> {
     /// Whether this record is a view of another object, which its writes reach.
-    #[allow(dead_code)]
     fn smelt_is_view(&self) -> bool {
 // @smelt:if live_views
         self.store.is_live()
@@ -241,6 +240,7 @@ impl<K, V> SmeltRecord<K, V> {
     }
 }
 
+// @smelt:end
 impl SmeltRecord<JsString, SmeltUnknown> {
     /// This record as an erased object over the SAME store: the identity and
     /// every write are shared, which is what a getter's or setter's `this`
