@@ -667,10 +667,10 @@ impl FunctionEmitter<'_> {
         let args = declared_params
             .into_iter()
             .enumerate()
-            .map(|(index, (source_local, source_param, collects))| {
+            .map(|(index, (method_param, source_param, collects))| {
                 let arg_text =
                     self.slot_argument_expr(function_ty, index, source_param, collects)?;
-                let Some(source_local) = source_local else {
+                let Some(source_local) = method_param else {
                     return Ok(arg_text);
                 };
                 if self.parameter_needs_mutable_reference_in(source_function, source_local) {
