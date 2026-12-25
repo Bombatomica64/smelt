@@ -1,0 +1,7 @@
+true undefined false true
+7 { a: { b: { near: 1, deep: 7 } } } true
+3 { a: { b: { near: 3, deep: 7 } } }
+clock 5 5 true
+clock 6 clock 6
+3
+4 [ 'near', 'deep' ]

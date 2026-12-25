@@ -99,3 +99,10 @@ fn inherited_optional_deleted() -> TestResult {
 fn untyped_getter_caught() -> TestResult {
     verify_node_parity("untyped_getter_caught")
 }
+
+/// Behaviour, against Node: a record below a property reaches a type through another
+/// one, though it has no property, or only a method, in common with it.
+#[test]
+fn nested_views_through_another() -> TestResult {
+    verify_node_parity("nested_views_through_another")
+}
