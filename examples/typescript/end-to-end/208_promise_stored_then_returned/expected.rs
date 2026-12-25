@@ -1573,12 +1573,10 @@ impl<K, V> SmeltStoreCell<K, V> {
     fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
     #[inline]
     fn sync(&self) {
-        
-        if self.live.borrow().is_some() { self.sync_live(); } 
+        if self.live.borrow().is_some() { self.sync_live(); }
     }
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
-        
-        if let Some(keys) = self.record_keys() { return Some(keys); } 
+        if let Some(keys) = self.record_keys() { return Some(keys); }
         None
     }
     fn record_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
@@ -1609,28 +1607,22 @@ impl<K, V> SmeltStoreCell<K, V> {
 #[allow(dead_code)]
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
-        
-        if self.live.borrow().is_some() { return self.record_get(key); } 
+        if self.live.borrow().is_some() { return self.record_get(key); }
         SmeltLiveRead::Store
     }
     fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
-        
-        if let Some(found) = self.record_has(key) { return Some(found); } 
+        if let Some(found) = self.record_has(key) { return Some(found); }
         None
     }
     fn live_set(&self, key: &K, value: &V) -> Option<bool> {
-        
-        if let Some(kept) = self.record_set(key, value) { return Some(kept); } 
+        if let Some(kept) = self.record_set(key, value) { return Some(kept); }
         None
     }
     fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
-        
-        if self.record_remove(key) { return true; } 
+        if self.record_remove(key) { return true; }
         false
     }
     fn sync_entry(&self, key: &K) where K: Clone {
-        
-        
         self.sync();
     }
 }
@@ -4308,7 +4300,6 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
     fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.record.get(key.units()).map(|value| (self.erase)(&value)) }
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        
         let typed = V::smelt_from_unknown(value.clone());
         if ::std::mem::discriminant(&(self.erase)(&typed)) != ::std::mem::discriminant(&value) { return Err(value); }
         drop(self.record.insert(key.to_js_string(), typed));
@@ -6019,7 +6010,6 @@ impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoS
 impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, T: IntoSmeltUnknown + Clone {
     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        
         
         SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))
     }
