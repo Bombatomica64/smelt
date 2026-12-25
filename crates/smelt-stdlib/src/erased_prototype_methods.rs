@@ -201,6 +201,7 @@ pub fn is_erased_prototype_method(name: &str) -> bool {
 
 /// A kind of JavaScript value that is not a plain object and yet has members.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BuiltinValueKind {
     /// A string.
     String,

@@ -475,9 +475,9 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     let keys = builtin_member_keys(mir, fields);
                     let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
                     fn_writer.block(head, |body| {
-                        if let Some(keys) = &keys {
+                        if let Some(members) = &keys {
                             // No program name is in scope here for `object` to hide.
-                            body.line(["let object = ", &record_source_expr(context, &record_text, "value", keys), ";"].concat());
+                            body.line(["let object = ", &record_source_expr(context, &record_text, "&value", members), ";"].concat());
                         }
                         // The object's own keys the record type does not
                         // declare stay the record's (`crate::json_extras`).
@@ -653,7 +653,8 @@ pub(crate) fn builtin_member_keys<'mir>(
 }
 
 /// The erased object the record type `record` with the members `keys`
-/// ([`builtin_member_keys`]) is converted from, given the erased `value`: the
+/// ([`builtin_member_keys`]) is converted from, given a
+/// reference `value` to the erased value: the
 /// object itself, or the members JavaScript reads off any other value
 /// (`smelt_record_source`).
 pub(crate) fn record_source_expr(

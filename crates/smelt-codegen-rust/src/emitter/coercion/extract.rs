@@ -75,7 +75,7 @@ impl FunctionEmitter<'_> {
                 let source = record::record_source_expr(
                     self.context,
                     &record_text,
-                    &format!("({text}).into_smelt_unknown()", text = text.delimited()),
+                    &format!("&({text}).into_smelt_unknown()", text = text.delimited()),
                     &keys,
                 );
                 return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
