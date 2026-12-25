@@ -132,6 +132,16 @@ impl ModuleBuilder<'_> {
         collector.into_free_names()
     }
 
+    /// The free names of the functions written inside `expression`.
+    pub(super) fn nested_functions_free_names(expression: &Expression<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = FunctionReadCollector {
+            names: HashSet::new(),
+        };
+        collector.visit_expression(expression);
+        collector.names
+    }
+
     /// Collect every module binding read from a body lowered SEPARATELY from
     /// the module body, closed over module-slot initializers.
     ///
@@ -765,6 +775,41 @@ impl<'a> oxc::ast_visit::Visit<'a> for ReadNameCollector {
 
     fn visit_block_statement(&mut self, block: &oxc::ast::ast::BlockStatement<'a>) {
         self.in_own_scope(|this| oxc::ast_visit::walk::walk_block_statement(this, block));
+    }
+}
+
+/// Collects the free names of each outermost function it meets.
+struct FunctionReadCollector {
+    /// The names those functions read and do not bind.
+    names: HashSet<String>,
+}
+
+impl FunctionReadCollector {
+    /// Add what `visit` leaves free.
+    fn read_by(&mut self, visit: impl FnOnce(&mut ReadNameCollector)) {
+        let mut reads = ReadNameCollector {
+            names: HashSet::new(),
+            bound: HashSet::new(),
+        };
+        visit(&mut reads);
+        self.names.extend(reads.into_free_names());
+    }
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for FunctionReadCollector {
+    fn visit_function(
+        &mut self,
+        function: &oxc::ast::ast::Function<'a>,
+        flags: oxc::semantic::ScopeFlags,
+    ) {
+        self.read_by(|reads| reads.visit_function(function, flags));
+    }
+
+    fn visit_arrow_function_expression(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
+    ) {
+        self.read_by(|reads| reads.visit_arrow_function_expression(arrow));
     }
 }
 
