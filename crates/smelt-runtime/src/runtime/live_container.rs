@@ -145,9 +145,13 @@ impl<T: SmeltJsMember + SmeltFromUnknown + 'static> SmeltJsSet<T> {
 }
 // @smelt:if prim_set
 
+// @smelt:if nested_containers
 impl<T: SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static> SmeltPrimSet<T> {
+// @smelt:else
+//= impl<T: IntoSmeltUnknown + SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static> SmeltPrimSet<T> {
+// @smelt:end
     //~ Erase this set to a LIVE view (see `SmeltJsMap::into_live_smelt_unknown`).
-    fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(T::into_smelt_unknown) }
+    fn into_live_smelt_unknown(self) -> SmeltUnknown /*@if nested_containers*/where T: IntoSmeltUnknown /*@end*/{ self.into_live_smelt_unknown_with(T::into_smelt_unknown) }
     //~ The live view, its members erased by `erase` (see `SmeltJsMap::into_live_smelt_unknown_with`).
     fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown {
         let live = self.clone();

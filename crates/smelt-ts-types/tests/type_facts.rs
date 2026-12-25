@@ -1623,7 +1623,7 @@ fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
     let [index, inner @ ..] = path else {
         return value.to_owned();
     };
-    let held = ty.as_array().map(|parts| &parts[1..]).unwrap_or_default();
+    let held = ty.as_array().map_or(&[][..], |parts| &parts[1..]);
     let is_tuple = ty[0] == "tuple";
     let element = held.get(if is_tuple { *index } else { 0 });
     let element = wrapped(value, inner, element.unwrap_or(&serde_json::Value::Null));
@@ -1639,9 +1639,7 @@ fn case_program(case: &serde_json::Value) -> String {
     let mut program = String::new();
     for (name, ty) in case["places"].as_object().into_iter().flatten() {
         let ty = case_type(ty);
-        program.push_str(&format!(
-            "let {name}: /*{name}*/{ty} = undefined as never\n"
-        ));
+        let _ = writeln!(program, "let {name}: /*{name}*/{ty} = undefined as never");
     }
     for flow in case["flows"].as_array().into_iter().flatten() {
         let (from, to) = (flow[0].as_str(), flow[1].as_str());
@@ -1652,11 +1650,11 @@ fn case_program(case: &serde_json::Value) -> String {
             .filter_map(|index| index.parse().ok())
             .collect();
         let value = wrapped(from, &path, &case["places"][name]);
-        program.push_str(&format!("{name} = {value}\n"));
+        let _ = writeln!(program, "{name} = {value}");
     }
     for written in case["writes"].as_array().into_iter().flatten() {
         let written = written.as_str().unwrap_or_default();
-        program.push_str(&format!("{written}[0] = undefined as never\n"));
+        let _ = writeln!(program, "{written}[0] = undefined as never");
     }
     program
 }

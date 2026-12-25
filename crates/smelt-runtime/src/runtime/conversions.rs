@@ -317,8 +317,8 @@ pub trait SmeltFromUnknown {
     }
     // @smelt:end
 }
-
 // @smelt:if nested_containers
+
 //~ How a value of `T` erases, and how what it holds does
 //~ (`IntoSmeltUnknown::smelt_element_erasure`): a container of `T` hands it on
 //~ to its live view, which converts `T` both ways and cannot ask for both traits.
@@ -434,6 +434,7 @@ impl SmeltFromUnknown for () {
 //~ each is a copy.
 impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltList<T> {
     // @smelt:if live_arrays
+    //~ While arguments are adopted, what the elements hold is live too.
     // @smelt:if nested_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
     fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown {
@@ -442,7 +443,6 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
     // @smelt:else
 //=     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
 //=         let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
-//=         //~ While arguments are adopted, what the elements hold is live too.
 //=         Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_shared_erasure as fn(T) -> SmeltUnknown);/*@end*/
 //=         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
 //=     }

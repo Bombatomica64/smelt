@@ -36,6 +36,8 @@
     {"name": "five_steps_inside_and_one_from_the_last_name", "places": {"p": ["tuple", "number", "number"], "rows": "any", "a": "any"},
      "flows": [["p", "rows[0][0][0][0][0]"], ["rows[0][0][0][0]", "a"]], "writes": ["a[0]"], "ask": "p", "answer": "shared"},
     {"name": "five_steps_inside_and_two_names_on", "places": {"p": ["tuple", "number", "number"], "rows": "any", "a": "any", "b": "any"},
-     "flows": [["p", "rows[0][0][0][0][0]"], ["rows[0][0][0][0]", "a"], ["a[0]", "b"]], "writes": ["b"], "ask": "p", "answer": "shared"}
+     "flows": [["p", "rows[0][0][0][0][0]"], ["rows[0][0][0][0]", "a"], ["a[0]", "b"]], "writes": ["b"], "ask": "p", "answer": "shared"},
+    {"name": "inside_what_is_five_steps_inside", "places": {"p": ["tuple", "number", "number"], "row": "any", "rows": "any", "all": "any"},
+     "flows": [["p", "row[0]"], ["row", "rows[0][0][0][0][0]"], ["rows", "all"]], "writes": ["all[0][0][0][0][0][0]"], "ask": "p", "answer": "shared"}
   ]
 }
