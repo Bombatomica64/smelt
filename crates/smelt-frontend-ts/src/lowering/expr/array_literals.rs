@@ -934,22 +934,44 @@ impl ModuleBuilder<'_> {
         };
         let mut common = None;
         for member in members {
-            let item = match self.ctx.krate.types.get(member).cloned()? {
-                Type::List(item) if self.ctx.krate.types.get(item) == Some(&Type::Never) => {
-                    continue;
-                }
-                Type::List(item) | Type::Set(item) => item,
-                Type::JsMap(key, value) => {
-                    self.ctx.krate.types.intern(Type::Tuple(vec![key, value]))
-                }
-                Type::String => member,
-                _ => return None,
+            let item = match self.member_item(member)? {
+                item if self.ctx.krate.types.get(item) == Some(&Type::Never) => continue,
+                item => item,
             };
             if common.replace(item).is_some_and(|known| known != item) {
                 return None;
             }
         }
         common
+    }
+
+    /// The type of item iterating a value of one of the types `members` gives:
+    /// the union of each one's. `None` when one of them has no known items.
+    pub(in crate::lowering) fn union_iterated_items(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+    ) -> Option<smelt_hir::TypeId> {
+        let items = members
+            .iter()
+            .map(|member| match self.ctx.krate.types.get(*member).cloned()? {
+                Type::Tuple(items) => Some(self.union_of_member_types(&items)),
+                _ => self.member_item(*member),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(self.union_of_member_types(&items))
+    }
+
+    /// The type of item iterating an array, a set, a map or a string of type
+    /// `member` gives. `None` for any other type.
+    fn member_item(&mut self, member: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        match self.ctx.krate.types.get(member).cloned()? {
+            Type::List(item) | Type::Set(item) => Some(item),
+            Type::JsMap(key, value) => {
+                Some(self.ctx.krate.types.intern(Type::Tuple(vec![key, value])))
+            }
+            Type::String => Some(member),
+            _ => None,
+        }
     }
 
     /// A `Map` spread operand as the iterator its `[Symbol.iterator]()` returns,

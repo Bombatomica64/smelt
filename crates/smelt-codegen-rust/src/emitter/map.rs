@@ -1492,6 +1492,10 @@ impl FunctionEmitter<'_> {
                 "array iterator destination must be an iterator",
             ));
         };
+        let list_ty = self.operand_ty(list)?;
+        if matches!(self.mir.types.get(list_ty), Some(Type::Union(_))) {
+            return self.union_iterator_expr(list, list_ty, *yield_ty);
+        }
         let list_expr = self.operand_expr(list)?;
         // The array an erased receiver holds is read through its own handle,
         // each element converted to the type the iterator yields.
@@ -1542,6 +1546,75 @@ impl FunctionEmitter<'_> {
         };
         Ok(RustExpr::chain(format!(
             "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
+        )))
+    }
+
+    /// The live iterator over whichever member the union `value` holds: an
+    /// array, a set or a map is read at each step, as its own iterator reads it
+    /// ([`Self::list_iterator_expr`], [`Self::collection_iterator_expr`]). A
+    /// string and a tuple are listed first.
+    fn union_iterator_expr(
+        &self,
+        value: &Operand,
+        union: TypeId,
+        item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let items_ty = self.type_id(Type::List(item))?;
+        let Some(members) = self.concrete_union_members(union) else {
+            return Err(EmitError::new(
+                "`for...of` over a union whose members are stored untyped cannot read them live",
+            ));
+        };
+        let positions = |accessor: &str, held: TypeId| {
+            let converted =
+                self.rendered_at_type(&RustExpr::path("smelt_item"), held, item, &scope)?;
+            Ok::<_, EmitError>(format!(
+                "smelt_live_iterator(move |smelt_from| {{ let smelt_at = smelt_items.smelt_next_position(smelt_from); smelt_items.{accessor}(smelt_at).map(|smelt_item| (smelt_at, {})) }})",
+                converted.delimited()
+            ))
+        };
+        let elements = |items: &str, held: TypeId| {
+            let converted =
+                self.rendered_at_type(&RustExpr::path("smelt_item"), held, item, &scope)?;
+            Ok::<_, EmitError>(format!(
+                "{{ let smelt_source = {items}; smelt_live_iterator(move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, {}))) }}",
+                converted.delimited()
+            ))
+        };
+        let name = self.union_name(union);
+        let mut arms = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            let iterator = match self.mir.types.get(*member) {
+                Some(Type::List(held)) if self.mir.types.get(*held) == Some(&Type::Never) => {
+                    "{ let _ = smelt_items; smelt_live_iterator(|_| None) }".to_owned()
+                }
+                Some(Type::List(held)) => elements("smelt_items", *held)?,
+                Some(Type::Set(held)) => positions("smelt_member_at", *held)?,
+                Some(Type::JsMap(key, entry)) => positions(
+                    "smelt_entry_at",
+                    self.type_id(Type::Tuple(vec![*key, *entry]))?,
+                )?,
+                Some(Type::String) => elements(
+                    "SmeltList::new(smelt_items.code_point_strings().into_iter().collect::<Vec<_>>())",
+                    *member,
+                )?,
+                _ => {
+                    let listed = self.rendered_at_type(
+                        &RustExpr::path("smelt_items"),
+                        *member,
+                        items_ty,
+                        &scope,
+                    )?;
+                    elements(listed.delimited(), item)?
+                }
+            };
+            arms.push(format!("{name}::M{index}(smelt_items) => {iterator}"));
+        }
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {} }}",
+            self.operand_expr(value)?.cloned_value().delimited(),
+            arms.join(", ")
         )))
     }
 

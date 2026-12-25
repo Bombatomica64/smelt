@@ -433,6 +433,7 @@ impl ModuleBuilder<'_> {
                     // A fresh iterator over an array (`xs.entries()`) is
                     // walked by position too, with nothing copied first.
                     iter = this.list_walk(iter, body).unwrap_or(iter);
+                    iter = this.union_iterator(iter, body).unwrap_or(iter);
                     // An object iterates through its `[Symbol.iterator]()`:
                     // a generator, or a hand-written iterator driven as one
                     // (`iteration_generator`).
