@@ -33,6 +33,10 @@ pub(crate) struct Getters {
     /// parameter has the pairs of the types its bound names; two of one name
     /// share theirs.
     members: HashSet<(Symbol, Symbol)>,
+    /// Whether an object literal or a property descriptor can store a getter in
+    /// a record keyed by name. A typed one is then a view of the object that
+    /// stores it, and a read of it can call the getter too.
+    stored: bool,
 }
 
 /// What a type says about the values it admits, as far as it can rule out that
@@ -195,7 +199,10 @@ impl Getters {
                 params.extend(&function.type_params);
             }
         }
-        Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
+        Self {
+            stored: writes_stored_getters(krate),
+            ..Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
+        }
     }
 
     /// Those of `mir`.
@@ -240,7 +247,10 @@ impl Getters {
             .iter()
             .flat_map(|function| &function.type_params);
         let params: Vec<_> = of_classes.chain(of_functions).collect();
-        Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
+        Self {
+            stored: stores_getters(mir),
+            ..Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
+        }
     }
 
     /// Those `classes` declare or inherit, those of the `interfaces` such a class
@@ -277,7 +287,10 @@ impl Getters {
                 }
             }
         }
-        Self { members }
+        Self {
+            members,
+            stored: false,
+        }
     }
 
     /// With the type parameters `params`, each read as the types of its bound.
@@ -316,7 +329,8 @@ impl Getters {
         }
         if let Some(Type::Dict(key, value)) = types.get(present) {
             return matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown));
+                && matches!(types.get(*value), Some(Type::Unknown))
+                || self.stored && matches!(types.get(*key), Some(Type::String | Type::PropKey));
         }
         false
     }
@@ -390,7 +404,14 @@ pub(crate) fn declares_getters(krate: &smelt_hir::Crate) -> bool {
     krate.items.iter().any(|item| {
         matches!(item, smelt_hir::Item::Class(class)
             if class.descriptors.iter().any(|member| member.getter.is_some()))
-    }) || krate
+    }) || writes_stored_getters(krate)
+}
+
+/// Whether an object literal of `krate` declares a getter, or a property
+/// descriptor is installed: [`stores_getters`] before lowering. A literal built
+/// as a record type, whose getters are fields of it, counts too.
+fn writes_stored_getters(krate: &smelt_hir::Crate) -> bool {
+    krate
         .bodies
         .iter()
         .flat_map(|body| &body.exprs)

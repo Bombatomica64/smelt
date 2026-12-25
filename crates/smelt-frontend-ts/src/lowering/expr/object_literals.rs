@@ -436,18 +436,28 @@ impl ModuleBuilder<'_> {
         &mut self,
         ty: smelt_hir::TypeId,
         entries: &[(smelt_hir::ExprId, smelt_hir::ExprId)],
-        body: &Body,
+        body: &mut Body,
     ) -> smelt_hir::TypeId {
         let Some(Type::Dict(key_ty, _)) = self.ctx.krate.types.get(ty).cloned() else {
             return ty;
         };
-        if !entries
+        let markers: Vec<_> = entries
             .iter()
-            .any(|(_, value)| Self::is_accessor_marker(body, *value))
-        {
+            .map(|(_, value)| *value)
+            .filter(|value| Self::is_accessor_marker(body, *value))
+            .collect();
+        if markers.is_empty() {
             return ty;
         }
         let value_ty = self.erase_with(ErasureReason::UnmodeledType, "object literal getter");
+        // A marker holds a function, whatever the property's type.
+        let text = self.ctx.krate.types.intern(Type::String);
+        let marker_ty = self.ctx.krate.types.intern(Type::Dict(text, value_ty));
+        for marker in markers {
+            if let Some(expr) = body.expr_at_mut(marker) {
+                expr.ty = marker_ty;
+            }
+        }
         self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty))
     }
 

@@ -1,7 +1,7 @@
 // A getter in a literal whose type is a record of numbers or texts runs on each
 // read of its property, and on no other use of the record.
 let n = 0;
-interface Bag { [key: string]: number }
+type Bag = { [key: string]: number };
 const make = (): Bag => ({ get x() { n++; return n; }, y: 1 });
 const sum = (record: Record<string, number>): number => Object.values(record).reduce((a, b) => a + b, 0);
 const bag = make();
