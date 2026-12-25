@@ -1390,7 +1390,7 @@ impl FunctionEmitter<'_> {
         }
         let source_ty = self.operand_ty(arg)?;
         // What a callback borrows is written in its declaration alone.
-        let target_ty = if matches!(self.mir.types.get(declared_ty), Some(Type::Function(_)))
+        let slot_ty = if matches!(self.mir.types.get(declared_ty), Some(Type::Function(_)))
             && self.type_mentions_any(declared_ty, &class_type_params)
         {
             declared_ty
@@ -1400,11 +1400,11 @@ impl FunctionEmitter<'_> {
         match self.receiver_bound_class_param_kind(
             function,
             receiver,
-            (source_ty, target_ty),
+            (source_ty, slot_ty),
             pinned,
         )? {
             Some(kind) => Ok(kind),
-            None => self.class_argument_kind(arg, target_ty, &class_type_params),
+            None => self.class_argument_kind(arg, slot_ty, &class_type_params),
         }
     }
 
