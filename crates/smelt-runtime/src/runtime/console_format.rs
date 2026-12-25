@@ -12,7 +12,7 @@ trait SmeltFormatArg {
     //~ The argument as `directive` (`s`, `d`, `i`, `f`, `j`, `O` or `o`) writes it.
     fn smelt_directive(&self, directive: char) -> String;
     //~ The string this argument holds, which a first argument formats with.
-    fn smelt_format_text(&self) -> Option<&JsString> { None }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { None }
 }
 
 /// `console.log(first, ...rest)`, or `console.error` with `stderr`.
@@ -44,8 +44,10 @@ impl ::std::fmt::Display for SmeltFormatPlain<'_> {
 //~ `formatWithOptionsInternal`. A first argument without `%` costs the search.
 fn smelt_format<'a>(args: &'a [&'a dyn SmeltFormatArg]) -> Option<(String, &'a [&'a dyn SmeltFormatArg])> {
     let (first, mut rest) = args.split_first()?;
-    let units = first.smelt_format_text()?.units();
-    if rest.is_empty() || !units.contains(&u16::from(b'%')) { return None; }
+    if rest.is_empty() { return None; }
+    let format = first.smelt_format_text()?;
+    let units = format.units();
+    if !units.contains(&u16::from(b'%')) { return None; }
     let (mut text, mut written, mut index) = (String::new(), 0, 0);
     while index + 1 < units.len() {
         if units[index] != u16::from(b'%') { index += 1; continue; }
@@ -109,7 +111,7 @@ impl SmeltFormatArg for JsString {
             _ => self.to_string_lossy(),
         }
     }
-    fn smelt_format_text(&self) -> Option<&JsString> { Some(self) }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { Some(::std::borrow::Cow::Borrowed(self)) }
 }
 
 impl SmeltFormatArg for () {
@@ -128,7 +130,7 @@ impl<T: SmeltFormatArg> SmeltFormatArg for SmeltFormatNullable<'_, T> {
     fn smelt_directive(&self, directive: char) -> String {
         match (self.0, directive) { (Some(value), _) => value.smelt_directive(directive), (None, 'd') => "0".to_owned(), (None, 'i' | 'f') => "NaN".to_owned(), (None, _) => "null".to_owned() }
     }
-    fn smelt_format_text(&self) -> Option<&JsString> { self.0.as_ref()?.smelt_format_text() }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { self.0.as_ref()?.smelt_format_text() }
 }
 
 impl<T: SmeltFormatArg> SmeltFormatArg for Option<T> {
@@ -138,7 +140,7 @@ impl<T: SmeltFormatArg> SmeltFormatArg for Option<T> {
     fn smelt_directive(&self, directive: char) -> String {
         self.as_ref().map_or_else(|| ().smelt_directive(directive), |value| value.smelt_directive(directive))
     }
-    fn smelt_format_text(&self) -> Option<&JsString> { self.as_ref()?.smelt_format_text() }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { self.as_ref()?.smelt_format_text() }
 }
 
 // @smelt:if bigint
@@ -157,14 +159,34 @@ impl SmeltFormatArg for ::num_bigint::BigInt {
 // @smelt:item-end
 
 // @smelt:item SmeltFormatObject when console_format_object
-/// An argument that is no primitive: `plain` is its text without a directive,
-/// and `erased` the value a directive reads.
+/// An argument that is no primitive: drawn at its own type, and erased only
+/// where a directive takes it.
 #[allow(dead_code)]
-struct SmeltFormatObject<P, E> { plain: P, erased: E }
+struct SmeltFormatValue<'a, T>(&'a T);
 
-impl<P: Fn() -> String, E: Fn() -> SmeltUnknown> SmeltFormatArg for SmeltFormatObject<P, E> {
-    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { out.write_str(&(self.plain)()) }
-    fn smelt_directive(&self, directive: char) -> String { (self.erased)().smelt_directive(directive) }
+impl<T: SmeltInspect + IntoSmeltUnknown + Clone> SmeltFormatArg for SmeltFormatValue<'_, T> {
+    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { out.write_str(&self.0.smelt_console_text()) }
+    fn smelt_directive(&self, directive: char) -> String { self.0.clone().into_smelt_unknown().smelt_directive(directive) }
+}
+
+/// A first argument that is a string or something else: `text` is the string.
+#[allow(dead_code)]
+struct SmeltFormatUnion<'a, T> { value: &'a T, text: fn(&T) -> Option<&JsString> }
+
+impl<T: SmeltInspect + IntoSmeltUnknown + Clone> SmeltFormatArg for SmeltFormatUnion<'_, T> {
+    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { SmeltFormatValue(self.value).smelt_plain(out) }
+    fn smelt_directive(&self, directive: char) -> String { SmeltFormatValue(self.value).smelt_directive(directive) }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { (self.text)(self.value).map(::std::borrow::Cow::Borrowed) }
+}
+
+/// [`SmeltFormatValue`] of a type whose text or erasure its impls do not say.
+#[allow(dead_code)]
+struct SmeltFormatObject<'a, T> { value: &'a T, plain: fn(&T) -> String, erased: fn(T) -> SmeltUnknown }
+
+impl<T: Clone> SmeltFormatArg for SmeltFormatObject<'_, T> {
+    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { out.write_str(&(self.plain)(self.value)) }
+    fn smelt_directive(&self, directive: char) -> String { (self.erased)(self.value.clone()).smelt_directive(directive) }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { if let SmeltUnknown::String(text) = (self.erased)(self.value.clone()) { Some(::std::borrow::Cow::Owned(text)) } else { None } }
 }
 
 impl SmeltFormatArg for SmeltUnknown {
@@ -189,7 +211,7 @@ impl SmeltFormatArg for SmeltUnknown {
             _ => smelt_inspect_styled(self, SmeltInspectStyle::Console),
         }
     }
-    fn smelt_format_text(&self) -> Option<&JsString> { if let Self::String(text) = self { Some(text) } else { None } }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { if let Self::String(text) = self { Some(::std::borrow::Cow::Borrowed(text)) } else { None } }
 }
 
 /// Whether `object` has a `toString` of its own making, which `%s` calls; any

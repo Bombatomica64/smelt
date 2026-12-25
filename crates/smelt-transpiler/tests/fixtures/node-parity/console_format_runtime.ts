@@ -49,3 +49,24 @@ console.log(`${given("%s")}!`, "x");
 const print = console.log;
 print("%s is %d", "n", 3, "rest");
 [["%s", "a"], ["b", "%s"]].forEach((pair) => console.log(...(pair as [string, string])));
+
+// Arguments no primitive holds: containers, options, a generic's value.
+const show = <T>(format: string, value: T, wrapped: T[]) => console.log(format, value, wrapped);
+for (const format of ["%s", "%j", "%O", "-"]) {
+  const spec = given(format);
+  console.log(spec, new Map([["a", list]]));
+  console.log(spec, new Set(["a", "b"]));
+  console.log(spec, [1, "x"] as [number, string]);
+  console.log(spec, [1, null] as (number | null)[]);
+  console.log(spec, list.length > 2 ? nested : null);
+  console.log(spec, Symbol("q"));
+  console.log(spec, raw);
+  show(spec, 1, [2]);
+  show(spec, "t", ["u"]);
+}
+type Loose = string | { a: number } | undefined;
+const loose = (index: number): Loose => (index === 0 ? "<%s>" : index === 1 ? { a: 1 } : undefined);
+for (const index of [0, 1, 2]) console.log(loose(index), "x");
+const strict = (index: number): string | { a: number } => (index === 0 ? "<%s>" : { a: 1 });
+for (const index of [0, 1]) console.error(strict(index), "x");
+for (const index of [0, 1]) console.log(strict(index), "x");

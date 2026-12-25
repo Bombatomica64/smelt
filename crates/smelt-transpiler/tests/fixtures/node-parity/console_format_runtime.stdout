@@ -175,3 +175,44 @@ x!
 n is 3 rest
 a
 b %s
+Map(1) { 'a' => [Array] }
+Set(2) { 'a', 'b' }
+[ 1, 'x' ]
+[ 1, null ]
+{ a: 1, b: [Object] }
+Symbol(q)
+<%s>
+1 [ 2 ]
+t [ 'u' ]
+{}
+{}
+[1,"x"]
+[1,null]
+{"a":1,"b":{"c":{"d":{"e":1}}}}
+undefined
+"<%s>"
+1 [ 2 ]
+"t" [ 'u' ]
+Map(1) { 'a' => [ 1, 2, 3 ] }
+Set(2) { 'a', 'b' }
+[ 1, 'x' ]
+[ 1, null ]
+{ a: 1, b: { c: { d: [Object] } } }
+Symbol(q)
+'<%s>'
+1 [ 2 ]
+'t' [ 'u' ]
+- Map(1) { 'a' => [ 1, 2, 3 ] }
+- Set(2) { 'a', 'b' }
+- [ 1, 'x' ]
+- [ 1, null ]
+- { a: 1, b: { c: { d: [Object] } } }
+- Symbol(q)
+- <%s>
+- 1 [ 2 ]
+- t [ 'u' ]
+<x>
+{ a: 1 } x
+undefined x
+<x>
+{ a: 1 } x
