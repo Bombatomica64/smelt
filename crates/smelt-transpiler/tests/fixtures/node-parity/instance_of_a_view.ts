@@ -26,7 +26,7 @@ for (const b of boxes) { b.value += 1; console.log(b.value, b instanceof Crate, 
 if (all[1] instanceof Cat) { all[1].lives = 8; console.log(cat.lives, all[1].kind); }
 const some = all[2]; if (some instanceof Cat) { some.lives -= 1; console.log(kitten.lives, some === kitten); }
 const alone: Named = { name: "x" }; console.log(alone instanceof Pet);
-const seen: Labeled[] = [Holder]; console.log(seen[0] instanceof Tag, typeof seen[0]);
+const seen: Labeled[] = [Holder]; console.log(seen[0] instanceof Tag, seen[0] instanceof Function);
 interface Kept { item: Named } const kept: Kept = { item: cat };
 if (kept.item instanceof Pet) { kept.item.kind = "cat"; console.log(cat.kind, kept.item === cat); }
 function lives(n: Named | null): number { return n instanceof Cat ? n.lives : 0; }
