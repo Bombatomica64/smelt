@@ -10,3 +10,11 @@ use crate::verify_node_parity;
 fn boxed_primitive_text() -> TestResult {
     verify_node_parity("boxed_primitive_text")
 }
+
+/// Behaviour, against Node: arithmetic, a comparison, an index, a `string` slot
+/// and `JSON.stringify` read the primitive a wrapper holds. Arithmetic gave
+/// `NaN`, and a `string` slot `[object Object]`.
+#[test]
+fn boxed_primitive_reads() -> TestResult {
+    verify_node_parity("boxed_primitive_reads")
+}

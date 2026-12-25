@@ -97,9 +97,11 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
 //~ primitive is its own `valueOf`, a Date unwraps to its epoch
 //~ milliseconds, and any other object is itself (JS
 //~ `Object.prototype.valueOf` returns the receiver).
+// @smelt:if boxed_primitives
 /// The value of a `String`, `Number` or `Boolean` object, whatever other
 /// properties it has.
 fn smelt_boxed_primitive(object: &SmeltObject) -> Option<SmeltUnknown> { ["__smelt_string", "__smelt_number", "__smelt_boolean"].iter().any(|marker| object.contains_key(marker)).then(|| object.get("value")).flatten() }
+// @smelt:end
 /// Unwrap a boxed primitive wrapper (or a Date) to the primitive it holds.
 fn smelt_unbox_primitive(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { if map.contains_key("__smelt_number") || map.contains_key("__smelt_boolean") || map.contains_key("__smelt_string") || map.contains_key("__smelt_symbol") { return map.get("value").unwrap_or(SmeltUnknown::Undefined); } if let Some(millis @ SmeltUnknown::Number(_)) = map.get("__smelt_date") { return millis; } SmeltUnknown::Object(map) }, other => other } }
 //~ Like every prototype method, `valueOf` takes its receiver from the CALL

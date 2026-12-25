@@ -603,6 +603,7 @@ impl RuntimeDemand {
             Rvalue::DataViewAccess { .. } => {
                 self.add(Need::DataViewAccess);
             }
+            Rvalue::BoxPrimitive { .. } => self.add(Need::BoxedPrimitives),
             Rvalue::BigIntCall { op, .. } => {
                 if matches!(op, smelt_hir::BigIntOp::JsonStringify) {
                     self.add(Need::DepSerdeJson);
@@ -754,7 +755,6 @@ impl RuntimeDemand {
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::InstanceOf { .. }
             | Rvalue::PrototypeSentinel { .. }
-            | Rvalue::BoxPrimitive { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::ListToSet { .. }
             | Rvalue::ListPairsToDict { .. }

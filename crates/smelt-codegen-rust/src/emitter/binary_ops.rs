@@ -2624,6 +2624,12 @@ impl FunctionEmitter<'_> {
                 )
             );
             if !converts || already_primitive {
+                // A `Number` object adds as the number it holds.
+                if !already_primitive && self.context.demand().has(Need::BoxedPrimitives) {
+                    to_primitives.push_str(&format!(
+                        "let {primitive} = match {primitive} {{ SmeltUnknown::Object(smelt_object) if let Some(smelt_primitive) = smelt_boxed_primitive(&smelt_object) => smelt_primitive, smelt_other => smelt_other }}; "
+                    ));
+                }
                 return primitive;
             }
             to_primitives.push_str(&format!(

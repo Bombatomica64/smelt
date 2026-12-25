@@ -128,7 +128,7 @@ impl SmeltUnknown {
         match self {
             Self::String(value) => value.len(),
             Self::Array(value) => value.len(),
-            Self::Object(value) => match smelt_boxed_primitive(value) { Some(Self::String(text)) => text.len(), _ => value.len() },
+            /*@if boxed_primitives*/Self::Object(value) if let Some(Self::String(text)) = smelt_boxed_primitive(value) => text.len(), /*@end*/Self::Object(value) => value.len(),
             /*@if bigint*/Self::BigInt(_) => 0, /*@end*//*@if py_value*/Self::Python(value) => SmeltPyValue::clone(value).into_js().len(), /*@end*/Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => 0,
         }
     }
@@ -384,6 +384,9 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
 // @smelt:end
 // @smelt:if unknown & object_to_primitive
         SmeltUnknown::Object(value) if !value.contains_key("__smelt_date") => smelt_object_to_primitive(value, "number").map_or(f64::NAN, |primitive| smelt_unknown_to_number(&primitive)),
+// @smelt:end
+// @smelt:if unknown & boxed_primitives
+        SmeltUnknown::Object(value) if let Some(primitive) = smelt_boxed_primitive(value) => smelt_unknown_to_number(&primitive),
 // @smelt:end
 // @smelt:if unknown
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
