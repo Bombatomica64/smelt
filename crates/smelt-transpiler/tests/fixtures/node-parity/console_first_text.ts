@@ -67,6 +67,22 @@ try {
   if (error instanceof Error) console.log(error.message, 1, 2);
 }
 
+// a thrown text, and a local that only a closure writes
+function caughtAndShared(text: string): void {
+  try {
+    throw text;
+  } catch (caught) {
+    console.log(caught, 1, 2);
+  }
+  let local = "none";
+  const write = (): void => {
+    local = text;
+  };
+  write();
+  console.log(local, 1, 2);
+}
+caughtAndShared(argument);
+
 // the properties of a regular expression are texts, numbers and booleans
 const pattern = new RegExp(argument, "g");
 console.log(pattern.source, pattern.flags, pattern.lastIndex);

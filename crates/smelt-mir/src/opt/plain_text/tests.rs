@@ -89,12 +89,23 @@ export function f(n: number): void {
         ("'busy'", "'100%'"),
         ("`${name}!`", "`${name}%`"),
         ("text = next(text);", "text = next('%s');"),
+        ("text = next(text);", "text = '%s';"),
         ("text += '.'", "text += '%'"),
         ("let state = 'idle'", "let state = '%'"),
     ] {
         assert!(plain.contains(from), "{from}");
         assert!(!is_printed(&plain.replace(from, to)), "{to}");
     }
+}
+
+#[test]
+fn a_caught_value_is_any_text() {
+    assert!(!is_printed(
+        "export function f(text: string): void {
+  try { throw text; } catch (caught) { console.log(caught, 1); }
+}
+"
+    ));
 }
 
 #[test]
@@ -115,7 +126,7 @@ fn a_function_another_module_can_call_is_given_any_text() {
 /// A text of `plain.json`.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Text {
+enum Shape {
     /// One written in the program.
     Text(String),
     /// One after the other.
@@ -134,7 +145,7 @@ enum Named {
     /// The variable of this name.
     Variable(String),
     /// A text.
-    Made(Text),
+    Made(Shape),
 }
 
 /// A case of `plain.json`.
@@ -162,11 +173,11 @@ fn written(source: &Source) -> String {
     match source {
         None => "given".to_owned(),
         Some(Named::Variable(name)) => name.clone(),
-        Some(Named::Made(Text::Text(text))) => format!("{text:?}"),
-        Some(Named::Made(Text::Both(both))) => {
+        Some(Named::Made(Shape::Text(text))) => format!("{text:?}"),
+        Some(Named::Made(Shape::Both(both))) => {
             format!("({} + {})", written(&both.0), written(&both.1))
         }
-        Some(Named::Made(Text::Part(whole))) => format!("{}.slice(n)", written(whole)),
+        Some(Named::Made(Shape::Part(whole))) => format!("{}.slice(n)", written(whole)),
     }
 }
 
