@@ -1375,11 +1375,12 @@ impl ModuleBuilder<'_> {
         // recover its parameter/return types from a `Callable[...]` parameter
         // (a bare lambda has no annotations of its own); it is otherwise inert
         // because the argument type is re-checked against the parameter below.
+        let positional_params = signature.vararg.map_or(packed_param_start, |meta| meta.after);
         let positional = call
             .arguments
             .args
             .iter()
-            .take(packed_param_start)
+            .take(positional_params)
             .enumerate()
             .map(|(index, arg)| self.call_argument(arg, signature.params.get(index).copied(), &instantiation, body))
             .collect::<Result<Vec<_>, _>>()?;
@@ -1388,7 +1389,7 @@ impl ModuleBuilder<'_> {
             fixed_args[index] = Some(arg);
         }
         let mut extra_keywords = Vec::new();
-        let mut written = (0..supplied_positional_count.min(packed_param_start)).collect::<Vec<_>>();
+        let mut written = (0..supplied_positional_count.min(positional_params)).chain(signature.vararg.map(|meta| meta.index)).collect::<Vec<_>>();
         for keyword in &call.arguments.keywords {
             let Some(name) = keyword.arg.as_ref().map(|name| name.as_str()) else {
                 extra_keywords.push(keyword);
@@ -1443,7 +1444,7 @@ impl ModuleBuilder<'_> {
         let packed_args = signature
             .vararg
             .map(|meta| {
-                let given = call.arguments.args.get(meta.index..).unwrap_or_default();
+                let given = call.arguments.args.get(meta.after..).unwrap_or_default();
                 self.packed_arguments(given, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
@@ -1472,12 +1473,12 @@ impl ModuleBuilder<'_> {
         }
         self.solve_type_evidence(&mut instantiation);
         let mut lowered = self.callback_arguments(&supplied_args, signature, &mut instantiation, body)?.into_iter().map(Some).collect::<Vec<_>>();
-        self.evaluate_as_written(&mut lowered, &written, body)?;
-        let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
-            args.push(self.packed_list(packed, item, span, body)?);
+            lowered.push(Some(self.packed_list(packed, item, span, body)?));
         }
+        self.evaluate_as_written(&mut lowered, &written, body)?;
+        let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(meta) = signature.kwarg {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);
             args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);

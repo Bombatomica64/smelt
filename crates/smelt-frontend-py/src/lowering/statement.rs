@@ -859,6 +859,7 @@ impl ModuleBuilder<'_> {
         };
         Some(VarArgParam {
             index: 0,
+            after: 0,
             item_ty: *item_ty,
         })
     }

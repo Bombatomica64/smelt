@@ -245,7 +245,7 @@ impl ModuleBuilder<'_> {
         }
         if let Some(vararg) = &func.parameters.vararg {
             let item_ty = self.nested_param_ty(vararg)?;
-            signature.callback.vararg = Some(VarArgParam { index: signature.params.len(), item_ty });
+            signature.callback.vararg = Some(VarArgParam { index: signature.params.len(), after: positional_parameters(&func.parameters), item_ty });
             signature.params.push(self.intern_type(Type::List(item_ty)));
             signature.names.push(Some(vararg.name.as_str()));
         }

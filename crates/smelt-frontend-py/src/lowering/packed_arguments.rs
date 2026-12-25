@@ -11,6 +11,11 @@ enum PackedArguments {
     Spread(smelt_hir::ExprId, Expr),
 }
 
+/// How many of `parameters` a positional argument may be for, `*args` apart.
+fn positional_parameters(parameters: &ruff_python_ast::Parameters) -> usize {
+    parameters.posonlyargs.len() + parameters.args.len()
+}
+
 impl ModuleBuilder<'_> {
     /// `call` with each `*pair` of a tuple replaced by the tuple's items, when
     /// it has one: the types say how many there are.

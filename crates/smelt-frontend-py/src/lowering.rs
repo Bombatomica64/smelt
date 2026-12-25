@@ -392,6 +392,9 @@ enum PythonArithmetic {
 struct VarArgParam {
     /// Parameter index of the packed positional list in the lowered closure.
     index: usize,
+    /// How many positional parameters stand before it. One after it is given
+    /// by keyword only.
+    after: usize,
     /// Element type accepted by each extra source-language positional argument.
     item_ty: TypeId,
 }
