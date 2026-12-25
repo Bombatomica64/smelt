@@ -56,3 +56,27 @@ console.log(leftSeen.all[0](2), rightSeen.named[0](false));
         .count();
     assert_eq!(conversions, 1, "{source}");
 }
+
+/// `R`, which only a callback over the rest of a `T[]` infers, is judged apart
+/// from `T`: an `R[]` left with holes erases `R` alone.
+#[test]
+fn a_rest_callback_result_leaves_the_element_generic() {
+    let source = source_for(
+        r"
+function unzipWith<T, R>(target: readonly T[][], iteratee: (...args: T[]) => R): R[] {
+    const result: R[] = new Array(target.length);
+    for (let i = 0; i < target.length; i++) {
+        const group = new Array(target.length);
+        for (let j = 0; j < target.length; j++) { group[j] = target[j][i]; }
+        result[i] = iteratee(...group);
+    }
+    return result;
+}
+console.log(unzipWith([[1, 2], [3, 4]], (a, b) => a + b));
+",
+    );
+    assert!(
+        source.contains("fn unzip_with<T: Clone") && source.contains("Fn(SmeltList<T>)"),
+        "{source}"
+    );
+}
