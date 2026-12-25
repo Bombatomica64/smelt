@@ -71,7 +71,15 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let mut value_ty = self.operand_ty(operand)?;
-        let mut value = self.operand_expr(operand)?;
+        let present = smelt_hir::type_normalize::peel_optional(&self.mir.types, value_ty).0;
+        let is_view = matches!(self.mir.types.get(present), Some(Type::Class { name, .. })
+            if self.context.structural_views().is_target(*name));
+        // The class of an object behind a view is asked without another handle on it.
+        let mut value = if is_view {
+            self.operand_borrow_expr(operand)?
+        } else {
+            self.operand_expr(operand)?
+        };
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {

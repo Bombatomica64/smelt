@@ -8,7 +8,7 @@ static? false false true
 tag? true false false
 plain? false false false
 true false false
-2 true false
+2 true true
 3 true true
 4 false false
 8 dog

@@ -267,7 +267,7 @@ impl ModuleBuilder<'_> {
     /// The read of a place declared as a class or an interface, at the class a
     /// test left there: `pets[1].lives` after `pets[1] instanceof Cat`. The read
     /// is the object the place holds, asked for as that class.
-    fn checker_instance_read(
+    pub(in crate::lowering) fn checker_instance_read(
         &mut self,
         span: oxc::span::Span,
         read: smelt_hir::ExprId,

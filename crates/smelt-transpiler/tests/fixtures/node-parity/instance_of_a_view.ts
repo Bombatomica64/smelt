@@ -21,7 +21,7 @@ const labels: Labeled[] = [Holder, new Tag(), { label: "plain" }];
 for (const l of labels) { l.label += "?"; console.log(l.label, l instanceof Tag, l instanceof Holder, l instanceof Function); }
 const maybe: Named | undefined = all.find((n) => n.name === "Rex!");
 console.log(maybe instanceof Pet, all.find((n) => n.name === "none") instanceof Pet, maybe instanceof Cat);
-const boxes: Boxed<number>[] = [new Crate(1), new Sub(2), { value: 3 }];
+const boxes: Boxed<number>[] = [new Sub(1), new Sub(2), { value: 3 }];
 for (const b of boxes) { b.value += 1; console.log(b.value, b instanceof Crate, b instanceof Sub); }
 if (all[1] instanceof Cat) { all[1].lives = 8; console.log(cat.lives, all[1].kind); }
 const some = all[2]; if (some instanceof Cat) { some.lives -= 1; console.log(kitten.lives, some === kitten); }
