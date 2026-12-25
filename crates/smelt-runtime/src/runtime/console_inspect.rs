@@ -893,6 +893,15 @@ impl<'a> SmeltFormatArg<'a> {
     }
 }
 
+/// An argument no walk draws at its own type: it is erased where it is drawn.
+#[allow(dead_code)]
+struct SmeltInspectErased<'a, T> { value: &'a T, erase: fn(&T) -> SmeltUnknown }
+
+impl<T> SmeltInspect for SmeltInspectErased<'_, T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { (self.erase)(self.value).smelt_inspect(ctx, depth) }
+    fn smelt_console_text(&self) -> String { (self.erase)(self.value).smelt_console_text() }
+}
+
 /// The text of an erased value where it is converted, not drawn.
 fn smelt_convert_erased(value: &SmeltUnknown, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
     let converts_itself = match value {

@@ -1118,7 +1118,10 @@ impl FunctionEmitter<'_> {
                 // A property is read as any read of it: a getter runs, with
                 // the source as its `this`.
                 if holds_accessors && !own_properties {
-                    RustExpr::chain(format!("smelt_copied_entries(&{})", source_text.tight()))
+                    RustExpr::chain(format!(
+                        "smelt_copied_entries(&{}.shared_object())",
+                        source_text.tight()
+                    ))
                 } else {
                     source_text.postfix(
                         ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
@@ -1309,8 +1312,6 @@ impl FunctionEmitter<'_> {
             *value_ty,
             &self.render_scope(),
         )?;
-        // A spread reads each property: a getter's value is copied.
-        let read = "let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone()));";
         let source_text = self.operand_expr(source)?;
         // The spread-merge match inspects a dynamic `SmeltUnknown::Object`, so a
         // source that still carries a concrete static shape (a typed options
@@ -1333,16 +1334,26 @@ impl FunctionEmitter<'_> {
                 ),
             )
         };
-        // A class value spreads its static fields, not its markers
-        // (`smelt_object_copy_record`); without class values the copy is the
-        // object's entries as they are.
-        if self.context.demand().has(Need::ClassValue) {
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map.clone()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
-            ))));
-        }
+        self.copied_object_expr(&scrutinee_text, &value_text)
+    }
+
+    /// The properties of the erased value `source` in a new record, as an object spread
+    /// or rest copies them, each value being `value_text` over `smelt_value`.
+    fn copied_object_expr(
+        &self,
+        source: &str,
+        value_text: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let taken = if value_text.tight() == "smelt_value" {
+            String::new()
+        } else {
+            format!(
+                ".map(|(smelt_key, smelt_value)| (smelt_key, {}))",
+                value_text.delimited()
+            )
+        };
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
+            "match {source} {{ SmeltUnknown::Object(smelt_map) => smelt_copied_entries(&smelt_map).into_iter(){taken}.collect::<SmeltRecord<_, _>>(), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter(){taken}.collect(), _ => SmeltRecord::new() }}"
         ))))
     }
 
@@ -1399,16 +1410,8 @@ impl FunctionEmitter<'_> {
                         ),
                     ))
                 };
-                // A class value's rest copies its static fields
-                // (`smelt_object_copy_record`).
-                let copy = if self.context.demand().has(Need::ClassValue) {
-                    "{ let smelt_copy = smelt_object_copy_record(smelt_map); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copied_entries(&smelt_copy)) }"
-                } else {
-                    "{ let smelt_copy = SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copied_entries(&smelt_copy)) }"
-                };
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {erased} {{ SmeltUnknown::Object(smelt_map) => {copy}, _ => Default::default() }}", erased = erased.delimited()
-                ))));
+                return self
+                    .copied_object_expr(&erased.delimited(), &RustExpr::path("smelt_value"));
             }
             return Err(EmitError::new("dict copy receiver must be a dict"));
         }
@@ -1428,7 +1431,7 @@ impl FunctionEmitter<'_> {
                 // `...rest` reads the properties it copies.
                 if self.dict_holds_erased_values(dict_ty) {
                     return Ok(RustExpr::chain(format!(
-                        "smelt_copied_entries(&{}).collect::<SmeltRecord<_, _>>()",
+                        "smelt_copied_entries(&{}.shared_object()).into_iter().collect::<SmeltRecord<_, _>>()",
                         receiver.tight()
                     )));
                 }

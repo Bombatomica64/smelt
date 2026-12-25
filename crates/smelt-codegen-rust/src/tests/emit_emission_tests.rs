@@ -321,7 +321,7 @@ let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
-let _ = { let smelt_arg_1 = SmeltUnknown::Object(SmeltObject::from_unknown_record(record.clone())); smelt_console_format(false, &[SmeltFormatArg::of(&tuple), SmeltFormatArg::of(&smelt_arg_1)]); };
+let _ = { let smelt_arg_1 = SmeltInspectErased { value: &record, erase: |smelt_value| SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_value.clone())) }; smelt_console_format(false, &[SmeltFormatArg::of(&tuple), SmeltFormatArg::Value(&smelt_arg_1)]); };
 return;
 }"
     );
