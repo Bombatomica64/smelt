@@ -615,7 +615,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let function = call.function;
-        if !self.callee_emits_generics(function.id) {
+        if !self.context.is_generic_function(function.id) {
             return Ok(None);
         }
         let Some(pinned) = self.call_monomorphization(call)? else {

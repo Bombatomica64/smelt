@@ -540,7 +540,6 @@ impl FunctionEmitter<'_> {
             class_item.type_params.iter().collect::<Vec<_>>(),
         );
         if !carried_params.is_empty() {
-            self.context.note_carrier_use();
             let args = carried_params
                 .iter()
                 .map(|param| {

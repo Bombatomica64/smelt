@@ -277,7 +277,6 @@ impl FunctionEmitter<'_> {
                 .tag_check_raw(&erased, UnknownKind::Function)
                 .map(|check| Some(RustExpr::atom(check)));
         }
-        self.context.note_carrier_use();
         Ok(Some(RustExpr::chain(format!(
             "smelt_instance_of_object(&{})",
             erased.tight()

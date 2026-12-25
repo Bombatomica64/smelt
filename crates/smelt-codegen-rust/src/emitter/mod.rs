@@ -175,7 +175,7 @@ pub(crate) mod deep_equality;
 mod form_data;
 mod generator;
 mod generic_scrutinee;
-mod generic_trial;
+mod generic_decision;
 mod generic_union_argument;
 mod host_interop;
 mod host_member_read;
@@ -247,6 +247,7 @@ mod throwing_join;
 mod truthiness;
 mod tuple;
 mod type_facts;
+mod type_param_seams;
 mod typed_array;
 pub(crate) use type_facts::js_map_key_is_typed;
 mod code_unit_locals;
@@ -370,11 +371,10 @@ pub(crate) struct EmitContext {
     /// destination (`FunctionEmitter::call_result_at`): the callee's own
     /// type-parameter arms resolve through its bindings.
     pub(crate) union_return: RefCell<Option<UnionReturn>>,
-    /// The function type parameters that lift to Rust generics
-    /// (`crate::generic_lifting::liftable_type_params`), computed on first
-    /// use: a union arm of one of them is a generic enum's parameter
+    /// The function type parameters that may be Rust generics
+    /// ([`Self::is_generic_candidate`]), computed on first use: a union arm of one of them is a generic enum's parameter
     /// (`crate::union_storage::union_is_concrete`).
-    pub(crate) union_arm_params: RefCell<Option<HashSet<Symbol>>>,
+    union_arm_params: std::cell::OnceCell<HashSet<Symbol>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -393,24 +393,6 @@ pub(crate) struct EmitContext {
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
     startup: Vec<crate::startup::StartupBody>,
-    /// Whether the render under trial touched the erased carrier; see
-    /// [`Self::note_carrier_use`].
-    carrier_touched: std::cell::Cell<bool>,
-    /// The emitter site that first touched the carrier since the last
-    /// [`Self::take_carrier_touched`], for the `SMELT_GENERIC_TRIAL_TRACE`
-    /// demotion-reason report (`FunctionEmitter::renders_real_generics`).
-    carrier_first_touch: std::cell::Cell<Option<&'static std::panic::Location<'static>>>,
-    /// Whether the render under trial emitted a demotion token, text that
-    /// exists only to make the trial erase the caller
-    /// (`FunctionEmitter::demoting_erased_argument_expr`); see
-    /// [`Self::request_trial_demotion`].
-    demotion_requested: std::cell::Cell<bool>,
-    /// Nesting of real dynamic boundaries, inside which a carrier use does not
-    /// count.
-    carrier_boundaries: std::cell::Cell<usize>,
-    /// Whether the render under trial erased a whole own `T` through its
-    /// `IntoSmeltUnknown` bound; see [`Self::bound_conversion`].
-    bound_conversion_used: std::cell::Cell<bool>,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
     bound_traits: crate::bound_traits::BoundTraitPlan,
@@ -424,23 +406,13 @@ pub(crate) struct EmitContext {
     function_return_types: HashMap<function_item::SignatureKey, TypeId>,
     /// Function parameters that must use an owned callback handle.
     owned_callback_params: HashSet<(FuncId, LocalId)>,
-    /// MIR ids of free functions that emit real Rust generics.
-    ///
-    /// A generic free function only keeps real generics when its signature is
-    /// generic-safe AND its body keeps every type parameter opaque (the body
-    /// trial in [`FunctionEmitter::emit`]). This decision must be identical at
-    /// the definition and at every call site — otherwise a call would pass an
-    /// argument through concretely to a parameter that was actually emitted as
-    /// erased `SmeltUnknown`. The set is computed once by
-    /// [`EmitContext::populate_generic_functions`] and read through
-    /// [`EmitContext::is_generic_function`].
-    generic_functions: RefCell<HashSet<FuncId>>,
-    /// Why the trials behind that set demoted a function.
-    generic_demotions: RefCell<generic_trial::GenericDemotions>,
+    /// The type parameters that are Rust generics ([`generic_decision`]). A
+    /// definition and every call of it read the one answer.
+    generics: RefCell<generic_decision::GenericDecision>,
+    /// The answer before any seam is judged.
+    generic_candidates: generic_decision::GenericCandidates,
     /// Callback results used as Map keys, including through forwarding calls.
     map_key_bounds: HashSet<(FuncId, Symbol)>,
-    /// The functions whose generic status the running trial asked about.
-    generic_reads: RefCell<HashSet<FuncId>>,
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
@@ -534,38 +506,6 @@ pub(crate) struct EmitContext {
     python_crossing: std::cell::Cell<python_value::PythonCrossingState>,
 }
 
-/// The state of an [`EmitContext`]'s body-render outputs at one point, restored
-/// when the checkpoint is dropped.
-///
-/// A body render does not only produce text: it MINTS module-level items into
-/// the shared context as it goes — function-item value accessors (erased,
-/// erased-`SmeltErasedFunction` and typed), hoisted record conversion and
-/// adapter helpers — flags the `util.inspect` runtime as used, and records the
-/// backend's own erasure decisions. The generic body-cleanliness trial
-/// (`EmitContext::populate_generic_functions`) renders bodies whose text is
-/// thrown away; without a rollback everything those renders minted was still
-/// flushed into the crate (helpers no emitted code calls, ordinals shifted by
-/// discarded renders, erasure records for decisions the real emission never
-/// made). Holding a checkpoint across the trial makes a discarded render leave
-/// nothing behind.
-///
-/// The outputs are cloned rather than journaled: trials run before any real
-/// emission, when they are empty or hold only what earlier trials rolled
-/// back, so the clones are of (near-)empty values.
-pub(crate) struct ContextCheckpoint<'c> {
-    /// The context restored on drop.
-    context: &'c EmitContext,
-    /// What the context had minted at the checkpoint.
-    saved: render_state::MintedItems,
-}
-
-impl Drop for ContextCheckpoint<'_> {
-    /// Restore every body-render output of the context to the checkpoint.
-    fn drop(&mut self) {
-        self.context.minted.restore(std::mem::take(&mut self.saved));
-    }
-}
-
 impl EmitContext {
     /// Whether the union `ty` of `mir` is stored as a generated enum.
     pub(crate) fn is_stored_union(&self, mir: &Mir, ty: TypeId) -> bool {
@@ -589,25 +529,7 @@ impl EmitContext {
     /// Whether the arms of the union `ty` of `mir` give it an enum, with no
     /// generic record's field to store it for.
     pub(crate) fn has_own_enum(&self, mir: &Mir, ty: TypeId) -> bool {
-        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_union_arm_param(mir, name))
-    }
-
-    /// Whether a union may hold the type parameter `name` as a generic arm:
-    /// it is one `crate::generic_lifting::liftable_type_params` lifts.
-    fn is_union_arm_param(&self, mir: &Mir, name: Symbol) -> bool {
-        if self.union_arm_params.borrow().is_none() {
-            let lifted = mir
-                .functions
-                .iter()
-                .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
-                .flat_map(|function| self.liftable_type_params(mir, function))
-                .collect();
-            *self.union_arm_params.borrow_mut() = Some(lifted);
-        }
-        self.union_arm_params
-            .borrow()
-            .as_ref()
-            .is_some_and(|params| params.contains(&name))
+        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_generic_candidate(mir, name))
     }
 
     /// The generic union whose enum stores the union `ty` of `mir`, at the
@@ -629,7 +551,7 @@ impl EmitContext {
             .get_or_init(|| {
                 crate::union_instances::FieldUnions::of(
                     mir,
-                    &|name| self.is_union_arm_param(mir, name),
+                    &|name| self.is_generic_candidate(mir, name),
                     self.lifting_facts.missing(mir),
                 )
             })
@@ -848,15 +770,14 @@ impl EmitContext {
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             union_return: ::std::cell::RefCell::default(),
-            union_arm_params: ::std::cell::RefCell::default(),
+            union_arm_params: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
-            generic_functions: RefCell::new(HashSet::new()),
-            generic_demotions: RefCell::default(),
+            generics: RefCell::default(),
+            generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
-            generic_reads: RefCell::new(HashSet::new()),
             body_analyses: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
@@ -901,11 +822,6 @@ impl EmitContext {
             python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
-            carrier_touched: std::cell::Cell::new(false),
-            carrier_first_touch: std::cell::Cell::new(None),
-            demotion_requested: std::cell::Cell::new(false),
-            carrier_boundaries: std::cell::Cell::new(0),
-            bound_conversion_used: std::cell::Cell::new(false),
             minted: render_state::MintedItems::default(),
             startup: Vec::new(),
         };
@@ -939,96 +855,6 @@ impl EmitContext {
     /// holds them (`crate::list_links::SettledLinks`).
     pub(crate) const fn linked_functions(&self) -> &HashSet<TypeId> {
         &self.linked_functions
-    }
-
-    /// Capture everything a body render writes into this shared context, so a
-    /// TRIAL render can be rolled back (see [`ContextCheckpoint`]).
-    pub(crate) fn checkpoint(&self) -> ContextCheckpoint<'_> {
-        ContextCheckpoint {
-            context: self,
-            saved: self.minted.clone(),
-        }
-    }
-
-    /// Records that the output touched the erased runtime carrier.
-    ///
-    /// The generic trial reads this: a body that erases or inspects a value
-    /// cannot keep its type parameters opaque.
-    #[track_caller]
-    pub(crate) fn note_carrier_use(&self) {
-        if self.carrier_boundaries.get() == 0 {
-            self.carrier_touched.set(true);
-            if self.carrier_first_touch.get().is_none() {
-                self.carrier_first_touch
-                    .set(Some(std::panic::Location::caller()));
-            }
-        }
-    }
-
-    /// The emitter site that first touched the carrier since the last
-    /// [`Self::take_carrier_touched`] (see [`Self::note_carrier_use`]).
-    pub(crate) fn carrier_first_touch(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.carrier_first_touch.get()
-    }
-
-    /// Opens a real dynamic boundary, whose carrier uses say nothing about the
-    /// surrounding body: a thrown payload, or a mutable-list adapter that erases
-    /// and un-erases at the call it wraps. It closes when the guard drops.
-    pub(crate) fn carrier_boundary(&self) -> CarrierBoundary<'_> {
-        self.carrier_boundaries
-            .set(self.carrier_boundaries.get().saturating_add(1));
-        CarrierBoundary { context: self }
-    }
-
-    /// Opens the boundary of a whole own-`T` value erased through the
-    /// `IntoSmeltUnknown` bound its lifted signature declares.
-    ///
-    /// The conversion is the bound's own method, which every instantiation
-    /// supplies, so the generic trial does not count it as a carrier use. It
-    /// is recorded instead ([`Self::take_bound_conversion_used`]): a lifted `T`
-    /// that is a container at run time crosses the carrier whole, but a
-    /// container OF `T` reaching an erased slot is rebuilt element by element
-    /// and loses the JavaScript aliasing the erased signature keeps. The
-    /// element erasures inside such a rebuild reach this same boundary, so a
-    /// body that used it keeps its generics only when every erased seam keeps
-    /// identity (`FunctionEmitter::erased_seams_keep_identity`), the MIR-level
-    /// statement of "no container of `T` is rebuilt".
-    ///
-    /// Inside an already open real dynamic boundary (a mutable-list adapter,
-    /// a thrown payload) nothing counts, so nothing is recorded either.
-    pub(crate) fn bound_conversion(&self) -> CarrierBoundary<'_> {
-        if self.carrier_boundaries.get() == 0 {
-            self.bound_conversion_used.set(true);
-        }
-        self.carrier_boundary()
-    }
-
-    /// Answers whether a [`Self::bound_conversion`] was opened since the last
-    /// call, and clears it.
-    pub(crate) fn take_bound_conversion_used(&self) -> bool {
-        self.bound_conversion_used.replace(false)
-    }
-
-    /// Answers whether the carrier was touched since the last call, and clears it.
-    pub(crate) fn take_carrier_touched(&self) -> bool {
-        self.carrier_first_touch.set(None);
-        self.carrier_touched.replace(false)
-    }
-
-    /// Record that the render under trial needs its function erased whole:
-    /// a `&mut` call argument whose caller and callee renderings disagree,
-    /// with no bridge that keeps the callee's writes, or an optional `T`
-    /// parameter read at `T`, whose absence only the erased carrier can keep. Neither
-    /// a clean render nor the MIR-level lifting fallback
-    /// (`generic_lifting::type_params_stay_opaque`) overrides that answer the
-    /// way they override an ordinary carrier touch.
-    pub(crate) fn request_trial_demotion(&self) {
-        self.demotion_requested.set(true);
-    }
-
-    /// Answers whether a demotion was requested since the last call, and clears it.
-    pub(crate) fn take_demotion_requested(&self) -> bool {
-        self.demotion_requested.replace(false)
     }
 
     /// Record that a `console.log` argument renders through `SmeltInspect`.
@@ -1277,248 +1103,6 @@ impl EmitContext {
         &self.type_param_elision
     }
 
-    /// Compute, once, which free functions emit real Rust generics.
-    ///
-    /// Must be called after [`EmitContext::new`] and before any function is
-    /// emitted. For each free function whose signature is generic-safe, this
-    /// trial-renders the body with the type parameters in scope; the function
-    /// keeps real generics only when the rendered body does not need the erased
-    /// carrier (see `FunctionEmitter::renders_real_generics`). The result is
-    /// shared by the definition and all call sites through
-    /// [`EmitContext::is_generic_function`].
-    ///
-    /// The decision is a **fixed point**, not a single pass, because a trial
-    /// body is not independent of the answer: a call site renders its arguments
-    /// differently depending on whether the callee emits generics
-    /// (`call::callee_free_function_type_params`), and a lifted caller statically
-    /// calling a demoted callee renders a demotion signal that dirties the
-    /// caller's own trial body. A single pass answers that question with "no
-    /// callee is generic yet", which makes every such caller demote for a reason
-    /// the final emission does not reproduce.
-    ///
-    /// The iteration starts from the empty set and recomputes the whole set
-    /// each round until it stops changing. Recomputing rather than only removing
-    /// is load-bearing: a caller demoted in one round because its callee looked
-    /// generic must be reconsidered once that callee demotes, and vice versa.
-    /// The result is self-consistent: every trial that produced it saw the same
-    /// answer the emission will use.
-    ///
-    /// Convergence is not guaranteed in theory (the trial is not a monotone
-    /// predicate: a callee's answer changes how its callers render), so the loop
-    /// is capped and falls back to the first round's answer if it oscillates. In
-    /// practice both compat corpora settle in two rounds.
-    ///
-    /// Private to the emitter: [`plan`] holds the answer, once per program.
-    fn populate_generic_functions(&self, mir: &Mir) -> Result<(), EmitError> {
-        /// Bound on the demotion rounds; each round holds out at least one more
-        /// function, so the bound is never reached by a finite crate in
-        /// practice and only caps a pathological one.
-        const MAX_DEMOTION_ROUNDS: usize = 16;
-
-        let signature_safe: Vec<&MirFunction> = mir
-            .functions
-            .iter()
-            .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
-            .filter(|function| self.function_emits_rust_generics(mir, function))
-            .collect();
-
-        // Functions demoted because a caller forwarding them its own bounded
-        // type parameter did not lift it. Empty for every program without a
-        // class- or interface-bounded generic, so the loop below then runs the
-        // trial fixed point exactly once, as it always did.
-        let mut forced_out: HashSet<FuncId> = HashSet::new();
-        for _ in 0..MAX_DEMOTION_ROUNDS {
-            let mut settled = self.trial_fixed_point(mir, &signature_safe, &forced_out)?;
-            let before = settled.len();
-            self.demote_unforwardable_bounded_callees(mir, &mut settled);
-            if settled.len() == before {
-                *self.generic_functions.borrow_mut() = settled;
-                return Ok(());
-            }
-            // A demoted callee changes how its lifted callers render their
-            // calls, so the trials are rerun with it held out.
-            forced_out.extend(
-                self.generic_functions
-                    .borrow()
-                    .iter()
-                    .copied()
-                    .filter(|id| !settled.contains(id)),
-            );
-            *self.generic_functions.borrow_mut() = settled;
-        }
-        Ok(())
-    }
-
-    /// The body-cleanliness trial iterated to a fixed point (see
-    /// [`Self::populate_generic_functions`]), never admitting a function in
-    /// `forced_out`. Leaves the answer in `generic_functions` and returns it.
-    fn trial_fixed_point(
-        &self,
-        mir: &Mir,
-        signature_safe: &[&MirFunction],
-        forced_out: &HashSet<FuncId>,
-    ) -> Result<HashSet<FuncId>, EmitError> {
-        /// Rounds attempted before declaring the iteration non-convergent.
-        const MAX_ROUNDS: usize = 16;
-
-        self.generic_functions.borrow_mut().clear();
-        let mut first_round: Option<HashSet<FuncId>> = None;
-        // A trial's answer depends on the crate only through the callees whose
-        // status it read, so a round re-runs just the trials that read a status
-        // the previous round changed.
-        let mut trials: HashMap<FuncId, TrialOutcome> = HashMap::new();
-        let mut changed: HashSet<FuncId> = HashSet::new();
-        for _ in 0..MAX_ROUNDS {
-            let mut next = HashSet::new();
-            for function in signature_safe {
-                if forced_out.contains(&function.id) {
-                    continue;
-                }
-                let outcome = match trials.get(&function.id) {
-                    Some(outcome) if outcome.reads.is_disjoint(&changed) => outcome,
-                    _ => {
-                        self.generic_reads.borrow_mut().clear();
-                        let emitter = FunctionEmitter::for_generic_trial(mir, self, function)?;
-                        // The trial records only THAT the render touched the
-                        // erased carrier, not whether a type parameter was
-                        // involved: a local typed `any`, or the erased result
-                        // of an erased callee, trips it as surely as an
-                        // inspected `T`. MIR attributes every use to the local
-                        // it reads, so a body whose type parameters are only
-                        // ever moved, copied or handed on (into an erased
-                        // callee, through the `IntoSmeltUnknown` bound every
-                        // lifted parameter carries) keeps them generic
-                        // (`generic_lifting::type_params_stay_opaque`).
-                        self.take_demotion_requested();
-                        let render = emitter.renders_real_generics()?;
-                        let demotion_requested = self.take_demotion_requested();
-                        // The first fallback condition that fails, in the
-                        // order the rescue asks them; `None` when the
-                        // function keeps its generics.
-                        let fallback = if demotion_requested {
-                            Some("demotion requested by the render")
-                        } else if render.clean && !render.bound_conversions {
-                            None
-                        } else if render.clean {
-                            // Clean only through whole-`T` bound conversions:
-                            // those may inspect a `T` (`===`, a key), but no
-                            // container of `T` may be rebuilt at an erased seam.
-                            (!emitter.erased_seams_keep_identity()?)
-                                .then_some("an element of a container of `T` is erased (a rebuild)")
-                        } else if !crate::generic_lifting::type_params_stay_opaque(
-                            mir,
-                            function,
-                            &self.liftable_type_params(mir, function),
-                            &self.lifting_facts,
-                        ) {
-                            Some("a type parameter is inspected or constrained (MIR)")
-                        } else if !emitter.signature_spells_own_type_params()? {
-                            Some("the signature does not spell every type parameter")
-                        } else if !emitter.erased_seams_keep_identity()? {
-                            Some("an erased seam would copy a container")
-                        } else {
-                            None
-                        };
-                        let generic = fallback.is_none();
-                        let demotion = fallback.map(|reason| generic_trial::GenericDemotion {
-                            first_touch: render.first_touch,
-                            fallback: reason,
-                        });
-                        let reads = self.generic_reads.take();
-                        trials.insert(
-                            function.id,
-                            TrialOutcome {
-                                generic,
-                                reads,
-                                demotion,
-                            },
-                        );
-                        trials
-                            .get(&function.id)
-                            .ok_or_else(|| EmitError::new("trial outcome was not recorded"))?
-                    }
-                };
-                if outcome.generic {
-                    next.insert(function.id);
-                }
-            }
-            if first_round.is_none() {
-                first_round = Some(next.clone());
-            }
-            changed = self
-                .generic_functions
-                .borrow()
-                .symmetric_difference(&next)
-                .copied()
-                .collect();
-            if changed.is_empty() {
-                for function in signature_safe {
-                    if let Some(demotion) = trials
-                        .get(&function.id)
-                        .and_then(|outcome| outcome.demotion.as_ref())
-                    {
-                        FunctionEmitter::trace_generic_trial_demotion(mir, function, demotion);
-                    }
-                }
-                self.record_trial_demotions(true, &trials);
-                return Ok(next);
-            }
-            *self.generic_functions.borrow_mut() = next;
-        }
-        // Non-convergent: keep the first round's answer rather than an arbitrary
-        // round of an oscillation.
-        self.record_trial_demotions(false, &trials);
-        let historical = first_round.unwrap_or_default();
-        self.generic_functions.borrow_mut().clone_from(&historical);
-        Ok(historical)
-    }
-
-    /// Remove from `generic` every function that receives a caller's own
-    /// bounded type parameter (see `classes::bound_forwarding_callers`) from a
-    /// caller that does not lift that parameter, to a fixed point.
-    ///
-    /// `liftable_type_params` accepts `loud(a)` inside
-    /// `twice<A extends Animal>(a: A)` because the caller's `A` will carry
-    /// `AnimalLike` too — but only if `twice` itself ends up generic. When it
-    /// does not, `a` is a `SmeltUnknown` there, which implements no bound
-    /// trait, so the callee must take the erased signature as well. Removing a
-    /// callee can in turn strand its own forwarding callees, hence the loop.
-    fn demote_unforwardable_bounded_callees(&self, mir: &Mir, generic: &mut HashSet<FuncId>) {
-        loop {
-            let stranded: Vec<FuncId> = generic
-                .iter()
-                .copied()
-                .filter(|id| {
-                    let Some(function) = usize::try_from(id.0)
-                        .ok()
-                        .and_then(|index| mir.functions.get(index))
-                    else {
-                        return false;
-                    };
-                    crate::generic_lifting::bound_forwarding_callers(mir, function)
-                        .into_iter()
-                        .any(|(caller_id, caller_param)| {
-                            !generic.contains(&caller_id)
-                                || usize::try_from(caller_id.0)
-                                    .ok()
-                                    .and_then(|index| mir.functions.get(index))
-                                    .is_none_or(|caller| {
-                                        !self
-                                            .liftable_type_params(mir, caller)
-                                            .contains(&caller_param)
-                                    })
-                        })
-                })
-                .collect();
-            if stranded.is_empty() {
-                return;
-            }
-            for id in stranded {
-                generic.remove(&id);
-            }
-        }
-    }
-
     /// Which call arguments each callee only reads (see
     /// [`smelt_mir::ReadOnlyArguments`]), summarized once per crate.
     pub(crate) fn read_only_arguments(&self, mir: &Mir) -> &smelt_mir::ReadOnlyArguments {
@@ -1552,11 +1136,6 @@ impl EmitContext {
         self.lifting_facts.record_keys()
     }
 
-    /// Return whether the free function with `id` emits real Rust generics.
-    pub(crate) fn is_generic_function(&self, id: FuncId) -> bool {
-        self.generic_reads.borrow_mut().insert(id);
-        self.generic_functions.borrow().contains(&id)
-    }
 }
 
 /// Return precedence for cross-module emitted ABI signatures.
@@ -2473,29 +2052,6 @@ pub(super) fn closure_definitions(
         }
     }
     definitions
-}
-
-/// What one body-cleanliness trial answered and what its answer rests on.
-struct TrialOutcome {
-    /// Whether the function keeps its generics.
-    generic: bool,
-    /// The functions whose generic status the trial read.
-    reads: HashSet<FuncId>,
-    /// Why the function was left erased, for the demotion trace.
-    demotion: Option<generic_trial::GenericDemotion>,
-}
-
-/// An open [`EmitContext::carrier_boundary`].
-pub(crate) struct CarrierBoundary<'a> {
-    /// The context whose boundary this holds open.
-    context: &'a EmitContext,
-}
-
-impl Drop for CarrierBoundary<'_> {
-    fn drop(&mut self) {
-        let open = self.context.carrier_boundaries.get();
-        self.context.carrier_boundaries.set(open.saturating_sub(1));
-    }
 }
 
 /// Emits Rust source for one MIR function.

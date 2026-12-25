@@ -100,8 +100,8 @@ pub enum CauseStage {
     Frontend,
     /// The gate that decides which type parameters can be Rust generics.
     LiftGate,
-    /// The trial render of a generic body.
-    BodyTrial,
+    /// A use in the body that needs more than an opaque value of the parameter.
+    BodyUse,
     /// A caller that forwards its own bounded parameter does not lift it.
     Forwarding,
     /// A type Rust rendering has no typed spelling for.
@@ -349,9 +349,6 @@ const fn no_span() -> Span {
 pub struct CallAttributions {
     /// The calls, in body order.
     pub calls: Vec<CallAttribution>,
-    /// Whether the crate-wide generic decision reached a fixed point. When it
-    /// did not, the emitter uses its first round's answer.
-    pub generic_decision_converged: bool,
 }
 
 /// Explain every call of settled, optimized MIR. `erasures` are the decisions
@@ -377,7 +374,6 @@ pub(crate) fn attribute(
     })?;
     Ok(CallAttributions {
         calls: run.calls,
-        generic_decision_converged: context.generic_demotions.borrow().converged,
     })
 }
 
@@ -910,11 +906,7 @@ impl Attribution<'_> {
         };
         let mut arguments = self.class_arguments(caller, function, args, dest_ty);
         arguments.retain(|(name, _)| spelled(*name));
-        let lifted = if self.context.is_generic_function(function.id) {
-            self.context.liftable_type_params(self.mir, function)
-        } else {
-            HashSet::new()
-        };
+        let lifted = self.context.lifted_type_params(function.id);
         // The emitter's own answer, when the call pins the callee.
         let call = StaticCall {
             function,

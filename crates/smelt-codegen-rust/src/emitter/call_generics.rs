@@ -80,7 +80,7 @@ impl FunctionEmitter<'_> {
         // exactly like a free function once the crate admitted it.
         if !crate::generic_lifting::may_declare_own_generics(self.mir, function)
             || matches!(function.origin, HirOrigin::ClassConstructor { .. })
-            || !self.callee_emits_generics(function.id)
+            || !self.context.is_generic_function(function.id)
         {
             return HashSet::new();
         }
@@ -341,7 +341,7 @@ impl FunctionEmitter<'_> {
         // bound reads `Fn(..) -> SmeltUnknown` (E0271), and the result local
         // `SmeltRecord<String, f64>` against a returned `SmeltJsMap<SmeltUnknown,
         // f64>` (E0308).
-        let liftable = self.context.liftable_type_params(self.mir, function);
+        let liftable = self.context.lifted_type_params(function.id);
         let mut type_params = function
             .type_params
             .iter()
@@ -629,9 +629,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
     ) -> Result<bool, EmitError> {
         // A parameter the callee does not lift is erased in its signature.
-        if !self
-            .context
-            .liftable_type_params(self.mir, function)
+        if !self.context.lifted_type_params(function.id)
             .contains(&name)
         {
             return Ok(false);
@@ -1703,7 +1701,7 @@ impl FunctionEmitter<'_> {
                 return Ok(String::new());
             }
             let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
-            let liftable = self.context.liftable_type_params(self.mir, function);
+            let liftable = self.context.lifted_type_params(function.id);
             if !return_only.iter().any(|name| liftable.contains(name)) {
                 return Ok(String::new());
             }
@@ -1721,7 +1719,7 @@ impl FunctionEmitter<'_> {
         absences: Vec<String>,
     ) -> Result<String, EmitError> {
         let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
-        let liftable = self.context.liftable_type_params(self.mir, function);
+        let liftable = self.context.lifted_type_params(function.id);
         let mut parts = Vec::new();
         for (index, type_param) in function.type_params.iter().enumerate() {
             if !liftable.contains(&type_param.name) {

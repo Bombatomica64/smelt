@@ -251,40 +251,6 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
-    /// Reset the per-emission scratch state so a function body can be rendered
-    /// again (the generic body-cleanliness trial renders the body once to decide
-    /// on generics, then the real emit renders it again).
-    ///
-    /// This is ALL the state a body render mutates; everything else on the
-    /// emitter is either fixed at construction (names, the local analyses, the
-    /// role) or a cache of a pure function of the MIR (termination, post
-    /// dominators, loop exits, the local write index) that stays valid.
-    ///
-    /// - the declared-locals set starts over with only the parameters
-    ///   pre-declared, matching [`FunctionEmitter::new`], or the re-rendered
-    ///   body would omit declarations;
-    /// - the deferred capture cells are re-recorded by the parameter preludes;
-    /// - the structural expansion stacks and the scope flags are empty/off
-    ///   between renders (their guards restore them; this also covers a render
-    ///   abandoned by an error);
-    /// - the control-flow state ([`flow_state::ControlFlowState`]) starts over.
-    pub(super) fn reset_body_emission_state(&self) {
-        {
-            let mut declared = self.declared_locals.borrow_mut();
-            declared.clear();
-            declared.extend(self.function.params.iter().copied());
-        }
-        self.deferred_capture_cells.borrow_mut().clear();
-        self.conversions
-            .record_conversion_stack
-            .borrow_mut()
-            .clear();
-        self.conversions.type_expansion_stack.borrow_mut().clear();
-        self.hoisted_module_item.set(false);
-        self.inherited_bound_suspended.set(false);
-        self.flow.reset();
-    }
-
     /// Wraps a generator's rendered `body` in the `genawaiter` producer and the
     /// `SmeltGenerator` or `SmeltAsyncGenerator` handle a call returns.
     fn emit_generator_wrapper(&self, body: &str, out: &mut String) -> Result<(), EmitError> {

@@ -744,15 +744,4 @@ impl ControlFlowState {
         !self.open_loops.borrow().is_empty()
     }
 
-    /// Forget all state, for a fresh render of the same body.
-    pub(crate) fn reset(&self) {
-        self.block_depth.set(0);
-        self.until_depth.set(0);
-        self.last_flow.set(Flow::FallsThrough);
-        self.loop_join_stops.borrow_mut().clear();
-        self.loop_join_violation.set(false);
-        self.open_loops.borrow_mut().clear();
-        self.open_catches.borrow_mut().clear();
-        self.labelled_blocks.borrow_mut().clear();
-    }
 }

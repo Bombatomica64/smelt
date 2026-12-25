@@ -400,6 +400,7 @@ fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
 /// with `number[]` would have its elements recovered as `T` (`number[]`
 /// again), which they are not: es-toolkit's `flatMap` printed nested empty
 /// lists that way. Such a body reinterprets its `T`, so `name` does not lift.
+/// A parameter that takes the value whole (`T | U`) reads it as the `T` it is.
 pub(crate) fn reinterprets_type_param(
     mir: &Mir,
     locals: &[LocalDecl],
@@ -425,16 +426,9 @@ pub(crate) fn reinterprets_type_param(
     let Some(Type::Function(function)) = signature else {
         return false;
     };
-    let is_bare = |ty: TypeId| {
-        let payload = match mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => ty,
-        };
-        matches!(mir.types.get(payload), Some(Type::TypeParam { name: found }) if *found == name)
-    };
     args.iter().zip(&function.params).any(|(arg, param)| {
         operand_is_bare_type_param(mir, locals, arg, name)
             && crate::generic_bindings::type_param_occurs(mir, *param, name)
-            && !is_bare(*param)
+            && !crate::type_param_uses::crosses_whole(mir, *param)
     })
 }

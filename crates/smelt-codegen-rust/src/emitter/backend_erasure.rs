@@ -31,6 +31,7 @@
 use smelt_hir::{ErasureReason, ErasureRecord, Span, Symbol};
 use smelt_mir::{Mir, MirFunction};
 
+use crate::type_param_uses::UseReason;
 use crate::type_substitution::TypeSubstitution;
 
 use super::call_attribution::CauseStage;
@@ -43,9 +44,8 @@ impl EmitContext {
     }
 
     /// Which stage kept `function` from declaring its own type parameter
-    /// `name` as a Rust generic, and why: the lift gate's refusal, else what
-    /// the body trial found, else the caller that forwards it a bounded
-    /// parameter it does not lift.
+    /// `name` as a Rust generic, and why: the lift gate's refusal, else the
+    /// first use of it that needs more than an opaque value.
     ///
     /// More precise than the `erased-generic` record's detail
     /// ([`FunctionEmitter::erased_generic_detail`]), whose text the erasure
@@ -59,20 +59,16 @@ impl EmitContext {
         if let Some(refusal) = self.type_param_refusal(mir, function, name) {
             return (CauseStage::LiftGate, refusal.to_owned());
         }
-        let demotions = self.generic_demotions.borrow();
-        if let Some(demotion) = demotions.by_trial.get(&function.id) {
-            return (CauseStage::BodyTrial, demotion.fallback.to_owned());
-        }
-        if !demotions.converged {
-            return (
-                CauseStage::BodyTrial,
-                "the trials did not settle and their first answer was kept".to_owned(),
-            );
-        }
-        (
-            CauseStage::Forwarding,
-            "a caller forwards it a bounded parameter that caller does not lift".to_owned(),
-        )
+        let generics = self.generics.borrow();
+        let Some(used) = generics.uses().first(function.id, name) else {
+            return (CauseStage::BodyUse, "nothing keeps it erased".to_owned());
+        };
+        let stage = if used.reason == UseReason::ForwardedErased {
+            CauseStage::Forwarding
+        } else {
+            CauseStage::BodyUse
+        };
+        (stage, used.reason.label().to_owned())
     }
 }
 

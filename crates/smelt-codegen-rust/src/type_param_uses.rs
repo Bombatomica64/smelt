@@ -1,0 +1,719 @@
+//! What each use of a type parameter in a body needs of it.
+//!
+//! A type parameter of a function stays a Rust generic when nothing in the
+//! body needs more than an opaque value: it is moved, copied, handed on, or
+//! asked a question its bounds answer. This module is the record of the uses
+//! that need more. Each entry names the parameter, the place in the MIR and
+//! the reason, so the decision ([`crate::emitter`]'s `generic_decision`), the
+//! attribution of an erased generic and a conversion planned at that place all
+//! read the same fact.
+//!
+//! Two walks fill it:
+//!
+//! - [`inspections`], here, finds the operations that read INTO a value of the
+//!   parameter. It reads the MIR alone, so its answer never depends on what
+//!   any other function decided.
+//! - `emitter::type_param_seams` finds the places where a container holding
+//!   the parameter meets the erased value and would be rebuilt there. It reads
+//!   what the functions called decided.
+//!
+//! # Why the rule is inverted
+//!
+//! A value of an opaque type supports one operation: being moved. So it is
+//! enough to recognise the operations that relocate their operands
+//! ([`crate::generic_lifting::rvalue_preserves_opacity`]) and to treat every
+//! other read of a `T`-typed operand as an inspection. An operation added
+//! later falls through to "inspects", which is the safe direction.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the lifting gate and the emitter"
+)]
+
+use std::collections::{BTreeMap, HashSet};
+
+use smelt_hir::{Symbol, Type, TypeId, UnaryOp};
+use smelt_mir::{
+    BasicBlock, BodyOwner, Callee, FuncId, LocalDecl, LocalId, Mir, MirFunction, Operand, Place,
+    Rvalue, Statement, Terminator,
+};
+
+use crate::generic_bindings::type_param_occurs;
+use crate::generic_inspection::{self, InspectedBody, operand_is_bare_type_param};
+use crate::generic_lifting::{self, is_absent_constant};
+
+/// Why a use of a type parameter needs more than an opaque value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum UseReason {
+    /// A member is read out of the value or written into it.
+    Member,
+    /// The value, or an operation on it, is answered only by what it holds at
+    /// run time.
+    Inspected,
+    /// The value is taken as something else built from the parameter, or as a
+    /// function.
+    Reinterpreted,
+    /// A slot of the parameter's type is filled with a value of another type.
+    FilledFromAnotherType,
+    /// A branch asks what the value holds.
+    Branched,
+    /// The value keys a map, which compares keys as erased values.
+    MapKey,
+    /// A container of the parameter is stored or returned where the erased
+    /// value is held, which copies it.
+    CopiedIntoErased,
+    /// A container of the parameter is an argument of a function that takes
+    /// it erased, which copies it.
+    CopiedIntoArgument,
+    /// An erased container is taken as a container of the parameter, which
+    /// copies it.
+    RebuiltFromErased,
+    /// `null` is stored where the only absent value is `undefined`.
+    OtherAbsence,
+    /// An absent value is asserted to be a value of the parameter.
+    AssertedPresent,
+    /// A caller forwards its own bounded parameter without keeping it generic.
+    ForwardedErased,
+}
+
+impl UseReason {
+    /// The stable text of the reason, for reports.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Member => "a member of a value of it is read or written",
+            Self::Inspected => "an operation reads what a value of it holds",
+            Self::Reinterpreted => "a value of it is taken as another type built from it",
+            Self::FilledFromAnotherType => "a slot of its type is filled from another type",
+            Self::Branched => "a branch reads what a value of it holds",
+            Self::MapKey => "it keys a map",
+            Self::CopiedIntoErased => "a container of it would be copied into an erased slot",
+            Self::CopiedIntoArgument => "a container of it would be copied into an erased argument",
+            Self::RebuiltFromErased => "an erased container would be copied into a container of it",
+            Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
+            Self::AssertedPresent => "a value of it that may be absent is asserted present",
+            Self::ForwardedErased => {
+                "a caller forwards it a bounded parameter that caller does not lift"
+            }
+        }
+    }
+}
+
+/// The place of a use in the MIR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UseSite {
+    /// The body, the function's own or that of a closure in it.
+    pub(crate) owner: BodyOwner,
+    /// The position of the block in that body.
+    pub(crate) block: usize,
+    /// The statement in the block; `None` for its terminator.
+    pub(crate) statement: Option<usize>,
+    /// The local read, where one operand is to blame.
+    pub(crate) operand: Option<LocalId>,
+}
+
+/// One use that needs more than an opaque value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TypeParamUse {
+    /// The type parameter used.
+    pub(crate) param: Symbol,
+    /// Where; `None` for a reason that holds of the whole function.
+    pub(crate) site: Option<UseSite>,
+    /// What the use needs.
+    pub(crate) reason: UseReason,
+}
+
+/// The uses that keep type parameters erased, by function, each function's in
+/// the order they were found.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TypeParamUses {
+    /// The entries of each function that has some.
+    by_function: BTreeMap<FuncId, Vec<TypeParamUse>>,
+}
+
+impl TypeParamUses {
+    /// Record `found` as uses in `function`.
+    pub(crate) fn record(
+        &mut self,
+        function: FuncId,
+        found: impl IntoIterator<Item = TypeParamUse>,
+    ) {
+        let mut found = found.into_iter().peekable();
+        if found.peek().is_some() {
+            self.by_function.entry(function).or_default().extend(found);
+        }
+    }
+
+    /// The uses recorded in `function`.
+    pub(crate) fn of(&self, function: FuncId) -> &[TypeParamUse] {
+        self.by_function.get(&function).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first use that keeps `param` of `function` erased.
+    pub(crate) fn first(&self, function: FuncId, param: Symbol) -> Option<&TypeParamUse> {
+        self.of(function).iter().find(|used| used.param == param)
+    }
+}
+
+/// Every operation of `function`, closures included, that reads into a value
+/// of its type parameter `param`.
+///
+/// `missing` answers whether the function may hold a missing value of a `T`
+/// ([`crate::missing_elements`]).
+pub(crate) fn inspections(
+    mir: &Mir,
+    function: &MirFunction,
+    param: Symbol,
+    missing: &dyn Fn() -> bool,
+) -> Vec<TypeParamUse> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = vec![function.as_mir_body()];
+    while let Some(body) = pending.pop() {
+        let walk = BodyWalk {
+            mir,
+            owner: body.owner,
+            locals: body.locals,
+            param,
+            absent: absent_locals(body.blocks),
+            inspected: InspectedBody::of(body.locals, body.blocks, missing),
+        };
+        walk.blocks(body.blocks, &mut found);
+        for id in closures_made(body.blocks) {
+            if seen.insert(id)
+                && let Some(closure) = mir.body(BodyOwner::Closure(id))
+            {
+                pending.push(closure);
+            }
+        }
+    }
+    found
+}
+
+/// The closures `blocks` make.
+pub(crate) fn closures_made(blocks: &[BasicBlock]) -> impl Iterator<Item = smelt_mir::ClosureId> {
+    blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement {
+            Statement::Assign {
+                value: Rvalue::Closure { id, .. },
+                ..
+            }
+            | Statement::AssignPlace {
+                value: Rvalue::Closure { id, .. },
+                ..
+            } => Some(*id),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        })
+}
+
+/// Locals that are given an absent value (`t = none`), the operand a lowered
+/// `x === undefined` compares against.
+fn absent_locals(blocks: &[BasicBlock]) -> HashSet<LocalId> {
+    blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement {
+            Statement::Assign {
+                dest,
+                value: Rvalue::Use(operand),
+            } if is_absent_constant(operand) => Some(*dest),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        })
+        .collect()
+}
+
+/// Whether a value of type `ty` crosses the erased seam whole, rebuilding no
+/// structure around a type parameter: `unknown`, a type parameter, an
+/// optional of either, or a union each of whose arms is one of those or a
+/// scalar (`T | string`, `T | number | null`).
+///
+/// A bare `T` crosses through `IntoSmeltUnknown` / `SmeltFromUnknown` as
+/// itself. A union of such arms is a generic enum (`SmeltUnionN<T>`) whose
+/// recovery from the carrier picks one arm by the value's run-time tag and
+/// recovers that arm whole: the `T` arm as a bare `T`, a scalar arm by value
+/// (it has no identity a copy could lose). A container of `T` (`T[]`,
+/// `Box<T>`) or a union holding one is rebuilt element by element, which is
+/// a snapshot of the object, not the object.
+pub(crate) fn crosses_whole(mir: &Mir, ty: TypeId) -> bool {
+    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    match mir.types.get(payload) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Union(members)) => members.iter().all(|member| {
+            crosses_whole(mir, *member)
+                || matches!(
+                    mir.types.get(*member),
+                    Some(
+                        Type::Bool
+                            | Type::Int
+                            | Type::PyInt
+                            | Type::Float
+                            | Type::FixedInt(_)
+                            | Type::BigInt
+                            | Type::String
+                            | Type::PyStr
+                            | Type::Symbol
+                            | Type::PropKey
+                            | Type::None(_)
+                            | Type::Never
+                    )
+                )
+        }),
+        _ => false,
+    }
+}
+
+/// One body walked for one type parameter.
+struct BodyWalk<'a> {
+    /// The program.
+    mir: &'a Mir,
+    /// The body.
+    owner: BodyOwner,
+    /// Its locals.
+    locals: &'a [LocalDecl],
+    /// The type parameter looked for.
+    param: Symbol,
+    /// See [`absent_locals`].
+    absent: HashSet<LocalId>,
+    /// What a question about one value depends on.
+    inspected: InspectedBody<'a>,
+}
+
+/// A use found at one statement or terminator: the reason, and the local read.
+type Found = Option<(UseReason, Option<LocalId>)>;
+
+impl BodyWalk<'_> {
+    /// Add every use in `blocks` to `found`.
+    fn blocks(&self, blocks: &[BasicBlock], found: &mut Vec<TypeParamUse>) {
+        for (block, content) in blocks.iter().enumerate() {
+            let mut add = |statement: Option<usize>, use_found: Found| {
+                found.extend(use_found.map(|(reason, operand)| TypeParamUse {
+                    param: self.param,
+                    site: Some(UseSite {
+                        owner: self.owner,
+                        block,
+                        statement,
+                        operand,
+                    }),
+                    reason,
+                }));
+            };
+            for (at, statement) in content.statements.iter().enumerate() {
+                add(Some(at), self.statement(statement));
+            }
+            add(
+                None,
+                content
+                    .terminator
+                    .as_ref()
+                    .and_then(|end| self.terminator(end)),
+            );
+        }
+    }
+
+    /// The type of `local`.
+    fn local_ty(&self, local: LocalId) -> Option<TypeId> {
+        self.locals.get(local.index()).map(|decl| decl.ty)
+    }
+
+    /// Whether the type of `local` mentions the parameter.
+    fn local_mentions(&self, local: LocalId) -> bool {
+        self.local_ty(local)
+            .is_some_and(|ty| type_param_occurs(self.mir, ty, self.param))
+    }
+
+    /// Whether `operand` reads a local whose type mentions the parameter.
+    ///
+    /// A projection is attributed to its base local's type, so reading
+    /// `record[k]` out of a `SmeltRecord<String, SmeltList<T>>` counts even
+    /// where the projected element drops the `T`. A global's cell has no local
+    /// and its type is no lifting candidate.
+    fn mentions(&self, operand: &Operand) -> bool {
+        base_local(operand).is_some_and(|local| self.local_mentions(local))
+    }
+
+    /// Whether `operand` reads a whole local typed as the bare parameter.
+    fn is_bare(&self, operand: &Operand) -> bool {
+        operand_is_bare_type_param(self.mir, self.locals, operand, self.param)
+    }
+
+    /// Whether `place` reads or writes a member of a value typed as the bare
+    /// parameter; one of a container of it reads the container.
+    fn projects_into(&self, place: &Place) -> bool {
+        generic_lifting::place_projects_into_type_param(self.mir, self.locals, place, self.param)
+    }
+
+    /// The payload of a whole local's type, past every optional layer.
+    fn payload(&self, operand: &Operand) -> Option<&Type> {
+        let ty = self.local_ty(operand.local()?)?;
+        self.mir
+            .types
+            .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
+    /// Whether `operand` is typed as an optional.
+    fn is_optional(&self, operand: &Operand) -> bool {
+        operand
+            .local()
+            .and_then(|local| self.local_ty(local))
+            .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::Optional(..))))
+    }
+
+    /// Whether the truthiness of `operand` is only its presence: its payload
+    /// is always truthy (a list, set, map, record, instance or function), so
+    /// `!x` and a branch on `x` never read into a `T` it holds.
+    fn truthiness_is_presence(&self, operand: &Operand) -> bool {
+        matches!(
+            self.payload(operand),
+            Some(
+                Type::List(_)
+                    | Type::Set(_)
+                    | Type::Dict(..)
+                    | Type::JsMap(..)
+                    | Type::Tuple(_)
+                    | Type::Class { .. }
+                    | Type::Function(_)
+            )
+        )
+    }
+
+    /// Whether `value` compares an absent value with one whose payload is
+    /// itself never absent: only the presence of the optional is read. A bare
+    /// `T` may hold `null`, which the comparison then inspects.
+    fn is_absence_test(&self, value: &Rvalue) -> bool {
+        let Rvalue::Binary { op, lhs, rhs } = value else {
+            return false;
+        };
+        let absent = |operand: &Operand| {
+            is_absent_constant(operand)
+                || operand
+                    .local()
+                    .is_some_and(|local| self.absent.contains(&local))
+        };
+        let never_nullish = |operand: &Operand| {
+            !matches!(
+                self.payload(operand),
+                Some(Type::TypeParam { .. } | Type::Unknown | Type::Union(_)) | None
+            )
+        };
+        generic_inspection::is_equality(*op)
+            && ((absent(lhs) && never_nullish(rhs)) || (absent(rhs) && never_nullish(lhs)))
+    }
+
+    /// The local of the first operand of `value` that `matches`.
+    fn first_read(value: &Rvalue, matches: impl Fn(&Operand) -> bool) -> Option<LocalId> {
+        let mut first = None;
+        value.reads(|operand| {
+            if first.is_none() && matches(operand) {
+                first = base_local(operand);
+            }
+        });
+        first
+    }
+
+    /// What `statement` needs of a value of the parameter.
+    fn statement(&self, statement: &Statement) -> Found {
+        let value = match statement {
+            Statement::Assign { value, .. } => value,
+            Statement::AssignPlace { place, value } => {
+                // `obj[key] = v` with `obj: T` writes into the `T`.
+                if self.projects_into(place) {
+                    return Some((UseReason::Member, None));
+                }
+                value
+            }
+            // A fused entry update and a fresh per-iteration binding cell
+            // write no value a `T` projection could read.
+            Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return None,
+        };
+        // Filling a slot with the absent value carries no `T` at all.
+        if let Rvalue::Use(operand) = value
+            && is_absent_constant(operand)
+        {
+            return None;
+        }
+        self.takes_apart(statement, value)
+            .or_else(|| self.inspects(statement, value))
+    }
+
+    /// Whether `value` takes a `T` apart: a member of it, the container or the
+    /// function it is at run time.
+    fn takes_apart(&self, statement: &Statement, value: &Rvalue) -> Found {
+        let projected = Self::first_read(value, |operand| {
+            operand
+                .place()
+                .is_some_and(|place| self.projects_into(place))
+        });
+        if projected.is_some() {
+            return Some((UseReason::Member, projected));
+        }
+        // `x?.name` with `x: T` reads a member off the `T`; the optional chain
+        // only lowers to its own operation instead of a projected place.
+        if let Rvalue::OptionalField { receiver, .. } | Rvalue::OptionalIndex { receiver, .. } =
+            value
+            && self.is_bare(receiver)
+        {
+            return Some((UseReason::Member, base_local(receiver)));
+        }
+        if generic_inspection::reinterprets_type_param(self.mir, self.locals, value, self.param) {
+            return Some((
+                UseReason::Reinterpreted,
+                Self::first_read(value, |arg| self.is_bare(arg)),
+            ));
+        }
+        if let Statement::Assign { dest, .. } = statement
+            && generic_inspection::recovers_callable(
+                self.mir,
+                self.locals,
+                *dest,
+                value,
+                self.param,
+            )
+        {
+            return Some((
+                UseReason::Reinterpreted,
+                Self::first_read(value, |arg| self.is_bare(arg)),
+            ));
+        }
+        None
+    }
+
+    /// Whether `value` asks what a `T` holds, or fills a slot of it with
+    /// something else.
+    fn inspects(&self, statement: &Statement, value: &Rvalue) -> Found {
+        // `x ?? fallback` on a value that is not an optional asks whether the
+        // value ITSELF is nullish. A `T` answers through
+        // `IntoSmeltUnknown::smelt_is_nullish` and moves whole; any other
+        // value that holds a `T` is read into.
+        if let Rvalue::OptionalCoalesce { optional, .. } = value
+            && self.mentions(optional)
+            && !self.is_optional(optional)
+            && !crate::place_types::operand_ty(self.mir, self.locals, optional)
+                .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. })))
+        {
+            return Some((UseReason::Inspected, base_local(optional)));
+        }
+        // `JSON.stringify(x)` hands the `T` to the JSON writer through a
+        // method of the bound every lifted parameter carries
+        // (`crate::json_typed`); a replacer whose own type mentions `T` is
+        // left to the general rule.
+        if let Rvalue::JsonStringify { replacer, .. } = value
+            && !replacer.as_ref().is_some_and(|given| self.mentions(given))
+        {
+            return None;
+        }
+        // Answered from an erased copy of one bare `T` value.
+        if generic_inspection::is_scalar_inspection(
+            self.mir,
+            self.locals,
+            value,
+            self.param,
+            &self.inspected,
+        ) {
+            return None;
+        }
+        self.operates_on(statement, value)
+            .or_else(|| self.leaks(statement, value))
+    }
+
+    /// Whether `value` is an operation ON a bare `T` value (`u.length` once
+    /// `typeof u === "string"` narrowed it): only the erased carrier answers
+    /// it. The operations that keep `T` opaque act on a container or a
+    /// callback holding it.
+    fn operates_on(&self, statement: &Statement, value: &Rvalue) -> Found {
+        let subject = generic_lifting::operation_subject(value)
+            .into_iter()
+            .chain(smelt_mir::list_escape::rvalue_receiver_operands(value))
+            .find(|operand| self.is_bare(operand));
+        if let Some(operand) = subject {
+            return Some((UseReason::Inspected, base_local(operand)));
+        }
+        // A literal built straight into a bare `T` slot is a concrete value
+        // claimed to be a `T`, not a container of it.
+        if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
+            && self.fills_bare_slot(statement)
+        {
+            return Some((UseReason::FilledFromAnotherType, None));
+        }
+        // The primitive of a value holding a `T` leaves in an erased slot,
+        // which is no hand-off: a missing `T` has none to give.
+        if let Rvalue::PrimitiveCast { op, operand } = value
+            && op.converts_objects()
+            && self.mentions(operand)
+        {
+            return Some((UseReason::Inspected, base_local(operand)));
+        }
+        None
+    }
+
+    /// Whether `statement` assigns a whole local typed as the bare parameter.
+    fn fills_bare_slot(&self, statement: &Statement) -> bool {
+        let place = match statement {
+            Statement::Assign { dest, .. } => Place::Local(*dest),
+            Statement::AssignPlace { place, .. } => place.clone(),
+            Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return false,
+        };
+        self.is_bare(&Operand::Copy(place))
+    }
+
+    /// Whether `value` reads a `T` into a slot that is neither of it nor
+    /// erased, or fills a slot of `T` with neither a `T` nor an erased value.
+    fn leaks(&self, statement: &Statement, value: &Rvalue) -> Found {
+        let dest = destination(statement);
+        let into_own = dest.is_some_and(|local| self.local_mentions(local));
+        if generic_lifting::rvalue_preserves_opacity(value)
+            || self.is_absence_test(value)
+            || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
+                if self.truthiness_is_presence(operand))
+            || (!into_own && reads_only_the_container(value))
+        {
+            return None;
+        }
+        // A member read or call through the parameter's bound dispatches
+        // through its generated trait; only its arguments can inspect.
+        let through_bound = match value {
+            Rvalue::BoundMethod { receiver, .. } | Rvalue::BoundField { receiver, .. } => {
+                Some(receiver)
+            }
+            _ => None,
+        };
+        let read = Self::first_read(value, |operand| {
+            !through_bound.is_some_and(|receiver| std::ptr::eq(receiver, operand))
+                && self.mentions(operand)
+        });
+        if into_own {
+            // `item = arr[i]` moves a `T` out of a list of them. A slot filled
+            // from an erased value is a checked recovery (`SmeltFromUnknown`).
+            // Filled from anything else, it is a value claimed to be a `T`.
+            let relocates = read.is_some()
+                || Self::first_read(value, |operand| {
+                    base_local(operand)
+                        .and_then(|local| self.local_ty(local))
+                        .is_some_and(|ty| self.mentions_erasure(ty))
+                })
+                .is_some();
+            return (!relocates).then_some((UseReason::FilledFromAnotherType, None));
+        }
+        // Stored into an erased slot, a `T` crosses the bound every lifted
+        // parameter carries: an adapter at that statement.
+        let into_erased = dest
+            .and_then(|local| self.local_ty(local))
+            .is_some_and(|ty| self.mentions_erasure(ty));
+        (read.is_some() && !into_erased).then_some((UseReason::Inspected, read))
+    }
+
+    /// Whether `ty` holds the erased value or another function's parameter.
+    fn mentions_erasure(&self, ty: TypeId) -> bool {
+        generic_lifting::type_mentions_erasure(self.mir, ty, self.param)
+    }
+
+    /// What `terminator` needs of a value of the parameter.
+    fn terminator(&self, terminator: &Terminator) -> Found {
+        // `return obj[key]` moves the MEMBER out, but reading it is a lookup
+        // on `obj`.
+        let mut projected = None;
+        terminator.reads(|operand| {
+            if projected.is_none()
+                && operand
+                    .place()
+                    .is_some_and(|place| self.projects_into(place))
+            {
+                projected = base_local(operand);
+            }
+        });
+        if projected.is_some() {
+            return Some((UseReason::Member, projected));
+        }
+        // Branching on a `T` needs JavaScript truthiness or an equality an
+        // opaque `T` cannot answer; on a bare one it is that of its erased
+        // copy (`crate::generic_inspection`).
+        if let Terminator::Switch { cond: probe, .. }
+        | Terminator::Match {
+            scrutinee: probe, ..
+        } = terminator
+            && self.mentions(probe)
+            && !self.truthiness_is_presence(probe)
+            && !self.is_bare(probe)
+        {
+            return Some((UseReason::Branched, base_local(probe)));
+        }
+        if let Terminator::Call {
+            callee, args, dest, ..
+        } = terminator
+        {
+            return self.call(callee, args, *dest);
+        }
+        None
+    }
+
+    /// What a call needs: a bare `T` called has the function taken out of it,
+    /// and a result slot of `T` needs an argument that carried one in.
+    fn call(&self, callee: &Callee, args: &[Operand], dest: LocalId) -> Found {
+        let subject = match callee {
+            Callee::Indirect(operand) => Some(operand),
+            Callee::Op(op, _) => generic_lifting::operation_subject(op),
+            Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
+        };
+        if let Some(operand) = subject
+            && self.is_bare(operand)
+        {
+            return Some((UseReason::Reinterpreted, base_local(operand)));
+        }
+        if !self.local_mentions(dest) {
+            return None;
+        }
+        let mut mentioned = args.iter().any(|arg| self.mentions(arg));
+        if let Callee::Op(op, _) = callee {
+            op.reads(|operand| mentioned |= self.mentions(operand));
+        }
+        (!mentioned).then_some((UseReason::FilledFromAnotherType, None))
+    }
+}
+
+/// Whether `value`, whose result holds no `T`, reads only the shape of a
+/// container that does: a fixed slot of a tuple, the keys of a record, its
+/// length changed.
+const fn reads_only_the_container(value: &Rvalue) -> bool {
+    matches!(
+        value,
+        Rvalue::TupleIndex { .. }
+            | Rvalue::DictProjection {
+                op: smelt_hir::DictProjectionOp::Keys,
+                ..
+            }
+            | Rvalue::ListResize { .. }
+            // Answered by the equality of the set's own element type.
+            | Rvalue::SetContains { .. }
+    )
+}
+
+/// The local a statement writes, or writes through.
+const fn destination(statement: &Statement) -> Option<LocalId> {
+    match statement {
+        Statement::Assign { dest, .. } => Some(*dest),
+        Statement::AssignPlace { place, .. } => place_base(place),
+        // The container the entry update writes through is its destination.
+        Statement::DictEntryUpdate { base, .. } => Some(*base),
+        Statement::StorageLive(_) => None,
+    }
+}
+
+/// The local `place` is, or projects off; a global's cell has none.
+const fn place_base(place: &Place) -> Option<LocalId> {
+    match place {
+        Place::Local(local)
+        | Place::Field { base: local, .. }
+        | Place::Index { base: local, .. } => Some(*local),
+        Place::Global { .. } => None,
+    }
+}
+
+/// The local `operand` reads, whole or through a projection.
+pub(crate) fn base_local(operand: &Operand) -> Option<LocalId> {
+    operand.place().and_then(place_base)
+}

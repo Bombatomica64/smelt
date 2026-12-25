@@ -428,7 +428,6 @@ impl FunctionEmitter<'_> {
         {
             return Ok(());
         }
-        let _type_param_free = self.trial_boundary_for_statement(statement)?;
         let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {
@@ -708,7 +707,6 @@ impl FunctionEmitter<'_> {
                     );
                 }
                 {
-                    let _type_param_free = self.trial_boundary_for_call(terminator, *dest)?;
                     self.emit_call_terminator_statement(callee, args, *dest, out)?;
                 }
                 self.emit_block(self.block(*target)?, out)
