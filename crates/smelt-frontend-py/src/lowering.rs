@@ -185,10 +185,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
     failed_definitions: HashSet<String>,
-    /// For each enclosing loop, innermost last: the flag its `break`s set
-    /// when the loop has an `else` clause (which runs only when the loop was
-    /// not left by a `break`), `None` when it has none.
-    loop_break_flags: Vec<Option<smelt_hir::LocalId>>,
+    /// The enclosing loops, innermost last.
+    enclosing_loops: Vec<EnclosingLoop>,
     /// Pytest fixture functions available to tests in this module.
     pytest_fixtures: IndexMap<String, PytestFixture>,
     /// Whether this module should use pytest-specific test discovery rules.
@@ -279,13 +277,15 @@ struct FnScope {
     /// The names this function binds exactly once, which an `isinstance`
     /// narrowing may name (see `lowering/narrowing.rs`).
     single_binding: HashSet<String>,
+    /// The names only this function's own statements store to: a test of one
+    /// holds until the next store to it.
+    own_names: HashSet<String>,
+    /// The facts that held at the end of the block lowered last, for the
+    /// statements after an `if` to join (`ModuleBuilder::join_branches`).
+    block_end: HashMap<NarrowKey, TypeId>,
     /// The narrowed type of each local (or field of a local) an enclosing
     /// `isinstance` or `is None` test proved.
     narrowed: HashMap<NarrowKey, TypeId>,
-    /// `(receiver, attribute)` of every attribute store this function makes
-    /// through a name (`self.tree = ...`): such a field is never narrowed,
-    /// since a later store could make a narrowed read stale.
-    assigned_attributes: HashSet<(String, String)>,
     /// The generator function being lowered, if it is one
     /// (`lowering/generators.rs`).
     generator: Option<GeneratorScope>,
@@ -300,6 +300,16 @@ struct FnScope {
     /// `name = functools.partial(...)` bindings of this scope, by name
     /// (`lowering/functools.rs`).
     partials: HashMap<String, PartialBinding>,
+}
+
+/// What the `break`s of a loop being lowered tell the code after it.
+#[derive(Debug, Default)]
+struct EnclosingLoop {
+    /// The flag they set when the loop has an `else` clause, which runs only
+    /// when the loop was not left by a `break`.
+    broke: Option<smelt_hir::LocalId>,
+    /// What holds at every one of them; `None` before the first.
+    facts: Option<HashMap<NarrowKey, TypeId>>,
 }
 
 /// An unannotated `name = lambda ...` whose parameter types only its calls
@@ -510,7 +520,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             import_aliases: HashMap::new(),
             operand_names: HashSet::new(),
             failed_definitions: HashSet::new(),
-            loop_break_flags: Vec::new(),
+            enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),
             function_variadics: HashMap::new(),
             specialization,
@@ -590,6 +600,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.replay_unattributed_output(&mut body);
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
+        self.scope.own_names = Self::own_names(&[], &module.body);
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);

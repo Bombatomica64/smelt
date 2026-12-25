@@ -119,7 +119,10 @@ impl ModuleBuilder<'_> {
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        let mut values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        for value in &mut values {
+            *value = self.held(*value, body);
+        }
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
@@ -671,6 +674,7 @@ impl ModuleBuilder<'_> {
                 // `print(x)` writes `str(x)`: a class instance's own text, or the
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
+                    *arg = self.held(*arg, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
@@ -1487,6 +1491,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's

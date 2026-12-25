@@ -9,22 +9,26 @@
 // reads the `int` arm. A branch that always leaves (`return`, `raise`,
 // `continue`, `break`) proves the other side for the rest of the block.
 //
-// A fact names a local, so it is only ever recorded for a local bound exactly
-// once in its function (a parameter never reassigned, or a single
-// assignment): no later store can make a narrowed read stale. Facts are
-// scoped to the block that proved them; a closure made there keeps those no
-// later store can change (`captured_narrowings`).
+// A fact names a local that only its own function stores to, and holds until
+// the next store to it (`forget_stored`): a loop drops the facts of what it
+// stores before its test, and a handler those of what the guarded body does. A
+// store of a present value is itself a fact (`stored_fact`), and what both
+// branches of an `if` leave true holds after it (`join_branches`), so
+// `if x is None: x = []` proves `x` present. A closure keeps the facts no later
+// store can change (`captured_narrowings`).
+//
+// A module variable narrows as an attribute does. Another function may store
+// `None` in either during a call, so a reader that takes `None` as well
+// (`print`, `==`, an optional slot) reads it unnarrowed (`held`).
 //
 // A value of a type parameter or of `Any` is tested when it runs. Its local
 // keeps its own type, and only the reads that need the tested type take it
 // (`NarrowKey::Tested`). The test also proves an optional of one present
-// (`seen.append(v)` on a `v: T | None` appends a `T`). Both facts may name a
-// local stored more than once: a store drops them (`forget_stored`).
+// (`seen.append(v)` on a `v: T | None` appends a `T`).
 //
 // An `is None` test on a field read through such a local (`self.tree is None`)
-// narrows that field the same way, unless the function stores to the field
-// through that name anywhere (`assigned_attribute_paths`): the read is the
-// field at its optional's payload, as `ty` narrows a member access. As in
+// narrows that field the same way, until the next store to a field of that
+// name: the read is the field at its optional's payload, as `ty` narrows a member access. As in
 // `ty`, a call between the test and the read is assumed not to reset the
 // field; if one does, the payload read fails at run time where CPython's
 // attribute access on `None` would raise.
@@ -43,6 +47,8 @@ enum NarrowKey {
     /// where `isinstance(x, int)` holds) and becomes the tested type only
     /// where that type is needed: see `ModuleBuilder::tested_read`.
     Tested(smelt_hir::LocalId),
+    /// The module variable `ItemId`, read as `GlobalGet`.
+    Global(ItemId),
 }
 
 /// What an `isinstance` test proves about one local in each branch.
@@ -95,6 +101,21 @@ impl ModuleBuilder<'_> {
             .filter(|(name, count)| *count == 1 && !declared.contains(name))
             .map(|(name, _)| name.to_owned())
             .collect()
+    }
+
+    /// The names the body `stmts` of a function or a module binds itself, without
+    /// those a function in it declares `nonlocal` or `global` and could store at
+    /// any call.
+    fn own_names(params: &[&str], stmts: &[Stmt]) -> HashSet<String> {
+        let (counts, declared) = Self::name_stores(stmts);
+        let bound = counts.into_keys().chain(params.iter().copied());
+        bound.filter(|name| !declared.contains(name)).map(str::to_owned).collect()
+    }
+
+    /// Whether a fact may name the local `name`: no store to it is out of sight
+    /// of the statements that read it.
+    fn may_be_narrowed(&self, name: &str) -> bool {
+        self.scope.own_names.contains(name) || self.scope.single_binding.contains(name)
     }
 
     /// How many times `stmts` store each name, and the names they declare
@@ -184,18 +205,331 @@ impl ModuleBuilder<'_> {
         (stores.counts, stores.declared)
     }
 
-    /// Drops what a test proved about each local `stmts` store to: the new
-    /// value was not tested.
+    /// Drops what a test proved about each local and each attribute `stmts`
+    /// store to: the new value was not tested. An attribute of one object is
+    /// stored through any name the object has.
     fn forget_stored(&mut self, stmts: &[Stmt]) {
         if self.scope.narrowed.is_empty() {
             return;
         }
         let (stored, _) = Self::name_stores(stmts);
-        let locals = &self.scope.locals;
+        let attributes = Self::stored_attributes(stmts);
+        let (locals, symbols, variables) = (&self.scope.locals, &self.ctx.krate.symbols, &self.module_variables);
+        let is_stored = |local: &smelt_hir::LocalId| stored.keys().any(|name| locals.get(*name) == Some(local));
         self.scope.narrowed.retain(|key, _| match key {
-            NarrowKey::Tested(local) | NarrowKey::Local(local) => !stored.keys().any(|name| locals.get(*name) == Some(local)),
-            NarrowKey::Field(..) => true,
+            NarrowKey::Tested(local) | NarrowKey::Local(local) => !is_stored(local),
+            NarrowKey::Field(local, field) => !is_stored(local) && !symbols.get(*field).is_some_and(|name| attributes.contains(name)),
+            NarrowKey::Global(item) => !stored.keys().any(|name| variables.get(*name).is_some_and(|variable| variable.item == *item)),
         });
+    }
+
+    /// The attributes `stmts` store to, of any object, nested functions aside.
+    fn stored_attributes(stmts: &[Stmt]) -> HashSet<&str> {
+        /// Collects the attributes that are store targets.
+        struct Stores<'a>(HashSet<&'a str>);
+        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Stores<'a> {
+            fn visit_stmt(&mut self, stmt: &'a Stmt) {
+                if !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+                    ruff_python_ast::visitor::walk_stmt(self, stmt);
+                }
+            }
+            fn visit_expr(&mut self, expr: &'a Expr) {
+                if let Expr::Attribute(attr) = expr
+                    && !matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+                {
+                    self.0.insert(attr.attr.as_str());
+                }
+                ruff_python_ast::visitor::walk_expr(self, expr);
+            }
+        }
+        let mut stores = Stores(HashSet::new());
+        ruff_python_ast::visitor::Visitor::visit_body(&mut stores, stmts);
+        stores.0
+    }
+
+    /// The module variable that `name` reads here, with its type.
+    fn read_module_variable(&self, name: &str) -> Option<(ItemId, TypeId)> {
+        if self.scope.locals.contains_key(name) {
+            return None;
+        }
+        let item = self.module_variables.get(name)?.item;
+        match self.item_ref(item) {
+            Item::MutableGlobal(global) if self.items.get(name) == Some(&item) => Some((item, global.ty)),
+            _ => None,
+        }
+    }
+
+    /// What a fact about the local, the module variable or the attribute `expr`
+    /// names.
+    fn narrowing_key(&mut self, expr: &Expr) -> Option<NarrowKey> {
+        let (name, attribute) = match expr {
+            Expr::Name(name) => (name, None),
+            Expr::Attribute(attr) => match attr.value.as_ref() {
+                Expr::Name(name) => (name, Some(attr.attr.as_str())),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if let (None, Some((item, _))) = (attribute, self.read_module_variable(name.id.as_str())) {
+            return Some(NarrowKey::Global(item));
+        }
+        let local = *self.scope.locals.get(name.id.as_str())?;
+        Some(attribute.map_or(NarrowKey::Local(local), |attr| NarrowKey::Field(local, self.intern_name(attr))))
+    }
+
+    /// The place a store to `target` writes: a local or an attribute at its own
+    /// type, whatever a test proved about the value it held.
+    fn store_place(&mut self, target: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let held = self.narrowing_key(target).and_then(|key| self.scope.narrowed.remove_entry(&key));
+        let place = self.expression(target, body);
+        self.scope.narrowed.extend(held);
+        place
+    }
+
+    /// Whether a fact is about `target` itself.
+    fn is_narrowed(&mut self, target: &Expr) -> bool {
+        self.narrowing_key(target).is_some_and(|key| self.scope.narrowed.contains_key(&key))
+    }
+
+    /// What the store `stmt`, lowered last into `block`, proves: a local of an
+    /// optional type that takes a present value is present, and one of a union
+    /// type is the member it takes.
+    fn stored_fact(&mut self, stmt: &Stmt, body: &Body, block: smelt_hir::BlockId) {
+        let target = match stmt {
+            Stmt::Assign(assign) => match assign.targets.as_slice() {
+                [Expr::Tuple(_) | Expr::List(_)] => return self.unpacked_facts(body, block),
+                [target] => target,
+                _ => return,
+            },
+            Stmt::AnnAssign(assign) => assign.target.as_ref(),
+            Stmt::AugAssign(assign) => assign.target.as_ref(),
+            _ => return,
+        };
+        let Some(key) = self.narrowing_key(target) else {
+            return;
+        };
+        let declared = match key {
+            NarrowKey::Field(local, field) => {
+                let receiver = self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local));
+                self.field_type(receiver, field).ok()
+            }
+            NarrowKey::Local(local) | NarrowKey::Tested(local) => Some(Self::local_ty(body, local)),
+            NarrowKey::Global(item) => match self.item_ref(item) {
+                Item::MutableGlobal(global) => Some(global.ty),
+                _ => None,
+            },
+        };
+        let (Some(slot), Some(name)) = (declared, Self::stored_name(target)) else {
+            return;
+        };
+        if !matches!(key, NarrowKey::Global(_)) && !self.may_be_narrowed(name) {
+            return;
+        }
+        if !matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(..) | Type::Union(_))) {
+            return;
+        }
+        let written = body.blocks.get(usize::try_from(block.0).unwrap_or(usize::MAX)).and_then(|found| found.stmts.last());
+        let value = match written.and_then(|last| body.stmts.get(usize::try_from(last.0).ok()?)) {
+            Some(HirStmt::Assign { target: place, value })
+                if match (Self::expr_kind(body, *place), key) {
+                    (Some(ExprKind::Local(stored)), NarrowKey::Local(local)) => *stored == local,
+                    (Some(ExprKind::Field { field: stored, .. }), NarrowKey::Field(_, field)) => *stored == field,
+                    _ => false,
+                } =>
+            {
+                *value
+            }
+            Some(HirStmt::Let { pat, value: Some(value), .. })
+                if matches!(body.patterns.get(usize::try_from(pat.0).unwrap_or(usize::MAX)), Some(HirPattern::Binding(stored)) if NarrowKey::Local(*stored) == key) =>
+            {
+                *value
+            }
+            Some(HirStmt::Expr(set))
+                if let (Some(ExprKind::GlobalSet { item, value }), NarrowKey::Global(stored)) = (Self::expr_kind(body, *set), key)
+                    && *item == stored =>
+            {
+                *value
+            }
+            _ if let NarrowKey::Global(item) = key
+                && let Some(&Type::Optional(present, _)) = self.ctx.krate.types.get(slot) =>
+            {
+                if self.starts_present(item, self.span(stmt.range())) {
+                    self.scope.narrowed.insert(key, present);
+                }
+                return;
+            }
+            _ => return,
+        };
+        let fact = match self.ctx.krate.types.get(slot) {
+            Some(&Type::Optional(present, _)) => self.is_present(value, body).then_some(present),
+            Some(Type::Union(members)) if matches!(key, NarrowKey::Local(_)) => self.stored_member(value, members, body),
+            _ => None,
+        };
+        if let Some(ty) = fact {
+            self.scope.narrowed.insert(key, ty);
+        }
+    }
+
+    /// What the unpacking lowered last into `block` proves: its last statements
+    /// store the items of one tuple, each in its own place.
+    fn unpacked_facts(&mut self, body: &Body, block: smelt_hir::BlockId) {
+        let Some(lowered) = body.blocks.get(usize::try_from(block.0).unwrap_or(usize::MAX)) else {
+            return;
+        };
+        for id in lowered.stmts.iter().rev() {
+            let Some(HirStmt::Assign { target, value }) = usize::try_from(id.0).ok().and_then(|index| body.stmts.get(index)) else {
+                return;
+            };
+            if !matches!(Self::expr_kind(body, *value), Some(ExprKind::TupleIndex { .. })) {
+                return;
+            }
+            let Some(&ExprKind::Local(local)) = Self::expr_kind(body, *target) else {
+                continue;
+            };
+            let is_own = self.scope.locals.iter().any(|(name, bound)| *bound == local && self.may_be_narrowed(name));
+            let slot = self.ctx.krate.types.get(Self::local_ty(body, local));
+            if let Some(&Type::Optional(present, _)) = slot
+                && is_own
+                && self.is_present(*value, body)
+            {
+                self.scope.narrowed.insert(NarrowKey::Local(local), present);
+            }
+        }
+    }
+
+    /// Whether the statement at `span` is the one that gives the module variable
+    /// `item` its first value, and that is not `None`.
+    fn starts_present(&self, item: ItemId, span: Span) -> bool {
+        let Item::MutableGlobal(global) = self.item_ref(item) else {
+            return false;
+        };
+        let is_value_present = match &global.init {
+            smelt_hir::MutableGlobalInit::Literal(literal) => !matches!(literal, Literal::None),
+            smelt_hir::MutableGlobalInit::Initializer(function) => self.initial_value(*function).is_some_and(|(value, body)| self.is_present(value, body)),
+            smelt_hir::MutableGlobalInit::Pending => false,
+        };
+        global.span == span && is_value_present
+    }
+
+    /// The value the initializer `function` of a module variable returns, and the
+    /// body it is of.
+    fn initial_value(&self, function: ItemId) -> Option<(smelt_hir::ExprId, &Body)> {
+        let Item::Function(initializer) = self.item_ref(function) else {
+            return None;
+        };
+        let body = self.ctx.krate.bodies.get(usize::try_from(initializer.body?.0).ok()?)?;
+        let returned = body.stmts.iter().rev().find_map(|stmt| match stmt {
+            HirStmt::Return(value) => *value,
+            _ => None,
+        })?;
+        Some((returned, body))
+    }
+
+    /// The local that the store target `target` names, or reaches its object by.
+    fn stored_name(target: &Expr) -> Option<&str> {
+        match target {
+            Expr::Name(name) => Some(name.id.as_str()),
+            Expr::Attribute(attr) => match attr.value.as_ref() {
+                Expr::Name(name) => Some(name.id.as_str()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The kind of the expression `expr`.
+    fn expr_kind(body: &Body, expr: smelt_hir::ExprId) -> Option<&ExprKind> {
+        body.exprs.get(usize::try_from(expr.0).ok()?).map(|found| &found.kind)
+    }
+
+    /// The member of a union slot that `value` is stored as.
+    fn stored_member(&self, value: smelt_hir::ExprId, members: &[TypeId], body: &Body) -> Option<TypeId> {
+        let given = Self::converted_type(value, body);
+        if members.contains(&given) {
+            return Some(given);
+        }
+        // A display has the type of its slot. It is the one member of its kind.
+        let kind = Self::expr_kind(body, value)?;
+        let mut same_kind = members.iter().copied().filter(|member| {
+            matches!(
+                (kind, self.ctx.krate.types.get(*member)),
+                (ExprKind::ListLit(_), Some(Type::List(_)))
+                    | (ExprKind::SetLit(_), Some(Type::Set(_)))
+                    | (ExprKind::DictLit(_), Some(Type::Dict(..)))
+                    | (ExprKind::TupleLit(_), Some(Type::Tuple(_)))
+            )
+        });
+        same_kind.next().filter(|_| same_kind.next().is_none())
+    }
+
+    /// The type `value` has before it converts to that of a slot.
+    fn converted_type(value: smelt_hir::ExprId, body: &Body) -> TypeId {
+        match Self::expr_kind(body, value) {
+            Some(ExprKind::TypeAssert { value: converted }) => Self::converted_type(*converted, body),
+            _ => Self::expr_ty(body, value),
+        }
+    }
+
+    /// Whether `value` is never `None`, by its own type or by that of what it
+    /// converts to the optional type of a slot.
+    fn is_present(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+        match Self::expr_kind(body, value) {
+            Some(ExprKind::TypeAssert { value: converted }) => self.is_present(*converted, body),
+            Some(ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::SetLit(_) | ExprKind::TupleLit(_)) => true,
+            _ => !matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                None | Some(Type::Optional(..) | Type::None(_) | Type::PyValue | Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            ),
+        }
+    }
+
+    /// The facts that hold after an `if`: those both branches end with, or
+    /// those of the one that goes on when the other always leaves. `None` when
+    /// neither goes on.
+    fn join_branches(then_end: Option<HashMap<NarrowKey, TypeId>>, else_end: Option<HashMap<NarrowKey, TypeId>>) -> Option<HashMap<NarrowKey, TypeId>> {
+        match (then_end, else_end) {
+            (Some(mut both), Some(other)) => {
+                both.retain(|key, fact| other.get(key) == Some(fact));
+                Some(both)
+            }
+            (one, other) => one.or(other),
+        }
+    }
+
+    /// Set the facts that hold after `repeated`: those `ended`, its test found
+    /// false, proves, where every `break` proves them as well (`broke`). A loop
+    /// on `True` ends by `break` only.
+    fn after_while(&mut self, repeated: &ruff_python_ast::StmtWhile, ended: &[(NarrowKey, TypeId)], broke: Option<HashMap<NarrowKey, TypeId>>) {
+        // What an `else` and a `finally` store is not followed here.
+        if !repeated.orelse.is_empty() || Self::runs_a_finally(&repeated.body) {
+            self.forget_stored(&repeated.body);
+            self.forget_stored(&repeated.orelse);
+            return;
+        }
+        let is_endless = matches!(repeated.test.as_ref(), Expr::BooleanLiteral(literal) if literal.value);
+        let tested = (!is_endless).then(|| {
+            let mut facts = self.scope.narrowed.clone();
+            facts.extend(ended.iter().copied());
+            facts
+        });
+        if let Some(after) = Self::join_branches(tested, broke) {
+            self.scope.narrowed = after;
+        }
+    }
+
+    /// Whether `stmts` have a `try` with a `finally`, which a `break` in it runs.
+    fn runs_a_finally(stmts: &[Stmt]) -> bool {
+        /// Looks for one.
+        struct Finally(bool);
+        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Finally {
+            fn visit_stmt(&mut self, stmt: &'a Stmt) {
+                self.0 |= matches!(stmt, Stmt::Try(guarded) if !guarded.finalbody.is_empty());
+                ruff_python_ast::visitor::walk_stmt(self, stmt);
+            }
+        }
+        let mut finder = Finally(false);
+        ruff_python_ast::visitor::Visitor::visit_body(&mut finder, stmts);
+        finder.0
     }
 
     /// What the `if` clauses of a comprehension prove where its item is built.
@@ -534,20 +868,14 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// What `test`, an `if` condition, proves about single-binding locals.
+    /// What `test`, an `if` condition, proves about the locals.
     fn narrowing_facts(&mut self, test: &Expr, body: &Body) -> NarrowingFacts {
         match test {
             Expr::UnaryOp(unary) if unary.op == ruff_python_ast::UnaryOp::Not => {
                 let inner = self.narrowing_facts(&unary.operand, body);
                 NarrowingFacts { then_facts: inner.else_facts, else_facts: inner.then_facts }
             }
-            Expr::BoolOp(bool_op) if bool_op.op == BoolOp::And => {
-                let mut facts = NarrowingFacts::default();
-                for value in &bool_op.values {
-                    facts.then_facts.extend(self.narrowing_facts(value, body).then_facts);
-                }
-                facts
-            }
+            Expr::BoolOp(bool_op) => self.bool_op_facts(bool_op, body),
             Expr::Call(call) => self.isinstance_facts(call, body).unwrap_or_default(),
             Expr::Compare(compare) => self.none_test_facts(compare, body).or_else(|| self.class_comparison_facts(compare, body)).unwrap_or_default(),
             // `None` is falsy, so a truthy value is present. A falsy one may be
@@ -559,8 +887,33 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The facts of `a and b`, which is true where every operand is, and of
+    /// `a or b`, which is false where every one is. On its other side only what
+    /// each operand alone proves holds. An operand is tested where those before
+    /// it did not decide.
+    fn bool_op_facts(&mut self, bool_op: &ruff_python_ast::ExprBoolOp, body: &Body) -> NarrowingFacts {
+        let is_and = bool_op.op == BoolOp::And;
+        let mut undecided: Vec<(NarrowKey, TypeId)> = Vec::new();
+        let mut decided: Option<Vec<(NarrowKey, TypeId)>> = None;
+        for value in &bool_op.values {
+            let proved = self.with_narrowings(&undecided.clone(), |this| this.narrowing_facts(value, body));
+            let (all, any) = if is_and { (proved.then_facts, proved.else_facts) } else { (proved.else_facts, proved.then_facts) };
+            undecided.extend(all);
+            decided = Some(match decided {
+                Some(facts) => facts.into_iter().filter(|fact| any.contains(fact)).collect(),
+                None => any,
+            });
+        }
+        let common = decided.unwrap_or_default();
+        if is_and {
+            NarrowingFacts { then_facts: undecided, else_facts: common }
+        } else {
+            NarrowingFacts { then_facts: common, else_facts: undecided }
+        }
+    }
+
     /// The facts of `name is None` / `name is not None` (either operand
-    /// order) on a single-binding local of an optional type: where the local
+    /// order) on a local of an optional type: where the local
     /// is not `None` it holds the optional's payload. The `None` side records
     /// nothing, since a read there has no payload to project.
     fn none_test_facts(&mut self, compare: &ruff_python_ast::ExprCompare, body: &Body) -> Option<NarrowingFacts> {
@@ -578,24 +931,25 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The fact that `tested`, a single-binding local or a field of one, of an
+    /// The fact that `tested`, a local, a module variable or a field of a local, of an
     /// optional type, is present: it holds the optional's payload.
     fn present_facts(&mut self, tested: &Expr, body: &Body) -> Option<Vec<(NarrowKey, TypeId)>> {
         let (key, tested_ty) = match tested {
             Expr::Name(name) => {
-                if !self.scope.single_binding.contains(name.id.as_str()) {
+                if let Some((item, ty)) = self.read_module_variable(name.id.as_str()) {
+                    (NarrowKey::Global(item), ty)
+                } else if self.may_be_narrowed(name.id.as_str()) {
+                    let local = *self.scope.locals.get(name.id.as_str())?;
+                    (NarrowKey::Local(local), Self::local_ty(body, local))
+                } else {
                     return None;
                 }
-                let local = *self.scope.locals.get(name.id.as_str())?;
-                (NarrowKey::Local(local), Self::local_ty(body, local))
             }
             Expr::Attribute(attr) => {
                 let Expr::Name(name) = attr.value.as_ref() else {
                     return None;
                 };
-                if !self.scope.single_binding.contains(name.id.as_str())
-                    || self.scope.assigned_attributes.contains(&(name.id.to_string(), attr.attr.to_string()))
-                {
+                if !self.may_be_narrowed(name.id.as_str()) {
                     return None;
                 }
                 let local = *self.scope.locals.get(name.id.as_str())?;
@@ -611,7 +965,7 @@ impl ModuleBuilder<'_> {
         Some(vec![(key, inner)])
     }
 
-    /// The facts of `isinstance(name, T)` on a single-binding local of a
+    /// The facts of `isinstance(name, T)` on a local of a
     /// union or optional type.
     fn isinstance_facts(&mut self, call: &ruff_python_ast::ExprCall, body: &Body) -> Option<NarrowingFacts> {
         let Expr::Name(callee) = call.func.as_ref() else {
@@ -625,8 +979,6 @@ impl ModuleBuilder<'_> {
         };
         let local = *self.scope.locals.get(name.id.as_str())?;
         let base_ty = Self::local_ty(body, local);
-        // This fact may name a local stored more than once: a store drops it
-        // (`forget_stored`).
         if self.tests_at_run_time(base_ty) {
             let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
             let mut then_facts = Vec::new();
@@ -641,7 +993,7 @@ impl ModuleBuilder<'_> {
             }
             return Some(NarrowingFacts { then_facts, else_facts: Vec::new() });
         }
-        if !self.scope.single_binding.contains(name.id.as_str()) {
+        if !self.may_be_narrowed(name.id.as_str()) {
             return None;
         }
         // A value of a class whose subclass the test names is that subclass
@@ -849,7 +1201,40 @@ impl ModuleBuilder<'_> {
             None => body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: receiver_ty, span }),
         };
         let read = self.attribute_read(receiver, field, span, body).ok()?;
+        // The payload of the field itself, not a copy of it: a write through the
+        // read reaches the object.
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == narrowed) {
+            return Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: narrowed, span }));
+        }
         Some(body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target: narrowed }, ty: narrowed, span }))
+    }
+
+    /// A read of the module variable `name` that an enclosing test or store
+    /// proved present: the global, then its payload.
+    fn narrowed_global_read(&self, name: &str, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
+        let (item, ty) = self.read_module_variable(name)?;
+        let narrowed = *self.scope.narrowed.get(&NarrowKey::Global(item))?;
+        let value = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: narrowed, span }))
+    }
+
+    /// `value` as its attribute or module variable holds it, where `value` is
+    /// the payload a fact proved in one. A call since the test may have stored
+    /// `None` there, so whoever takes `None` as well reads it unnarrowed.
+    fn held(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        let Some(&ExprKind::TypeAssert { value: read }) = Self::expr_kind(body, value) else {
+            return value;
+        };
+        let payload = Self::expr_ty(body, value);
+        let is_held = matches!(Self::expr_kind(body, read), Some(ExprKind::Field { .. } | ExprKind::GlobalGet { .. }))
+            && matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == payload);
+        if is_held { read } else { value }
+    }
+
+    /// `value` for a slot of type `slot`, unnarrowed where the slot takes `None`.
+    fn held_for(&self, value: smelt_hir::ExprId, slot: TypeId, body: &Body) -> smelt_hir::ExprId {
+        let takes_none = matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(..) | Type::PyValue | Type::None(_)));
+        if takes_none { self.held(value, body) } else { value }
     }
 
     /// `(receiver, attribute)` of every attribute store `stmts` make through
@@ -915,7 +1300,14 @@ impl ModuleBuilder<'_> {
     /// Whether a block that ends with `stmts` never falls through to the
     /// statement after it.
     fn always_leaves(stmts: &[Stmt]) -> bool {
-        matches!(stmts.last(), Some(Stmt::Return(_) | Stmt::Raise(_) | Stmt::Continue(_) | Stmt::Break(_)))
+        match stmts.last() {
+            Some(Stmt::Return(_) | Stmt::Raise(_) | Stmt::Continue(_) | Stmt::Break(_)) => true,
+            Some(Stmt::If(last)) => {
+                let has_else = last.elif_else_clauses.last().is_some_and(|clause| clause.test.is_none());
+                has_else && Self::always_leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| Self::always_leaves(&clause.body))
+            }
+            _ => false,
+        }
     }
 
     /// Run `lower` with `facts` added to the narrowings, restoring the
@@ -924,7 +1316,7 @@ impl ModuleBuilder<'_> {
         let enclosing = self.scope.narrowed.clone();
         self.scope.narrowed.extend(facts.iter().copied());
         let result = lower(self);
-        self.scope.narrowed = enclosing;
+        self.scope.block_end = std::mem::replace(&mut self.scope.narrowed, enclosing);
         result
     }
 }

@@ -304,6 +304,9 @@ impl ModuleBuilder<'_> {
         }
 
         if let Some(&item_id) = self.items.get(name) {
+            if let Some(expr) = self.narrowed_global_read(name, span, body) {
+                return Ok(expr);
+            }
             if let Some(expr) = self.const_item_expression(item_id, body, span)? {
                 return Ok(expr);
             }

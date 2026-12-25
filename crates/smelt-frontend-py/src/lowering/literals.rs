@@ -34,7 +34,8 @@ impl ModuleBuilder<'_> {
     /// read at the slot's type, which raises `TypeError` for a value the slot
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
-    pub(crate) fn at_dynamic_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.held_for(given, slot, body);
         let ty = Self::expr_ty(body, value);
         if ty == slot || self.holds_free_type_param(slot) {
             return Ok(value);
@@ -1034,13 +1035,14 @@ impl ModuleBuilder<'_> {
     #[expect(clippy::too_many_arguments, reason = "the value, its conversion and spec, and where it lowers")]
     fn interpolation_text(
         &mut self,
-        interpolated: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
         conversion: ruff_python_ast::ConversionFlag,
         spec: Option<String>,
         interp_span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
+        let interpolated = if spec.is_none() { self.held(value, body) } else { value };
         // `!r` is `repr(x)`; a container or an exception
         // formats as its `str`, which is Python text the
         // string `+` fold below would spell the
@@ -2489,11 +2491,16 @@ impl ModuleBuilder<'_> {
     fn compare_pair(
         &mut self,
         op: CmpOp,
-        lhs: smelt_hir::ExprId,
-        rhs: smelt_hir::ExprId,
+        left: smelt_hir::ExprId,
+        right: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (lhs, rhs) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
+            (self.held_for(left, Self::expr_ty(body, right), body), self.held_for(right, Self::expr_ty(body, left), body))
+        } else {
+            (left, right)
+        };
         let bin_op = match op {
             CmpOp::Eq => BinOp::Eq,
             CmpOp::NotEq => BinOp::NotEq,

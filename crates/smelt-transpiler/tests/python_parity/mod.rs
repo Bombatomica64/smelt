@@ -18,6 +18,7 @@ mod early_references;
 mod empty_displays;
 mod float_dict_keys;
 mod float_text;
+mod flow_narrowing;
 mod function_identity;
 mod generic_callables;
 mod generic_classes;

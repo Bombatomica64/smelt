@@ -529,7 +529,12 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
-        let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        let held = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        // One proved present is changed as what it holds.
+        let current = match self.scope.narrowed.get(&NarrowKey::Global(item)) {
+            Some(&present) => body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: held }, ty: present, span }),
+            None => held,
+        };
         if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
             let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
             body.push_stmt_to_block(block, HirStmt::Expr(set));

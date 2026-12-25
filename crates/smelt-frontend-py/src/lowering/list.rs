@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
             (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
-            (None, _) => expected,
+            (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
         };
         match (constructor, call.arguments.args.as_ref()) {
             ("list", []) => {
