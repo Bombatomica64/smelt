@@ -9,10 +9,15 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { name: bin-base, ref: 7d91f9614f1759a9b8a2e7849d568a378bb31664 }
+          - { name: bin-h, ref: a6700ba9c8d06532af93defe0b5614d802bf4124 }
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: a93aaae8fb996908c273ebb31d550ebd0d1ee007
+          ref: ${{ matrix.ref }}
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -20,5 +25,5 @@ jobs:
       - run: cargo build --bin smelt
       - uses: actions/upload-artifact@v7
         with:
-          name: bin-base
+          name: ${{ matrix.name }}
           path: target/debug/smelt
