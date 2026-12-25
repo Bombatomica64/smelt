@@ -1732,7 +1732,7 @@ impl LoweringCtx<'_> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
         // A getter is code of the program, which runs only where it is read.
-        if self.may_run_accessor(&kind)? {
+        if self.may_run_accessor(&kind)? || self.may_run_untold_getter(&kind)? {
             return Ok(false);
         }
         let checked = |value: ExprId| -> Result<bool, LowerError> {
@@ -2076,6 +2076,27 @@ impl LoweringCtx<'_> {
             &self.krate.types,
             receiver_ty,
             *field,
+        ))
+    }
+
+    /// Whether the expression `kind` reads a property whose getter its
+    /// receiver's type does not tell of.
+    fn may_run_untold_getter(&self, kind: &ExprKind) -> Result<bool, LowerError> {
+        let (receiver, computed) = if let ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. } = kind
+        {
+            (*receiver, false)
+        } else if let ExprKind::Index { receiver, .. } | ExprKind::OptionalIndex { receiver, .. } =
+            kind
+        {
+            (*receiver, true)
+        } else {
+            return Ok(false);
+        };
+        Ok(self.volatile_locals.may_run_untold_getter(
+            &self.krate.types,
+            self.hir_expr(receiver)?.ty,
+            computed,
         ))
     }
 

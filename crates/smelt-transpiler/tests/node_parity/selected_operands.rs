@@ -56,3 +56,13 @@ fn getter_runs_in_order() -> TestResult {
 fn getter_runs_lazily() -> TestResult {
     verified_program("getter_runs_lazily", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a getter held by a record of erased values, which no type
+/// tells of, runs once for each read written, and not for a `??` or a default whose
+/// value is there. The read reaches the fallback through a cast, an optional chain, a
+/// list and an object literal.
+#[test]
+fn record_getter_runs_by_use() -> TestResult {
+    verified_program("record_getter_runs_once", &[])?;
+    verified_program("record_getter_runs_lazily", &[]).map(drop)
+}

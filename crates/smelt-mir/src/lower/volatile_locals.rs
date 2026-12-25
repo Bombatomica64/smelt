@@ -69,8 +69,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId,
-    PrimitiveCastOp, Span, Stmt, Symbol, Type, TypeInterner, UnaryOp, collect_required_records,
-    leads_back_to_itself,
+    PrimitiveCastOp, Span, Stmt, Symbol, Type, TypeId, TypeInterner, UnaryOp,
+    collect_required_records, leads_back_to_itself,
 };
 
 use super::erased_receivers::ErasedReceivers;
@@ -93,6 +93,8 @@ pub(super) struct VolatileLocals {
     erased: ErasedReceivers,
     /// The members a getter can answer.
     getters: Getters,
+    /// Whether the program writes a getter an erased record could hold.
+    declares_getters: bool,
 }
 
 impl VolatileLocals {
@@ -186,7 +188,34 @@ impl VolatileLocals {
             branches,
             erased,
             getters: getters.getters,
+            declares_getters: crate::getters::declares_getters(krate),
         }
+    }
+
+    /// Whether a read off a value of type `receiver` can run a getter that the
+    /// type does not tell of: the value is erased or a record keyed by name, or
+    /// the key is `computed`, in a program that writes a getter.
+    pub(super) fn may_run_untold_getter(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        computed: bool,
+    ) -> bool {
+        if !self.declares_getters {
+            return false;
+        }
+        let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
+        if let Some(Type::Union(arms)) = types.get(present) {
+            return arms
+                .iter()
+                .any(|arm| self.may_run_untold_getter(types, *arm, computed));
+        }
+        matches!(types.get(present), Some(Type::Unknown | Type::Dict(..)))
+            || computed
+                && matches!(
+                    types.get(present),
+                    Some(Type::Class { .. } | Type::TypeParam { .. })
+                )
     }
 
     /// The members a getter can answer.
