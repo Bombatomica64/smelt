@@ -821,23 +821,42 @@ impl FunctionEmitter<'_> {
                 let rendered_key = self.operand_expr(key)?;
                 let key_text =
                     self.property_key_to_string_expr(&rendered_key, self.operand_ty(key)?)?;
-                if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
-                    dict
-                {
-                    // A proxy can be behind any erased receiver: its
-                    // `deleteProperty` trap decides.
-                    if self.context.demand().has(Need::Construct) {
-                        return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                            "{{ let smelt_delete_key = {key_text}; match smelt_proxy_delete(&{receiver}, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match &mut {receiver} {{ SmeltUnknown::Object(smelt_map) => smelt_map.remove(&smelt_delete_key).is_some(), SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }} }} }}",
-                            receiver = self.local_mut_value(*local)?.tight(), key_text = key_text.tight()
-                        ))));
+                // A receiver read from another object (`a.inner`) is a
+                // handle on the object the property leaves.
+                let receiver = match dict {
+                    Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                        format!("&mut {}", self.local_mut_value(*local)?.tight())
                     }
+                    Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
+                        format!("&{}", self.erase(dict)?.tight())
+                    }
+                };
+                // The instance an erased view stands for loses the key too
+                // (`emitter::view_write_through`).
+                let through_named = if self.context.erased_view_write_through() {
+                    "smelt_object_delete_through(smelt_map, &smelt_delete_key); "
+                } else {
+                    ""
+                };
+                // A proxy can be behind any erased receiver: its
+                // `deleteProperty` trap decides.
+                if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match &mut {} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.remove(&{key_text}); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }}",
-                        self.local_mut_value(*local)?.tight(), key_text = key_text.tight()
+                        "{{ let smelt_delete_key = {key_text}; match smelt_proxy_delete({receiver}, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match {receiver} {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key).is_some() }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }} }} }}",
+                        key_text = key_text.tight()
                     ))));
                 }
-                return Ok(RustExpr::path("true"));
+                let removal = if through_named.is_empty() {
+                    format!("smelt_map.remove(&{});", key_text.tight())
+                } else {
+                    format!(
+                        "let smelt_delete_key = {}; {through_named}smelt_map.remove(&smelt_delete_key);",
+                        key_text.delimited()
+                    )
+                };
+                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                    "match {receiver} {{ SmeltUnknown::Object(smelt_map) => {{ {removal} true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }}"
+                ))));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
             // (`Rvalue::ListVacate`) has a value for an emptied slot.
