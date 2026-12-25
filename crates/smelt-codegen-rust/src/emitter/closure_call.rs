@@ -427,10 +427,9 @@ impl FunctionEmitter<'_> {
                 ("map", *present)
             };
             let call = self.rendered_at_type(raw_call, answer_ty, answer, &scope)?;
-            return Ok(callee.cloned_value().postfix(format!(
-                ".{method}(|smelt_function| {})",
-                call.delimited()
-            )));
+            return Ok(callee
+                .cloned_value()
+                .postfix(format!(".{method}(|smelt_function| {})", call.delimited())));
         }
         // An erased destination holds `undefined` itself.
         let call = self.rendered_at_type(raw_call, answer_ty, dest_ty, &scope)?;

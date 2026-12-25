@@ -161,7 +161,11 @@ fn a_variable_written_twice_is_not_the_calls_own() {
 #[test]
 fn only_an_undeclared_object_type_is_guarded() {
     for (ty, declaration, expected) in [
-        ("U", "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;", 1),
+        (
+            "U",
+            "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;",
+            1,
+        ),
         ("D", "interface D { a?: string }", 0),
     ] {
         let body = "try { return v.a; } catch { return 2; }";
