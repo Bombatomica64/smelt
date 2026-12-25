@@ -1457,6 +1457,12 @@ impl ModuleRecord {
         self.initialized_at.get(name) == Some(&end)
     }
 
+    /// Whether the module declares a value by `name` at top level: a variable,
+    /// a function, a class or an enum.
+    pub(crate) fn declares_value(&self, name: &str) -> bool {
+        self.functions.contains(name) || self.initialized_at.contains_key(name)
+    }
+
     /// Whether the module declares a class named `name` at top level.
     pub(crate) fn declares_class(&self, name: &str) -> bool {
         self.classes.contains(name)
