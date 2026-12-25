@@ -85,3 +85,15 @@ fn console_format_unions() -> TestResult {
         "a text in a union is given as text",
     )
 }
+
+/// Behaviour, against Node: a `Blob` and a `File` print their properties, alone, in a
+/// list, an object and a `Map`, past the depth limit, over several lines, under every
+/// directive and behind `any`. Type preservation: a typed one is not erased to be printed.
+#[test]
+fn console_blobs() -> TestResult {
+    let program = verified_program("console_blobs", &[])?;
+    ensure(
+        !program.contains("SmeltInspectErased {"),
+        "a blob is drawn at its own type",
+    )
+}

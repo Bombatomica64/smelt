@@ -1410,8 +1410,7 @@ impl FunctionEmitter<'_> {
                         ),
                     ))
                 };
-                return self
-                    .copied_object_expr(&erased.delimited(), &RustExpr::path("smelt_value"));
+                return self.copied_object_expr(erased.delimited(), &RustExpr::path("smelt_value"));
             }
             return Err(EmitError::new("dict copy receiver must be a dict"));
         }

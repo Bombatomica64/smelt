@@ -731,6 +731,33 @@ impl SmeltInspect for SmeltDate {
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltInspect_for_SmeltBlob when blob
+
+/// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
+/// its `name` and `lastModified`.
+//~ Node inspects the listed properties on their own, with one level less and from
+//~ the first column, and puts the class name before the text.
+impl SmeltInspect for SmeltBlob {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        let class = if self.is_file() { "File" } else { "Blob" };
+// @smelt:if inspect_styles
+        if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {class}]") }; }
+        if depth > ctx.deepest() { return format!("[{class}]"); }
+        if ctx.deepest() == 0 { return format!("{class} [Object]"); }
+// @smelt:else
+//=         if depth > 2 { return format!("[{class}]"); }
+// @smelt:end
+        let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
+        if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
+        let indentation = ::std::mem::take(&mut ctx.indentation);
+        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
+        ctx.indentation = indentation;
+        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+    }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltInspect_for_SmeltRecord when record
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
@@ -826,6 +853,9 @@ impl SmeltInspect for SmeltUnknown {
             Self::Object(object) if smelt_is_accessor(object) => match (object.contains_key("__smelt_get"), object.contains_key("__smelt_setter")) { (true, true) => "[Getter/Setter]", (true, false) => "[Getter]", _ => "[Setter]" }.to_owned(),
 // @smelt:if date
             Self::Object(object) if object.contains_key("__smelt_date") => SmeltDate::smelt_from_unknown(self.clone()).to_iso_string(),
+// @smelt:end
+// @smelt:if blob
+            Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
             Self::Object(object) => {
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/

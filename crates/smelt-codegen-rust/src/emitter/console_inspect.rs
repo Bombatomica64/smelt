@@ -30,7 +30,7 @@
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
 //! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes (`Request`, `Error`, …) whose Node rendering
+//! type parameters kept as Rust generics, host classes other than `Blob` and `File` (`Request`, `Error`, …) whose Node rendering
 //! is not a field listing, a class whose base chain leaves the program, and a
 //! string-keyed `Record` stored in a `HashMap` (its iteration order is not
 //! JavaScript's insertion order, so no faithful rendering exists).
@@ -203,6 +203,16 @@ impl FunctionEmitter<'_> {
                 if self.match_class_kind(*name).ok().flatten().is_some() =>
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
+            }
+            // A `Blob` or a `File`, one runtime type.
+            Some(Type::Class { name, .. })
+                if self
+                    .symbol_name(*name)
+                    .ok()
+                    .and_then(smelt_stdlib::typescript_stdlib_class)
+                    .is_some_and(smelt_stdlib::StdlibClass::is_blob_runtime_type) =>
+            {
+                self.context.demand().has(Need::Blob)
             }
             Some(Type::Class { .. })
                 if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
