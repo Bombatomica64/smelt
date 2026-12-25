@@ -26,6 +26,10 @@ const read = (either: Meter | Other): number => either.value || 100;
 show("union", [read(new Other()), read(new Meter(3))].join());
 const bound = <T extends Gauge>(value: T): number => value.value || 100;
 show("bound", [bound(new Meter(0)), bound(literal)].join());
+const guarded = (value: Meter): number => { try { return value.value || 100; } catch { return -1; } };
+show("guarded", [guarded(new Meter(0)), guarded(new Meter(5))].join());
+const guardedBound = <T extends Gauge>(value: T): number => { try { return value.value || 100; } catch { return -1; } };
+show("guarded bound", [guardedBound(new Meter(0)), guardedBound(literal)].join());
 const maybe = (value: Gauge | undefined): number => value?.value || 100;
 show("maybe", [maybe(undefined), maybe(new Meter(0)), maybe(new Meter(6))].join());
 

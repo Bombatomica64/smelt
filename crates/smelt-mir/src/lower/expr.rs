@@ -199,7 +199,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 let receiver_operand = match self.erased_optional_field_base(*receiver)? {
                     Some(stored) => stored,
@@ -207,7 +209,7 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    return self.place_source_call_op(
+                    let read = self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundField {
@@ -215,7 +217,12 @@ impl LoweringCtx<'_> {
                             bound,
                             field: *field,
                         },
-                    );
+                    )?;
+                    // The getter runs once for all the uses of the expression.
+                    if self.may_run_accessor(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
@@ -253,7 +260,11 @@ impl LoweringCtx<'_> {
                             from_end,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let read = Operand::Copy(Place::Local(dest));
+                    if self.may_run_untold_getter(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =

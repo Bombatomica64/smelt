@@ -10,6 +10,8 @@ text empty 1
 typeof number 1
 union 100,3 2
 bound 100,4 2
+guarded 100,5 2
+guarded bound 100,5 2
 maybe 100,100,6 2
 9 8 7 6
 5 4 3
