@@ -51,3 +51,11 @@ fn a_store_through_a_narrowed_attribute_is_kept() -> TestResult {
     verified_program("stores_through_a_narrowed_attribute")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: a test of an attribute of a module variable,
+/// and a store in it, prove as much as of an attribute of a local, until it is
+/// stored again.
+#[test]
+fn attributes_of_module_variables() -> TestResult {
+    verified_program("narrowed_attributes_of_module_variables").map(drop)
+}

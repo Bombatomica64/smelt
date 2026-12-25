@@ -49,6 +49,8 @@ enum NarrowKey {
     Tested(smelt_hir::LocalId),
     /// The module variable `ItemId`, read as `GlobalGet`.
     Global(ItemId),
+    /// The field `Symbol` of the value the module variable holds.
+    GlobalField(ItemId, Symbol),
 }
 
 /// What an `isinstance` test proves about one local in each branch.
@@ -214,12 +216,14 @@ impl ModuleBuilder<'_> {
         }
         let (stored, _) = Self::name_stores(stmts);
         let attributes = Self::stored_attributes(stmts);
-        let (locals, symbols, variables) = (&self.scope.locals, &self.ctx.krate.symbols, &self.module_variables);
+        let (locals, symbols, items) = (&self.scope.locals, &self.ctx.krate.symbols, &self.items);
         let is_stored = |local: &smelt_hir::LocalId| stored.keys().any(|name| locals.get(*name) == Some(local));
+        let is_stored_variable = |item: &ItemId| stored.keys().any(|name| items.get(*name) == Some(item));
         self.scope.narrowed.retain(|key, _| match key {
             NarrowKey::Tested(local) | NarrowKey::Local(local) => !is_stored(local),
             NarrowKey::Field(local, field) => !is_stored(local) && !symbols.get(*field).is_some_and(|name| attributes.contains(name)),
-            NarrowKey::Global(item) => !stored.keys().any(|name| variables.get(*name).is_some_and(|variable| variable.item == *item)),
+            NarrowKey::Global(item) => !is_stored_variable(item),
+            NarrowKey::GlobalField(item, field) => !is_stored_variable(item) && !symbols.get(*field).is_some_and(|name| attributes.contains(name)),
         });
     }
 
@@ -259,6 +263,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The variable of a module, this one's or an imported one, or its constant
+    /// instance (`t = Tally()`), whose attributes `name` reaches here, with the
+    /// type of its value where a fact proved one.
+    fn module_variable_value(&self, name: &str) -> Option<(ItemId, TypeId)> {
+        let item = *self.items.get(name).filter(|_| !self.scope.locals.contains_key(name))?;
+        let Item::MutableGlobal(global) = self.item_ref(item) else {
+            return None;
+        };
+        Some((item, self.scope.narrowed.get(&NarrowKey::Global(item)).copied().unwrap_or(global.ty)))
+    }
+
     /// What a fact about the local, the module variable or the attribute `expr`
     /// names.
     fn narrowing_key(&mut self, expr: &Expr) -> Option<NarrowKey> {
@@ -272,6 +287,9 @@ impl ModuleBuilder<'_> {
         };
         if let (None, Some((item, _))) = (attribute, self.read_module_variable(name.id.as_str())) {
             return Some(NarrowKey::Global(item));
+        }
+        if let (Some(attr), Some((item, _))) = (attribute, self.module_variable_value(name.id.as_str())) {
+            return Some(NarrowKey::GlobalField(item, self.intern_name(attr)));
         }
         let local = *self.scope.locals.get(name.id.as_str())?;
         Some(attribute.map_or(NarrowKey::Local(local), |attr| NarrowKey::Field(local, self.intern_name(attr))))
@@ -318,11 +336,12 @@ impl ModuleBuilder<'_> {
                 Item::MutableGlobal(global) => Some(global.ty),
                 _ => None,
             },
+            NarrowKey::GlobalField(_, field) => Self::stored_name(target).and_then(|name| self.module_variable_value(name)).and_then(|(_, receiver)| self.field_type(receiver, field).ok()),
         };
         let (Some(slot), Some(name)) = (declared, Self::stored_name(target)) else {
             return;
         };
-        if !matches!(key, NarrowKey::Global(_)) && !self.may_be_narrowed(name) {
+        if !matches!(key, NarrowKey::Global(_) | NarrowKey::GlobalField(..)) && !self.may_be_narrowed(name) {
             return;
         }
         if !matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(..) | Type::Union(_))) {
@@ -333,7 +352,7 @@ impl ModuleBuilder<'_> {
             Some(HirStmt::Assign { target: place, value })
                 if match (Self::expr_kind(body, *place), key) {
                     (Some(ExprKind::Local(stored)), NarrowKey::Local(local)) => *stored == local,
-                    (Some(ExprKind::Field { field: stored, .. }), NarrowKey::Field(_, field)) => *stored == field,
+                    (Some(ExprKind::Field { field: stored, .. }), NarrowKey::Field(_, field) | NarrowKey::GlobalField(_, field)) => *stored == field,
                     _ => false,
                 } =>
             {
@@ -950,13 +969,16 @@ impl ModuleBuilder<'_> {
                 let Expr::Name(name) = attr.value.as_ref() else {
                     return None;
                 };
-                if !self.may_be_narrowed(name.id.as_str()) {
+                let field = self.intern_name(attr.attr.as_str());
+                if let Some((item, receiver_ty)) = self.module_variable_value(name.id.as_str()) {
+                    (NarrowKey::GlobalField(item, field), self.field_type(receiver_ty, field).ok()?)
+                } else if self.may_be_narrowed(name.id.as_str()) {
+                    let local = *self.scope.locals.get(name.id.as_str())?;
+                    let receiver_ty = self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local));
+                    (NarrowKey::Field(local, field), self.field_type(receiver_ty, field).ok()?)
+                } else {
                     return None;
                 }
-                let local = *self.scope.locals.get(name.id.as_str())?;
-                let field = self.intern_name(attr.attr.as_str());
-                let receiver_ty = self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local));
-                (NarrowKey::Field(local, field), self.field_type(receiver_ty, field).ok()?)
             }
             _ => return None,
         };
@@ -1189,17 +1211,19 @@ impl ModuleBuilder<'_> {
     /// A read of `receiver.field` whose field an enclosing `is None` test
     /// narrowed: the field read at its optional type, then its payload.
     fn narrowed_field_read(&mut self, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Option<smelt_hir::ExprId> {
-        let Expr::Name(name) = attr.value.as_ref() else {
-            return None;
-        };
-        let local = *self.scope.locals.get(name.id.as_str())?;
-        let field = self.intern_name(attr.attr.as_str());
-        let narrowed = *self.scope.narrowed.get(&NarrowKey::Field(local, field))?;
+        let key = self.narrowing_key(&Expr::Attribute(attr.clone()))?;
+        let narrowed = *self.scope.narrowed.get(&key)?;
         let span = self.span(attr.range);
-        let receiver_ty = self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local));
-        let receiver = match self.readable_narrowing(local, body) {
-            Some(ty) => self.narrowed_local_read(local, ty, span, body),
-            None => body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: receiver_ty, span }),
+        let (receiver, field) = match key {
+            NarrowKey::Field(local, field) => {
+                let read = match self.readable_narrowing(local, body) {
+                    Some(ty) => self.narrowed_local_read(local, ty, span, body),
+                    None => body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: Self::local_ty(body, local), span }),
+                };
+                (read, field)
+            }
+            NarrowKey::GlobalField(_, field) => (self.expression(&attr.value, body).ok()?, field),
+            NarrowKey::Local(_) | NarrowKey::Tested(_) | NarrowKey::Global(_) => return None,
         };
         let read = self.attribute_read(receiver, field, span, body).ok()?;
         // The payload of the field itself, not a copy of it: a write through the
@@ -1236,35 +1260,6 @@ impl ModuleBuilder<'_> {
     fn held_for(&self, value: smelt_hir::ExprId, slot: TypeId, body: &Body) -> smelt_hir::ExprId {
         let takes_none = matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(..) | Type::PyValue | Type::None(_)));
         if takes_none { self.held(value, body) } else { value }
-    }
-
-    /// `(receiver, attribute)` of every attribute store `stmts` make through
-    /// a name, nested blocks included (nested functions and classes aside):
-    /// `x.a = v`, `x.a += v`, `x.a: T = v`, `del x.a`, and a `for`/`with`
-    /// target.
-    fn assigned_attribute_paths(stmts: &[Stmt]) -> HashSet<(String, String)> {
-        /// Collects attribute store targets.
-        struct Stores(HashSet<(String, String)>);
-        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Stores {
-            fn visit_stmt(&mut self, stmt: &'a Stmt) {
-                if matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
-                    return;
-                }
-                ruff_python_ast::visitor::walk_stmt(self, stmt);
-            }
-            fn visit_expr(&mut self, expr: &'a Expr) {
-                if let Expr::Attribute(attr) = expr
-                    && !matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
-                    && let Expr::Name(name) = attr.value.as_ref()
-                {
-                    self.0.insert((name.id.to_string(), attr.attr.to_string()));
-                }
-                ruff_python_ast::visitor::walk_expr(self, expr);
-            }
-        }
-        let mut stores = Stores(HashSet::new());
-        ruff_python_ast::visitor::Visitor::visit_body(&mut stores, stmts);
-        stores.0
     }
 
     /// What the enclosing scope proved about the locals a closure captures,
