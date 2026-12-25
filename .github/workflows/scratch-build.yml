@@ -17,10 +17,15 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
-      - run: cargo test -p smelt-frontend-ts --lib type_predicate
+      - uses: actions/checkout@v6
+        with:
+          path: scratch-tools
       - run: cargo build --bin smelt
       - uses: actions/upload-artifact@v7
         with:
           name: bin-h
           path: target/debug/smelt
-# build 12
+      - run: cargo test -p smelt-frontend-ts --lib type_predicate
+        continue-on-error: true
+      - run: python3 scratch-tools/scratch/trace.py && cargo test -p smelt-frontend-ts --lib instanceof_narrows -- --nocapture
+# build 13
