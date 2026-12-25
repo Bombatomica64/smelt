@@ -440,10 +440,11 @@ pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
     }) || stores_getters(mir)
 }
 
-/// Whether an erased record of `mir` can store a getter as one of its own
-/// properties: an object literal built as such a record declares one, or the
-/// program installs property descriptors. An instance keeps its class's getters
-/// apart from its properties.
+/// Whether an erased record of `mir` can store a getter as an own property.
+///
+/// An object literal built as such a record declares one, or the program
+/// installs property descriptors. An instance keeps its class's getters apart
+/// from its properties.
 #[must_use]
 pub fn stores_getters(mir: &Mir) -> bool {
     let marked = |operand: &Operand| {

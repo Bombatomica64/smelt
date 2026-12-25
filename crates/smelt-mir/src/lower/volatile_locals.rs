@@ -42,7 +42,9 @@
 //! constant or `"a" + n` after it is the same whenever it is made.
 //! Two such reads side by side stay in place, where they run in order. One whose
 //! value a statement discards (`level.value;`) is snapshotted too: no operation
-//! would read the place.
+//! would read the place. So do a read that can throw and a read of an untyped value
+//! after it (`a.x === b.x`), when both answer untyped values: an operation takes
+//! such an operand once, in order.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
@@ -172,7 +174,7 @@ impl VolatileLocals {
                     endless: &endless,
                 };
                 let mut reads = early_reads(body, siblings, krate, rules, &getters);
-                reads.extend(discarded_getters(body, &krate.types, &getters));
+                reads.extend(discarded_getters(body, &krate.types, &getters, &erased));
                 (body.id, reads)
             })
             .collect();
@@ -411,6 +413,22 @@ fn is_read_in_place(
     } else {
         is_settled(id)
     }
+}
+
+/// Whether `id` reads a member of an erased value, or of a record of them, and
+/// its answer is held erased too.
+fn is_erased_read(body: &Body, types: &TypeInterner, erased: &ErasedReceivers, id: ExprId) -> bool {
+    let is_erased = |ty: TypeId| erased.member_read_can_throw(types, ty);
+    let Some(ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) =
+        expr_kind(body, id)
+    else {
+        return false;
+    };
+    expr_type(body, id).is_some_and(is_erased)
+        && expr_type(body, *receiver).is_some_and(|ty| {
+            is_erased(ty)
+                || matches!(types.get(ty), Some(Type::Dict(_, value)) if is_erased(*value))
+        })
 }
 
 /// Whether the value of `id` depends on something a getter can write: a volatile
@@ -713,11 +731,13 @@ fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
 
 /// The reads whose value may go unused, when they can run a getter: a statement
 /// of its own (`level.value;`), and `!level.value` or `level.value === undefined`
-/// over an object, whose answer is known without it.
+/// over an object, whose answer is known without it. One of a type held erased is
+/// looked at.
 fn discarded_getters<'a>(
     body: &'a Body,
     types: &'a TypeInterner,
     getters: &'a GetterReads<'_>,
+    erased: &'a ErasedReceivers,
 ) -> impl Iterator<Item = ExprId> + 'a {
     let statements = body.stmts.iter().filter_map(|stmt| {
         if let Stmt::Expr(discarded) = stmt {
@@ -731,18 +751,19 @@ fn discarded_getters<'a>(
             .ok()
             .and_then(|index| body.exprs.get(index))
             .is_some_and(|expr| {
-                matches!(
-                    types.get(expr.ty),
-                    Some(
-                        Type::Class { .. }
-                            | Type::Function(_)
-                            | Type::List(_)
-                            | Type::Set(_)
-                            | Type::Dict(..)
-                            | Type::JsMap(..)
-                            | Type::Tuple(_)
+                !erased.member_read_can_throw(types, expr.ty)
+                    && matches!(
+                        types.get(expr.ty),
+                        Some(
+                            Type::Class { .. }
+                                | Type::Function(_)
+                                | Type::List(_)
+                                | Type::Set(_)
+                                | Type::Dict(..)
+                                | Type::JsMap(..)
+                                | Type::Tuple(_)
+                        )
                     )
-                )
             })
     };
     let tested = body.exprs.iter().flat_map(move |expr| {
@@ -796,6 +817,7 @@ fn early_reads(
     let mut reads = HashSet::new();
     for operands in siblings.groups {
         let mut later_runs_code = false;
+        let mut later_runs_beyond_reads = false;
         let mut later_sees_getter = false;
         let mut later_updates_state: HashSet<smelt_hir::TypeId> = HashSet::new();
         for &child in operands.iter().rev() {
@@ -825,7 +847,13 @@ fn early_reads(
                 .ok()
                 .and_then(|index| body.exprs.get(index))
                 .is_some_and(|read| matches!(types.get(read.ty), Some(Type::Function(_))));
-            if later_runs_code && is_lazy_read && !is_callable {
+            let is_erased = is_erased_read(body, types, rules.erased, child);
+            let overtaken = if is_erased {
+                later_runs_beyond_reads
+            } else {
+                later_runs_code
+            };
+            if overtaken && is_lazy_read && !is_callable {
                 reads.insert(child);
             }
             // A getter runs where it is read, ahead of what a later sibling does
@@ -846,7 +874,9 @@ fn early_reads(
                 reads.insert(child);
             }
             let runs_code = can_run_code(body, getters, child, &mut memo);
-            later_sees_getter |= !is_read_in_place(body, child, siblings.volatile, &reads)
+            let in_place = is_read_in_place(body, child, siblings.volatile, &reads);
+            later_runs_beyond_reads |= runs_code && !(is_erased && in_place);
+            later_sees_getter |= !in_place
                 && (runs_code
                     || reads_state(body, types, siblings.volatile, child, &mut seen_memo));
             later_runs_code |= runs_code;
