@@ -84,10 +84,10 @@ impl GenericDecision {
                 )]
                 {
                     eprintln!(
-                        "generic decision: {}#{} erases {}: {} ({:?})",
+                        "erased type parameter: {} of {}#{}: {} ({:?})",
+                        name(param.name),
                         name(function.name),
                         function.id.0,
-                        name(param.name),
                         used.reason.label(),
                         used.site
                     );
@@ -108,16 +108,28 @@ impl GenericDecision {
     }
 }
 
-/// The answer before any seam is judged, a fact of the MIR and the signatures:
-/// shared by every context that reads the same program.
-pub(super) type GenericCandidates = Rc<OnceCell<GenericDecision>>;
+/// What the MIR and the signatures say before any seam is judged.
+pub(super) struct Candidates {
+    /// The type parameters some signature allows as a Rust generic. A union
+    /// with an arm of one is an enum generic over it, in every function that
+    /// names the union: one that erases the parameter holds the enum of the
+    /// erased value.
+    allowed: HashSet<Symbol>,
+    /// The type parameters no operation reads into, and the uses that keep the
+    /// other allowed ones erased.
+    decision: GenericDecision,
+}
+
+/// The candidates of one program, shared by every context that reads it.
+pub(super) type GenericCandidates = Rc<OnceCell<Candidates>>;
 
 impl EmitContext {
     /// The type parameters that the signatures allow and no operation reads
     /// into; the uses are those of the others.
-    fn generic_candidates(&self, mir: &Mir) -> &GenericDecision {
+    fn generic_candidates(&self, mir: &Mir) -> &Candidates {
         self.generic_candidates.get_or_init(|| {
-            let mut candidates = GenericDecision::default();
+            let mut decision = GenericDecision::default();
+            let mut allowed_anywhere = HashSet::new();
             for function in &mir.functions {
                 if !crate::generic_lifting::may_declare_own_generics(mir, function) {
                     continue;
@@ -152,26 +164,21 @@ impl EmitContext {
                         });
                     }
                 }
-                candidates.lifted.insert(function.id, allowed);
-                candidates.erase(function.id, found);
+                allowed_anywhere.extend(allowed.iter().copied());
+                decision.lifted.insert(function.id, allowed);
+                decision.erase(function.id, found);
             }
-            candidates
+            Candidates {
+                allowed: allowed_anywhere,
+                decision,
+            }
         })
     }
 
     /// Whether `name` may be a Rust generic: what a type that several functions
     /// share is stored as is decided before any of them is.
     pub(super) fn is_generic_candidate(&self, mir: &Mir, name: Symbol) -> bool {
-        self.union_arm_params
-            .get_or_init(|| {
-                self.generic_candidates(mir)
-                    .lifted
-                    .values()
-                    .flatten()
-                    .copied()
-                    .collect()
-            })
-            .contains(&name)
+        self.generic_candidates(mir).allowed.contains(&name)
     }
 
     /// Decide every function of `mir`; see the module docs.
@@ -179,7 +186,7 @@ impl EmitContext {
     /// Private to the emitter: [`super::plan`] holds the answer, once per
     /// program.
     pub(super) fn decide_generics(&self, mir: &Mir) -> Result<(), EmitError> {
-        let candidates = self.generic_candidates(mir).clone();
+        let candidates = self.generic_candidates(mir).decision.clone();
         let graph = DecisionGraph::of(mir, &candidates);
         *self.generics.borrow_mut() = candidates;
         for group in graph.groups() {
@@ -258,7 +265,7 @@ impl EmitContext {
 
     /// Why the signature or the calls of `function` keep `name` erased (see
     /// [`crate::generic_lifting::type_param_refusal`]).
-    pub(crate) fn type_param_refusal(
+    pub(super) fn type_param_refusal(
         &self,
         mir: &Mir,
         function: &MirFunction,

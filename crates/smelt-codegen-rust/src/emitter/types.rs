@@ -216,10 +216,9 @@ impl FunctionEmitter<'_> {
         self.lexical_rust_type(ty, true)
     }
 
-    /// Renders a template that spells the erased carrier, recording that it did.
+    /// Renders a template that spells the erased carrier.
     ///
-    /// Every such template goes through here, so the generic trial learns what a
-    /// body touches at the point the text is made. It takes the
+    /// Every such template goes through here. It takes the
     /// [`CarrierUse`] proof ([`Self::carrier`]): a carrier template cannot be
     /// written without asking the runtime demand, and asking fails loudly at
     /// the site when the demand scan did not predict the carrier.
@@ -338,11 +337,8 @@ impl FunctionEmitter<'_> {
             | HirOrigin::ClassMethod { class, .. }
             | HirOrigin::ClassStaticMethod { class, .. } => class,
             HirOrigin::Body(_) => {
-                // A free function emits real Rust generics only when its
-                // signature is generic-safe (see
-                // `classes::function_emits_rust_generics`) AND the body-cleanliness
-                // trial has not forced a fall back to erasure via
-                // `OwnGenerics::Erased`.
+                // A free function emits real Rust generics only when the
+                // crate-wide decision gave it some.
                 if self.role.own_generics_erased() {
                     return HashSet::new();
                 }
@@ -366,7 +362,7 @@ impl FunctionEmitter<'_> {
             };
         // A method's own type parameters (`map<U>`) are in scope when the
         // method declares them as Rust generics: its own emission under the
-        // crate-wide decision (or the trial deciding it), and every inherited
+        // crate-wide decision, and every inherited
         // copy of a method the crate admitted.
         let own_generics = match &self.role {
             emit_role::EmitRole::Own { generics } => *generics != emit_role::OwnGenerics::Erased,

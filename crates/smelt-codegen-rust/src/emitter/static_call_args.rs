@@ -16,7 +16,7 @@
 //!
 //! The classifier evaluates its predicates strictly in precedence order and
 //! short-circuits, which matters for cost as well as for meaning:
-//! [`FunctionEmitter::argument_renders_alike_across_call`] (the demoting-erased
+//! [`FunctionEmitter::argument_renders_alike_across_call`] (the erased-copy
 //! predicate) *renders types* to compare their spellings, so it must never be
 //! reached for an argument an earlier rung would have claimed. Every other
 //! predicate is pure apart from returning `Result`, so classifying in this order
@@ -194,7 +194,7 @@ pub(super) enum StaticArgumentKind {
     /// [`FunctionEmitter::argument_renders_alike_across_call`], renders types to
     /// compare them, so the classifier must reach it only after rungs 1-5 have
     /// declined.
-    DemotingErased {
+    ErasedCopy {
         /// The argument's own type, equal to the target's `TypeId`.
         source_ty: TypeId,
     },
@@ -413,8 +413,8 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::AtType(bound));
         }
         // Rung 6: the caller's and the callee's renderings of one shared
-        // `TypeId` disagree, so emit the demotion signal instead of a
-        // pass-through the caller's body-cleanliness trial would never see.
+        // `TypeId` disagree, so the argument is erased into a
+        // copy, which the generic decision allowed here.
         if source_ty == target_ty
             && arg.place().is_some()
             && !self.argument_renders_alike_across_call(
@@ -423,7 +423,7 @@ impl FunctionEmitter<'_> {
                 Some(free_function_type_params),
             )?
         {
-            return Ok(StaticArgumentKind::DemotingErased { source_ty });
+            return Ok(StaticArgumentKind::ErasedCopy { source_ty });
         }
         // Rung 5a again, for a call that pins nothing: the enum's arms hold the
         // erased carrier at each of the callee's parameters.
@@ -595,11 +595,11 @@ impl FunctionEmitter<'_> {
                     None => value,
                 }
             }
-            StaticArgumentKind::DemotingErased { source_ty } => {
+            StaticArgumentKind::ErasedCopy { source_ty } => {
                 let place = arg
                     .place()
-                    .ok_or_else(|| EmitError::new("a demoting argument is not a place"))?;
-                self.demoting_erased_argument_expr(place, *source_ty)?
+                    .ok_or_else(|| EmitError::new("an argument copied into the erased value is not a place"))?;
+                self.erased_argument_expr(place, *source_ty)?
             }
             // A record target the function's own `name`/`length` can fill is
             // built from them, and a callable interface holds the function in

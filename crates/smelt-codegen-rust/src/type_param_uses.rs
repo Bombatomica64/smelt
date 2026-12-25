@@ -71,6 +71,10 @@ pub(crate) enum UseReason {
     OtherAbsence,
     /// An absent value is asserted to be a value of the parameter.
     AssertedPresent,
+    /// The parameter is the argument list of a function that is called with, or
+    /// taken as one that gives, a list of erased values: only a list of known
+    /// length can be a tuple.
+    ArgumentList,
     /// A caller forwards its own bounded parameter without keeping it generic.
     ForwardedErased,
 }
@@ -90,6 +94,7 @@ impl UseReason {
             Self::RebuiltFromErased => "an erased container would be copied into a container of it",
             Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
             Self::AssertedPresent => "a value of it that may be absent is asserted present",
+            Self::ArgumentList => "its argument list is given as a list of erased values",
             Self::ForwardedErased => {
                 "a caller forwards it a bounded parameter that caller does not lift"
             }
@@ -147,6 +152,11 @@ impl TypeParamUses {
         self.by_function.get(&function).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether no type parameter is kept erased by a use.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_function.is_empty()
+    }
+
     /// The first use that keeps `param` of `function` erased.
     pub(crate) fn first(&self, function: FuncId, param: Symbol) -> Option<&TypeParamUse> {
         self.of(function).iter().find(|used| used.param == param)
@@ -164,6 +174,7 @@ pub(crate) fn inspections(
     param: Symbol,
     missing: &dyn Fn() -> bool,
 ) -> Vec<TypeParamUse> {
+    let is_date = crate::bound_traits::type_param_is_date_bounded(mir, function, param);
     let mut found = Vec::new();
     let mut seen = HashSet::new();
     let mut pending = vec![function.as_mir_body()];
@@ -173,6 +184,7 @@ pub(crate) fn inspections(
             owner: body.owner,
             locals: body.locals,
             param,
+            is_date,
             absent: absent_locals(body.blocks),
             inspected: InspectedBody::of(body.locals, body.blocks, missing),
         };
@@ -278,6 +290,8 @@ struct BodyWalk<'a> {
     locals: &'a [LocalDecl],
     /// The type parameter looked for.
     param: Symbol,
+    /// Whether the parameter is bounded by `Date`.
+    is_date: bool,
     /// See [`absent_locals`].
     absent: HashSet<LocalId>,
     /// What a question about one value depends on.
@@ -460,6 +474,9 @@ impl BodyWalk<'_> {
         {
             return Some((UseReason::Member, base_local(receiver)));
         }
+        if let Some(found) = self.fills_argument_list(value) {
+            return Some(found);
+        }
         if generic_inspection::reinterprets_type_param(self.mir, self.locals, value, self.param) {
             return Some((
                 UseReason::Reinterpreted,
@@ -481,6 +498,23 @@ impl BodyWalk<'_> {
             ));
         }
         None
+    }
+
+    /// Whether `value` calls a function whose argument list is the parameter
+    /// with anything but a value of it.
+    fn fills_argument_list(&self, value: &Rvalue) -> Found {
+        let (callee, list) = match value {
+            Rvalue::ClosureCall { callee, args } => (callee, args.last()),
+            Rvalue::ClosureCallSpread { callee, args } => (callee, Some(args)),
+            Rvalue::ClosureCallRest { callee, .. } => (callee, None),
+            _ => return None,
+        };
+        let Some(Type::Function(signature)) = self.payload(callee) else {
+            return None;
+        };
+        let (_, name) = crate::generic_bindings::argument_list_slot(self.mir, signature)?;
+        let given = list.is_some_and(|operand| self.is_bare(operand));
+        (name == self.param && !given).then_some((UseReason::ArgumentList, base_local(callee)))
     }
 
     /// Whether `value` asks what a `T` holds, or fills a slot of it with
@@ -505,6 +539,10 @@ impl BodyWalk<'_> {
         if let Rvalue::JsonStringify { replacer, .. } = value
             && !replacer.as_ref().is_some_and(|given| self.mentions(given))
         {
+            return None;
+        }
+        // The trait of a `Date` bound (`DateLike`) gives the date itself.
+        if self.is_date && date_read(value).is_some_and(|date| self.is_bare(date)) {
             return None;
         }
         // Answered from an erased copy of one bare `T` value.
@@ -571,6 +609,11 @@ impl BodyWalk<'_> {
             || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
                 if self.truthiness_is_presence(operand))
             || (!into_own && reads_only_the_container(value))
+            || dest
+                .and_then(|local| self.local_ty(local))
+                .is_some_and(|ty| {
+                    generic_inspection::takes_union_arm(self.mir, self.locals, ty, value)
+                })
         {
             return None;
         }
@@ -690,6 +733,28 @@ const fn reads_only_the_container(value: &Rvalue) -> bool {
             // Answered by the equality of the set's own element type.
             | Rvalue::SetContains { .. }
     )
+}
+
+/// The date `value` reads or sets, for an operation of a `Date`.
+const fn date_read(value: &Rvalue) -> Option<&Operand> {
+    match value {
+        Rvalue::PrimitiveCast { operand: date, .. }
+        | Rvalue::DateFromValue { value: date }
+        | Rvalue::DateGetPart {
+            timestamp_ms: date, ..
+        }
+        | Rvalue::DateSetPart {
+            timestamp_ms: date, ..
+        }
+        | Rvalue::DateSetTime { date, .. }
+        | Rvalue::DateTimezoneOffset { timestamp_ms: date }
+        | Rvalue::DateToIsoString { timestamp_ms: date }
+        | Rvalue::DateToString {
+            timestamp_ms: date, ..
+        }
+        | Rvalue::DateToUtcString { timestamp_ms: date } => Some(date),
+        _ => None,
+    }
 }
 
 /// The local a statement writes, or writes through.

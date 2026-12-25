@@ -296,7 +296,7 @@ impl FunctionEmitter<'_> {
     /// 3. no parameter position that mentions a type parameter is left to the
     ///    trailing default-argument loop, which renders the *erased* default and
     ///    would pin the parameter to `SmeltUnknown`;
-    /// 4. every liftable type parameter (see `liftable_type_params`) is
+    /// 4. every type parameter the callee declares as a Rust generic is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
     ///    is E0282/E0283, so the site demotes instead. No `T | null` inside the

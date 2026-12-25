@@ -790,7 +790,7 @@ fn constraint_admits_lift(
 ///    position, a type that implements the trait, the function's own `A`
 ///    (recursion), or a type parameter of the calling free function bounded
 ///    by the same bound. That last case lifts only if the caller's parameter
-///    lifts too, which `EmitContext::populate_generic_functions` enforces
+///    lifts too, which `EmitContext::decide_generics` enforces
 ///    crate-wide (see [`bound_forwarding_callers`]).
 ///
 /// Anything else keeps the erased fallback, so `D extends Date` (no class
@@ -1120,15 +1120,15 @@ fn body_uses_bound_only_through_trait(
 }
 
 /// The call sites that forward a calling free function's own type parameter
-/// into a bare bounded position of `function`: `(caller, caller's parameter)`
-/// pairs.
+/// into a bare bounded position of `function`: `(parameter, caller, caller's
+/// parameter)`.
 ///
 /// [`bounded_type_param_liftable`] accepts such an argument when the caller's
 /// parameter has the same bound, but the lifted signature is only callable
 /// with it while the CALLER's parameter is itself a real generic carrying the
-/// same trait. Whether it is depends on the caller's own trial, so
-/// `EmitContext::populate_generic_functions` demotes `function` whenever a
-/// caller listed here did not lift that parameter.
+/// same trait. Whether it is depends on what the caller
+/// decides, so `EmitContext::decide_generics` erases the parameter whenever a
+/// caller listed here erases its own.
 pub(crate) fn bound_forwarding_callers(
     mir: &Mir,
     function: &MirFunction,
@@ -1316,7 +1316,7 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // A calling free function forwarding its OWN type parameter,
                 // bounded by the same class or interface as this position's,
                 // pins the parameter as long as the caller's parameter is a
-                // real generic too — which `populate_generic_functions`
+                // real generic too — which `decide_generics`
                 // enforces through `bound_forwarding_callers`.
                 if forwards_same_bound(mir, function, position, caller, arg) {
                     continue;

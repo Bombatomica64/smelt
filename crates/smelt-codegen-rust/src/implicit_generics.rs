@@ -12,7 +12,7 @@
 //!   and that every caller fills with a value the lifted parameter carries
 //!   as the erased carrier did ([`callers_pass_carriable_values`]) has its
 //!   local retyped to the type parameter, and the ordinary lifting decision
-//!   (`EmitContext::populate_generic_functions`) treats it like a declared one;
+//!   (`EmitContext::decide_generics`) treats it like a declared one;
 //! * every other one is dropped from the function's type parameters, so that
 //!   function is the program it was before this rule existed, byte for byte.
 //!   Its erasure is recorded as `explicit-any` at the annotation, the record

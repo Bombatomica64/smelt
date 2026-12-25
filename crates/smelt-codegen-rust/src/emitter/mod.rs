@@ -174,8 +174,8 @@ mod crypto;
 pub(crate) mod deep_equality;
 mod form_data;
 mod generator;
-mod generic_scrutinee;
 mod generic_decision;
+mod generic_scrutinee;
 mod generic_union_argument;
 mod host_interop;
 mod host_member_read;
@@ -371,10 +371,6 @@ pub(crate) struct EmitContext {
     /// destination (`FunctionEmitter::call_result_at`): the callee's own
     /// type-parameter arms resolve through its bindings.
     pub(crate) union_return: RefCell<Option<UnionReturn>>,
-    /// The function type parameters that may be Rust generics
-    /// ([`Self::is_generic_candidate`]), computed on first use: a union arm of one of them is a generic enum's parameter
-    /// (`crate::union_storage::union_is_concrete`).
-    union_arm_params: std::cell::OnceCell<HashSet<Symbol>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -529,7 +525,9 @@ impl EmitContext {
     /// Whether the arms of the union `ty` of `mir` give it an enum, with no
     /// generic record's field to store it for.
     pub(crate) fn has_own_enum(&self, mir: &Mir, ty: TypeId) -> bool {
-        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_generic_candidate(mir, name))
+        crate::union_storage::union_is_concrete(mir, ty, &|name| {
+            self.is_generic_candidate(mir, name)
+        })
     }
 
     /// The generic union whose enum stores the union `ty` of `mir`, at the
@@ -770,7 +768,6 @@ impl EmitContext {
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             union_return: ::std::cell::RefCell::default(),
-            union_arm_params: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
@@ -1135,7 +1132,6 @@ impl EmitContext {
     pub(crate) const fn record_keys(&self) -> &crate::record_keys::RecordKeys {
         self.lifting_facts.record_keys()
     }
-
 }
 
 /// Return precedence for cross-module emitted ABI signatures.

@@ -12,7 +12,7 @@
 //! # What it reads
 //!
 //! Settled, optimized MIR and the crate-wide generic decision the emitter uses
-//! ([`super::plan::RepresentationPlan`]), so trial renders and the
+//! ([`super::plan::RepresentationPlan`]), so the
 //! rounds of the settle passes that were thrown away never appear. Every type
 //! is rendered by the emitter that renders it in the generated crate: a
 //! callee's slots in the callee's own scope, an argument in the caller's.

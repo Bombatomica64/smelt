@@ -13,7 +13,7 @@
 //!   render one member access. When the receiver's type parameter is a real
 //!   Rust generic in scope the access goes through the trait (`a.speak()`);
 //!   otherwise the parameter erased at this function — no trait, a call site
-//!   that passes an erased value, a demoted trial — and the access is the
+//!   that passes an erased value, a use that needs one — and the access is the
 //!   dynamic member lookup on the erased carrier, converted to the bound's
 //!   declared result type.
 

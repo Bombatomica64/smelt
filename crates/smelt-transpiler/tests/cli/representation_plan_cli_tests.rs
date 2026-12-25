@@ -7,7 +7,7 @@ use std::{fs, process::Command};
 use common::{TempProject, TestResult, ensure_eq};
 
 /// The decisions `smelt build` makes for `source`, in order: the lines
-/// `SMELT_GENERIC_TRIAL_TRACE` prints, without their counts.
+/// `SMELT_GENERIC_DECISION_TRACE` prints, without their counts.
 fn decisions(source: &str) -> TestResult<Vec<String>> {
     let project = TempProject::new()?;
     let dir = project.path();
@@ -21,13 +21,13 @@ fn decisions(source: &str) -> TestResult<Vec<String>> {
     let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
         .current_dir(dir)
         .arg("build")
-        .env("SMELT_GENERIC_TRIAL_TRACE", "1")
+        .env("SMELT_GENERIC_DECISION_TRACE", "1")
         .output()?;
     let stderr = String::from_utf8(output.stderr)?;
     common::ensure(output.status.success(), stderr.clone())?;
     Ok(stderr
         .lines()
-        .filter_map(|line| line.strip_prefix("generic-trial decision: "))
+        .filter_map(|line| line.strip_prefix("generic decision: "))
         .map(|decision| decision.split(',').next().unwrap_or(decision).to_owned())
         .collect())
 }

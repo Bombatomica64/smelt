@@ -1,8 +1,6 @@
 //! Grouped mutable state of the emitter.
 //!
-//! [`MintedItems`] is everything a body render writes into the shared context,
-//! so the generic trial's rollback ([`super::ContextCheckpoint`]) is one clone
-//! and one [`MintedItems::restore`], and a field added here cannot escape it.
+//! [`MintedItems`] is everything a body render writes into the shared context.
 //! Once the last body is written, the crate builder asks the context for the
 //! text of every minted item at once ([`EmitContext::hoisted_items_text`]);
 //! which tables exist and how each entry is spelled stays here.

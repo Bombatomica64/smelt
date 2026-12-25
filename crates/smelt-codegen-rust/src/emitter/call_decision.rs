@@ -6,7 +6,7 @@
 //! and the attribution (`super::call_attribution`). Each used to work it out
 //! again, which is only right while every one of them asks the same question of
 //! the same state. [`super::plan::RepresentationPlan`] now holds one
-//! [`CallDecision`] per call, made after the last generic trial, and all of
+//! [`CallDecision`] per call, made after the generics are decided, and all of
 //! them read it.
 //!
 //! # What identifies a call
@@ -18,8 +18,8 @@
 //!
 //! # Before the plan
 //!
-//! While the trials run, which callees are generic is still open, so a trial
-//! render decides each part when it asks for it and nothing is kept.
+//! While the generics are decided, which callees are generic is still open, so
+//! each part is decided when it is asked for and nothing is kept.
 //!
 //! # Which type arguments
 //!
@@ -64,8 +64,8 @@ struct CallerScope {
     type_params: Vec<Symbol>,
     /// What an inherited copy replaces its base's type parameters with, sorted.
     inherited: Vec<(Symbol, TypeId)>,
-    /// Whether the caller is a free function or a closure, which a mismatch
-    /// between two renderings of one type can demote
+    /// Whether the caller is a free function or a closure, where two
+    /// renderings of one type can differ
     /// (`FunctionEmitter::argument_renders_alike_across_call`).
     demotable: bool,
 }

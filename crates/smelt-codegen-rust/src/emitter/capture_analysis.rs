@@ -362,13 +362,10 @@ impl FunctionEmitter<'_> {
     /// TypeId equality alone is `E0308`.
     ///
     /// When the two renderings disagree the argument is rendered through
-    /// [`FunctionEmitter::demoting_erased_argument_expr`], which is a
-    /// *demotion signal* rather than a rendering the emitted crate keeps: it
-    /// touches the erased carrier, so the generic trial
-    /// (`FunctionEmitter::renders_real_generics`) rejects the caller's
-    /// generic signature, and the re-render with both sides erased takes the
-    /// pass-through branch again. Declining to emit generics is always sound;
-    /// emitting an invariant `&mut` at the wrong element type is not.
+    /// [`FunctionEmitter::erased_argument_expr`], a copy. The generic decision
+    /// (`super::type_param_seams`) keeps the caller's type parameter erased
+    /// where the callee could write to that copy, so both sides render alike
+    /// there and the place is passed as it is.
     ///
     /// `None` means "no callee emission scope to compare against" — an indirect
     /// call through a function *value*, whose target type is rendered in the
@@ -417,7 +414,7 @@ impl FunctionEmitter<'_> {
                     } else {
                         // A lifted caller never gets here with a list the
                         // callee writes (`super::type_param_seams`).
-                        self.demoting_erased_argument_expr(place, place_ty)?
+                        self.erased_argument_expr(place, place_ty)?
                     }
                 } else if self.list_argument_aliases_callee_parameter(
                     place_ty,
@@ -612,12 +609,10 @@ impl FunctionEmitter<'_> {
         let Some(scope) = callee_emission_scope else {
             return Ok(true);
         };
-        // Only a *demotable* caller may report a mismatch. The disagreement is
-        // reported by rendering text the body-cleanliness trial rejects, and
-        // only a generic free function has that trial; a class method carries
-        // its `impl<T>` parameters unconditionally and cannot fall back, so
-        // reporting there would replace a compile error with a silently
-        // mutation-losing temporary. Those keep their previous answer exactly.
+        // Only a free function and its closures may report a mismatch. The
+        // generic decision judged the copy that answers one, and erased the
+        // caller where somebody could tell. A class's own type parameters are
+        // never erased, so there a copy would lose a write in silence.
         if !matches!(self.function.origin, HirOrigin::Body(_)) {
             return Ok(true);
         }
@@ -636,24 +631,12 @@ impl FunctionEmitter<'_> {
 
     /// Render an argument whose caller and callee renderings disagree.
     ///
-    /// This exists to be *rejected*. On the `&mut` path there is no inline
-    /// expression that bridges a caller's `SmeltList<T>` to a callee's
-    /// `SmeltList<SmeltUnknown>` while preserving the callee's write-back
-    /// (`&mut` is invariant, and the convert-in-place adapter
-    /// `call::static_call_mut_list_adapter` declines on the throwing-call
-    /// path). On the by-value path the erasure below *would* be the correct
-    /// value, but emitting it would silently throw away the caller's generics
-    /// one argument at a time; demoting the caller as a whole is the honest
-    /// answer, and the same token produces it.
-    ///
-    /// So instead of emitting an unsound borrow, this emits the element-wise
-    /// erasure of the place — a type-correct expression that *does* touch the
-    /// carrier. The trial records that use, the caller demotes to full erasure,
-    /// and the re-render finds both sides erased and passes the place through as before.
-    /// The text below therefore never reaches the emitted crate; the guards in
-    /// [`FunctionEmitter::argument_renders_alike_across_call`] are what make that
-    /// true, and they must not be relaxed without replacing this mechanism.
-    pub(super) fn demoting_erased_argument_expr(
+    /// The caller holds a `SmeltList<T>` and the callee takes a
+    /// `SmeltList<SmeltUnknown>`, so the elements are erased one by one into a
+    /// new list. The generic decision admits that only where nobody can tell
+    /// the copy from the list (`super::type_param_seams`); elsewhere the caller
+    /// is erased too and this is not reached.
+    pub(super) fn erased_argument_expr(
         &self,
         place: &Place,
         place_ty: TypeId,

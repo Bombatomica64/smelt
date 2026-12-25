@@ -141,8 +141,8 @@ impl FunctionEmitter<'_> {
         }
 
         // Whether this free function emits real Rust generics was decided once,
-        // crate-wide, by `EmitContext::populate_generic_functions` (signature
-        // safety + a body-cleanliness trial), and applied to this emitter's role
+        // crate-wide, by `EmitContext::decide_generics` (what the signature
+        // allows and the body's uses need), and applied to this emitter's role
         // by `emit` (`emit_role::crate_generic_decision`). Erasing the type
         // parameters when the function is NOT in that set makes the signature,
         // body, and every call site agree on the erased shape.
@@ -152,8 +152,8 @@ impl FunctionEmitter<'_> {
         let fn_params = self.param_decls_text(0)?;
         // A generic free function emits real Rust generics
         // (`fn identity<T: ..>(x: T) -> T`); the suffix is empty otherwise,
-        // including when the body-cleanliness trial forced a fall back to
-        // erasure (`OwnGenerics::Erased`). In that case the parameters and body
+        // including when the decision erases all of its type parameters
+        // (`OwnGenerics::Erased`). In that case the parameters and body
         // are already rendered as `SmeltUnknown`, so declaring `<T>` would leave
         // an unconstrained, uninferable type parameter on the signature.
         // Source type parameters first, then the generated
@@ -211,10 +211,6 @@ impl FunctionEmitter<'_> {
 
     /// Emit a free function's body (parameter preludes, block, and fallthrough
     /// return) without the signature or closing brace.
-    ///
-    /// Split out from [`FunctionEmitter::emit`] so a generic free function can
-    /// trial-render its body to decide whether real generics are safe (the body
-    /// must keep each type parameter opaque).
     pub(super) fn emit_body(&self, out: &mut String) -> Result<(), EmitError> {
         // A memoized function's store is an item of its own body
         // (`emitter/py_memo.rs`).
@@ -709,7 +705,7 @@ impl FunctionEmitter<'_> {
     /// Same list a free function declares (its lifted type parameters, then
     /// the generated `F{n}: Fn(..) + ?Sized` callback bounds), under the same
     /// crate-wide decision: the method's own emission declares it when the
-    /// trial admitted the method, and so does every inherited copy of it.
+    /// crate admitted the method, and so does every inherited copy of it.
     pub(super) fn method_own_generics_text(&self) -> Result<String, EmitError> {
         if self.function.type_params.is_empty() {
             return Ok(String::new());

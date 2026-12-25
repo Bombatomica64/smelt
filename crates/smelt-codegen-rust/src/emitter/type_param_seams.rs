@@ -14,7 +14,8 @@
 //! - of a list only this body names, once ([`BodyFacts::unshared`]);
 //! - passed to a function that only reads it, or hands it back only as a
 //!   result nothing keeps or changes ([`smelt_mir::ReadOnlyArguments`]);
-//! - written back when the call returns (`mut_list_call`);
+//! - written back when the call returns (`mut_list_call`), by a function that
+//!   keeps no handle on it;
 //! - that the source makes itself (`Array.from`, a spread): the new list is
 //!   its own, and only what it holds can be shared.
 //!
@@ -34,7 +35,7 @@ use smelt_mir::{
 use super::call_decision::StaticCall;
 use super::static_call_args::StaticArgumentKind;
 use super::{EmitContext, EmitError, FunctionEmitter};
-use crate::generic_bindings::type_param_occurs;
+use crate::generic_bindings::{argument_list_slot, type_param_occurs};
 use crate::generic_lifting::{type_is_erased_whole, type_mentions_unknown};
 use crate::type_param_uses::{TypeParamUse, UseReason, UseSite, closures_made, crosses_whole};
 
@@ -58,7 +59,8 @@ pub(super) fn seams(
         lifted: names.clone().filter(|name| lifted.contains(name)).collect(),
         erased: names.filter(|name| !lifted.contains(name)).collect(),
     };
-    BodySeams::of(&emitter, &types, BodyOwner::Function(function.id)).walk(&mut found)?;
+    let owner = BodyOwner::Function(function.id);
+    BodySeams::of(&emitter, &types, owner, HashSet::new()).walk(&mut found)?;
     let mut seen = HashSet::new();
     let mut pending: Vec<_> = closures_made(&function.blocks).collect();
     while let Some(id) = pending.pop() {
@@ -71,7 +73,12 @@ pub(super) fn seams(
         pending.extend(closures_made(&closure.blocks));
         let body = FunctionEmitter::closure_function(mir, closure, None)?;
         let child = emitter.child_for_closure(&body, &closure.captures)?;
-        BodySeams::of(&child, &types, BodyOwner::Closure(id)).walk(&mut found)?;
+        let captured = closure
+            .captures
+            .iter()
+            .filter_map(|capture| capture.target_local)
+            .collect();
+        BodySeams::of(&child, &types, BodyOwner::Closure(id), captured).walk(&mut found)?;
     }
     context.minted.rollback_to(&mark);
     Ok(found)
@@ -120,6 +127,26 @@ impl SeamTypes<'_> {
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.taking_rebuilds(*arm, name)),
             Some(_) => type_param_occurs(self.mir, ty, name),
         }
+    }
+
+    /// Whether `ty` holds a function whose argument list is the type parameter
+    /// `name`. An erased call gives and takes one list of erased values, which
+    /// no tuple of unknown length is.
+    fn takes_as_arguments(&self, ty: TypeId, name: Symbol) -> bool {
+        self.mir.types.get(ty).is_some_and(|kind| {
+            matches!(kind, Type::Function(function)
+                if argument_list_slot(self.mir, function).is_some_and(|(_, list)| list == name))
+                || kind
+                    .children()
+                    .any(|child| self.takes_as_arguments(child, name))
+        })
+    }
+
+    /// Whether `ty` holds a function whose argument list is a lifted parameter.
+    fn spells_own_arguments(&self, ty: TypeId) -> bool {
+        self.lifted
+            .iter()
+            .any(|name| self.takes_as_arguments(ty, *name))
     }
 
     /// Whether erasing a value of type `ty` copies a container of a lifted
@@ -212,7 +239,7 @@ impl SeamTypes<'_> {
 #[derive(Default)]
 struct BodyFacts {
     /// Each local the body defines, and whether every definition makes a new
-    /// list.
+    /// list or object.
     fresh: HashMap<LocalId, bool>,
     /// How often each local is read whole.
     whole_reads: HashMap<LocalId, usize>,
@@ -262,7 +289,7 @@ impl BodyFacts {
         match statement {
             Statement::Assign { dest, value } => {
                 let entry = self.fresh.entry(*dest).or_insert(true);
-                *entry &= smelt_mir::rvalue_mints_fresh_list(value);
+                *entry &= makes_new(value);
                 if let Rvalue::ListPush { list, item } = value
                     && let (Some(base), Some(stored)) = (list.local(), item.local())
                 {
@@ -356,6 +383,15 @@ fn only_copies(value: &Rvalue) -> bool {
         }
 }
 
+/// Whether the result of `value` is a new list, or the object of a `new`.
+const fn makes_new(value: &Rvalue) -> bool {
+    smelt_mir::rvalue_mints_fresh_list(value)
+        || matches!(
+            value,
+            Rvalue::Construct { .. } | Rvalue::ConstructLike { .. } | Rvalue::HostConstruct { .. }
+        )
+}
+
 /// Whether `value` reads the container it is given where it is, converting
 /// nothing: a length, a name, a capture.
 const fn reads_in_place(value: &Rvalue) -> bool {
@@ -403,13 +439,20 @@ struct BodySeams<'a, 'mir> {
     types: &'a SeamTypes<'a>,
     /// Which body it is.
     owner: BodyOwner,
+    /// Its captured locals; none for a function's own body.
+    captured: HashSet<LocalId>,
     /// How its locals are used.
     facts: BodyFacts,
 }
 
 impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// The body `emitter` renders.
-    fn of(emitter: &'a FunctionEmitter<'mir>, types: &'a SeamTypes<'a>, owner: BodyOwner) -> Self {
+    fn of(
+        emitter: &'a FunctionEmitter<'mir>,
+        types: &'a SeamTypes<'a>,
+        owner: BodyOwner,
+        captured: HashSet<LocalId>,
+    ) -> Self {
         let read_only = emitter.context.read_only_arguments(emitter.mir);
         let facts = BodyFacts::of(&emitter.function.blocks, |terminator, index| {
             matches!(terminator, Terminator::Call { callee: Callee::Static(callee, _), args, .. }
@@ -419,6 +462,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             emitter,
             types,
             owner,
+            captured,
             facts,
         }
     }
@@ -547,10 +591,18 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         {
             at.lost_absence(UseReason::OtherAbsence, dest_ty, None);
         }
+        // A captured variable the closure fills itself keeps what an earlier
+        // call stored, which no path of this one shows: the assertion is what
+        // the source knows, as for a value of any concrete type.
+        let kept_between_calls = |local: LocalId| {
+            self.captured.contains(&local) && self.facts.fresh.contains_key(&local)
+        };
         let asserted = |local: LocalId| {
-            self.emitter
-                .context
-                .asserts_optional(self.emitter.mir, self.owner, local)
+            !kept_between_calls(local)
+                && self
+                    .emitter
+                    .context
+                    .asserts_optional(self.emitter.mir, self.owner, local)
         };
         if let Some(Source {
             ty: source, local, ..
@@ -761,7 +813,9 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     ) -> Result<(), EmitError> {
         let concerned = |arg: &Operand| {
             self.source(arg).is_some_and(|source| {
-                self.types.copied_when_erased(source.ty) || self.types.erased_list(source.ty)
+                self.types.copied_when_erased(source.ty)
+                    || self.types.erased_list(source.ty)
+                    || self.types.spells_own_arguments(source.ty)
             })
         };
         if !call.args.iter().any(concerned) {
@@ -784,14 +838,17 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             {
                 at.rebuilt(part, source);
             }
-            if !self.types.copied_when_erased(source.ty)
-                || !self.argument_erases(call.function, index, kind, pinned)
-            {
+            if !self.argument_erases(call.function, index, kind, pinned) {
+                continue;
+            }
+            at.gathered(source);
+            if !self.types.copied_when_erased(source.ty) {
                 continue;
             }
             let callee = call.function.id;
             let unobservable = self.unshared(source.local)
-                || written_back.contains(&index)
+                || (written_back.contains(&index)
+                    && !read_only.argument_is_published(callee, index, count))
                 || read_only.argument_is_read_only(callee, index, count)
                 || (read_only.argument_only_returned_unmutated(callee, index, count)
                     && !self.facts.handed_on.contains(&dest));
@@ -828,7 +885,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                     .any(|param| type_param_occurs(self.types.mir, ty, param.name))
         };
         match kind {
-            StaticArgumentKind::Erased | StaticArgumentKind::DemotingErased { .. } => true,
+            StaticArgumentKind::Erased | StaticArgumentKind::ErasedCopy { .. } => true,
             StaticArgumentKind::AtType(slot)
             | StaticArgumentKind::Coerced { target_ty: slot }
             | StaticArgumentKind::ErasedFunctionDefault { target_ty: slot }
@@ -905,9 +962,19 @@ impl Site<'_> {
     /// Add `reason` for every parameter whose container erasing `source`
     /// copies.
     fn copied(&mut self, reason: UseReason, source: Source) {
+        self.gathered(source);
         let types = self.types;
         self.add(reason, source.local, |name| {
             types.erasing_copies(source.ty, name)
+        });
+    }
+
+    /// Add every parameter that is the argument list of a function in `source`,
+    /// which is erased.
+    fn gathered(&mut self, source: Source) {
+        let types = self.types;
+        self.add(UseReason::ArgumentList, source.local, |name| {
+            types.takes_as_arguments(source.ty, name)
         });
     }
 

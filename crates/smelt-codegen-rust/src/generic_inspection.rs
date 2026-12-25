@@ -337,7 +337,7 @@ pub(crate) fn is_scalar_inspection(
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return bare(value) || tells_union_arm(mir, locals, value);
+        return bare(value) || union_arms(mir, locals, value).is_some();
     }
     if let Rvalue::InstanceOf { value, .. } = rvalue {
         return tells_union_arm(mir, locals, value);
@@ -374,20 +374,47 @@ pub(crate) fn is_scalar_inspection(
     false
 }
 
-/// Whether a class or `typeof` test of `value` is answered by which arm of its
-/// union it is in: no arm is a bare type parameter or an erased value, so the test
-/// reads the arm and nothing inside it.
+/// Whether a class test of `value` is answered by which arm of its union it is
+/// in: no arm is a bare type parameter or an erased value, so the test reads
+/// the arm and nothing inside it.
 fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
-    let tested = inspected_type(mir, locals, value).and_then(|ty| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-        mir.types.get(payload)
-    });
-    matches!(tested, Some(Type::Union(arms)) if arms.iter().all(|arm| {
-        !matches!(
-            mir.types.get(*arm),
-            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
-        )
-    }))
+    union_arms(mir, locals, value).is_some_and(|arms| {
+        arms.iter().all(|arm| {
+            !matches!(
+                mir.types.get(*arm),
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
+            )
+        })
+    })
+}
+
+/// The arms of the union `value` is read at. What kind of value it holds is
+/// told by the arm it is in, and for an arm that is a bare type parameter by
+/// the erased copy of that arm.
+fn union_arms<'mir>(
+    mir: &'mir Mir,
+    locals: &[LocalDecl],
+    value: &Operand,
+) -> Option<&'mir [TypeId]> {
+    let ty = inspected_type(mir, locals, value)?;
+    match mir.types.get(optional_payload(mir, ty)) {
+        Some(Type::Union(arms)) => Some(arms),
+        _ => None,
+    }
+}
+
+/// Whether `rvalue` takes a union as one of its own arms, `dest`: the value the
+/// arm holds moves out, whatever parameter another arm mentions.
+pub(crate) fn takes_union_arm(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    dest: TypeId,
+    rvalue: &Rvalue,
+) -> bool {
+    let Rvalue::UnknownCast { value, .. } = rvalue else {
+        return false;
+    };
+    union_arms(mir, locals, value).is_some_and(|arms| arms.contains(&dest))
 }
 
 /// Whether `rvalue` hands a value of the bare type parameter `name` to a

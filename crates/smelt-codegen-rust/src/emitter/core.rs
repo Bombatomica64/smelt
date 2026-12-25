@@ -145,7 +145,7 @@ impl<'mir> FunctionEmitter<'mir> {
     /// pairs each enclosing local with the closure local receiving it. The child
     /// inherits, as one [`emit_role::ClosureScope`]: the type parameters in
     /// scope here (already gated by this emitter's erasure decision and
-    /// hoisting state), the free function on generic trial, the inherited-copy
+    /// hoisting state), the inherited-copy
     /// substitution meant for closures, and the base-initializer receiver
     /// mapped through `captures`. Nothing else of this emitter's role carries
     /// over: the closure's own function declares no type parameters, so an own
