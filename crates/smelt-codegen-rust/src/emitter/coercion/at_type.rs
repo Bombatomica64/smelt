@@ -1786,7 +1786,7 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot_text = value_text.postfix(format!(".{SMELT_CALL}")).cloned_value();
+        let slot_text = self.callable_slot(value_text, source);
         Ok(Some(
             self.rendered_at_type(&slot_text, call_ty, target, scope)?,
         ))
