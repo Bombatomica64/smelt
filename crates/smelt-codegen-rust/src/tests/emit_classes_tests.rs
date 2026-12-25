@@ -1834,7 +1834,7 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// owned temporary (and a clone taken only to test an `Option`) computes
 /// nothing, so it now pins `..unwrap_or_else(..).clone()`.
 /// Expectation corrected: a spread copied a getter itself; it now copies what the getter answers
-/// (`smelt_copied_value`).
+/// (`smelt_copied_properties`).
 #[test]
 fn a_throwing_getter_read_panics_where_no_error_returns() {
     let source = source_for(
