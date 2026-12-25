@@ -88,9 +88,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                         !keeps_presence(field)
                             && field.visibility.is_own_property()
                             && matches!(mir.types.get(field.ty), Some(Type::Optional(..)))
-                            && decode_facts
-                                .iter()
-                                .any(|facts| facts.name == field.name && facts.may_be_absent)
+                            && field.optional
                     })
                     .map(|field| {
                         mir.names
@@ -204,14 +202,23 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     .unwrap_or_else(|_| "SmeltUnknown::Null".to_owned());
                     fn_writer.line(format!("({key:?}.to_owned(), {value}),"));
                 }
-                // A class carrying its runtime tag names the class it was
-                // constructed as (`crate::class_identity`), as the inline
-                // erasure does.
-                if identity.is_some_and(|class| context.carries_class_identity(class)) {
+                // The object names the class it was constructed as, as the
+                // inline erasure does (`emitter::coercion::erase`): an upcast
+                // keeps it in the runtime tag (`crate::class_identity`), any
+                // other instance is of the class its type names. A statics
+                // frame is the class value, not an instance.
+                if let Some(class) = identity.and_then(|class| crate::classes::find_class(mir, class))
+                    && class.statics_of.is_none()
+                {
+                    let tag = if context.carries_class_identity(class.name) {
+                        format!("self.{}", crate::class_identity::CLASS_IDENTITY_FIELD)
+                    } else {
+                        let source = mir.names.get(class.name).or_else(|| mir.symbols.get(class.name));
+                        format!("{:?}", source.unwrap_or(name))
+                    };
                     fn_writer.line(format!(
-                        "(\"{}\".to_owned(), SmeltUnknown::String(self.{}.into())),",
+                        "(\"{}\".to_owned(), SmeltUnknown::String({tag}.into())),",
                         smelt_stdlib::runtime_symbols::markers::SMELT_CLASS,
-                        crate::class_identity::CLASS_IDENTITY_FIELD
                     ));
                 }
                 let presence_tests = presence_keys

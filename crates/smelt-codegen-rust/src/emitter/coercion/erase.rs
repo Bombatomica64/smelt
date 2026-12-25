@@ -1013,15 +1013,7 @@ impl FunctionEmitter<'_> {
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
                             )));
                         }
-                        // A class instance owns the fields it declares, one no
-                        // value was written to as well. The `stack` and `cause`
-                        // of an error are its built-in base's, which lists
-                        // neither.
-                        let owned = crate::classes::find_class(self.mir, *name).is_some_and(|class| {
-                            !(matches!(source_name, "stack" | "cause")
-                                && smelt_mir::presence::has_built_in_base(self.mir, class))
-                        });
-                        if owned {
+                        if !crate::presence_storage::omits_empty(self.mir, *name, field) {
                             return Ok(self.carrier_format(self.carrier()?, format_args!(
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), {optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()));", optional_read = optional_read.tight(), field_value = field_value.delimited()
                             )));

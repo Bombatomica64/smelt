@@ -89,6 +89,7 @@ mod refused_writes;
 mod regexp_patterns;
 mod regexp_state;
 mod repeated_container_arguments;
+mod required_keys;
 mod root_instances;
 mod selected_callbacks;
 mod selected_operands;

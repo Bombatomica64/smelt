@@ -12,6 +12,11 @@
 //! - **steps**: a value used where another type is expected brings what it lacks
 //!   there: `Late` handed to a `{ tags: string[] }`.
 //!
+//! A required member that admits `undefined` has a field that can hold nothing
+//! already, and there the question is whether the key is there. Its sources are
+//! wider ([`crate::undefined_members`]) and its steps go to members that admit
+//! `undefined` only, so that no other field changes its type.
+//!
 //! # What does not count
 //!
 //! - A literal the program completes before it uses it as a whole
@@ -37,6 +42,7 @@ use tsrs_checker::{ContextFlags, ObjectFlags, SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
+use crate::undefined_members::admits_undefined;
 
 /// A member's declaration: its file's program path, and where its name starts.
 pub(crate) type Member = (String, u32);
@@ -58,13 +64,18 @@ struct LeftOut {
 }
 
 /// How deep the members of two related types are compared.
-const MAX_DEPTH: usize = 3;
+pub(crate) const MAX_DEPTH: usize = 3;
 
 /// The members left out so far, by the declaration of each.
 #[derive(Default)]
 pub(crate) struct MissingMembers {
     /// Those literals leave out, and those their values bring elsewhere.
     missing: HashSet<Member>,
+    /// The members admitting `undefined` that a value can lack
+    /// ([`crate::undefined_members`]).
+    without_key: HashSet<Member>,
+    /// The members other values are read as that admit `undefined`.
+    admitting: HashSet<Member>,
     /// For each member, those it is read as where its object is used at
     /// another type.
     seen_as: HashMap<Member, HashSet<Member>>,
@@ -110,9 +121,14 @@ impl MissingMembers {
         });
     }
 
-    /// Whether no literal leaves anything out, so nothing can be passed on.
+    /// Records `members`, which admit `undefined`, as ones a value can lack.
+    pub(crate) fn add_undefined(&mut self, members: HashSet<Member>) {
+        self.without_key.extend(members);
+    }
+
+    /// Whether no value lacks anything, so nothing can be passed on.
     pub(crate) fn is_empty(&self) -> bool {
-        self.missing.is_empty()
+        self.missing.is_empty() && self.without_key.is_empty()
     }
 
     /// Records what the values of `file` are used as.
@@ -207,6 +223,9 @@ impl MissingMembers {
             if held == wanted {
                 continue;
             }
+            if admits_undefined(converter, wanted) {
+                self.admitting.extend(declared_members(wanted));
+            }
             for to in declared_members(wanted) {
                 for from in declared_members(held) {
                     if from != to {
@@ -225,21 +244,28 @@ impl MissingMembers {
     /// Every member a value can lack: those left out, and those their values
     /// are read as.
     pub(crate) fn reached(self) -> HashSet<Member> {
+        let mut reached = self.closure(&self.missing, |_| true);
+        reached.extend(self.closure(&self.without_key, |member| self.admitting.contains(member)));
+        reached
+    }
+
+    /// `from`, and the members the values of its members are read as, through
+    /// those that `passes` allows.
+    fn closure(&self, from: &HashSet<Member>, passes: impl Fn(&Member) -> bool) -> HashSet<Member> {
         let mut reached = HashSet::new();
-        let mut work: Vec<Member> = self.missing.into_iter().collect();
+        let mut work: Vec<&Member> = from.iter().collect();
         while let Some(member) = work.pop() {
-            if reached.contains(&member) {
-                continue;
+            if reached.insert(member.clone()) {
+                let onward = self.seen_as.get(member).into_iter().flatten();
+                work.extend(onward.filter(|next| passes(next)));
             }
-            work.extend(self.seen_as.get(&member).into_iter().flatten().cloned());
-            reached.insert(member);
         }
         reached
     }
 }
 
 /// Runs `visit` on `root` and every node under it.
-fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
+pub(crate) fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
     let mut work = vec![root];
     while let Some(node) = work.pop() {
         node.for_each_child(&mut |child| {
@@ -251,7 +277,7 @@ fn for_each_node(root: P<Node>, visit: &mut impl FnMut(P<Node>)) {
 }
 
 /// Whether `node` is `value as T` or `<T>value`.
-fn is_assertion(node: P<Node>) -> bool {
+pub(crate) fn is_assertion(node: P<Node>) -> bool {
     matches!(
         node.kind(),
         Kind::AsExpression | Kind::TypeAssertionExpression
@@ -260,7 +286,7 @@ fn is_assertion(node: P<Node>) -> bool {
 
 /// Whether `node` is an expression whose value was made elsewhere. A literal is
 /// checked against its place where it is written, and a wrapper is its operand.
-fn holds_a_value(node: P<Node>) -> bool {
+pub(crate) fn holds_a_value(node: P<Node>) -> bool {
     matches!(
         node.kind(),
         Kind::Identifier
@@ -286,7 +312,7 @@ fn is_value_place(parent: P<Node>) -> bool {
 }
 
 /// The arms of `ty`, or `ty` itself when it is no union.
-fn arms(ty: P<Type>) -> Vec<P<Type>> {
+pub(crate) fn arms(ty: P<Type>) -> Vec<P<Type>> {
     if ty.flags().intersects(TypeFlags::Union) {
         ty.types().to_vec()
     } else {
@@ -295,13 +321,13 @@ fn arms(ty: P<Type>) -> Vec<P<Type>> {
 }
 
 /// Whether `ty` has members: an object type or an intersection of some.
-fn is_object(ty: P<Type>) -> bool {
+pub(crate) fn is_object(ty: P<Type>) -> bool {
     ty.flags()
         .intersects(TypeFlags::Object | TypeFlags::Intersection)
 }
 
 /// The type arguments of `ty`, when it is an instance of a generic type.
-fn type_arguments(converter: &mut Converter<'_>, ty: P<Type>) -> Vec<P<Type>> {
+pub(crate) fn type_arguments(converter: &mut Converter<'_>, ty: P<Type>) -> Vec<P<Type>> {
     if ty.flags().intersects(TypeFlags::Object)
         && ty.object_flags().intersects(ObjectFlags::Reference)
     {

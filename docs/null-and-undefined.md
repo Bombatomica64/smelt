@@ -82,6 +82,11 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   - A value whose own type says nothing (`JSON.parse(text) as Late`, or a generic `make<T>(): T` that returns one
     unchecked) is checked where it becomes the typed value: one that lacks a required member throws a `TypeError` there
     instead of being read later as `undefined`.
+  - A required member that admits `undefined` (`tag: string | undefined`) is a key every value has, so `Object.keys`,
+    `in` and `console.log` list it when it holds `undefined`. Only a value the checker did not check against the type
+    can lack the key: the literals above, an `any` or `unknown` one, one asserted from another record, one a type
+    predicate names, one the program deletes it from. The analysis is
+    `crates/smelt-ts-types/src/undefined_members.rs`.
 
 ## Reading an absent value at a type without `undefined`
 

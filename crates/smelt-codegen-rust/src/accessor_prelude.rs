@@ -43,7 +43,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{AccessorHalf, Symbol, Type, TypeId};
-use smelt_mir::{Mir, Place, Rvalue, Statement};
+use smelt_mir::{Mir, MirField, Place, Rvalue, Statement};
 
 /// The generated accessor storage type.
 pub(crate) const ACCESSOR_TYPE: &str = "SmeltAccessor";
@@ -130,11 +130,11 @@ pub(crate) fn store_back_statement(place: &str, value: &RustExpr) -> String {
     )
 }
 
-/// The accessor of a field of type `ty` that no literal writes: it answers
+/// The accessor of `field`, which no literal writes: it answers
 /// `value`, and an optional field (`x?: T`) whose value is `None` is a key the
 /// record does not have, as an `Option` field's `None` is.
-pub(crate) fn stored_expr(mir: &Mir, ty: TypeId, value: &RustExpr) -> RustExpr {
-    if holds_undefined(mir, ty) {
+pub(crate) fn stored_expr(mir: &Mir, field: &MirField, value: &RustExpr) -> RustExpr {
+    if field.optional && holds_undefined(mir, field.ty) {
         RustExpr::atom(format!(
             "{ACCESSOR_TYPE}::from_option({value})",
             value = value.delimited()

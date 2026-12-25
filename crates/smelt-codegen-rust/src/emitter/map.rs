@@ -185,7 +185,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The declared data field of interface/shape `ty` whose JavaScript key is
-    /// `key`, when its type is optional (a property the value may lack).
+    /// `key`, when it is optional (a property the value may lack).
     ///
     /// A CLASS field is not one: its declaration defines the property on every
     /// instance (as `undefined` when nothing initializes it), so `"label" in
@@ -213,7 +213,7 @@ impl FunctionEmitter<'_> {
         fields
             .iter()
             .find(|field| self.symbol_source_name(field.name) == Ok(key))
-            .filter(|field| matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))))
+            .filter(|field| crate::presence_storage::omits_empty(self.mir, *name, field))
             .map(|field| field.name)
     }
 

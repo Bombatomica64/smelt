@@ -36,6 +36,7 @@ mod missing_members;
 mod node_types;
 mod project;
 mod unchecked_values;
+mod undefined_members;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -51,6 +52,7 @@ use smelt_ts_model::{FileInstantiations, FileKeys};
 use crate::convert::Converter;
 use crate::missing_members::MissingMembers;
 use crate::unchecked_values::UncheckedValues;
+use crate::undefined_members::UndefinedMembers;
 
 /// Stack size of the checker thread; matches the tsrs command line.
 const CHECKER_STACK_BYTES: usize = 512 << 20;
@@ -190,6 +192,15 @@ fn missing_members(
         files.push(file);
         paths.insert(program_path, input.path.as_str());
     }
+    let own_files = paths.keys().cloned().collect();
+    let mut undefined = UndefinedMembers::new(&own_files);
+    for &file in &files {
+        undefined.collect(converter, file);
+    }
+    for &file in &files {
+        undefined.collect_instances(converter, file);
+    }
+    missing.add_undefined(undefined.into_members());
     if missing.is_empty() {
         return Ok(HashSet::new());
     }

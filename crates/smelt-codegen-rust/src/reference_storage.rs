@@ -1236,12 +1236,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         ));
                         continue;
                     }
-                    let may_be_absent = declared.is_some_and(|interface| {
-                        interface.decode_facts.iter().any(|facts| facts.name == field.name && facts.may_be_absent)
-                    });
                     if field.visibility.is_own_property()
-                        && may_be_absent
-                        && matches!(mir.types.get(field.ty), Some(smelt_hir::Type::Optional(..)))
+                        && declared.is_some()
+                        && crate::presence_storage::omits_empty(mir, class, field)
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
                         fn_writer.line(format!(

@@ -25,6 +25,12 @@ enum SmeltPresence<T> {
 }
 ```
 
+A required field that admits `undefined` (`f: T | undefined`) is a key every value has, so it is an `Option<T>` whose
+`None` is a present `undefined`: `Object.keys`, `in`, a spread and `console.log` list it. A value the checker did not
+check against the type can lack the key all the same (`{} as R`, `JSON.parse(text) as R`, a type predicate, `delete
+r.f`); `TsTypeFacts::member_may_be_missing` finds the members such values reach, and they are treated as optional ones
+from there on.
+
 Every other optional field stays `Option<T>`. The field's value type does not change: HIR and MIR still type it
 `T | undefined`, and every read sees an `Option<T>` place, so no operation on the value needs to know.
 
@@ -38,7 +44,7 @@ Every other optional field stays `Option<T>`. The field's value type does not ch
 | erasure to `SmeltUnknown` | absent key omitted; `Present(None)` erases to the key holding `undefined` |
 | recovery from `SmeltUnknown` | a key the object carries is `Present`, even when it holds `undefined` |
 | typed spread `{ ...a, ...b }` | `b.f.clone().or(a.f.clone())` (the last source carrying the key wins) |
-| a value from a plain `Option` (another record's `Option` field) | `SmeltPresence::from_option(v)`: `None` is absent |
+| a value from a plain `Option` (another record's `Option` field) | `SmeltPresence::from_option(v)`: `None` is absent; `Present(v)` when that field is required |
 | `console.log(r)` | the key is printed (as `undefined` when empty) exactly when present |
 | default (`Default`, an adapter that has no key) | `Absent` |
 
@@ -47,7 +53,8 @@ A field read is a place (`*r.f.value()`), so borrows, clones and in-place mutati
 ## The whole-program fact
 
 `smelt_mir::presence::observed_fields` runs once at the end of HIR→MIR lowering and stores the sorted
-`(record, field)` pairs in `Mir::presence_fields`. Candidates are the optional fields (`f?: T`, `MirField::optional`)
+`(record, field)` pairs in `Mir::presence_fields`. Candidates are the optional fields (`f?: T`, or a required one that
+admits `undefined` and that a value can lack: `MirField::optional`)
 of object shapes (interfaces, type aliases, type literals). Class fields are never candidates: a class instance owns
 every declared field.
 

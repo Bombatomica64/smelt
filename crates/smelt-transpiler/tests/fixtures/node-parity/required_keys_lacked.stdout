@@ -1,0 +1,23 @@
+{} [] false
+{} []
+{ a: null }
+{} []
+{} []
+{} []
+{ b: 'x' } [ 'b' ]
+{ a: undefined } [ 'a' ]
+{ a: undefined } [ 'a' ]
+{} { a: 1 }
+{} []
+{ a: 1 }
+{ x: 1 } [ 'x' ] false
+[ { x: 1 }, { x: 1, y: 2 } ] [ 1, 2 ]
+{} [] false
+[ {}, { a: 1 } ] [ false, true ]
+{ inner: {}, list: [ {}, { d: 2 } ] } [] [ 0, 1 ]
+{ n: 1 } [ 'n' ] false
+{ gone: 1, kept: undefined } true
+{ kept: undefined } false [ 'kept' ]
+false [] true
+{ c: undefined } [ 'c' ] true { c: undefined }
+{ c: undefined } [ 'c' ]

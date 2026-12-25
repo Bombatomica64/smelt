@@ -14,17 +14,21 @@ impl FunctionEmitter<'_> {
     /// field stores it: wrapped in an accessor answering it when the field is
     /// an accessor (`crate::accessor_prelude`), else unchanged. Every adapter
     /// that rebuilds a record from another value stores its fields through
-    /// this.
+    /// this. `has_key` says that the other value has the property even where
+    /// `value` is empty.
     pub(super) fn accessor_storage(
         &self,
         record: smelt_hir::Symbol,
         field: &MirField,
         value: RustExpr,
+        has_key: bool,
     ) -> RustExpr {
-        if crate::accessor_prelude::is_accessor_field(self.mir, record, field.name) {
-            crate::accessor_prelude::stored_expr(self.mir, field.ty, &value)
-        } else {
+        if !crate::accessor_prelude::is_accessor_field(self.mir, record, field.name) {
             value
+        } else if has_key {
+            crate::accessor_prelude::constant_expr(&value)
+        } else {
+            crate::accessor_prelude::stored_expr(self.mir, field, &value)
         }
     }
 

@@ -272,6 +272,10 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let mut value_at_slot_abi = false;
+            // Whether the source has the property, whatever it holds.
+            let has_key = source_field_match.as_ref().is_some_and(|held| {
+                !crate::presence_storage::omits_empty_of_type(self.mir, source, held)
+            });
             let value = if let Some(value) =
                 self.virtual_method_storage_field_expr(source, target, target_field.name)?
             {
@@ -383,7 +387,7 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field of the target stores the value as an accessor
             // answering it (`crate::accessor_prelude`).
-            let stored = self.accessor_storage(*name, &target_field, value);
+            let stored = self.accessor_storage(*name, &target_field, value, has_key);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -468,7 +472,7 @@ impl FunctionEmitter<'_> {
     /// The presence storage of target field `target_field` adapted from
     /// `source_field` of the record `smelt_struct_value` (of type `source`):
     /// the source's own key when it stores its presence too, else its
-    /// `Option` value, whose `None` is absent.
+    /// `Option` value, whose `None` is absent where the source's key can be.
     fn presence_field_from_source(
         &self,
         source: TypeId,
@@ -497,7 +501,13 @@ impl FunctionEmitter<'_> {
         }
         let value = storage.cloned_value();
         let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;
-        Ok(crate::presence_storage::from_option_expr(&adapted))
+        Ok(
+            if crate::presence_storage::omits_empty_of_type(self.mir, source, source_field) {
+                crate::presence_storage::from_option_expr(&adapted)
+            } else {
+                crate::presence_storage::present_expr(&adapted)
+            },
+        )
     }
 
     /// The call to a hoisted adapter from `source` to `target`, registering
@@ -610,6 +620,7 @@ impl FunctionEmitter<'_> {
             let member = self.symbol_source_name(target_field.name)?.to_owned();
             let read =
                 self.host_class_member_read(&RustExpr::path("smelt_host_value"), source, &member)?;
+            let has_key = read.is_some();
             let value = match read {
                 Some((read_expr, member_ty)) => {
                     self.rendered_at_type(&read_expr, member_ty, target_field.ty, scope)?
@@ -626,7 +637,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let stored = self.accessor_storage(*name, target_field, value);
+            let stored = self.accessor_storage(*name, target_field, value, has_key);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -885,7 +896,7 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let plain = self.accessor_storage(*name, &field, value);
+            let plain = self.accessor_storage(*name, &field, value, false);
             let stored = if source_is_erased
                 && !hidden
                 && crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name)

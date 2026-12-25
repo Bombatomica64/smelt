@@ -1306,3 +1306,52 @@ apart({ m_apart: 1 })
     assert!(!at("interface Apart", "m_apart")?);
     Ok(())
 }
+
+/// A member that admits `undefined` can be missing from a value the checker did
+/// not check against its type: an unchecked one at any depth, one that fills a
+/// type parameter or passes a type predicate, one asserted from a type without
+/// the member, and one the program deletes it from.
+#[test]
+fn an_unchecked_value_can_lack_a_member_holding_undefined() -> Result<(), String> {
+    let source = r"
+interface Inner { m_inner: number | undefined }
+interface Read { m_read: string | undefined; m_text: string; m_nested: Inner[]; m_loose?: number }
+interface Filled { m_filled: number | undefined }
+interface Guarded { m_guarded: number | undefined }
+interface Cast { m_cast: number | undefined; m_had: number | undefined }
+interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
+interface Onward { m_cut: number | undefined }
+interface Annotated { m_annotated: number | undefined }
+interface Looked { m_looked: number | undefined }
+interface Written { m_written: number | undefined }
+declare function read(value: Read): void
+declare function onward(value: Onward): void
+declare function each(run: (value: any) => void): void
+declare const text: string
+function parse<T>(): T { return JSON.parse(text) as T }
+function guards(value: unknown): value is Guarded { return value !== null }
+read(JSON.parse(text))
+const filled = parse<Filled>()
+const cast = ({ m_had: 1 } as { m_had: number }) as Cast
+const cut: Cut = { m_cut: 1, m_uncut: undefined }
+delete cut.m_cut
+onward(cut)
+each((value: Annotated) => value)
+const looked = 'm_looked' in ({} as Looked)
+const written: Written = { m_written: undefined }
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_inner",
+            "m_read",
+            "m_filled",
+            "m_guarded",
+            "m_cast",
+            "m_cut",
+            "m_annotated",
+            "m_looked",
+        ]
+    );
+    Ok(())
+}
