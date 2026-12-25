@@ -117,12 +117,30 @@ pub enum PrimitiveCastOp {
     ToJsNumber,
     /// Convert to string.
     ToString,
+    /// JavaScript `ToPrimitive` of an erased value under the `default` hint, as
+    /// `+` applies it: an object with a `[Symbol.toPrimitive]`, `valueOf` or
+    /// `toString` of its own answers that member's primitive. Any other value
+    /// is unchanged. MIR lowering drops it where no object of the program
+    /// declares such a member.
+    ToPrimitive,
+    /// [`Self::ToPrimitive`] under the `number` hint, as `Number(x)`, `x * y`
+    /// and `x < y` apply it.
+    ToNumericPrimitive,
     /// `String.fromCharCode(...codes)`: the operand is a list of numbers, each
     /// taken through `ToUint16` as one UTF-16 code unit.
     FromCharCodes,
     /// `String.fromCodePoint(...points)`: the operand is a list of numbers,
     /// each one Unicode code point.
     FromCodePoints,
+}
+
+impl PrimitiveCastOp {
+    /// Whether the cast only asks an object for its primitive, and leaves every
+    /// other value unchanged.
+    #[must_use]
+    pub const fn converts_objects(self) -> bool {
+        matches!(self, Self::ToPrimitive | Self::ToNumericPrimitive)
+    }
 }
 
 /// A JavaScript `bigint` operation that can THROW a catchable error.
@@ -1716,6 +1734,24 @@ impl DateZone {
             Self::Local => "",
             Self::Utc => "_utc",
         }
+    }
+}
+
+/// The half of an accessor property a function is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccessorHalf {
+    /// `get x() {..}`.
+    Get,
+    /// `set x(value) {..}`.
+    Set,
+}
+
+impl std::fmt::Display for AccessorHalf {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Get => "get",
+            Self::Set => "set",
+        })
     }
 }
 

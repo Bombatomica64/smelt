@@ -583,6 +583,7 @@ impl FunctionEmitter<'_> {
             is_generator: closure.is_generator,
             is_test: false,
             can_throw: closure.can_throw,
+            is_module_body: false,
             params: closure.params.clone(),
             rest: closure.rest,
             required_params: closure.required_params,
@@ -761,6 +762,10 @@ impl FunctionEmitter<'_> {
                     ))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?;
+            if let Some(own) = emitter.own_rest_list_prologue()? {
+                owned_param_prelude.push_str(&own);
+                owned_param_prelude.push(' ');
+            }
             // A parameter a nested closure writes lives in a cell from entry on,
             // the same prelude a function parameter gets.
             for param in &closure.params {

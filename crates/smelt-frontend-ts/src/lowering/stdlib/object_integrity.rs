@@ -27,6 +27,20 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        self.object_integrity_call_with_hint(call, None, body)
+    }
+
+    /// [`Self::object_integrity_call`] where the result is used at `type_hint`.
+    ///
+    /// The call answers its argument, so a literal argument is built at that
+    /// type: built at its own and converted afterwards, the object the program
+    /// holds would not be the one whose level was set.
+    pub(in crate::lowering) fn object_integrity_call_with_hint(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(None);
         };
@@ -56,7 +70,17 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(call.span.start, call.span.end);
         let target_expression = target.as_expression();
-        let value = self.argument(target, body)?;
+        let literal = target_expression.filter(|expression| {
+            matches!(
+                expression.without_parentheses(),
+                Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+            )
+        });
+        let hint = type_hint.filter(|ty| self.ctx.krate.types.get(*ty) != Some(&Type::Unknown));
+        let value = match (literal, hint) {
+            (Some(literal), Some(_)) => self.expression_with_hint(literal, body, hint)?,
+            _ => self.argument(target, body)?,
+        };
         let value_ty = Self::expr_ty(body, value);
         if matches!(
             op,
@@ -225,6 +249,23 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// Whether evaluating `expression` runs no source code: a value
+    /// [`Self::is_effect_free_read`] answers for, or an operator on such values.
+    pub(in crate::lowering) fn is_effect_free_operand(expression: &Expression<'_>) -> bool {
+        match expression {
+            Expression::BinaryExpression(binary) => {
+                Self::is_effect_free_operand(&binary.left)
+                    && Self::is_effect_free_operand(&binary.right)
+            }
+            Expression::UnaryExpression(unary) => Self::is_effect_free_operand(&unary.argument),
+            Expression::TemplateLiteral(template) => template
+                .expressions
+                .iter()
+                .all(Self::is_effect_free_operand),
+            _ => Self::is_effect_free_read(expression),
+        }
+    }
+
     /// Whether reading `expression` again has no effect and sees the same
     /// value: a name, `this`, a literal, or a property read of those.
     fn is_effect_free_read(expression: &Expression<'_>) -> bool {
@@ -232,6 +273,8 @@ impl ModuleBuilder<'_> {
             Expression::Identifier(_)
             | Expression::ThisExpression(_)
             | Expression::NumericLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
             | Expression::StringLiteral(_) => true,
             Expression::StaticMemberExpression(member) => {
                 !member.optional && Self::is_effect_free_read(&member.object)

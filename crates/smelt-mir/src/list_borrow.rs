@@ -74,6 +74,15 @@
 //! call's result is resolved through the callee's `return` operands, with the
 //! callee's parameters bound to the call's arguments ([`Frame`]).
 //!
+//! # Loops over a `Map`, `Set`, record or `dict`
+//!
+//! The size check of such a loop asks the same question of another container:
+//! may the code of the loop write the collection it walks
+//! ([`collection_walks_that_write`])? So does a loop over a `Map`, `Set` or
+//! record, which steps over the storage itself when nothing writes it. The effects, their fixpoint, the
+//! requirements and the alias rule are the ones above, with the writes to
+//! dicts and sets counted instead of those to lists ([`Written`]).
+//!
 //! # Soundness direction
 //!
 //! Every unmodelled construct answers [`ElementBorrow::Release`]: an
@@ -86,13 +95,17 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 #[cfg(test)]
 mod call_cases;
 mod captured_reads;
+mod collection_walk;
 mod element_local;
 mod method_walk;
+mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
+pub use collection_walk::{CollectionStep, collection_walks_that_write};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
+use record_stores::{RecordStores, StoredReads};
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::getters::{Getters, makes_erased_getters};
@@ -203,6 +216,9 @@ pub struct ListBorrowFacts {
     element_locals: Vec<ElementLocal>,
     /// Per body, the element locals that may be views, with their list.
     views: ViewTable,
+    /// The record fields a statement reads while it may store into the same
+    /// object.
+    stored_reads: StoredReads,
 }
 
 impl ListBorrowFacts {
@@ -326,6 +342,26 @@ struct Effect {
     top: BTreeSet<HazardRoute>,
     /// Whether the code calls a closure this analysis followed.
     calls_closure: bool,
+    /// The records the code may store a field into. Says nothing about lists.
+    stores: RecordStores,
+}
+
+impl Written {
+    /// Whether `value` builds a container of this kind that no one else holds.
+    const fn mints(self, value: &Rvalue) -> bool {
+        match self {
+            Self::Lists => rvalue_mints_fresh_list(value),
+            Self::Collections => matches!(
+                value,
+                Rvalue::Dict(..)
+                    | Rvalue::Set(..)
+                    | Rvalue::DictCopy { .. }
+                    | Rvalue::SetCopy { .. }
+                    | Rvalue::ListToSet { .. }
+                    | Rvalue::ListPairsToDict { .. }
+            ),
+        }
+    }
 }
 
 impl Effect {
@@ -348,6 +384,7 @@ impl Effect {
         self.inv_captures.extend(other.inv_captures);
         self.top.extend(other.top);
         self.calls_closure |= other.calls_closure;
+        self.stores.merge(&other.stores);
     }
 }
 
@@ -424,7 +461,12 @@ struct BodyParts<'mir> {
 impl<'mir> BodyFacts<'mir> {
     /// Build the facts of one body. `resolves(func)` answers whether a static
     /// call of `func` may be resolved through its `return`s.
-    fn new(parts: BodyParts<'mir>, confined: Vec<bool>, resolves: impl Fn(FuncId) -> bool) -> Self {
+    fn new(
+        parts: BodyParts<'mir>,
+        confined: Vec<bool>,
+        written: Written,
+        resolves: impl Fn(FuncId) -> bool,
+    ) -> Self {
         let BodyParts {
             key,
             params,
@@ -454,7 +496,7 @@ impl<'mir> BodyFacts<'mir> {
                         place: Place::Local(dest),
                         value,
                     },
-                ) => define(&mut origins, &mut copies, *dest, value, site),
+                ) => define(&mut origins, &mut copies, *dest, (value, written), site),
                 Some(Statement::DictEntryUpdate { current, .. }) => {
                     insert(&mut origins, *current, Origin::Other);
                 }
@@ -615,14 +657,14 @@ fn define(
     origins: &mut [BTreeSet<Origin>],
     copies: &mut Vec<(LocalId, LocalId)>,
     dest: LocalId,
-    value: &Rvalue,
+    (value, written): (&Rvalue, Written),
     site: Site,
 ) {
     if matches!(value, Rvalue::Closure { .. }) {
         insert(origins, dest, Origin::Closure(site));
         return;
     }
-    if rvalue_mints_fresh_list(value) {
+    if written.mints(value) {
         insert(origins, dest, Origin::Fresh(site));
         return;
     }
@@ -729,6 +771,15 @@ enum Accessor {
 /// The members a read or a write of runs source code.
 type Accessors = HashMap<Member, Accessor>;
 
+/// The containers whose writes an analysis counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    /// Lists.
+    Lists,
+    /// Dicts and sets, and every other container that is not a list.
+    Collections,
+}
+
 /// A verdict, and the requirements it still rests on.
 type RestingVerdict = (SiteVerdict, Vec<ReqKey>);
 
@@ -736,6 +787,8 @@ type RestingVerdict = (SiteVerdict, Vec<ReqKey>);
 struct Analysis<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// The containers whose writes count.
+    written: Written,
     /// Every function body by `FuncId` index, then every closure body.
     bodies: Vec<BodyFacts<'mir>>,
     /// Functions a static call cannot resolve to their body (async,
@@ -763,8 +816,13 @@ struct Analysis<'mir> {
 }
 
 impl<'mir> Analysis<'mir> {
-    /// Gather every body and the program-wide tables.
+    /// The analysis of the writes to lists.
     fn new(mir: &'mir Mir) -> Self {
+        Self::of(mir, Written::Lists)
+    }
+
+    /// Gather every body and the program-wide tables.
+    fn of(mir: &'mir Mir, written: Written) -> Self {
         let mut confined: HashMap<BodyKey, Vec<bool>> = HashMap::new();
         for body in analyze_list_escapes(mir) {
             let slots = confined.entry(body.key).or_default();
@@ -820,6 +878,7 @@ impl<'mir> Analysis<'mir> {
             bodies.push(BodyFacts::new(
                 parts,
                 confined.remove(&key).unwrap_or_default(),
+                written,
                 resolves,
             ));
         }
@@ -839,11 +898,13 @@ impl<'mir> Analysis<'mir> {
             bodies.push(BodyFacts::new(
                 parts,
                 confined.remove(&key).unwrap_or_default(),
+                written,
                 resolves,
             ));
         }
         Self {
             mir,
+            written,
             bodies,
             unresolvable,
             dynamic_entry,
@@ -874,6 +935,9 @@ impl<'mir> Analysis<'mir> {
                 let mut effect = Effect::default();
                 for_each_site(body.blocks, |_, statement, terminator| {
                     effect.merge(self.site_effect(frame, statement, terminator));
+                    effect
+                        .stores
+                        .merge(&self.own_store(body, statement, terminator).stores);
                 });
                 effect.mut_fresh.clear();
                 let key = body.key;
@@ -1024,6 +1088,7 @@ impl<'mir> Analysis<'mir> {
             sites,
             element_locals,
             views,
+            stored_reads: self.stored_reads(),
         }
     }
 
@@ -1172,6 +1237,46 @@ impl<'mir> Analysis<'mir> {
             .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::List(_))))
     }
 
+    /// Whether a store into an element of a container of type `ty` is a write
+    /// that counts.
+    fn counts_store(&self, ty: Option<TypeId>) -> bool {
+        let is_list = matches!(
+            ty.and_then(|known| self.mir.types.get(known)),
+            Some(Type::List(_))
+        );
+        match self.written {
+            Written::Lists => is_list,
+            Written::Collections => !is_list,
+        }
+    }
+
+    /// Whether a store into a property of a value of type `ty` is a write that
+    /// counts: a property of a record is an entry (`totals.sum = 1`), one of a
+    /// class instance is its own field.
+    fn counts_property(&self, ty: Option<TypeId>) -> bool {
+        self.written == Written::Collections
+            && !matches!(
+                ty.and_then(|known| self.mir.types.get(known)),
+                Some(Type::Class { .. })
+            )
+    }
+
+    /// The operands whose container `value` writes in place, of those that
+    /// count.
+    fn written_operands<'v>(&self, body: &BodyFacts<'_>, value: &'v Rvalue) -> Vec<&'v Operand> {
+        match self.written {
+            Written::Lists => rvalue_mutated_list_operands(value),
+            Written::Collections => value
+                .mutated_receiver()
+                .into_iter()
+                .filter(|operand| {
+                    let ty = operand.local().and_then(|local| body.local_ty(local));
+                    self.counts_store(ty)
+                })
+                .collect(),
+        }
+    }
+
     /// Whether the statement hands a list that may alias `list` to the code
     /// it runs (names a hazard's route only).
     fn passes_alias(
@@ -1212,7 +1317,13 @@ impl<'mir> Analysis<'mir> {
                     self.place_write(frame, place, &mut effect);
                     self.rvalue_effect(frame, value, &mut effect);
                 }
-                Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. } => {
+                Statement::Assign { value, .. } => {
+                    self.rvalue_effect(frame, value, &mut effect);
+                }
+                Statement::DictEntryUpdate { base, value, .. } => {
+                    if self.written == Written::Collections {
+                        Self::mutate_local(frame, *base, &mut effect);
+                    }
                     self.rvalue_effect(frame, value, &mut effect);
                 }
                 Statement::StorageLive(_) => {}
@@ -1326,34 +1437,41 @@ impl<'mir> Analysis<'mir> {
     /// The write a projected assignment makes.
     fn place_write(&self, frame: Frame<'_, '_>, place: &Place, effect: &mut Effect) {
         match place {
-            Place::Index { base, .. } if self.is_list(frame.body, *base) => {
+            Place::Index { base, .. } if self.counts_store(frame.body.local_ty(*base)) => {
                 Self::mutate_local(frame, *base, effect);
             }
             Place::Field { .. } if self.accessor(frame.body, place).is_some() => {
                 effect.top.insert(HazardRoute::Dynamic);
             }
-            Place::Global {
-                base,
-                projection: GlobalProjection::Index { .. },
-            } => {
-                let is_list = usize::try_from(*base)
+            Place::Field { base, .. } if self.counts_property(frame.body.local_ty(*base)) => {
+                Self::mutate_local(frame, *base, effect);
+            }
+            Place::Global { base, projection } => {
+                let global_ty = usize::try_from(*base)
                     .ok()
                     .and_then(|position| self.mir.globals.get(position))
-                    .is_some_and(|global| {
-                        matches!(self.mir.types.get(global.ty), Some(Type::List(_)))
-                    });
-                if is_list {
+                    .map(|global| global.ty);
+                let counts = match projection {
+                    GlobalProjection::Index { .. } => self.counts_store(global_ty),
+                    GlobalProjection::Field(_) => self.counts_property(global_ty),
+                };
+                if counts {
                     effect.top.insert(HazardRoute::SharedState);
                 }
             }
-            Place::Local(_) | Place::Index { .. } | Place::Field { .. } | Place::Global { .. } => {}
+            Place::Local(_) | Place::Index { .. } | Place::Field { .. } => {}
         }
     }
 
     /// The writes and calls `value` makes.
     fn rvalue_effect(&self, frame: Frame<'_, '_>, value: &Rvalue, effect: &mut Effect) {
-        for operand in rvalue_mutated_list_operands(value) {
+        for operand in self.written_operands(frame.body, value) {
             Self::mutate(frame, operand, effect);
+        }
+        if self.written == Written::Collections && matches!(value, Rvalue::DefineProperties { .. })
+        {
+            // The target may be the erased form of any record.
+            effect.top.insert(HazardRoute::SharedState);
         }
         let converts_in_source = rvalue_converted_operands(value)
             .into_iter()
@@ -1555,6 +1673,7 @@ impl<'mir> Analysis<'mir> {
         };
         effect.top.extend(callee.top.iter().copied());
         effect.calls_closure |= callee.calls_closure;
+        effect.stores.merge(&callee.stores);
         for param in &callee.mut_params {
             // An omitted argument takes its default, which no caller names.
             if let Some(arg) = args.get(*param) {
@@ -1666,6 +1785,7 @@ impl<'mir> Analysis<'mir> {
             return;
         };
         effect.top.extend(closure.top.iter().copied());
+        effect.stores.merge(&closure.stores);
         for param in &closure.mut_params {
             match args {
                 Some(call) => {
@@ -1925,6 +2045,10 @@ impl<'mir> Analysis<'mir> {
     /// No code but the body's own statements can name such a list, so no code
     /// a statement runs can write it.
     fn unpublished(&self, body: &BodyFacts<'_>, list: LocalId) -> bool {
+        // The uses below are the operations on lists.
+        if self.written != Written::Lists {
+            return false;
+        }
         let origins = body.origins(list);
         if origins.is_empty()
             || !origins

@@ -9,6 +9,7 @@
 //! `smelt_is_for_in_object_key` and `smelt_is_own_structural_key` in the runtime
 //! prelude when a marker is added.
 
+use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::RecordMerge;
@@ -54,6 +55,19 @@ impl FunctionEmitter<'_> {
                 // the field says (`crate::stray_storage`).
                 if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
                     return Ok(test);
+                }
+                // An accessor field tells an absent key from a computed
+                // `undefined`.
+                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, dict_ty, symbol) {
+                    let slot = if self.is_reference_class_type(dict_ty) {
+                        self.reference_field_read_expr(&receiver, dict_ty, symbol)?
+                    } else {
+                        receiver.postfix(format!(
+                            ".{}",
+                            self.context.names().field_text(self.mir, symbol)
+                        ))
+                    };
+                    return Ok(Self::and_live(slot.postfix(".is_present()"), live));
                 }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
@@ -424,7 +438,7 @@ impl FunctionEmitter<'_> {
             || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
         {
             Ok(RustExpr::atom(format!(
-                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ {dict_text}.insert({key_text}, {default_text}.clone()); {default_text} }} }}",
+                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ let smelt_default = {default_text}; {dict_text}.insert({key_text}, smelt_default.clone()); smelt_default }} }}",
                 dict_text = dict_text.tight(),
                 key_text = key_text.delimited(),
                 default_text = default_text.delimited()
@@ -451,7 +465,8 @@ impl FunctionEmitter<'_> {
             return self.operand_expr(dict);
         };
         Ok(RustExpr::atom(format!(
-            "{{ {insert}; {} }}",
+            "{{ {}; {} }}",
+            insert.delimited(),
             receiver.cloned_value().tight()
         )))
     }
@@ -477,7 +492,7 @@ impl FunctionEmitter<'_> {
         key: &Operand,
         value: &Operand,
         dest_ty: TypeId,
-    ) -> Result<Option<(String, RustExpr)>, EmitError> {
+    ) -> Result<Option<(RustExpr, RustExpr)>, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
         let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
             self.mir.types.get(dict_ty)
@@ -503,13 +518,25 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict set receiver must be a place operand"));
         };
         let dict_text = self.assignment_place_expr(dict_place)?;
-        let key_text = self.dict_key_operand_expr(key, *key_ty)?;
-        let value_text = self.value_at_type(value, *value_ty)?;
-        let insert = format!(
-            "{dict_text}.insert({key_text}, {value_text})",
-            dict_text = dict_text.tight(),
-            key_text = key_text.delimited(),
-            value_text = value_text.delimited()
+        let early_key = Self::argument_before_guard(
+            dict_place,
+            key,
+            self.dict_key_operand_expr(key, *key_ty)?,
+            "smelt_key",
+        );
+        let early_value = Self::argument_before_guard(
+            dict_place,
+            value,
+            self.value_at_type(value, *value_ty)?,
+            "smelt_entry",
+        );
+        let insert = in_block(
+            &format!("{}{}", early_key.binding, early_value.binding),
+            dict_text.postfix(format!(
+                ".insert({}, {})",
+                early_key.text.delimited(),
+                early_value.text.delimited()
+            )),
         );
         Ok(Some((insert, dict_text)))
     }
@@ -620,8 +647,8 @@ impl FunctionEmitter<'_> {
         {
             let key_text = self.operand_expr(key)?;
             let default = self.default_value(key_ty)?;
-            return Ok(key_text.postfix(format!(
-                ".clone().unwrap_or({default})",
+            return Ok(key_text.cloned_value().postfix(format!(
+                ".unwrap_or({default})",
                 default = default.delimited()
             )));
         }
@@ -847,11 +874,20 @@ impl FunctionEmitter<'_> {
         };
         Ok({
             let receiver = self.assignment_place_expr(dict_place)?;
-            receiver.postfix(format!(
-                ".{}({}).is_some()",
-                self.dict_remove_method(dict_ty, *key_ty),
-                self.dict_key_reference_expr(key, *key_ty)?.delimited()
-            ))
+            let (binding, key_text) = if Self::is_read_early(dict_place, key) {
+                let owned = self.dict_key_operand_expr(key, *key_ty)?;
+                EarlyArgument::bound("smelt_key", &owned).by_reference()
+            } else {
+                (String::new(), self.dict_key_reference_expr(key, *key_ty)?)
+            };
+            in_block(
+                &binding,
+                receiver.postfix(format!(
+                    ".{}({}).is_some()",
+                    self.dict_remove_method(dict_ty, *key_ty),
+                    key_text.delimited()
+                )),
+            )
         })
     }
 
@@ -1166,7 +1202,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.context.demand().has(Need::Strays)
+        if !self.context.strays().mistypes()
             || self.mir.types.get(key) != Some(&Type::String)
             || source == target
             || matches!(self.mir.types.get(source), Some(Type::Unknown))
@@ -1201,7 +1237,7 @@ impl FunctionEmitter<'_> {
         target_key: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if source_key == target_key {
-            return Ok(key.postfix(".clone()"));
+            return Ok(key.cloned_value());
         }
         if self.is_prop_key_record_key(target_key) {
             return Ok(RustExpr::chain(format!(
@@ -1386,10 +1422,12 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emit a live collection iterator (`Rvalue::CollectionIterator`): a
-    /// `smelt_live_iterator` generator stepping the collection's store by
-    /// insertion position through its typed accessor (`smelt_key_at`,
-    /// `smelt_value_at`, `smelt_entry_at`, `smelt_member_at`). The generator
-    /// holds a handle on the collection, so it reads it live.
+    /// `smelt_live_iterator` generator stepping over the collection's positions
+    /// (`smelt_next_position`) and reading each through its typed accessor
+    /// (`smelt_key_at`, `smelt_value_at`, `smelt_entry_at`, `smelt_member_at`).
+    /// The generator holds a handle on the collection, so it reads it live. A
+    /// `checked` one is Python's, which raises when the collection changed size
+    /// since it was made (`smelt_py_collection_iterator`).
     ///
     /// # Dynamic boundary
     ///
@@ -1412,52 +1450,156 @@ impl FunctionEmitter<'_> {
         &self,
         op: smelt_hir::DictProjectionOp,
         set: bool,
+        checked: bool,
         collection: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = match (set, op) {
-            (true, smelt_hir::DictProjectionOp::Entries)
-            | (false, smelt_hir::DictProjectionOp::Entries) => "smelt_entry_at",
-            (true, _) => "smelt_member_at",
-            (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
-            (false, _) => "smelt_key_at",
-        };
-        let collection_text = self.operand_expr(collection)?;
-        Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {collection}.clone(); move |smelt_index| smelt_source.{accessor}(smelt_index) }})",
-            collection = collection_text.delimited()
-        )))
+        let accessor = collection_accessor(op, set);
+        let collection_text = self.operand_expr(collection)?.cloned_value();
+        let source = collection_text.delimited();
+        Ok(RustExpr::chain(if checked {
+            format!(
+                "{{ let smelt_source = {source}; let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+            )
+        } else {
+            format!(
+                "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
+            )
+        }))
     }
 
     /// Emit a live array iterator (`Rvalue::ListIterator`): a
     /// `smelt_live_iterator` generator reading the list's shared buffer by
-    /// position (`get_index`), so it sees elements pushed after it was made.
-    /// It yields the list's own element type (`SmeltGenerator<T, (), ()>`).
-    pub(super) fn list_iterator_expr(&self, list: &Operand) -> Result<RustExpr, EmitError> {
-        let list_text = self.operand_expr(list)?;
+    /// position, so it sees elements pushed after it was made. A step answers
+    /// what `op` names: the position, the element, or both.
+    pub(super) fn list_iterator_expr(
+        &self,
+        op: smelt_hir::ListProjectionOp,
+        list: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Generator { yield_ty, .. }) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new(
+                "array iterator destination must be an iterator",
+            ));
+        };
+        let list_expr = self.operand_expr(list)?;
+        // The array an erased receiver holds is read through its own handle,
+        // each element converted to the type the iterator yields.
+        let erased = !matches!(
+            self.mir.types.get(self.operand_ty(list)?),
+            Some(Type::List(_))
+        );
+        let element = if erased {
+            let element_ty = match (op, self.mir.types.get(*yield_ty)) {
+                (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {
+                    parts.last().copied().unwrap_or(*yield_ty)
+                }
+                _ => *yield_ty,
+            };
+            self.extract_rendered(
+                &RustExpr::path("smelt_item"),
+                element_ty,
+                &self.render_scope(),
+            )?
+        } else {
+            RustExpr::path("smelt_item")
+        };
+        let step = match op {
+            smelt_hir::ListProjectionOp::Keys => {
+                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+            }
+            smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
+                let read = if erased { "get" } else { "get_index" };
+                let element_text = element.delimited();
+                let item = if op == smelt_hir::ListProjectionOp::Entries {
+                    format!("(smelt_at as i64, {element_text})")
+                } else {
+                    element_text.to_owned()
+                };
+                format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
+            }
+        };
+        let source = if erased {
+            self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}",
+                    list_expr.cloned_value().delimited()
+                ),
+            )
+        } else {
+            list_expr.cloned_value().delimited().to_owned()
+        };
         Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {list}.clone(); move |smelt_index| smelt_source.get_index(smelt_index) }})",
-            list = list_text.delimited()
+            "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"
         )))
     }
 
-    /// Emit `Rvalue::CollectionAt`: the item at a position below the live
-    /// length, through the collection's typed accessor (see
-    /// [`Self::collection_iterator_expr`]). The `for...of` lowering reads it
-    /// only after testing the position against `CollectionLen`.
+    /// Emit `Rvalue::CollectionNext`: the first position at or after the start,
+    /// or after `after`, that holds an entry; `usize::MAX` when none does. An
+    /// `unwritten` walk steps over the slots of the storage.
+    pub(super) fn collection_next_expr(
+        &self,
+        collection: &Operand,
+        after: Option<&Operand>,
+        unwritten: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let from = match after {
+            Some(position) => format!("{} + 1", self.operand_expr(position)?.delimited()),
+            None => "0".to_owned(),
+        };
+        Ok(self.operand_borrow_expr(collection)?.postfix(if unwritten {
+            format!(".smelt_next_slot({from})")
+        } else {
+            format!(".smelt_next_position({from})")
+        }))
+    }
+
+    /// Emit `Rvalue::CheckedCollectionNext`: [`Self::collection_next_expr`],
+    /// raising Python's `RuntimeError` when the collection changed size.
+    pub(super) fn checked_collection_next_expr(
+        &self,
+        set: bool,
+        collection: &Operand,
+        after: &Operand,
+        size: &Operand,
+        seen: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let next = self.collection_next_expr(collection, Some(after), false)?;
+        let source = self.operand_borrow_expr(collection)?;
+        let size_text = self.operand_expr(size)?;
+        let seen_text = self.operand_expr(seen)?;
+        Ok(RustExpr::chain(format!(
+            "smelt_py_next_position({set}, {next}, {len}, {size}, {seen})",
+            next = next.delimited(),
+            len = source.postfix(".len()").delimited(),
+            size = size_text.delimited(),
+            seen = seen_text.delimited(),
+        )))
+    }
+
+    /// Emit `Rvalue::CollectionAt`: the item at a position a walk is at, through
+    /// the collection's typed accessor (see [`Self::collection_iterator_expr`]).
+    /// The loop reads it only where the walk goes on (`Rvalue::WalkGoesOn`).
     pub(super) fn collection_at_expr(
         &self,
         op: smelt_hir::DictProjectionOp,
         set: bool,
         collection: &Operand,
         index: &Operand,
+        unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = collection_accessor(op, set);
-        let collection_text = self.operand_expr(collection)?;
+        let accessor = if unwritten {
+            slot_accessor(op, set)
+        } else {
+            collection_accessor(op, set)
+        };
+        let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
-            "{collection}.{accessor}({index} as usize).expect(\"for...of reads a position below the live length\")",
+            "{collection}.{accessor}({index}).expect(\"a loop reads a position that holds an entry\")",
             collection = collection_text.delimited(),
-            index = index_text.delimited()
+            index = index_text.tight()
         )))
     }
 
@@ -2118,5 +2260,15 @@ fn collection_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static s
         (true, _) => "smelt_member_at",
         (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
         (false, _) => "smelt_key_at",
+    }
+}
+
+/// [`collection_accessor`] for a walk over the slots of the storage.
+fn slot_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static str {
+    match (set, op) {
+        (_, smelt_hir::DictProjectionOp::Entries) => "smelt_entry_in",
+        (true, _) => "smelt_member_in",
+        (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_in",
+        (false, _) => "smelt_key_in",
     }
 }

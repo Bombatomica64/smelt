@@ -702,7 +702,7 @@ fn panics_are_quiet() -> bool {
 /// The typed-version lookup inputs for a manifest build: the manifest
 /// directory is the root `.sound/` and the project's `package.json` are found
 /// from, and the manifest's (plus the command line's) defines decide `when`.
-fn sound_settings(config: &crate::config::Config, manifest_dir: &Path) -> SoundSettings {
+fn sound_settings(config: &Config, manifest_dir: &Path) -> SoundSettings {
     let root = if manifest_dir.as_os_str().is_empty() {
         Path::new(".")
     } else {
@@ -893,7 +893,7 @@ fn mark_tests(sources: &mut [ManifestSource], tests: &[PathBuf]) {
 /// leaf test files that nothing imports, dropping them from the root set keeps
 /// them out of the whole-crate build entirely.
 fn manifest_root_paths(
-    config: &crate::config::Config,
+    config: &Config,
     manifest_dir: &Path,
     test_paths: &[PathBuf],
 ) -> Vec<PathBuf> {
@@ -915,7 +915,7 @@ fn manifest_root_paths(
 /// in any module (typically a spec file) activates the dynamic override
 /// machinery — presence guards, `new` dispatch, reads — in the module that
 /// defines the predicate, even though that module lowers first.
-fn scan_written_host_globals(sources: &[&ManifestSource]) -> std::collections::HashSet<String> {
+fn scan_written_host_globals(sources: &[&ManifestSource]) -> HashSet<String> {
     sources
         .iter()
         .filter(|source| source.lang.is_typescript())
@@ -1065,17 +1065,17 @@ fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<String>>
 /// be canonicalized is skipped rather than compared in a second spelling: a key
 /// that never matches would only make the check silently inert.
 fn sources_outside_crate(
-    config: &crate::config::Config,
+    config: &Config,
     manifest_dir: &Path,
     lowered: &[&ManifestSource],
-) -> std::collections::HashSet<String> {
+) -> HashSet<String> {
     let Ok(project_sources) = discover_source_files(config, manifest_dir) else {
-        return std::collections::HashSet::new();
+        return HashSet::new();
     };
     let in_crate = lowered
         .iter()
         .map(|source| source.canonical.as_path())
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<HashSet<_>>();
     project_sources
         .into_iter()
         .filter_map(|path| fs::canonicalize(path).ok())

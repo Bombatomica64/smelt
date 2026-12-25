@@ -63,7 +63,8 @@
 //!   values reaches a slot that could observe one.
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Mir, Operand, Place, Rvalue, Statement};
+use smelt_mir::int_bools::operand_ty;
+use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::rust::RustExpr;
@@ -181,36 +182,35 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
 /// erased value (`service.merge(records)` with an `any` service), which
 /// declares no parameter for the value to flow into.
 pub(crate) fn hands_to_erased_calls(mir: &Mir, wanted: impl Fn(TypeId) -> bool) -> bool {
-    let functions = mir
-        .functions
-        .iter()
-        .map(|function| (&function.locals, &function.blocks));
-    let closures = mir
-        .closures
-        .iter()
-        .map(|closure| (&closure.locals, &closure.blocks));
-    functions.chain(closures).any(|(locals, blocks)| {
-        let read = |operand: &Operand| match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                crate::classify::declared_local_type(locals, *local)
-            }
-            _ => None,
+    let is_erased = |ty: TypeId| mir.types.get(ty) == Some(&Type::Unknown);
+    mir.bodies().any(|body| {
+        let read = |operand: &Operand| {
+            property_holder(mir, body, operand)
+                .filter(|holder| is_erased(*holder))
+                .or_else(|| operand_ty(mir, body, operand))
         };
-        blocks
+        body.blocks
             .iter()
             .flat_map(|block| &block.statements)
             .any(|statement| {
-                let Statement::Assign {
-                    value: Rvalue::ClosureCall { callee, args },
-                    ..
-                } = statement
-                else {
+                let Some(Rvalue::ClosureCall { callee, args }) = statement.value() else {
                     return false;
                 };
-                read(callee).is_some_and(|ty| mir.types.get(ty) == Some(&Type::Unknown))
-                    && args.iter().filter_map(read).any(&wanted)
+                read(callee).is_some_and(is_erased) && args.iter().filter_map(read).any(&wanted)
             })
     })
+}
+
+/// The type of the value whose property or element `operand` reads; what an
+/// erased value holds is erased.
+fn property_holder(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
+    match operand.place()? {
+        Place::Local(_) => None,
+        Place::Field { base, .. } | Place::Index { base, .. } => {
+            crate::classify::declared_local_type(body.locals, *base)
+        }
+        Place::Global { base, .. } => mir.global(*base).map(|global| global.ty),
+    }
 }
 
 /// Whether the program converts an erased value to a typed JavaScript
@@ -417,7 +417,7 @@ impl FunctionEmitter<'_> {
     /// prototype (`toString`), which no view changes.
     pub(in crate::emitter) fn live_record_presence(
         &self,
-        operand: &smelt_mir::Operand,
+        operand: &Operand,
         ty: TypeId,
         field: &str,
     ) -> Result<Option<RustExpr>, EmitError> {

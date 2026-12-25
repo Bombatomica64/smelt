@@ -1,10 +1,11 @@
 //! Assignment statements: a value written to a place, per place shape.
 
 use super::*;
+use smelt_hir::AccessorHalf;
 
 impl FunctionEmitter<'_> {
-    /// Emits [`Rvalue::StoreBack`]: stores `changed` into `place` where reading
-    /// the place converted it.
+    /// Emits [`Rvalue::StoreBack`] of a shared handle: stores `changed` into
+    /// `place` where reading the place converted it.
     ///
     /// Only a field whose type mentions the parameters of its class is
     /// converted, and only by a handle that is a view of an object built at
@@ -38,7 +39,12 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        if let Rvalue::StoreBack(changed) = value {
+        if let Rvalue::StoreBack(changed) = value
+            && smelt_mir::shared_storage::is_shared_handle(
+                &self.mir.types,
+                self.operand_ty(changed)?,
+            )
+        {
             return self.emit_store_back(place, changed, out);
         }
         match place {
@@ -63,8 +69,13 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
-                ..
-            } => return self.emit_index_write(*base, index, *negative, value, out),
+                bounds,
+            } => {
+                if let Some(slot) = self.proven_slot_text(*base, index, bounds)? {
+                    return self.emit_proven_store(*base, &slot, value, out);
+                }
+                return self.emit_index_write(*base, index, *negative, value, out);
+            }
             Place::Local(_) => {}
         }
 
@@ -101,7 +112,7 @@ impl FunctionEmitter<'_> {
         });
         let rendered_value = match place {
             Place::Field { base, field } => {
-                self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
+                self.slot_write_at_declared_abi(rendered?, self.slot_record_ty(*base)?, *field)?
             }
             Place::Local(_) | Place::Index { .. } | Place::Global { .. } => rendered?,
         };
@@ -236,6 +247,73 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The statement that gives the accessor field at `place` its getter or its
+    /// setter: `function` as its `half`, whose type is `slot`.
+    fn accessor_definition(
+        &self,
+        place: &Place,
+        half: AccessorHalf,
+        function: &Operand,
+        slot: TypeId,
+    ) -> Result<String, EmitError> {
+        let function = self.value_at_type(function, slot)?;
+        let (define, function) = match half {
+            AccessorHalf::Get => ("define_getter", function),
+            AccessorHalf::Set => ("define_setter", self.setter_by_value(&function, slot)?),
+        };
+        Ok(format!(
+            "    {target}.{define}({function});\n",
+            target = self.assignment_place_target(place)?.text().tight(),
+            function = function.delimited()
+        ))
+    }
+
+    /// `setter`, of the function type `slot`, as the accessor storage calls it:
+    /// with the value itself, also where the function takes it by reference.
+    fn setter_by_value(&self, setter: &RustExpr, slot: TypeId) -> Result<RustExpr, EmitError> {
+        let Some(Type::Function(signature)) = self.mir.types.get(slot) else {
+            return Err(EmitError::new("a setter has a function type"));
+        };
+        let [written] = signature.params[..] else {
+            return Err(EmitError::new("a setter takes one value"));
+        };
+        let (binding, reference) = if self.param_passed_by_mut_ref(signature, 0) {
+            ("mut smelt_next_value", "&mut ")
+        } else if self.callback_param_is_shared_reference(signature, 0, written) {
+            ("smelt_next_value", "&")
+        } else {
+            return Ok(setter.clone());
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_setter = {setter}; ::std::rc::Rc::new(move |{binding}: {written}| smelt_setter({reference}smelt_next_value)) }}",
+            setter = setter.delimited(),
+            written = self.rendered_type(written)?
+        )))
+    }
+
+    /// Renders [`Rvalue::AccessorSet`]. A field that no accessor answers always
+    /// holds a value.
+    pub(in crate::emitter) fn accessor_set_expr(
+        &self,
+        receiver: &Operand,
+        field: Symbol,
+        value: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(base) = receiver.local() else {
+            return Err(EmitError::new("a property is written on a local"));
+        };
+        let base_ty = self.local_decl(base)?.ty;
+        if !crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            return Ok(RustExpr::atom("true"));
+        }
+        let place = Place::Field { base, field };
+        Ok(crate::accessor_prelude::set_expr(
+            self.assignment_place_target(&place)?.text(),
+            self.symbol_source_name(field)?,
+            &self.value_at_type(value, self.place_ty(&place)?)?,
+        ))
+    }
+
     /// Answers whether the statement is complete; `false` hands it to the shared tail of
     /// [`Self::emit_assign_place_statement`].
     fn emit_field_write(
@@ -311,6 +389,36 @@ impl FunctionEmitter<'_> {
         if let Some(statement) = self.descriptor_setter_statement(base, field, value)? {
             out.push_str("    ");
             out.push_str(&statement);
+            out.push('\n');
+            return Ok(true);
+        }
+        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            let place = Place::Field { base, field };
+            let field_ty = self.place_ty(&place)?;
+            if let Rvalue::AccessorFunction {
+                half,
+                slot,
+                function,
+            } = value
+            {
+                out.push_str(&self.accessor_definition(&place, *half, function, *slot)?);
+                return Ok(true);
+            }
+            let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;
+            let target = self.assignment_place_target(&place)?;
+            out.push_str("    ");
+            out.push_str(&if matches!(value, Rvalue::StoreBack(_)) {
+                crate::accessor_prelude::store_back_statement(
+                    target.text().delimited(),
+                    &rendered_value,
+                )
+            } else {
+                crate::accessor_prelude::write_statement(
+                    target.text().delimited(),
+                    self.symbol_source_name(field)?,
+                    &rendered_value,
+                )
+            });
             out.push('\n');
             return Ok(true);
         }
@@ -476,6 +584,48 @@ impl FunctionEmitter<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// A write to the element `slot` of a list, which is there: no length
+    /// changes, and no other element.
+    ///
+    /// The value is computed first. It may read the same list, whose borrow has
+    /// to end before the write takes its own.
+    fn emit_proven_store(
+        &self,
+        base: LocalId,
+        slot: &str,
+        value: &Rvalue,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Some(&Type::List(item)) = self.mir.types.get(self.local_decl(base)?.ty) else {
+            return Err(EmitError::new("only a list element is proven in bounds"));
+        };
+        let list = self.local_value(base)?;
+        let stored = self.rvalue_expr_for_dest(value, item)?;
+        let rendered = stored.delimited();
+        if list.is_plain_vec() {
+            out.push_str(&format!("    {}[{slot}] = {rendered};\n", list.tight()));
+            return Ok(());
+        }
+        // A view linked to the list follows the write; the hole is never asked for.
+        let store = if self.context.demand().has(Need::LinkedLists) {
+            let hole = self.element_missing_value(item)?;
+            format!(
+                "{}.set_index({slot}, smelt_assign_value, || {})",
+                list.tight(),
+                hole.delimited()
+            )
+        } else {
+            format!(
+                "{}[{slot}] = smelt_assign_value",
+                list_write_expr(&list).tight()
+            )
+        };
+        out.push_str(&format!(
+            "    {{ let smelt_assign_value = {rendered}; {store}; }}\n"
+        ));
+        Ok(())
     }
 
     /// A write to an index place, by what the base holds.

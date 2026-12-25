@@ -326,7 +326,7 @@ impl FunctionEmitter<'_> {
         // absent handler (the resolved value still evaluates).
         if self.mir.types.get(self.operand_ty(callback)?) == Some(&Type::Unknown) {
             return Ok(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_callable = match ({callback_text}).clone() {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; match smelt_callable {{ Some(smelt_function) => (smelt_function)(vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})]).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)), None => {{ let _ = {arg_expr}; SmeltUnknown::Undefined }} }} }}", callback_text = callback_text.delimited(), arg_expr = arg_expr.delimited()
+                "{{ let smelt_callable = match {callback} {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; match smelt_callable {{ Some(smelt_function) => (smelt_function)(vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})]).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)), None => {{ let _ = {arg_expr}; SmeltUnknown::Undefined }} }} }}", callback = callback_text.cloned_value().delimited(), arg_expr = arg_expr.delimited()
             )));
         }
         if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callback)?) {
@@ -437,8 +437,8 @@ impl FunctionEmitter<'_> {
         if matches!(callback, Operand::Copy(_) | Operand::Move(_)) {
             Ok((
                 format!(
-                    "let {binding} = ({callback_text}).clone(); ",
-                    callback_text = callback_text.delimited()
+                    "let {binding} = {callback}; ",
+                    callback = callback_text.cloned_value().delimited()
                 ),
                 binding.to_owned(),
             ))
@@ -756,6 +756,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(item)) => Some(*item),
             _ => None,
         };
+        // An array of promises has one item type, which is the race's.
+        if let [arg] = args
+            && self.async_list_operand_item_type(arg)?.is_some()
+        {
+            let racers = self.await_operand_expr(arg)?;
+            return Ok(RustExpr::atom(format!(
+                "{combinator}(IntoIterator::into_iter({}).collect())",
+                racers.delimited()
+            )));
+        }
         let (hoisted, awaited) = self.hoisted_awaited_operands(args, false)?;
         let rendered_args = args
             .iter()

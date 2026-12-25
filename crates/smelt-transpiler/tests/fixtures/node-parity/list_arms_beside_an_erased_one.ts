@@ -1,6 +1,6 @@
 // A list slot of several list arms whose elements have no name in common.
 type Query = { source: "m"; text: string } | { source: "l"; compute: { by: string } };
-type Shared = { style?: string } & ({ format: "t"; queries: Query[] } | { q: string });
+type Shared = { style?: string } & ({ format: "t"; queries: Query[] } | { q: string }) & Record<string, unknown>;
 interface Column { name: string; hide?: boolean }
 type Board = { viz: "t"; requests: Shared[] } | { viz: "c"; requests: Column[] } | { viz: "o"; requests: unknown[] };
 function count(board: Board): string {

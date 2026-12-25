@@ -15,7 +15,8 @@
 //! - **reads** — every assignment whose value is a property or element read:
 //!   a `Use` of a field/index place, `OptionalField`, `OptionalIndex`,
 //!   `ListIndex`, `TupleIndex` and `DictGet`, classified by the type of the
-//!   local the read lands in;
+//!   local the read lands in, whether that is the local's declaration or a
+//!   later assignment to it;
 //! - **calls** — every `Call` terminator and every call of a closure value
 //!   lowered as a statement (`ClosureCall`, `ClosureCallSpread`,
 //!   `ClosureCallRest`), classified
@@ -285,9 +286,9 @@ fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut T
             Some(Terminator::Goto(_)) | None => {}
         }
         for statement in &block.statements {
-            if let Statement::Assign { dest, value } = statement
-                && is_property_read(value)
-                && let Some(ty) = local_ty(*dest)
+            if let Some(dest) = statement.assigned_local()
+                && statement.value().is_some_and(is_property_read)
+                && let Some(ty) = local_ty(dest)
             {
                 counts.reads.add(emitter.typedness_of(ty));
             }
@@ -298,11 +299,11 @@ fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut T
         // receiver is a generic, and where the parameter erased it is the
         // dynamic carrier.
         for statement in &block.statements {
-            if let Statement::Assign { dest, value } = statement
-                && let Rvalue::BoundField { receiver, .. } = value
+            if let Some(dest) = statement.assigned_local()
+                && let Some(Rvalue::BoundField { receiver, .. }) = statement.value()
             {
                 let result =
-                    local_ty(*dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
+                    local_ty(dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
                 let through = receiver
                     .local()
                     .and_then(local_ty)

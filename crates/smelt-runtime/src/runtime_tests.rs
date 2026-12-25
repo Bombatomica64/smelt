@@ -644,6 +644,22 @@ mod unknown_family {
         assert!(matches!(Option::<f64>::None.into_smelt_unknown(), SmeltUnknown::Undefined | SmeltUnknown::Null), "an absent optional");
     }
 
+    /// Only a whole number in range, and not `-0`, is an `int32`: anything else
+    /// is refused, where a cast would cut it.
+    #[test]
+    fn an_int32_takes_only_its_own_numbers() {
+        for (number, whole) in [(0.0, 0), (-7.0, -7), (2_147_483_647.0, i32::MAX), (-2_147_483_648.0, i32::MIN)] {
+            assert_eq!(i32::smelt_from_unknown(SmeltUnknown::Number(number)), whole, "{number}");
+            assert!(Option::<i32>::smelt_admits(&SmeltUnknown::Number(number)), "{number}");
+        }
+        for number in [-0.0, 1.5, f64::NAN, f64::INFINITY, 2_147_483_648.0, -2_147_483_649.0] {
+            assert_eq!(smelt_int32_of(&SmeltUnknown::Number(number)), None, "{number}");
+            assert!(!smelt_stray_fits::<i32>(&SmeltUnknown::Number(number)), "{number}");
+        }
+        assert!(!i32::smelt_admits(&SmeltUnknown::Undefined), "no value is no `int32`");
+        assert!(Option::<i32>::smelt_admits(&SmeltUnknown::Undefined), "an optional one may be absent");
+    }
+
     /// `JSON.parse` reads every width of UTF-8 character in a string, and
     /// reading a string is linear in its length: each character is decoded
     /// from its own bytes. The reader used to validate the whole rest of the
@@ -1188,6 +1204,25 @@ mod regexp_family {
     fn flags_change_matching() {
         assert!(SmeltRegExp::new("ABC".to_owned(), "i".to_owned()).test(JsString::from("abc")), "`i` folds case");
         assert!(!SmeltRegExp::new("ABC".to_owned(), String::new()).test(JsString::from("abc")), "without it, case counts");
+    }
+
+    /// Each evaluation of a literal is an object of its own over one compiled pattern.
+    #[test]
+    fn a_literal_shares_its_pattern_and_nothing_else() {
+        let literal = || smelt_regex!("a", "g");
+        let (one, two) = (literal(), literal());
+        assert!(one.test(JsString::from("aa")) && one.test(JsString::from("aa")), "the first finds both");
+        assert_ne!(one.id, two.id, "two objects");
+        assert_eq!((*one.last_index.borrow(), *two.last_index.borrow(), *literal().last_index.borrow()), (2, 0, 0), "each with its own place");
+        assert!(::std::rc::Rc::ptr_eq(&one.compiled(), &two.compiled()), "one compiled pattern");
+    }
+
+    /// `source` and `flags` read back as JavaScript spells them.
+    #[test]
+    fn a_pattern_reads_back_as_a_literal_spells_it() {
+        let source = |pattern: &str| SmeltRegExp::new(pattern, "").source.to_string();
+        assert_eq!([source(""), source("a/b[/]"), source("\n"), source("\\\n[\u{2028}]")], ["(?:)", "a\\/b[/]", "\\n", "\\n[\\u2028]"]);
+        assert_eq!(&*SmeltRegExp::new("a", "yig").flags, "giy", "the getter's order");
     }
 
     /// Without `u` a pattern and its subject are code units, so `.` matches one
@@ -1957,6 +1992,19 @@ mod live_view_family {
         erased.insert("x", SmeltUnknown::Number(2.0));
         assert_eq!(record.0.borrow().x, 2.0, "the view still stands for its own record");
         assert_eq!(other.0.borrow().x, 1.0);
+    }
+
+    /// `const cut: Cut = late` where `late` is already a record of another type:
+    /// the copy lists what that object lists.
+    #[test]
+    fn a_copy_of_a_view_keeps_the_undeclared_properties() {
+        let erased = view(&point(1.0, "a"));
+        erased.insert("more", SmeltUnknown::Bool(true));
+        erased.remove("x");
+        erased.insert("x", SmeltUnknown::Number(1.0));
+        let copy = point(1.0, "a");
+        erased.smelt_adopt(&copy);
+        assert_eq!(smelt_json_stringify(&SmeltUnknown::Object(view(&copy))), Ok(r#"{"label":"a","more":true,"x":1}"#.to_owned()));
     }
 
     /// `Record<string, number>` over a record: reads and writes convert at
@@ -2895,4 +2943,16 @@ mod list_link_family {
             .expect_err("the typed side must throw");
         assert_eq!(thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception").message, "no name");
     }
+}
+
+/// Python's `print` may wait in a burst, but not once the buffer is full, on a
+/// terminal at the end of a line, or with `PYTHONUNBUFFERED` set.
+#[test]
+fn printed_text_waits_only_where_it_may() {
+    let buffer = |mode, held: usize| SmeltPrintBuffer { text: vec![b'x'; held], mode, last: None, burst: 0, flusher: false, failure: None };
+    assert!(!buffer(SmeltPrintMode::Bursts, 5).must_write("line\n"));
+    assert!(buffer(SmeltPrintMode::Bursts, SMELT_PRINT_FULL).must_write("line\n"));
+    assert!(buffer(SmeltPrintMode::Lines, 5).must_write("line\n"));
+    assert!(!buffer(SmeltPrintMode::Lines, 5).must_write("part"));
+    assert!(buffer(SmeltPrintMode::Unbuffered, 5).must_write("part"));
 }

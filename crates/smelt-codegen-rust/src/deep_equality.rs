@@ -366,7 +366,9 @@ impl DeepEquality {
             return false;
         }
         match mir.types.get(ty) {
-            Some(Type::Float | Type::Bool | Type::String) => true,
+            Some(
+                Type::Float | Type::FixedInt(smelt_hir::IntWidth::I32) | Type::Bool | Type::String,
+            ) => true,
             Some(Type::TypeParam { .. }) => scope == Scope::Impl,
             Some(Type::List(item) | Type::Optional(item, _)) => {
                 self.argument_compares(mir, *item, scope, depth.saturating_add(1))

@@ -133,6 +133,7 @@ mod coercion;
 mod element_ref;
 mod enumeration;
 mod proto_argument;
+pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;
@@ -148,6 +149,7 @@ mod cycle_capture;
 mod date_clock;
 mod default_value;
 mod dict_entry_update;
+mod early_argument;
 pub(crate) mod emit_role;
 mod erased_index;
 /// Emission of the operations that can throw.
@@ -219,6 +221,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
 /// release build, so neither do its assertions or their call sites.
@@ -261,6 +264,7 @@ pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
+use list_link::is_container_of_functions;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -445,6 +449,9 @@ pub(crate) struct EmitContext {
     live_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
+    /// The reference records an erased object that contains itself may be
+    /// converted to ([`crate::self_holding`]).
+    self_holding_records: HashSet<Symbol>,
     /// The records with a generated `impl SmeltDeepEq` (`crate::deep_equality`).
     deep_equality: crate::deep_equality::DeepEquality,
     /// Classes whose instances carry the hidden runtime class tag, computed
@@ -831,6 +838,10 @@ impl EmitContext {
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
+            self_holding_records: crate::self_holding::self_holding_records(mir)
+                .into_iter()
+                .filter(|record| reference_classes.contains(record))
+                .collect(),
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
             reference_classes,
             static_receivers: crate::static_receiver::StaticReceiverPlan::compute(mir),
@@ -1030,6 +1041,18 @@ impl EmitContext {
     /// [`live_view::map_viewed_classes`]).
     pub(crate) fn is_map_viewed_class(&self, symbol: Symbol) -> bool {
         self.map_viewed_classes.contains(&symbol)
+    }
+
+    /// Whether an erased object that contains itself may be converted to the
+    /// record `symbol` ([`crate::self_holding`]).
+    pub(crate) fn is_self_holding_record(&self, symbol: Symbol) -> bool {
+        self.self_holding_records.contains(&symbol)
+    }
+
+    /// Whether the crate converts to any such record, which is what the
+    /// runtime's `SmeltOpenRecord` is emitted for.
+    pub(crate) fn has_self_holding_records(&self) -> bool {
+        !self.self_holding_records.is_empty()
     }
 
     /// The records the program's deep comparisons compare field with field
@@ -1289,6 +1312,7 @@ impl EmitContext {
                         } else if !crate::generic_lifting::type_params_stay_opaque(
                             mir,
                             function,
+                            &self.liftable_type_params(mir, function),
                             &self.lifting_facts,
                         ) {
                             Some("a type parameter is inspected or constrained (MIR)")
@@ -2414,6 +2438,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
+    /// The statement being rendered; see [`Self::read_is_released`].
+    statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).

@@ -95,6 +95,30 @@ fn walked_array(borrow: ElementBorrow) -> String {
     }
 }
 
+/// The searched value of a scan that compares every element with it: the
+/// statement that builds it once before the scan, and the reference the
+/// comparison reads. A binding is read in place and needs no statement.
+pub(super) fn search_needle(value: &RustExpr) -> (String, String) {
+    let borrowed = value.borrowed_value().into_string();
+    if value.is_trivial_place() || value.has_clone_tail() {
+        (String::new(), borrowed)
+    } else {
+        (
+            format!("let smelt_needle = {borrowed}; "),
+            "smelt_needle".to_owned(),
+        )
+    }
+}
+
+/// `value` after the statements in `binding`, if there are any.
+pub(super) fn in_block(binding: &str, value: RustExpr) -> RustExpr {
+    if binding.is_empty() {
+        value
+    } else {
+        RustExpr::atom(format!("{{ {binding}{} }}", value.as_block_value()))
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a list search operation to Rust text.
     ///
@@ -117,7 +141,10 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list search receiver must be a list"));
         };
         let element_ty = *item_ty;
-        let item_text = if self.operand_ty(item)? == element_ty {
+        let by_identity = self.token_member_search(element_ty, item)?;
+        let item_text = if let Some((needle, _)) = &by_identity {
+            RustExpr::loose(needle.clone())
+        } else if self.operand_ty(item)? == element_ty {
             self.operand_expr(item)?
         } else {
             self.rendered_at_type(
@@ -149,7 +176,7 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            if self.list_item_uses_same_value_zero(element_ty) {
+            if by_identity.is_none() && self.list_item_uses_same_value_zero(element_ty) {
                 if self.mir.types.get(element_ty) == Some(&Type::Float) {
                     return Ok(RustExpr::atom(format!(
                         "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
@@ -157,13 +184,17 @@ impl FunctionEmitter<'_> {
                         borrowed_list_text = borrowed_list_text.tight()
                     )));
                 }
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}", item_text = item_text.delimited(), borrowed_list_text = borrowed_list_text.tight()
-                ))));
+                let test = self.item_is_needle(element_ty, true)?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {test}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
+                    item_text = item_text.delimited(),
+                    borrowed_list_text = borrowed_list_text.tight()
+                )));
             }
             // A needle built around a local (`Some(row)`) is built once: the
             // closure runs for every element.
-            let found = match self.member_test(element_ty, false)? {
+            let same_type_test = || self.member_test(element_ty, false);
+            let found = match by_identity.map_or_else(same_type_test, |(_, test)| Ok(Some(test)))? {
                 None if matches!(self.mir.types.get(element_ty), Some(Type::Optional(..))) => {
                     Some("*smelt_item == smelt_needle".to_owned())
                 }
@@ -176,9 +207,10 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            return Ok(borrowed_list_text.postfix(format!(
-                ".iter().{method_name}(|smelt_item| smelt_item == &{item_text}).map_or(-1.0, |smelt_idx| smelt_idx as f64)", item_text = item_text.tight()
-            )));
+            let (binding, needle) = search_needle(&item_text);
+            return Ok(in_block(&binding, borrowed_list_text.postfix(format!(
+                ".iter().{method_name}(|smelt_item| smelt_item == {needle}).map_or(-1.0, |smelt_idx| smelt_idx as f64)"
+            ))));
         };
         // The `fromIndex` form keeps absolute element indexes while restricting
         // the searched window, so it enumerates and applies the same match
@@ -191,15 +223,15 @@ impl FunctionEmitter<'_> {
         // element type from `&_`; spelling it out keeps the standalone binding
         // well-typed (E0282).
         let element_type_text = self.signature_type(element_ty)?;
-        let predicate = if self.list_item_uses_same_value_zero(element_ty) {
+        let predicate = if let Some((_, test)) = by_identity {
+            format!("|smelt_item: &{element_type_text}| {test}")
+        } else if self.list_item_uses_same_value_zero(element_ty) {
             if self.mir.types.get(element_ty) == Some(&Type::Float) {
                 "|item: &f64| *item == smelt_needle".to_owned()
             } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "|smelt_item: &{element_type_text}| smelt_item.same_js_key(&smelt_needle)"
-                    ),
+                format!(
+                    "|smelt_item: &{element_type_text}| {}",
+                    self.item_is_needle(element_ty, true)?
                 )
             }
         } else if let Some(test) = self.member_test(element_ty, false)? {
@@ -932,7 +964,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1018,7 +1050,7 @@ impl FunctionEmitter<'_> {
         };
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1064,7 +1096,7 @@ impl FunctionEmitter<'_> {
         }
         if !matches!(
             self.mir.types.get(self.operand_ty(capacity)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("list capacity must be numeric"));
         }
@@ -1089,10 +1121,45 @@ impl FunctionEmitter<'_> {
                 self.float_operand_expr(length)?.delimited()
             )));
         }
+        // An integer `IntegerRange` proved to be a length already.
+        match self.mir.types.get(self.operand_ty(length)?) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => return self.operand_expr(length),
+            Some(Type::FixedInt(_)) => {
+                return Ok(RustExpr::cast(format!(
+                    "{} as usize",
+                    self.operand_expr(length)?.as_cast_operand()
+                )));
+            }
+            _ => {}
+        }
         Ok(RustExpr::cast(format!(
             "({} as f64).max(0.0).floor() as usize",
             self.operand_expr(length)?.as_cast_operand()
         )))
+    }
+
+    /// [`Rvalue::ArrayLength`]: `length`, checked to be one an array can have,
+    /// at the type of `dest_ty`.
+    pub(super) fn checked_array_length_expr(
+        &self,
+        length: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let width = match self.mir.types.get(dest_ty) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+                return self.array_length_expr(length, true);
+            }
+            Some(Type::FixedInt(width)) => Some(width.rust_name()),
+            _ => None,
+        };
+        let checked = format!(
+            "smelt_array_length({})",
+            self.float_operand_expr(length)?.delimited()
+        );
+        Ok(match width {
+            Some(name) => RustExpr::cast(format!("{checked} as {name}")),
+            None => RustExpr::atom(checked),
+        })
     }
 
     /// Converts an array reduce callback into Rust `fold` text.
@@ -1362,11 +1429,14 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().filter(|smelt_item| smelt_item.same_js_key(&smelt_needle)).count() as i64 }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(RustExpr::opaque(format!(
-            "{list_text}.iter().filter(|smelt_item| *smelt_item == &{item_text}).count() as i64",
-            list_text = list_text.tight(),
-            item_text = item_text.tight()
-        )))
+        let (binding, needle) = search_needle(&item_text);
+        Ok(in_block(
+            &binding,
+            RustExpr::opaque(format!(
+                "{list_text}.iter().filter(|smelt_item| *smelt_item == {needle}).count() as i64",
+                list_text = list_text.tight()
+            )),
+        ))
     }
 
     /// Converts a numeric list sum operation to Rust text.
@@ -1466,9 +1536,48 @@ impl FunctionEmitter<'_> {
         right: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(items) = self.list_concat_of_records_expr(left, right, dest_ty)? {
+            return Ok(items);
+        }
         let text = self.list_concat_expr(left, right)?;
         let source_ty = self.concat_result_list_ty(left, right)?;
         self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
+    }
+
+    /// `[...left, ...right]` at a list of the record type `dest_ty` holds, where
+    /// a side is a list of another record type: each element enters the new array
+    /// as the record that type sees it as. `None` for any other pair.
+    fn list_concat_of_records_expr(
+        &self,
+        left: &Operand,
+        right: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let record = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::List(item)) => {
+                matches!(self.mir.types.get(*item), Some(Type::Class { .. })).then_some(*item)
+            }
+            _ => None,
+        };
+        let (left_ty, right_ty) = (self.operand_ty(left)?, self.operand_ty(right)?);
+        let (Some(item), Some(left_item), Some(right_item)) =
+            (record(dest_ty), record(left_ty), record(right_ty))
+        else {
+            return Ok(None);
+        };
+        if left_item == right_item
+            || self.has_dynamic_shape(left_ty)
+            || self.has_dynamic_shape(right_ty)
+            || self.has_dynamic_shape(dest_ty)
+        {
+            return Ok(None);
+        }
+        let left_items = self.concat_operand_items(left, left_item, item)?;
+        let right_items = self.concat_operand_items(right, right_item, item)?;
+        Ok(Some(left_items.postfix(format!(
+            ".chain({right_items}).collect::<SmeltList<_>>()",
+            right_items = right_items.delimited()
+        ))))
     }
 
     /// One erased `concat` argument.

@@ -250,7 +250,7 @@ impl FunctionEmitter<'_> {
         if !self.is_erased_unknown_rest_function(target_function) || target_function.may_throw {
             return Ok(None);
         }
-        let function_text = self.operand_expr(operand)?;
+        let function_text = self.callable_at_substituted_abi(operand)?;
         let is_borrowed_param = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
                 self.is_function_parameter_place(place)?

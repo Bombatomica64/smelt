@@ -593,7 +593,7 @@ for value in range(3):
 }
 
 #[test]
-fn set_and_dict_for_loops_lower_to_projections() -> TestResult {
+fn set_and_dict_for_loops_lower_to_checked_walks() -> TestResult {
     let source = py!(r#"
 items: set[int] = {1, 2}
 total: int = 0
@@ -614,30 +614,27 @@ for name in names:
             .ok_or_else(|| "expected module body".to_owned())?,
     )?;
 
-    ensure(
-        body.exprs.iter().any(|expr| {
-            matches!(
-                expr.kind,
-                ExprKind::SetProjection {
-                    op: SetProjectionOp::Values,
-                    ..
-                }
-            )
-        }),
-        "expected set for-loop to lower through values projection",
-    )?;
-    ensure(
-        body.exprs.iter().any(|expr| {
-            matches!(
-                expr.kind,
-                ExprKind::DictProjection {
-                    op: DictProjectionOp::Keys,
-                    ..
-                }
-            )
-        }),
-        "expected dict for-loop to lower through keys projection",
-    )?;
+    // Requirement changed: these loops ran over a copy of the members or keys
+    // (`SetProjection`, `DictProjection`), so a loop that changed the size of
+    // its own collection never raised, as CPython's does. Each is a checked walk
+    // over the live collection; the `collections_changed_in_loops` Python-parity
+    // fixture pins the behaviour.
+    for expected in [true, false] {
+        ensure(
+            body.exprs.iter().any(|expr| {
+                matches!(
+                    expr.kind,
+                    ExprKind::CollectionIterator {
+                        op: DictProjectionOp::Keys,
+                        set,
+                        checked: true,
+                        ..
+                    } if set == expected
+                )
+            }),
+            "expected each for-loop to walk its collection live",
+        )?;
+    }
     ensure(
         body.stmts
             .iter()

@@ -27,17 +27,15 @@ fn main (FuncId(0)) -> None
     %24 temp: String
     %25 temp: None
     %26 temp: List<String>
-    %27 temp: List<String>
-    %28 temp: List<String>
-    %29 temp: String
-    %30 temp: None
-    %31 temp: List<(String, String)>
-    %32 temp: usize
-    %33 temp: usize
-    %34 temp: Bool
-    %35 temp: String
-    %36 temp: String
-    %37 temp: None
+    %27 temp: String
+    %28 temp: None
+    %29 temp: List<(String, String)>
+    %30 temp: usize
+    %31 temp: usize
+    %32 temp: Bool
+    %33 temp: String
+    %34 temp: String
+    %35 temp: None
   bb0:
     %0 = url_search_params_new "?a=1&b=two&a=3"
     %5 = url_search_params_append copy %0, "greeting", "hello world"
@@ -69,25 +67,23 @@ fn main (FuncId(0)) -> None
     %25 = call @console_log(move %24) -> bb7
   bb7:
     %26 = url_search_params_keys copy %0
-    %27 = []
-    %28 = list_concat move %26, move %27
-    %29 = string_join move %28, ","
-    %30 = call @console_log(move %29) -> bb8
+    %27 = string_join move %26, ","
+    %28 = call @console_log(move %27) -> bb8
   bb8:
-    %31 = url_search_params_entries move %0
-    %32 = 0
+    %29 = url_search_params_entries move %0
+    %30 = 0
     goto bb9
   bb9:
-    %33 = len copy %31
-    %34 = copy %32 < move %33
-    switch move %34 ? bb10 : bb12
+    %31 = len copy %29
+    %32 = copy %30 < move %31
+    switch move %32 ? bb10 : bb12
   bb10:
-    %1 = copy %31[copy %32]!inb
+    %1 = copy %29[copy %30]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
-    %37 = call @console_log(move %2, move %3) -> bb13
+    %35 = call @console_log(move %2, move %3) -> bb13
   bb11:
-    %32 = copy %32 + 1
+    %30 = copy %30 + 1
     goto bb9
   bb12:
     return undefined

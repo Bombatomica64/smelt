@@ -104,65 +104,67 @@ module examples/typescript/end-to-end/134_absence_and_host_boundaries/input.ts (
     #85: List<String | File> = %3
     #86: Float = 1.0
     #87: String | File = #85[#86]
-    #88: String = typeof #87
-    #89: List<String | File> = %3
-    #90: Float = 1.0
-    #91: String | File = #89[#90]
-    #92: None = @14(console_log)
-    #93: None = call #92(#84, #88, #91)
-    #94: String = "a/b"
-    #95: String = ""
-    #96: RegExp = new RegExp(#94, #95)
-    #97: String = #96.source
-    #98: None = @15(console_log)
-    #99: None = call #98(#97)
-    #100: async fn() -> Future<None> = @5(run)
-    #101: Future<None> = call #100()
-    #102: None = async_spawn_local(#101)
-    #103: Float = 1.0
-    #104: Float = 171.0
-    #105: Float = 255.0
-    #106: List<Float> = [#103, #104, #105]
-    #107: Uint8Array = typed_array_new Uint8Array #106
-    #108: Uint8Array = %4
-    #109: List<Float> = byte_array_elements #108
-    #110: String = "-"
-    #111: String = string_join #109, #110
-    #112: Uint8Array = %4
-    #113: List<Float> = byte_array_elements #112
-    #114: Float = 171.0
-    #115: Float = list_find #113, #114
-    #116: None = @16(console_log)
-    #117: None = call #116(#111, #115)
-    #118: Float = 10.0
-    #119: Float = 255.0
-    #120: List<Float> = [#118, #119]
-    #121: fn(Float, Int, List<Float>) -> String = closure BodyId(6) captures 0 -> String
-    #122: List<String> = list_map #120, #121
-    #123: String = ","
-    #124: String = string_join #122, #123
-    #125: None = @17(console_log)
-    #126: None = call #125(#124)
-    #127: String = "a"
-    #128: String = "b"
-    #129: List<String> = [#127, #128]
-    #130: String = "c"
-    #131: List<String> = [#130]
-    #132: List<List<String>> = [#129, #131]
-    #133: List<List<String>> = %5
-    #134: Optional<List<String>> = list_shift #133
-    #135: Optional<List<String>> = %6
-    #136: None = none
-    #137: Bool = NotEq #135, #136
-    #138: List<String> = %6
-    #139: String = ","
-    #140: String = string_join #138, #139
-    #141: String = "none"
-    #142: String = if #137 then #140 else #141
-    #143: None = @18(console_log)
-    #144: None = call #143(#142)
-    #145: Future<None> = async_exit_drain()
-    #146: None = await #145
+    #88: Optional<String | File> = #85?.[#86]
+    #89: String = typeof #88
+    #90: List<String | File> = %3
+    #91: Float = 1.0
+    #92: String | File = #90[#91]
+    #93: Optional<String | File> = #90?.[#91]
+    #94: None = @14(console_log)
+    #95: None = call #94(#84, #89, #93)
+    #96: String = "a/b"
+    #97: String = ""
+    #98: RegExp = new RegExp(#96, #97)
+    #99: String = #98.source
+    #100: None = @15(console_log)
+    #101: None = call #100(#99)
+    #102: async fn() -> Future<None> = @5(run)
+    #103: Future<None> = call #102()
+    #104: None = async_spawn_local(#103)
+    #105: Float = 1.0
+    #106: Float = 171.0
+    #107: Float = 255.0
+    #108: List<Float> = [#105, #106, #107]
+    #109: Uint8Array = typed_array_new Uint8Array #108
+    #110: Uint8Array = %4
+    #111: List<Float> = byte_array_elements #110
+    #112: String = "-"
+    #113: String = string_join #111, #112
+    #114: Uint8Array = %4
+    #115: List<Float> = byte_array_elements #114
+    #116: Float = 171.0
+    #117: Float = list_find #115, #116
+    #118: None = @16(console_log)
+    #119: None = call #118(#113, #117)
+    #120: Float = 10.0
+    #121: Float = 255.0
+    #122: List<Float> = [#120, #121]
+    #123: fn(Float, Int, List<Float>) -> String = closure BodyId(6) captures 0 -> String
+    #124: List<String> = list_map #122, #123
+    #125: String = ","
+    #126: String = string_join #124, #125
+    #127: None = @17(console_log)
+    #128: None = call #127(#126)
+    #129: String = "a"
+    #130: String = "b"
+    #131: List<String> = [#129, #130]
+    #132: String = "c"
+    #133: List<String> = [#132]
+    #134: List<List<String>> = [#131, #133]
+    #135: List<List<String>> = %5
+    #136: Optional<List<String>> = list_shift #135
+    #137: Optional<List<String>> = %6
+    #138: None = none
+    #139: Bool = NotEq #137, #138
+    #140: List<String> = %6
+    #141: String = ","
+    #142: String = string_join #140, #141
+    #143: String = "none"
+    #144: String = if #139 then #142 else #143
+    #145: None = @18(console_log)
+    #146: None = call #145(#144)
+    #147: Future<None> = async_exit_drain()
+    #148: None = await #147
   stmts
     s0: let %0: Dict<String, String> = #3
     s1: #20
@@ -173,19 +175,19 @@ module examples/typescript/end-to-end/134_absence_and_host_boundaries/input.ts (
     s6: #76
     s7: let %3: List<String | File> = #78
     s8: #82
-    s9: #93
-    s10: #99
-    s11: #102
-    s12: let %4: Uint8Array = #107
-    s13: #117
-    s14: #126
-    s15: let %5: List<List<String>> = #132
-    s16: let %6: Optional<List<String>> = #134
-    s17: #144
-    s18: #146
+    s9: #95
+    s10: #101
+    s11: #104
+    s12: let %4: Uint8Array = #109
+    s13: #119
+    s14: #128
+    s15: let %5: List<List<String>> = #134
+    s16: let %6: Optional<List<String>> = #136
+    s17: #146
+    s18: #148
   async state machine
     states [state0, state1]
-    suspend #146 on #145 -> state147
+    suspend #148 on #147 -> state149
 
 interned types
   t0 = Unknown
@@ -236,7 +238,8 @@ interned types
   t45 = async fn(Float, String) -> Future<String>
   t46 = fn(List<String>) -> Bool
   t47 = fn(List<String | File>, String | File) -> Float
-  t48 = RegExp
-  t49 = async fn() -> Future<None>
-  t50 = Int
-  t51 = fn(Float, Int, List<Float>) -> String
+  t48 = Optional<String | File>
+  t49 = RegExp
+  t50 = async fn() -> Future<None>
+  t51 = Int
+  t52 = fn(Float, Int, List<Float>) -> String

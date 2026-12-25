@@ -246,7 +246,8 @@ impl FunctionEmitter<'_> {
             | smelt_hir::HeadersOp::GetSetCookie => {
                 let list_ty = self.type_id(Type::List(string_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -256,7 +257,8 @@ impl FunctionEmitter<'_> {
                 let pair_ty = self.type_id(Type::Tuple(Vec::from([string_ty, string_ty])))?;
                 let list_ty = self.type_id(Type::List(pair_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -379,7 +381,8 @@ impl FunctionEmitter<'_> {
             | smelt_hir::UrlSearchParamsOp::Values => {
                 let list_ty = self.type_id(Type::List(string_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -389,7 +392,8 @@ impl FunctionEmitter<'_> {
                 let pair_ty = self.type_id(Type::Tuple(Vec::from([string_ty, string_ty])))?;
                 let list_ty = self.type_id(Type::List(pair_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),

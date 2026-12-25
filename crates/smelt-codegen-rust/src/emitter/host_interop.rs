@@ -292,8 +292,19 @@ impl FunctionEmitter<'_> {
         } else {
             "smelt_global_value.clone()"
         };
+        // A closure becomes the slot's `Rc<dyn Fn>` only where that type is stated.
+        let stated = if matches!(
+            self.mir
+                .types
+                .get(crate::classify::strip_optionals(self.mir, ty)),
+            Some(Type::Function(_))
+        ) {
+            format!(": {}", self.rendered_type(ty)?)
+        } else {
+            String::new()
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_global_value = {value_text}; {name}.set({stored}); {result_text} }}",
+            "{{ let smelt_global_value{stated} = {value_text}; {name}.set({stored}); {result_text} }}",
             value_text = value_text.delimited(),
             result_text = result_text.delimited()
         )))
@@ -422,6 +433,11 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
+        if let Some((pattern, flags)) = crate::stdlib::regexp_literal(self.mir, class, args) {
+            return Ok(RustExpr::atom(format!(
+                "smelt_regex!({pattern:?}, {flags:?})"
+            )));
+        }
         if crate::stdlib::stdlib_class_of_class_symbol(self.mir, class)
             == Some(smelt_stdlib::StdlibClass::RegExp)
         {

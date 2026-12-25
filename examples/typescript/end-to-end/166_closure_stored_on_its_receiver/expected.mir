@@ -60,7 +60,7 @@ fn subclass_field (FuncId(3)) -> String
   bb2:
     %3 = "" + move %2
     %4 = move %3 + " "
-    %5 = move %4 + copy %0.field13
+    %5 = move %4 + copy %0.field11
     return move %5
 
 fn json (FuncId(4)) -> String
@@ -105,9 +105,9 @@ fn new (FuncId(7)) -> Sub
     %2 = call init fn6(move %0, copy %1) -> bb1
   bb1:
     %0 = move %2
-    %0.field13 = 1.0
+    %0.field11 = 1.0
     %3 = move %1 * 2.0
-    %0.field13 = move %3
+    %0.field11 = move %3
     return move %0
 
 fn main (FuncId(8)) -> None

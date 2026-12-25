@@ -90,6 +90,15 @@ impl FunctionEmitter<'_> {
         self.erase_rendered(value, ty)
     }
 
+    /// The erased `value` at the type `ty`, through the same seam.
+    pub(crate) fn typed_value_text(
+        &self,
+        value: &RustExpr,
+        ty: smelt_hir::TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        self.extract_rendered(value, ty, &self.render_scope())
+    }
+
     /// The erased promise of a future whose payload has type `item_ty`: what an
     /// `async` method's `SmeltFuture` crosses an erased boundary as.
     pub(crate) fn erased_future_text(

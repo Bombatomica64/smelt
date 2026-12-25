@@ -582,6 +582,9 @@ fn investigate(seed: u64) -> String {
 
 /// Whether Smelt gets each of `programs`, the statements of a file, wrong.
 pub(crate) fn fails(programs: &[&str]) -> Vec<bool> {
+    if programs.is_empty() {
+        return Vec::new();
+    }
     let sources: Vec<Source> = programs
         .iter()
         .enumerate()

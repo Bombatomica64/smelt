@@ -57,6 +57,15 @@ pub(super) struct SourceFacts {
     /// The names each function's or arrow's parameters bind, by the start
     /// of its body's first statement.
     parameters: HashMap<u32, Vec<(String, Span)>>,
+    /// The start of each bare name a `for…of` loops over or a spread element
+    /// spreads: the reads that iterate it and nothing else.
+    iterated: HashSet<u32>,
+    /// Every function and arrow.
+    functions: Vec<Span>,
+    /// The variables the module's `export` declarations bind.
+    exported: HashSet<String>,
+    /// The scope of the module itself.
+    module_scope: Span,
     /// How many function and arrow bodies are open while visiting.
     function_depth: usize,
     /// The scopes open while visiting, innermost last.
@@ -66,7 +75,10 @@ pub(super) struct SourceFacts {
 impl SourceFacts {
     /// Collect the facts of `program`.
     pub(super) fn collect(program: &Program<'_>) -> Self {
-        let mut facts = Self::default();
+        let mut facts = Self {
+            module_scope: program.span,
+            ..Self::default()
+        };
         facts.open_scopes.push(program.span);
         for statement in &program.body {
             facts.record_module_value(statement);
@@ -108,7 +120,16 @@ impl SourceFacts {
                 self.module_values
                     .extend(class.id.as_ref().map(|id| id.name.to_string()));
             }
-            Declaration::VariableDeclaration(variable) => self.record_module_variables(variable),
+            Declaration::VariableDeclaration(variable) => {
+                self.record_module_variables(variable);
+                self.exported.extend(
+                    variable
+                        .declarations
+                        .iter()
+                        .flat_map(|declarator| declarator.id.get_binding_identifiers())
+                        .map(|binding| binding.name.to_string()),
+                );
+            }
             _ => {}
         }
     }
@@ -325,6 +346,46 @@ impl SourceFacts {
         self.parameters.insert(first.span().start, plain);
     }
 
+    /// Where the variable `name` declared at `binding` is iterated, by a
+    /// `for…of` or a spread, when that is its one use and runs at most once
+    /// for each time the declaration does.
+    ///
+    /// The use is then the first thing that happens to the value, and the
+    /// last: no loop part, function or class that holds the use leaves the
+    /// declaration out, and no other module can import the variable.
+    pub(super) fn iterated_once(&self, name: &str, binding: Span) -> Option<u32> {
+        let scope = self.declaring_scope(name, binding)?;
+        let positions = self.references.get(name)?;
+        let first = positions.partition_point(|position| *position < scope.start);
+        let mut uses = positions
+            .get(first..)?
+            .iter()
+            .copied()
+            .take_while(|position| *position < scope.end);
+        let (Some(only), None) = (uses.next(), uses.next()) else {
+            return None;
+        };
+        let reaches = |part: &Span| {
+            part.start <= only
+                && only < part.end
+                && !(part.start <= binding.start && binding.end <= part.end)
+        };
+        (self.iterated.contains(&only)
+            && self.declaring_scope(name, Span::new(only, only)) == Some(scope)
+            && (self.module_scope != scope || !self.exported.contains(name))
+            && !self.repeated.iter().any(reaches)
+            && !self.functions.iter().any(reaches)
+            && !self.class_bodies.iter().any(|(class, ..)| reaches(class)))
+        .then_some(only)
+    }
+
+    /// Record that `iterable` is iterated, when it is a bare name.
+    fn record_iterated(&mut self, iterable: &oxc::ast::ast::Expression<'_>) {
+        if let oxc::ast::ast::Expression::Identifier(name) = iterable {
+            self.iterated.insert(name.span.start);
+        }
+    }
+
     /// Run `walk` with `scope` open.
     fn in_scope(&mut self, scope: Span, walk: impl FnOnce(&mut Self)) {
         self.open_scopes.push(scope);
@@ -367,7 +428,15 @@ impl<'a> Visit<'a> for SourceFacts {
         });
     }
 
+    fn visit_spread_element(&mut self, spread: &oxc::ast::ast::SpreadElement<'a>) {
+        self.record_iterated(&spread.argument);
+        walk::walk_spread_element(self, spread);
+    }
+
     fn visit_for_of_statement(&mut self, statement: &oxc::ast::ast::ForOfStatement<'a>) {
+        if !statement.r#await {
+            self.record_iterated(&statement.right);
+        }
         self.repeated.push(statement.body.span());
         self.in_scope(statement.body.span(), |facts| {
             walk::walk_for_of_statement(facts, statement);
@@ -387,6 +456,7 @@ impl<'a> Visit<'a> for SourceFacts {
     }
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        self.functions.push(function.span);
         self.record_function(function);
         self.record_parameters(&function.params, function.body.as_deref());
         self.function_depth += 1;
@@ -400,6 +470,7 @@ impl<'a> Visit<'a> for SourceFacts {
         &mut self,
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
     ) {
+        self.functions.push(arrow.span);
         self.record_parameters(&arrow.params, arrow.get_function_body());
         self.function_depth += 1;
         self.in_scope(arrow.span, |facts| {
@@ -429,26 +500,19 @@ impl<'a> Visit<'a> for SourceFacts {
         }
     }
 
-    fn visit_assignment_expression(&mut self, assign: &oxc::ast::ast::AssignmentExpression<'a>) {
-        if let oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left {
+    /// Every place written: by an assignment, an update, an element of a
+    /// destructuring assignment or a loop head.
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &oxc::ast::ast::SimpleAssignmentTarget<'a>,
+    ) {
+        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(written) = target {
             self.writes
-                .entry(target.name.to_string())
+                .entry(written.name.to_string())
                 .or_default()
-                .push(assign.span.start);
+                .push(written.span.start);
         }
-        walk::walk_assignment_expression(self, assign);
-    }
-
-    fn visit_update_expression(&mut self, update: &oxc::ast::ast::UpdateExpression<'a>) {
-        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(target) =
-            &update.argument
-        {
-            self.writes
-                .entry(target.name.to_string())
-                .or_default()
-                .push(update.span.start);
-        }
-        walk::walk_update_expression(self, update);
+        walk::walk_simple_assignment_target(self, target);
     }
 
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {

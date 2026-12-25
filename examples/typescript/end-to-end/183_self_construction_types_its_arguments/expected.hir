@@ -93,10 +93,10 @@ interned types
   t37 = Optional<SmeltRecord9dd8e7fc015cd885<E>>
   t38 = fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
   t39 = ListRouter<String>
-  t40 = Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>
-  t41 = fn(String) -> String
-  t42 = fn(String, String, String) -> None
-  t43 = fn(String, String, String) -> None
-  t44 = List<String>
-  t45 = fn(String, String) -> List<String>
+  t40 = fn(String, String, String) -> None
+  t41 = List<String>
+  t42 = fn(String, String) -> List<String>
+  t43 = Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>
+  t44 = fn(String) -> String
+  t45 = fn(String, String, String) -> None
   t46 = fn(String, String) -> List<String>

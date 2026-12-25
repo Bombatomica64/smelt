@@ -181,9 +181,9 @@ impl<'a> TypeSubstitution<'a> {
 
     /// Drop the call-site bindings, keeping the lexical scope.
     ///
-    /// A substituted type is a *caller-side* type: its own type parameters live
-    /// in the caller's world, not the callee's, so recursing into one must not
-    /// keep applying the callee's binding map.
+    /// Debug-only: the seam assertions (`crate::emitter::seam_assertions`) show
+    /// the declared side of a disagreement without them.
+    #[cfg(debug_assertions)]
     pub(crate) const fn without_bindings(self) -> Self {
         Self {
             bindings: None,

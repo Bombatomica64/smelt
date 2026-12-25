@@ -346,6 +346,12 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 //~ runtime string comparison stays lexical instead of collapsing to
 //~ `NaN`-vs-`NaN` under blind numeric coercion.
 fn smelt_unknown_js_relational_ordering(left: &SmeltUnknown, right: &SmeltUnknown) -> Option<::std::cmp::Ordering> {
+// @smelt:end
+// @smelt:if unknown & object_to_primitive
+    let primitives = (smelt_erased_to_primitive(left.clone(), "number"), smelt_erased_to_primitive(right.clone(), "number"));
+    let (left, right) = (&primitives.0, &primitives.1);
+// @smelt:end
+// @smelt:if unknown
     match (left, right) {
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => Some(left.cmp(right)),
 // @smelt:end
@@ -375,6 +381,9 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
 // @smelt:end
 // @smelt:if unknown & py_value
         SmeltUnknown::Python(value) => value.to_js_number(),
+// @smelt:end
+// @smelt:if unknown & object_to_primitive
+        SmeltUnknown::Object(value) if !value.contains_key("__smelt_date") => smelt_object_to_primitive(value, "number").map_or(f64::NAN, |primitive| smelt_unknown_to_number(&primitive)),
 // @smelt:end
 // @smelt:if unknown
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },

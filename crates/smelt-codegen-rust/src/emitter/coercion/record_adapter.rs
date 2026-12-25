@@ -13,15 +13,24 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         key: &str,
         field_ty: TypeId,
-    ) -> RustExpr {
+    ) -> Result<RustExpr, EmitError> {
+        if source_is_erased && record_coercion::is_int32_property(self.mir, field_ty) {
+            let held = self.rendered_type(field_ty)?;
+            return Ok(RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "<{held} as SmeltFromUnknown>::smelt_from_property(smelt_value, {key:?})"
+                ),
+            )));
+        }
         if !source_is_erased || !record_coercion::type_holds_generated_record(self.mir, field_ty) {
-            return mapped;
+            return Ok(mapped);
         }
         let record = json_decode::ts_type_text(self.mir, target);
-        RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "{{ let _smelt_conv_frame = smelt_conv_enter({record:?}, {key:?}); {mapped} }}",
             mapped = mapped.delimited()
-        ))
+        )))
     }
 
     /// Returns true when a generated storage field is itself a callable value.
@@ -126,6 +135,15 @@ impl FunctionEmitter<'_> {
             && ![&held, &wanted]
                 .into_iter()
                 .any(|spelled_type| crate::class_widening::renders_placeholder(spelled_type)))
+    }
+
+    /// Whether `ty` may be missing and holds no function.
+    fn is_optional_data(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(inner, _))
+                if !matches!(self.mir.types.get(*inner), Some(Type::Function(_)))
+        )
     }
 
     /// Emits a field-wise adapter between structurally compatible record types.
@@ -286,7 +304,7 @@ impl FunctionEmitter<'_> {
                         source_field.name,
                     )?);
                     if source_accessor {
-                        crate::accessor_prelude::read_expr(&place)
+                        crate::accessor_prelude::read_shared_expr(&place)
                     } else {
                         place.cloned_value()
                     }
@@ -340,10 +358,16 @@ impl FunctionEmitter<'_> {
                 } else {
                     adapted
                 }
+            } else if args.is_empty() && self.is_optional_data(target_field.ty) {
+                // The struct field names the type. A generic record may take
+                // its argument from this value, and a slot that is a function
+                // goes on to its declared ABI: both need the type spelled.
+                RustExpr::path("None")
             } else {
                 // No source field supplies this value, so nothing here can
                 // spell a type parameter: an explicitly empty environment.
-                self.default_value_with_scoped_type_params(
+                self.absent_member_value(
+                    target_field.name,
                     target_field.ty,
                     &TypeSubstitution::erased(),
                 )?
@@ -359,7 +383,7 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field of the target stores the value as an accessor
             // answering it (`crate::accessor_prelude`).
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, &target_field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -602,7 +626,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, target_field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -769,7 +793,7 @@ impl FunctionEmitter<'_> {
                         target,
                         field_key,
                         *inner,
-                    );
+                    )?;
                     if source_is_erased
                         && !matches!(
                             self.mir.types.get(*inner),
@@ -814,8 +838,13 @@ impl FunctionEmitter<'_> {
                     field.ty,
                     scope,
                 )?;
-                let mapped =
-                    self.conversion_framed(rendered, source_is_erased, target, field_key, field.ty);
+                let mapped = self.conversion_framed(
+                    rendered,
+                    source_is_erased,
+                    target,
+                    field_key,
+                    field.ty,
+                )?;
                 // See `emit_record_from_smelt_unknown_impl` for why `#private` is exempt.
                 let missing = (source_is_erased && !hidden)
                     .then(|| {
@@ -833,7 +862,8 @@ impl FunctionEmitter<'_> {
                 } else {
                     RustExpr::atom(lookup_value).postfix(format!(
                         ".map_or({}, |smelt_value| {mapped})",
-                        self.default_value_with_scoped_type_params(
+                        self.absent_member_value(
+                            field.name,
                             field.ty,
                             &TypeSubstitution::lexical_subset(&scoped_type_params),
                         )?
@@ -842,7 +872,7 @@ impl FunctionEmitter<'_> {
                     ))
                 }
             } else {
-                self.default_value_with_scoped_type_params(field.ty, &TypeSubstitution::erased())?
+                self.absent_member_value(field.name, field.ty, &TypeSubstitution::erased())?
             };
             if let Some(probe) = presence_probe {
                 field_text.push(format!(
@@ -855,7 +885,7 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let stored = self.accessor_storage(*name, field.name, value);
+            let stored = self.accessor_storage(*name, &field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -910,21 +940,31 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
-                let kept = crate::reference_origin::keeping_strays(
-                    self.mir,
-                    self.context,
-                    *name,
-                    &rebuild,
-                    "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
-                );
+                let self_holding = self.context.is_self_holding_record(*name);
+                let kept = if self_holding {
+                    let record_type = self.rendered_type(target)?;
+                    crate::reference_origin::OpenRecord {
+                        context: self.context,
+                        class: *name,
+                        record_type: record_type.as_str(),
+                        object: "smelt_record_map",
+                        adopts: self.context.is_live_record(*name),
+                    }
+                    .convert_expr(self.mir, &target_name, &inner)
+                } else {
+                    crate::reference_origin::keeping_strays(
+                        self.mir,
+                        self.context,
+                        *name,
+                        &rebuild,
+                        "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+                    )
+                };
                 // A polymorphic class also takes back an erased instance of
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {
                     Some(class) if self.context.is_polymorphic_class(*name) => {
-                        let arg_texts = args
-                            .iter()
-                            .map(|arg| Ok(self.rendered_type(*arg)?.as_str().to_owned()))
-                            .collect::<Result<Vec<_>, EmitError>>()?;
+                        let arg_texts = self.listed_args_here(*name, args)?;
                         let mut origins = crate::class_polymorphism::subclass_origins_at(
                             self.mir,
                             self.context,
@@ -960,7 +1000,7 @@ impl FunctionEmitter<'_> {
                     &RustExpr::path("smelt_record_map"),
                     &kept,
                     &subclass_origins,
-                    self.context.is_live_record(*name),
+                    self.context.is_live_record(*name) && !self_holding,
                 )
             } else if let Some(adopted) = self.typed_dict_adopting_rebuild(
                 &rebuild,

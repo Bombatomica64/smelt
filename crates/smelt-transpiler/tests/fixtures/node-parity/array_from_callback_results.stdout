@@ -1,0 +1,17 @@
+|ab|abab true,false,true 0p0,1p1
+0.5,-1,2.5 10,11
+0.5,0 1,0
+[ 0, 2, 4 ]
+8,10
+2,4
+n0
+n2
+2
+0,2
+2,4
+0,1,2
+fulfilled,fulfilled
+14
+entry 2
+race: entry 0
+AggregateError All promises were rejected

@@ -74,7 +74,7 @@ pub(super) fn validate_place_exists(
         } => {
             validate_local_exists(body, *base, errors);
             validate_operand_exists(mir, body, index, errors);
-            if !bounds.is_total() {
+            if bounds.is_proven() {
                 validate_proven_in_bounds(mir, body, *base, index, errors);
             }
         }
@@ -89,7 +89,7 @@ pub(super) fn validate_place_exists(
     }
 }
 
-/// A read marked [`crate::IndexBounds::ProvenInBounds`] must be one codegen can
+/// A read or store marked [`crate::IndexBounds::ProvenInBounds`] must be one codegen can
 /// index directly: a list base, and a `FixedInt` local or a constant that names
 /// a slot as the index. Anything else means the analysis marked a shape its proof does not cover.
 fn validate_proven_in_bounds(
@@ -113,7 +113,7 @@ fn validate_proven_in_bounds(
     };
     if !(list_base && integer_index) {
         errors.push(error(format!(
-            "{:?} marks a read of {base:?} at {index:?} proven in bounds, but only a list base with a FixedInt or constant index can be",
+            "{:?} marks the element of {base:?} at {index:?} proven in bounds, but only a list base with a FixedInt or constant index can be",
             body.owner
         )));
     }

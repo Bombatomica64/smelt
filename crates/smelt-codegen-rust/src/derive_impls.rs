@@ -14,6 +14,7 @@ use smelt_mir::Mir;
 use crate::classes::{
     NominalStorage, effective_class_fields, effective_interface_fields, type_holds_function,
 };
+use crate::emitter::record_absence::bounded_param;
 use crate::emitter::{EmitContext, FunctionEmitter};
 use crate::rust::{CodeWriter, RustType};
 use crate::type_substitution::TypeSubstitution;
@@ -133,10 +134,10 @@ pub(crate) fn emit_default_impl_for_storage_type(
     let mut field_defaults = Vec::with_capacity(fields.len());
     for field in fields {
         let field_name = context.names().field(mir, field.name).into_string();
-        let default_value = FunctionEmitter::default_value_for_with_scoped_type_params(
+        let default_value = FunctionEmitter::absent_member_value_for(
             mir,
             context,
-            field.ty,
+            field,
             &TypeSubstitution::lexical(scoped_type_params),
         )
         .unwrap_or_else(|_| RustExpr::atom("Default::default()").delegating_default());
@@ -169,7 +170,7 @@ pub(crate) fn emit_default_impl_for_storage_type(
             field_defaults.push((
                 field_name,
                 RustType::raw(accessor_prelude::storage_type_text(field_type.as_str())),
-                accessor_prelude::constant_expr(&default_value),
+                accessor_prelude::stored_expr(mir, field.ty, &default_value),
                 true,
             ));
             continue;
@@ -340,7 +341,7 @@ pub(crate) fn derive_generics_text(type_param_idents: &[String], bound: &str) ->
     }
     let params = type_param_idents
         .iter()
-        .map(|ident| format!("{ident}: {bound}"))
+        .map(|listed| bounded_param(listed, bound))
         .collect::<Vec<_>>()
         .join(", ");
     format!("<{params}>")

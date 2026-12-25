@@ -14,7 +14,7 @@ fn an_absent_value_is_an_instance_of_nothing() -> TestResult {
     let program = verified_program("absent_instances", &[])?;
     for test in [
         "matches!(value.clone().flatten(), Some(SmeltUnion",
-        "value.clone().flatten().is_some()",
+        "value.flatten().is_some()",
         "value.as_ref().is_some_and(|smelt_value| !smelt_value.is_weak())",
     ] {
         ensure(
@@ -23,7 +23,8 @@ fn an_absent_value_is_an_instance_of_nothing() -> TestResult {
         )?;
     }
     ensure(
-        !program.contains("matches!(value.clone(), Some(SmeltUnknown::"),
+        !program.contains("matches!(value.clone(), Some(SmeltUnknown::")
+            && !program.contains("matches!(value, Some(SmeltUnknown::"),
         format!("an `instanceof` asks an erased value:\n{program}"),
     )
 }

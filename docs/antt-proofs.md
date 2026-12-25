@@ -1,7 +1,7 @@
 # AnTT proofs of Smelt's provers
 
 Some passes change the generated Rust because they proved something: that an index is in
-range, that a `number` is an integer. [AnTT](https://github.com/anthropics/rattle), a proof
+range, that a `number` is an integer, that no object holds a property its type hides. [AnTT](https://github.com/anthropics/rattle), a proof
 assistant, checks that the logic of those provers is right. The proofs are in `proofs/`.
 
 ```
@@ -46,12 +46,20 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len`. `constant_in_bounds_sound`: the same for a constant index |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
+| `Shrink` | `index_bounds/shrink.rs`: `x = a % b`, `Math.floor(a / b)`, `a >> k`, `a >>> k`, `a & b` | `limits_sound`: under the signs that `limits` asks for, the result is not negative and not above each operand it lists. `%` is JavaScript's, `&` that of machine integers of any width. `shr_gives`, `ushr_gives`, `and_gives`: JavaScript's operators are among the ones it is about. `shrink_sound`: every state after the assignment is kept. `cut_sound`: a cast to `i32` copies a value known to be an int32. No precision is claimed |
+| `Halve` | `middle` in `index_bounds/shrink.rs`: `x = a + b >> 1` and `Math.floor((a + b) / 2)` | `halve_sound`: every state after the assignment is kept. Where `a - b <= g`, `x` is at most `b + floor(g / 2)` and at least `a + floor(-g / 2)`, so between `lo < hi` it is below `hi` |
+| `Store` | the store rule of `Vars::store` | `store_keeps`, `constant_store_keeps`: a store that `in_bounds` allows changes the length of no list, whatever other names it has. `store_grows`: one at the length or past it always does |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
-| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
+| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to maps, sets, records and dicts, whether a loop leaves what it walks alone: it then steps over the storage itself, and a Python one drops its size check |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
+| `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
+| `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
+| `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
+| `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -79,6 +87,14 @@ There is no axiom and no hole. Notes on the edges:
 - A comparison with a number that is not whole may come out either way. That covers `NaN`, for which
   `a < b` is false and `a >= b` is not true.
 
+`Integers` proves the rest of what `integer_range.rs` uses:
+
+- `+`, `-`, `*`, `%`, `&` and `>>>` follow the rules of `Int32`, so they have no theorem here.
+- `floor_exact` takes the double nearest `a / b` as a fraction, and asks two things of it: it is not below a
+  whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
+- A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
+  `Flow.invariant` holds for any graph.
+
 ## What stays trusted
 
 The proofs do not show that the Rust is correct. Trusted are:
@@ -88,15 +104,29 @@ The proofs do not show that the Rust is correct. Trusted are:
   the largest `i64` would claim a bound that is not true;
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
-- **the kill rules**: that every statement that can change a value or a length forgets it;
+- **the kill rules**: that every statement that can change a value or a length forgets it, and that a store
+  to an element changes no length;
+- for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
+  dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
+- for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
+  stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
+  Trusted are which statement stores through which type, and which two types may be one object;
+- **which records are untyped** (`untyped_records.rs`), and that the planned conversions are all by which
+  an object keeps its identity;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
+- for `Copies`: that a `number` local which no closure captures changes only where a statement or a call defines it,
+  and that `new Array(n)` checks `n` as `smelt_array_length` does;
+- for `Exact`: that `related.rs` looks at every definition of every local the bounds are about (`check.rs` looks again);
 - the control-flow graph, and that the facts are asked for at the right place;
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source
   (`cycle_collection/late_writes.rs`). A mistake there leaks memory; it never frees a live value;
+- **for `Default`, what a default value makes**: that `walk_default` names every record the generated
+  `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
+  the place `construction.rs` calls its first use;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -122,7 +152,8 @@ checked `[]`. A wrong range in `Int32` costs a **wrong value**: the emitted `as 
 ## Shared cases
 
 `proofs/cases/*.json` hold questions with their answers. AnTT runs the model on each, and the Rust
-tests run the prover on the same files (`index_bounds/cases.rs`, `integer_range.rs`). When either side changes its mind, its own check fails.
+tests run the prover on the same files (`index_bounds/cases.rs`, `integer_range.rs`). The cases of `zones.json` that
+only copy and forget are also put to the equalities of `integer_range/allocated.rs`. When either side changes its mind, its own check fails.
 
 ### `zones.json`
 
@@ -140,14 +171,19 @@ Start with nothing known, take in the `facts`, run the steps in `then` (optional
   - `{"assign": [x, y, c]}`: `x = y + c`. `x = c` is `[x, "zero", c]`, and `x` may be `y`;
   - `{"forget": x}`: `x` now has some unknown value;
   - `{"guard": [a, op, b, taken]}`: the edge where `a op b` came out as `taken`. An operand is a
-    variable, an integer, or `[variable, offset]`.
+    variable, an integer, or `[variable, offset]`;
+  - `{"make": [x, a, op, b]}`: `x = a op b` between machine integers, with `op` one of `%`, `/` (rounded),
+    `>>` and `&`, and operands as in a guard;
+  - `{"int32": [x, a]}`: `x` is the low 32 bits of `a`, read with their sign;
+  - `{"middle": [x, a, b]}`: `x = a + b >> 1`.
 - `"join": [{"facts": …, "then": …}, …]`, in place of `facts` and `then`, gives the paths that meet
   before the query.
 - `answer`:
   - `"proved"`: the end can be reached, and the fact holds each time;
-  - `"unproved"`: the end can be reached in a state where the fact is false. The one exception is a
-    `!=` guard, which gives a fact only where one side is known not to be larger, so an answer after it
-    only says that the facts do not suffice;
+  - `"unproved"`: the end can be reached in a state where the fact is false. The exceptions are a
+    `!=` guard, which gives a fact only where one side is known not to be larger, and `make`, `middle` and `int32`,
+    which keep the bounds and not the exact result. An answer after one of them only says that the facts
+    do not suffice;
   - `"unreachable"`: the facts contradict each other on every path.
 
 By the theorems in `Answer`, exactly one answer is right for a case, however it is computed. So a
@@ -177,6 +213,22 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
   `"malformed"`, the components are not in that order, so they decide nothing. The Rust
   test takes the components from the case; that the compiler computes the right ones is not checked
   here, but a wrong order gives `malformed`, and then every type is traced.
+
+### `defaults.json`
+
+```json
+{"name": "itself", "finished": ["node"], "fields": [["node", ["node"]]],
+ "field": ["node", ["node"]], "answer": "option"}
+```
+
+- `fields` are the class fields whose default value makes records: the class, and those records.
+- `finished` are the records in the order the walk finishes them. It starts at the class of the first
+  field, and takes the fields in order.
+- `answer` for `field`: `"plain"`, it is stored at its own type; `"option"`, it is an `Option`, because
+  one of its records is not finished before its class. `"plain"` where the file says `"option"` is a
+  default value without an end.
+
+The Rust test walks the fields, and compares every field with `finished` too.
 
 ### `calls.json`
 
@@ -233,6 +285,30 @@ their own ahead of the test, `{"i": [0, 9007199254740992]}` for a counter. A tes
   `&&` or `||` can look;
 - `true`, `false`, or `"opaque"`, a test the prover does not read.
 
+### `integers.json`
+
+`{"name", "op", "left", "right", "result"}`, with `op` one of `quotient`, `imul`, `or`, `xor`; `shifted_left`
+and `shifted_right` have a `shift` in place of `right`. Ranges are as in `int32.json`. `result` is `null`
+only for a `quotient` that is not proven. `or` and `xor` also have `bits`, the least number of bits that
+covers both operands: the model takes it, and the Rust has to find it.
+
+### `views.json`
+
+```json
+{"name": "built_with_another_type",
+ "records": {"Own": ["number"], "Bare": null, "Slot": ["string"]},
+ "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"}
+```
+
+- `records` gives each record's type for one property, as the list of its members (`string`, `number`,
+  `boolean`), and `null` when the record does not declare it.
+- `views` are the conversions of the program, from and to; `untyped` (optional) the records whose
+  objects may hold anything there.
+- `answer` says what the conversion `asked` is: a `"view"` of the same object, `"kept"` for a view that keeps
+  a value of any type because code without a type may have written one, or a `"copy"`.
+
+`structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -251,7 +327,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-`int32.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, `structural_views.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -270,9 +346,42 @@ Planted defects (2026-12-23, each restored after):
 | an early reference that need not be fresh; one from an object to itself | refused at `ages`, both |
 | `collection` that ignores late edges; one that does not check the order | cases fail, both |
 | a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
+| `answers` that asks what a record is seen as only for what widens; that skips the untyped records; that does not ask what it was built as; that closes the wrong set | refused at `answers_sound`, all four, and 1, 3, 1 and more cases fail |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
+
+In `Shrink` and `Store` (2026-12-24):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| `%` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 2; 3 |
+| `%` two below the divisor | `limits_sound` | 1 |
+| `/` of a dividend that may be negative; by a divisor that may be 0 | `limits_sound`, both | 1; 1 |
+| `>>` of a value that may be negative | `limits_sound` | 1 |
+| `&` with a mask that may be negative | `limits_sound` | 4 |
+| `at_least` with the sign of the offset swapped | `at_least_sound` | 16 |
+| a limit on `x` itself, applied after `x` changed | `tighten_sound` | 0, so `mask_of_itself_and_one_less_is_reached` was added |
+| a result above 0 | `below_sound` | 2 |
+| `x` not taken first among the limits, which is sound | `own_first_sound`, a lemma about the order | 2 |
+| a cast of a value that may be below `int32`; of one that may be one above it | `cut_sound`, both | 1; 1 |
+| a store at `i <= len` that changes no length | `longer_same`, `store_grows` | 0: the unit tests cover it |
+
+And in the Rust of `shrink.rs`, `zone.rs`, `transfer.rs` and `flow.rs`, where only the shared cases and the unit
+tests can see it. "Seen by" names what failed; the last four were seen by nothing, and each got the unit test named.
+
+| Planted | Seen by |
+| --- | --- |
+| `%`, and `/`, of a dividend that may be negative; both by a divisor that may be 0 | shared cases, all three |
+| `>>` of a value that may be negative | shared cases |
+| `%` up to the divisor; `&` with a mask that may be negative; `at_least` with the sign swapped; a result above 0 | shared cases and unit tests, all four |
+| a limit on `x` itself, applied after `x` changed; `x` not taken first among the limits | shared cases, both |
+| a cast that is always a copy; `i32::MAX` one too high | shared cases, both |
+| an index, and a constant index, up to the length | unit tests, both |
+| a store that never forgets a length | unit tests |
+| a store whose own value resizes the list, not looked at; one asked before that value | `store_whose_own_value_resizes_the_list_stays_total`, both |
+| the length of a list made with a negative length, taken as that length | `list_made_with_another_length_stays_total`, one more program |
+| a temporary that holds any `number`, taken as an integer | `length_less_an_unproven_number_bounds_nothing` |
 
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 
@@ -315,3 +424,13 @@ And in the Rust of `Int32Prover`, where only the shared cases and the frontend's
 | `\|\|` that narrows when true | 1 | 0 |
 | `<` read as `<=` | 7 | 2 |
 | a range past 2^53 at one end | 3 | 1 |
+
+In `Integers` (2026-12-23). Each was refused by the theorem named and by at least one shared case.
+
+| Planted | Refused at |
+| --- | --- |
+| a quotient whose ends do not cross; of a dividend of 2^53; of a negative one; by a divisor of 0 | `quotient_sound`, all four |
+| `Math.imul` and `<<` that never wrap | `unwrapped_sound` |
+| `<<` by a count that is not taken modulo 32 | `shifted_left_sound` |
+| <code>\|</code> of a negative operand; with the top of the wider operand; up to 2^32 - 1 | `either_sound`, all three |
+| `>>` by an unknown count that keeps the ends | `shifted_right_sound` |

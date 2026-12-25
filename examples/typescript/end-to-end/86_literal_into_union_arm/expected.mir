@@ -81,7 +81,8 @@ fn first_of (FuncId(2)) -> String
     %1 temp: usize
     %2 temp: Bool
     %3 temp: String
-    %4 temp: String
+    %4 temp: Optional<Float | String>
+    %5 temp: String
   bb0:
     %2 = is_empty copy %0
     switch move %2 ? bb1 : bb2
@@ -89,7 +90,8 @@ fn first_of (FuncId(2)) -> String
     %3 = "empty"
     goto bb3
   bb2:
-    %3 = primitive_cast_string copy %0[0.0]!inb
+    %4 = move %0?.[0.0]
+    %3 = primitive_cast_string move %4
     goto bb3
   bb3:
     return move %3

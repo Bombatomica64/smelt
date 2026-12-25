@@ -1,0 +1,73 @@
+//! Values bound at module level: the type read off an initializer, and what a
+//! module body evaluates (a value nothing reads is not built, an effect always
+//! runs).
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::verified_program;
+
+/// Behaviour, against Node: `const s = new Stack<number>()` at module level is
+/// read and called by functions with no annotation on `s`.
+///
+/// Type preservation, on the same source: the variable has the instance's type.
+#[test]
+fn inferred_class_instances() -> TestResult {
+    let program = verified_program("inferred_class_instances", &[])?;
+    ensure(
+        program.contains("Stack<f64>") && program.contains("Pair<JsString, f64>"),
+        format!("a module variable lost its type arguments:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `const E = Color` is the enum, read by member, by
+/// number and by name.
+#[test]
+fn enum_values() -> TestResult {
+    verified_program("enum_values", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an object literal inside an entry of `new Map([..])`
+/// or an item of `new Set([..])` is the record the type argument names.
+///
+/// Type preservation, on the same source: the map holds records.
+#[test]
+fn entry_literals() -> TestResult {
+    let program = verified_program("entry_literals", &[])?;
+    ensure(
+        program.contains("SmeltJsMap<JsString, Item>"),
+        format!("the map does not hold records:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: the calls, class instances, conversions and errors
+/// in initializers nothing reads run once each, in source order.
+///
+/// Emission, on the same source: tables, regexes, symbols and numbers that no
+/// statement of the module body reads are not built there.
+#[test]
+fn unread_module_values() -> TestResult {
+    let program = verified_program("unread_module_values", &[])?;
+    let module_body = generated_fn(&program, "main")?;
+    for name in [
+        "limit",
+        "half",
+        "names",
+        "escapes",
+        "digits",
+        "counted",
+        "mark",
+        "unused_numbers",
+        "unused_nested",
+        "unused_map",
+        "unused_set",
+        "unused_text",
+        "unused_arrow",
+    ] {
+        for binding in [format!("let {name}:"), format!("let {name} =")] {
+            ensure(
+                !module_body.contains(&binding),
+                format!("`{binding}` builds a value nothing reads:\n{module_body}"),
+            )?;
+        }
+    }
+    Ok(())
+}

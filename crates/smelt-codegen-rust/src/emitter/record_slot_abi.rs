@@ -148,9 +148,7 @@ impl FunctionEmitter<'_> {
                     .interfaces
                     .iter()
                     .find(|interface| interface.name == *name)?;
-                let declared = crate::classes::effective_interface_fields(self.mir, interface)
-                    .into_iter()
-                    .find(|candidate| candidate.name == field)?;
+                let declared = crate::classes::interface_field(interface, field)?;
                 Some((declared.ty, interface.type_params.clone()))
             })?;
         let names = type_params
@@ -771,7 +769,7 @@ impl FunctionEmitter<'_> {
     /// of `field`'s slot on `record_ty` (stored at the declared ABI), bridged
     /// to the substituted field type the rest of the emitter spells it at.
     /// `None` when the two ABIs agree.
-    pub(super) fn record_slot_read_at_substituted_abi(
+    pub(crate) fn record_slot_read_at_substituted_abi(
         &self,
         value_text: &RustExpr,
         record_ty: TypeId,
@@ -825,14 +823,37 @@ impl FunctionEmitter<'_> {
             .unwrap_or(value))
     }
 
-    /// The callee of an optional call (`slot.test?.(value)`), at the substituted
-    /// ABI its arguments are rendered for.
-    pub(super) fn optional_callee_expr(&self, callee: &Operand) -> Result<RustExpr, EmitError> {
-        let value = self.operand_expr(callee)?;
-        let Some((base, field)) = self.callee_slot_field(callee) else {
+    /// A callable operand (the callee of `slot.test?.(value)`, a slot that is
+    /// erased) at the substituted ABI its arguments are rendered for.
+    pub(super) fn callable_at_substituted_abi(
+        &self,
+        callable: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let value = self.operand_expr(callable)?;
+        let Some((base, field)) = self.callee_slot_field(callable) else {
             return Ok(value);
         };
-        self.slot_read_at_substituted_abi(value, self.local_decl(base)?.ty, field)
+        self.slot_read_at_substituted_abi(value, self.slot_record_ty(base)?, field)
+    }
+
+    /// The type of the record in the local `base` whose slots are asked for. The
+    /// receiver of a base's method or constructor copied into a subclass is an
+    /// instance of the subclass, which binds the base's type parameters.
+    pub(super) fn slot_record_ty(&self, base: LocalId) -> Result<TypeId, EmitError> {
+        let initialized = self
+            .role
+            .base_initializer()
+            .filter(|receiver| receiver.receivers.contains(&base))
+            .map(|receiver| receiver.owner);
+        let copied = || {
+            self.role
+                .inherited_impl_owner()
+                .filter(|_| self.function.params.first() == Some(&base))
+        };
+        Ok(initialized
+            .or_else(copied)
+            .and_then(|owner| crate::classes::class_self_type(self.mir, owner))
+            .unwrap_or(self.local_decl(base)?.ty))
     }
 
     /// `rendered`, the value a source binding `dest` takes from `value`: a
@@ -857,10 +878,14 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(rendered);
         };
-        if self.operand_ty(operand)? != self.local_decl(dest)?.ty {
+        let record_ty = self.local_decl(*base)?.ty;
+        // The shape adapter has read a nested level's slot at its declared ABI.
+        if self.operand_ty(operand)? != self.local_decl(dest)?.ty
+            || self.record_slot_is_nested(record_ty, *field)
+        {
             return Ok(rendered);
         }
-        self.slot_read_at_substituted_abi(rendered, self.local_decl(*base)?.ty, *field)
+        self.slot_read_at_substituted_abi(rendered, record_ty, *field)
     }
 
     /// Whether `operand` is a callable as a record slot stores it, whose Rust

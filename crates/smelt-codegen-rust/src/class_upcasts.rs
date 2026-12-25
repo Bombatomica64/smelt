@@ -779,10 +779,10 @@ impl Body<'_> {
             }
             Some(Type::Class { name, .. }) => {
                 let scope = upcasts.scope_of(Scoped::plain(dest));
+                let declared = crate::classify::record_properties(mir, *name);
                 for (key, value) in entries {
                     if let Operand::Const(smelt_mir::Constant::String(property)) = key
-                        && let Some(ty) = crate::classify::record_property(mir, *name, property)
-                            .map(|found| found.ty)
+                        && let Some(ty) = declared.get(property.as_str()).map(|found| found.ty)
                     {
                         let slot = Scoped {
                             ty,

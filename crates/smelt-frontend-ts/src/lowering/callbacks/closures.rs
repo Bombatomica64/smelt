@@ -353,6 +353,37 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // Its own type parameters are in scope as an arrow's are, at the types
+        // the contextual signature gives them.
+        let declared = function.type_parameters.as_deref();
+        let own = self.push_closure_type_parameter_scope(declared)?;
+        let contextual = type_hint
+            .map(|hint| self.contextual_function_member_type(hint).unwrap_or(hint))
+            .and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::Function(contextual)) => Some(contextual.clone()),
+                _ => None,
+            });
+        let instantiated = match (declared, contextual) {
+            (Some(params), Some(at)) => {
+                self.instantiate_closure_type_params_at((params, &own), &function.params, &at)
+            }
+            _ => Ok(()),
+        };
+        let value = instantiated.and_then(|()| {
+            self.function_expression_in_scope(function, type_hint, span, outer_body)
+        });
+        self.pop_type_parameter_scope();
+        value
+    }
+
+    /// [`Self::function_expression_value`] with its type parameters in scope.
+    fn function_expression_in_scope(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        span: oxc::span::Span,
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(function_body) = &function.body else {
             return Err(SmeltError::unsupported(
                 self.span(function.span.start, function.span.end),
@@ -372,33 +403,69 @@ impl ModuleBuilder<'_> {
         // instead of failing, so the recursion silently did nothing. All eight
         // es-toolkit `toMerged` specs are that one defect.
         //
-        // An inline Rust closure cannot express it either: the closure would have
-        // to capture the very binding it is being assigned to. So lift it to a
-        // module-owned function item, which is what a hand port would write —
+        // One that reads nothing of the enclosing body is lifted to a
+        // module-owned function item, which is what a hand port would write:
         // recursion becomes ordinary `fn` recursion and the value handed to the
         // caller is the same item-closure wrapper a named top-level function
-        // reference already produces.
+        // reference already produces. One that does read the enclosing body
+        // stays a closure, held by a local it captures (`self_named_closure`).
         if let Some(id) = &function.id
             && self.function_expression_is_self_recursive(function, id.name.as_str())
-            && !self.function_expression_captures_enclosing_scope(function, id.name.as_str())
         {
+            let name = id.name.as_str();
+            // A probe keeps no item (`type_before_slots`).
+            if self.probing_initializer_type
+                || self.function_expression_captures_enclosing_scope(function, name)
+            {
+                return self.self_named_closure(
+                    name,
+                    function,
+                    type_hint,
+                    outer_body,
+                    |this, body| {
+                        this.function_expression_closure(
+                            function,
+                            function_body,
+                            type_hint,
+                            span,
+                            body,
+                        )
+                    },
+                );
+            }
             return self.lift_self_recursive_function_expression(
-                id.name.as_str(),
-                function,
-                type_hint,
-                span,
-                outer_body,
+                name, function, type_hint, span, outer_body,
             );
         }
-        let hint_function = type_hint.and_then(|ty| {
-            let ty = self
-                .contextual_function_member_type(ty)
-                .unwrap_or_else(|| self.type_param_constraint_or_self(ty));
-            match self.ctx.krate.types.get(ty) {
-                Some(Type::Function(function_ty)) => Some((ty, function_ty.clone())),
-                _ => None,
-            }
-        });
+        self.function_expression_closure(function, function_body, type_hint, span, outer_body)
+    }
+
+    /// The function type a contextual type gives a function expression, with
+    /// the type itself.
+    pub(in crate::lowering) fn function_expression_hint(
+        &mut self,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Option<(smelt_hir::TypeId, FunctionType)> {
+        let hint = type_hint?;
+        let ty = self
+            .contextual_function_member_type(hint)
+            .unwrap_or_else(|| self.type_param_constraint_or_self(hint));
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(function_ty)) => Some((ty, function_ty.clone())),
+            _ => None,
+        }
+    }
+
+    /// Lower a function expression's own signature and body into a closure.
+    fn function_expression_closure(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        function_body: &oxc::ast::ast::FunctionBody<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        span: oxc::span::Span,
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let hint_function = self.function_expression_hint(type_hint);
         // A contextual return that spells a CALLEE's type parameter (one not
         // in scope here, which the call has not resolved) is what the body is
         // about to answer: `firstK(function* () { yield "a" }, 5)` against

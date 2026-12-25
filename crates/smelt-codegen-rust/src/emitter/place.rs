@@ -79,13 +79,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 let stored_read = self.field_place_expr(*base, *field)?;
                 let (read, _) =
                     self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,
@@ -93,9 +100,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 negative,
                 bounds,
             } => {
-                let read = match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
+                let read = match self.proven_in_bounds_read_expr(*base, index, bounds)? {
                     Some(read) => read,
-                    None => self.index_place_expr(*base, index, *negative)?,
+                    None => self.index_place_expr(*base, index, *negative, bounds)?,
                 };
                 // Code in this statement may write the list: the copy ends
                 // its borrow before that code runs (`element_ref`).
@@ -117,7 +124,35 @@ impl<'mir> FunctionEmitter<'mir> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
         let base_text = self.local_value(base)?;
         let propagate = self.function.can_throw;
-        self.descriptor_getter_on(&base_text, base_ty, field, propagate)
+        let Some(read) = self.descriptor_getter_on(&base_text, base_ty, field, propagate)? else {
+            return Ok(None);
+        };
+        // An override may answer a narrower type (`string` for `string |
+        // undefined`) than the one the copied body reads the property at.
+        let read_at = self.getter_read_ty(self.local_decl(base)?.ty, field);
+        match (self.entered_getter_ty(base, base_ty, field), read_at) {
+            (Some(answered), Some(read_at)) if answered != read_at => self
+                .rendered_at_type(&read, answered, read_at, &self.render_scope())
+                .map(Some),
+            _ => Ok(Some(read)),
+        }
+    }
+
+    /// The type answered by the getter that a read of `field` enters on
+    /// `base`, the receiver of a body copied into a subclass: the subclass's
+    /// own getter where it has one. `None` on any other local.
+    fn entered_getter_ty(&self, base: LocalId, base_ty: TypeId, field: Symbol) -> Option<TypeId> {
+        let class = self.copied_receiver_class(base)?;
+        let (_, descriptor) = self.descriptor_for_field(base_ty, field)?;
+        let HirOrigin::ClassMethod { method, .. } = self.function_by_id(descriptor.getter?)?.origin
+        else {
+            return None;
+        };
+        let entered = self.function_by_id(crate::class_polymorphism::implementing_method(
+            self.mir, class, method,
+        )?)?;
+        let class_ty = crate::classes::class_self_type(self.mir, class)?;
+        Some(self.source_method_return_ty(class_ty, entered))
     }
 
     /// [`Self::descriptor_getter_expr`] on the receiver `base_text` of class
@@ -235,7 +270,7 @@ impl<'mir> FunctionEmitter<'mir> {
         let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
-        let Some(setter_id) = descriptor.setter else {
+        if descriptor.setter.is_none() {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
@@ -248,7 +283,34 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
-        };
+        }
+        let write_ty = descriptor
+            .write_ty
+            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
+        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
+        self.descriptor_setter_on(
+            base_text,
+            (owner, descriptor),
+            &rendered,
+            self.function.can_throw,
+        )
+        .map(Some)
+    }
+
+    /// The statement that calls the setter of `descriptor`, a property of the
+    /// class `owner`, on the instance `base_text` with the value `rendered` of
+    /// the property's written type. A throwing setter's error propagates with
+    /// `?` when `propagate`, and takes the panic route otherwise.
+    pub(super) fn descriptor_setter_on(
+        &self,
+        base_text: &RustExpr,
+        (owner, descriptor): (&MirClass, &MirDescriptor),
+        rendered: &RustExpr,
+        propagate: bool,
+    ) -> Result<String, EmitError> {
+        let setter_id = descriptor
+            .setter
+            .ok_or_else(|| EmitError::new("descriptor write has no source setter"))?;
         let setter = self
             .mir
             .functions
@@ -264,27 +326,23 @@ impl<'mir> FunctionEmitter<'mir> {
                 "descriptor setter did not lower as a class method",
             ));
         };
-        let write_ty = descriptor
-            .write_ty
-            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
         let propagated = if !setter.can_throw {
             ""
-        } else if self.function.can_throw {
+        } else if propagate {
             "?"
         } else {
             ".unwrap_or_else(|error| smelt_panic_throw(error))"
         };
         if setter_class == owner.name {
-            return Ok(Some(format!(
+            return Ok(format!(
                 "{base_text}.{method_name}({rendered}){propagated};",
                 base_text = base_text.tight(),
                 rendered = rendered.delimited()
-            )));
+            ));
         }
         let descriptor_value = self.descriptor_value(setter_class, descriptor)?;
         let mut arguments = setter
@@ -305,34 +363,29 @@ impl<'mir> FunctionEmitter<'mir> {
             })
             .collect::<Vec<_>>();
         if let Some(last) = arguments.last_mut() {
-            *last = rendered.into();
+            rendered.as_str().clone_into(last);
         }
-        Ok(Some(format!(
+        Ok(format!(
             "{descriptor_value}.{method_name}({}){propagated};",
             arguments.join(", "),
             descriptor_value = descriptor_value.tight()
-        )))
+        ))
     }
 
     /// The class type a descriptor of `field` is looked up on for a place
     /// based at `base`.
     ///
     /// That is `base`'s declared type, except for the receiver of an
-    /// inherited method copy: MIR types it at the DECLARING base, but in the
+    /// inherited method copy, also as a closure in it captures it: MIR types it at the DECLARING base, but in the
     /// copy it is the class whose `impl` receives it, and JavaScript resolves
     /// `this.x` on that class first. So when that class has its own accessor
     /// for `field` (an override, or a statics frame's inherited-static
     /// accessor), the copy calls it rather than reading the base's storage.
     fn descriptor_receiver_ty(&self, base: LocalId, field: Symbol) -> Result<TypeId, EmitError> {
         let declared = self.local_decl(base)?.ty;
-        let Some(owner) = self.role.inherited_impl_owner() else {
+        let Some(owner) = self.copied_receiver_class(base) else {
             return Ok(declared);
         };
-        if self.function.params.first() != Some(&base)
-            || !matches!(self.function.origin, HirOrigin::ClassMethod { .. })
-        {
-            return Ok(declared);
-        }
         let Some(owner_ty) = crate::classes::class_self_type(self.mir, owner) else {
             return Ok(declared);
         };
@@ -451,9 +504,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 } else {
                     self.class_layout(class).field(field).is_some_and(shadows)
                 };
-            if !instance_storage_shadows {
-                return Some((class.name, index));
-            }
+            // The field is the nearest property then, whatever a base declares.
+            return (!instance_storage_shadows).then_some((class.name, index));
         }
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search
@@ -505,13 +557,17 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// `text`, which writes through `base`, as a target behind `base`'s cell guard
     /// when `base` lives in a shared cell.
-    fn place_target_through(&self, base: LocalId, text: String) -> Result<PlaceTarget, EmitError> {
+    fn place_target_through(
+        &self,
+        base: LocalId,
+        text: impl Into<RustExpr>,
+    ) -> Result<PlaceTarget, EmitError> {
         Ok(match self.local_shared_cell(base)? {
             Some(cell) => PlaceTarget::SharedCell {
                 cell,
-                text: RustExpr::from(text),
+                text: text.into(),
             },
-            None => PlaceTarget::Direct(RustExpr::from(text)),
+            None => PlaceTarget::Direct(text.into()),
         })
     }
 
@@ -520,7 +576,7 @@ impl<'mir> FunctionEmitter<'mir> {
         match place {
             Place::Local(local) => {
                 let text = self.local_mut_value(*local)?;
-                self.place_target_through(*local, text.into_string())
+                self.place_target_through(*local, text)
             }
             // A write through a mutable global is emitted as one whole
             // statement (`global_place_assign_expr`) because the cell borrow
@@ -656,7 +712,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let presence_place =
                             crate::presence_storage::write_place(&RustExpr::chain(text));
-                        return self.place_target_through(*base, presence_place.into_string());
+                        return self.place_target_through(*base, presence_place);
                     }
                     return self.place_target_through(*base, text);
                 }
@@ -793,6 +849,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 }
             },
         )
+    }
+
+    /// What a read of a list's element of type `item_ty` does when there is
+    /// none: throw, or answer the missing value ([`smelt_mir::IndexBounds`]).
+    pub(super) fn missing_element(
+        &self,
+        bounds: &smelt_mir::IndexBounds,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if let smelt_mir::IndexBounds::Required(message) = bounds {
+            self.context.note_emitted_need(Need::AbsentRead);
+            return Ok(RustExpr::chain(format!("smelt_throw_absent({message:?})")));
+        }
+        self.element_missing_value(item_ty)
     }
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
@@ -1760,7 +1830,9 @@ impl FunctionEmitter<'_> {
             // An accessor field runs its getter (`crate::accessor_prelude`).
             let read =
                 if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    format!("{place}.get()")
+                    crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
+                        .tight()
+                        .to_string()
                 } else {
                     format!("{place}.clone()")
                 };
@@ -1893,18 +1965,25 @@ impl FunctionEmitter<'_> {
             // named a field the handle newtype does not have (E0609);
             // it is reached before the general reference-class field arm
             // further down, so the projection has to be repeated here.
-            if self.is_reference_class_type(base_ty) && self.class_has_named_field(base_ty, field) {
-                return Ok(self
-                    .reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
-                    .cloned_value());
-            }
-            return Ok(self
-                .local_value(base)?
-                .postfix(format!(
+            let read = if self.is_reference_class_type(base_ty)
+                && self.class_has_named_field(base_ty, field)
+            {
+                self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
+            } else {
+                self.local_value(base)?.postfix(format!(
                     ".{}",
                     self.context.names().field_text(self.mir, field)
                 ))
-                .cloned_value());
+            };
+            // An accessor field answers the function its getter returns.
+            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+                return Ok(if self.is_reference_class_type(base_ty) {
+                    crate::accessor_prelude::read_shared_expr(&read)
+                } else {
+                    crate::accessor_prelude::read_expr(&read)
+                });
+            }
+            return Ok(read.cloned_value());
         }
         if matches!(self.mir.types.get(base_ty), Some(Type::Class { .. }))
             && let Some(method_text) =
@@ -1969,7 +2048,7 @@ impl FunctionEmitter<'_> {
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
             if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }
@@ -2000,6 +2079,7 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         index: &Operand,
         negative: NegativeIndex,
+        bounds: &smelt_mir::IndexBounds,
     ) -> Result<RustExpr, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
@@ -2045,7 +2125,7 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
-                let missing = self.element_missing_value(*item_ty)?;
+                let missing = self.missing_element(bounds, *item_ty)?;
                 let read_expr = list_read_expr(&base_text);
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then

@@ -1,0 +1,14 @@
+parameter 7 q q {"a":7,"b":"q"} a,b
+parsed 3 3 j {"a":3,"b":"j"} a,b a,b
+listed 2 l
+frozen true
+frozen true
+frozen 1 f
+late late true a,b
+late undefined false a
+wrong type {"a":"bad","b":"x"} {"a":"bad","b":"x"} x
+any use 5 5 <5> number false 5
+any use {"a":1,"b":5} {"a":1,"b":5} a,b
+narrow use true
+narrow use TEXT {"a":1,"b":"text"}
+filled 5 {"a":1,"b":5} true

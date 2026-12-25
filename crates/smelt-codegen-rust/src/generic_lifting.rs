@@ -433,7 +433,11 @@ fn body_only_moves(
             // concrete value claimed to be a `T`, not a container of `T`.
             let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
                 && statement_destination_is_bare(mir, locals, statement, name);
-            if operates_on_bare || builds_bare {
+            // The primitive of a value holding a `T` leaves in an erased slot,
+            // which is no hand-off either: a missing `T` has none to give.
+            let converts = matches!(value, Rvalue::PrimitiveCast { op, operand }
+                if op.converts_objects() && mentions(operand));
+            if operates_on_bare || builds_bare || converts {
                 return false;
             }
             if rvalue_preserves_opacity(value)
@@ -796,8 +800,10 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::IsEmpty { .. }
-            | Rvalue::CollectionLen { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.
@@ -1145,14 +1151,20 @@ pub(crate) fn type_param_refusal(
 /// through its `SmeltToPropKey` bound. The record such a key indexes
 /// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
 /// sees a carrier touch in every such body.
+///
+/// A parameter in `lifted` whose bound names members reads them through the
+/// bound's generated trait and nothing else (`bounded_type_param_liftable`), so
+/// a body that erases some other value (a caught error) says nothing about it.
 pub(crate) fn type_params_stay_opaque(
     mir: &Mir,
     function: &MirFunction,
+    lifted: &HashSet<Symbol>,
     facts: &LiftingFacts,
 ) -> bool {
     !function.type_params.is_empty()
         && function.type_params.iter().all(|type_param| {
-            crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
+            (lifted.contains(&type_param.name)
+                || crate::bound_traits::constraint_names_no_member(mir, type_param.constraint))
                 && type_param_only_moved(mir, function, type_param.name, facts)
                 && !type_param_used_as_map_key(mir, function, type_param.name)
         })
@@ -1747,6 +1759,18 @@ fn body_uses_bound_only_through_trait(
             {
                 return false;
             }
+            let mut projected = false;
+            value.reads(|operand| {
+                if operand_projects(operand) {
+                    projected = true;
+                }
+            });
+            if projected {
+                return false;
+            }
+        }
+        // In a `try` such a call ends its block.
+        for value in block.values() {
             if let Rvalue::BoundMethod {
                 receiver,
                 bound,
@@ -1764,15 +1788,6 @@ fn body_uses_bound_only_through_trait(
                         .planned
                         .is_none_or(|planned| planned.member(*member).is_none()))
             {
-                return false;
-            }
-            let mut projected = false;
-            value.reads(|operand| {
-                if operand_projects(operand) {
-                    projected = true;
-                }
-            });
-            if projected {
                 return false;
             }
         }
@@ -1933,6 +1948,9 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     if bare_type_param_positions.is_empty() {
         return false;
     }
+    if closure_passes_a_bare_function(mir, function, &bare_type_param_positions) {
+        return true;
+    }
 
     for caller in mir.static_callers(function.id) {
         for block in &caller.blocks {
@@ -2015,6 +2033,35 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         }
     }
     false
+}
+
+/// Whether a call of `function` inside a closure passes, at one of `positions`,
+/// a value no lifted type parameter can hold ([`holds_bare_function`]).
+fn closure_passes_a_bare_function(mir: &Mir, function: &MirFunction, positions: &[usize]) -> bool {
+    mir.static_closure_callers(function.id).any(|caller| {
+        caller.blocks.iter().any(|block| {
+            let Some(Terminator::Call {
+                callee: smelt_mir::Callee::Static(target, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                return false;
+            };
+            *target == function.id
+                && positions.iter().any(|position| {
+                    args.get(*position).is_some_and(|arg| {
+                        generic_bindings::operand_type_in(
+                            mir,
+                            &caller.locals,
+                            function.language,
+                            arg,
+                        )
+                        .is_ok_and(|ty| holds_bare_function(mir, ty))
+                    })
+                })
+        })
+    })
 }
 
 /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a

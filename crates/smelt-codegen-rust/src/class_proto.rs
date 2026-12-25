@@ -322,6 +322,29 @@ enum Adoption {
     OrThrow,
 }
 
+/// The types of the class methods' parameters that hold their data in a
+/// container ([`holds_copied_container`]).
+pub(crate) fn method_containers(mir: &Mir) -> impl Iterator<Item = TypeId> {
+    mir.functions
+        .iter()
+        .filter(|function| is_class_method(function))
+        .flat_map(|function| {
+            function
+                .params
+                .iter()
+                .filter_map(|param| local_decl(function, *param).map(|local| local.ty))
+        })
+        .filter(|ty| holds_copied_container(mir, *ty, &mut HashSet::new()))
+}
+
+/// Whether `function` is an instance or a static method of a class.
+const fn is_class_method(function: &MirFunction) -> bool {
+    matches!(
+        function.origin,
+        HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+    )
+}
+
 /// Whether some class method's adapter adopts an argument's containers ([`adoption`]).
 ///
 /// Only a call of an erased value runs an adapter with an argument.
@@ -329,15 +352,13 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
     context.demand().has(Need::Unknown)
         && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
         && mir.functions.iter().any(|function| {
-            matches!(
-                function.origin,
-                HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
-            ) && function.params.iter().enumerate().any(|(index, param)| {
-                local_decl(function, *param).is_some_and(|local| {
-                    param_can_cross(mir, context, function, index, local.ty)
-                        && adoption(mir, context, function, index, local.ty).is_some()
+            is_class_method(function)
+                && function.params.iter().enumerate().any(|(index, param)| {
+                    local_decl(function, *param).is_some_and(|local| {
+                        param_can_cross(mir, context, function, index, local.ty)
+                            && adoption(mir, context, function, index, local.ty).is_some()
+                    })
                 })
-            })
         })
 }
 
@@ -503,6 +524,12 @@ fn erased_callable_adapter(
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
     let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
     let mut generics_erased = false;
+    // The method as the source spells it, for the errors its arguments raise.
+    let source_name = mir
+        .names
+        .get(function.name)
+        .or_else(|| mir.symbols.get(function.name))
+        .unwrap_or(rust_method);
     for (index, (position, param)) in function.params.iter().enumerate().skip(skipped).enumerate() {
         let local = local_decl(function, *param)
             .ok_or_else(|| EmitError::new("class method parameter has no local declaration"))?;
@@ -515,7 +542,7 @@ fn erased_callable_adapter(
             .filter(|_| context.demand().has(Need::ArgumentAliases));
         let adopting = |value: String| match adopts {
             Some(adoption) => format!(
-                "{{ let _smelt_adopts = smelt_adopt_containers({rust_method:?}, {number}, {copies}); {value} }}",
+                "{{ let _smelt_adopts = smelt_adopt_containers({source_name:?}, {number}, {copies}); {value} }}",
                 number = index.saturating_add(1),
                 copies = adoption == Adoption::OrCopy,
             ),
@@ -1261,14 +1288,22 @@ pub(crate) fn static_receiver_path(
     class: smelt_hir::Symbol,
 ) -> Result<String, EmitError> {
     let rust_class = context.names().type_name(class)?.as_str().to_owned();
-    let params = crate::classes::find_class(mir, class).map_or(0, |found| found.type_params.len());
-    Ok(if params == 0 {
+    let erased_params: Vec<String> = crate::classes::find_class(mir, class)
+        .into_iter()
+        .flat_map(|found| &found.type_params)
+        .map(|param| {
+            crate::emitter::record_absence::listed_placeholder(
+                context,
+                class,
+                param.name,
+                "SmeltUnknown",
+            )
+        })
+        .collect();
+    Ok(if erased_params.is_empty() {
         rust_class
     } else {
-        format!(
-            "{rust_class}::<{}>",
-            vec!["SmeltUnknown"; params].join(", ")
-        )
+        format!("{rust_class}::<{}>", erased_params.join(", "))
     })
 }
 

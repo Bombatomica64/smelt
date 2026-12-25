@@ -776,6 +776,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -1394,23 +1395,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_30: f64;
     let _smelt_tmp_7: SmartGreeter = SmartGreeter::new();
     smart = _smelt_tmp_7;
-    _smelt_tmp_9 = { let smelt_callable = ::std::clone::Clone::clone(&smart.0.borrow().greet.clone()); (smelt_callable)() };
+    _smelt_tmp_9 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     smart.0.borrow_mut().name = JsString::from("later");
-    _smelt_tmp_12 = { let smelt_callable = ::std::clone::Clone::clone(&smart.0.borrow().greet.clone()); (smelt_callable)() };
+    _smelt_tmp_12 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: App = App::new(JsString::from("/api"));
     app = _smelt_tmp_14;
-    _smelt_tmp_16 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().add.clone()); (smelt_callable)(JsString::from("/users")) };
-    _smelt_tmp_18 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().add.clone()); (smelt_callable)(JsString::from("/posts")) };
+    _smelt_tmp_16 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/users"));
+    _smelt_tmp_18 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/posts"));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_16), smelt_console_number(_smelt_tmp_18))); };
-    _smelt_tmp_21 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().handle.clone()); (smelt_callable)(JsString::from("/users")) };
-    _smelt_tmp_23 = { let smelt_callable = ::std::clone::Clone::clone(&app.0.borrow().handle.clone()); (smelt_callable)(JsString::from("/nope")) };
+    _smelt_tmp_21 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/users"));
+    _smelt_tmp_23 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/nope"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_21, _smelt_tmp_23)); };
     let _smelt_tmp_25: PlainApp = PlainApp::new();
     plain = _smelt_tmp_25;
-    _smelt_tmp_27 = { let smelt_callable = ::std::clone::Clone::clone(&plain.0.borrow().add.clone()); (smelt_callable)(JsString::from("a")) };
-    _smelt_tmp_29 = { let smelt_callable = ::std::clone::Clone::clone(&plain.0.borrow().handle.clone()); (smelt_callable)(JsString::from("a")) };
+    _smelt_tmp_27 = ({ let smelt_field = plain.0.borrow().add.clone(); smelt_field })(JsString::from("a"));
+    _smelt_tmp_29 = ({ let smelt_field = plain.0.borrow().handle.clone(); smelt_field })(JsString::from("a"));
     _smelt_tmp_30 = plain.0.borrow().routes.clone().len() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_29, smelt_console_number(_smelt_tmp_30))); };
     let _smelt_tmp_32: DoubleTally = DoubleTally::new();
@@ -1489,15 +1490,15 @@ impl AppBase {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let mut this: Self = AppBase(::std::rc::Rc::new(::std::cell::RefCell::new(AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().routes = _smelt_tmp_2;
     this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
@@ -1536,15 +1537,15 @@ impl App {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().routes = _smelt_tmp_2;
     this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
@@ -1583,15 +1584,15 @@ impl PlainApp {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().routes = _smelt_tmp_2;
     this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
@@ -1641,7 +1642,7 @@ impl DoubleTally {
     let _smelt_tmp_1: Self = Self::__smelt_init_Tally(this, 5.0);
     this = _smelt_tmp_1;
     this.0.borrow_mut().doubled = true;
-    let _ = { let smelt_call_arg_0 = this.0.borrow().total.clone(); this.bump(smelt_call_arg_0) };
+    let _ = this.bump({ let smelt_field = this.0.borrow().total.clone(); smelt_field });
     return this;
     }
     fn __smelt_init_Tally(smelt_receiver: Self, seed: f64) -> Self {

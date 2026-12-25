@@ -16,8 +16,12 @@
 
 use crate::{BasicBlock, BlockId, Terminator};
 
+pub mod liveness;
+mod local_set;
 #[cfg(test)]
 mod tests;
+
+pub use local_set::LocalSet;
 
 /// Where control can go from each block of a body.
 #[derive(Debug, Clone)]
@@ -248,8 +252,8 @@ pub(crate) fn successors_with_yields(block: &BasicBlock) -> Vec<BlockId> {
         .map_or_default(Terminator::successors);
     let mut yields = Vec::new();
     for statement in &block.statements {
-        for (target, _) in crate::definite_assignment::yield_edges(statement) {
-            yields.push(target);
+        for edge in crate::definite_assignment::yield_edges(statement) {
+            yields.push(edge.target);
         }
     }
     if yields.is_empty() {

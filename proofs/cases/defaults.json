@@ -1,0 +1,29 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "two_that_name_each_other", "finished": ["pair", "node"],
+     "fields": [["node", ["pair"]], ["pair", ["node"]]],
+     "field": ["pair", ["node"]], "answer": "option"},
+    {"name": "the_way_there_stays_plain", "finished": ["pair", "node"],
+     "fields": [["node", ["pair"]], ["pair", ["node"]]],
+     "field": ["node", ["pair"]], "answer": "plain"},
+    {"name": "itself", "finished": ["node"],
+     "fields": [["node", ["node"]]],
+     "field": ["node", ["node"]], "answer": "option"},
+    {"name": "no_cycle", "finished": ["leaf", "tree"],
+     "fields": [["tree", ["leaf"]]],
+     "field": ["tree", ["leaf"]], "answer": "plain"},
+    {"name": "one_of_a_tuple_leads_back", "finished": ["leaf", "node"],
+     "fields": [["node", ["leaf", "node"]]],
+     "field": ["node", ["leaf", "node"]], "answer": "option"},
+    {"name": "a_way_across_two_cycles", "finished": ["last", "middle", "first"],
+     "fields": [["first", ["middle"]], ["middle", ["last"]], ["last", ["first"]], ["last", ["middle"]]],
+     "field": ["last", ["middle"]], "answer": "option"},
+    {"name": "both_cycles_break_at_the_end", "finished": ["last", "middle", "first"],
+     "fields": [["first", ["middle"]], ["middle", ["last"]], ["last", ["first"]], ["last", ["middle"]]],
+     "field": ["middle", ["last"]], "answer": "plain"},
+    {"name": "a_shared_record_finished_before", "finished": ["leaf", "left", "tree"],
+     "fields": [["tree", ["left"]], ["tree", ["leaf"]], ["left", ["leaf"]]],
+     "field": ["tree", ["leaf"]], "answer": "plain"}
+  ]
+}

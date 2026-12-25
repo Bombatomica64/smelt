@@ -153,6 +153,9 @@ impl Drop for SmeltIoGuard { fn drop(&mut self) { let _ = SMELT_IO_IN_FLIGHT.try
 //~ reported and the process exits 1. Under `cargo test` it is only reported.
 #[allow(dead_code)]
 fn smelt_report_unhandled_rejection(error: &(dyn ::std::error::Error + 'static)) {
+// @smelt:if py_print
+    smelt_flush_print();
+// @smelt:end
     eprintln!("{error:?}");
     if !cfg!(test) { ::std::process::exit(1); }
 }
@@ -216,6 +219,9 @@ async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
 //~ `await`; under `cargo test` the awaiting test fails with this error instead.
 fn smelt_unsettled_await() -> Box<dyn std::error::Error> {
     if !cfg!(test) {
+// @smelt:if py_print
+        smelt_flush_print();
+// @smelt:end
         eprintln!("Warning: Detected unsettled top-level await");
         ::std::process::exit(13);
     }
@@ -382,6 +388,7 @@ impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.
 //~ `===` on promises is identity: two handles are equal when they are the
 //~ same promise (one shared settle state).
 impl<T> PartialEq for SmeltFuture<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.state, &other.state) } }
+impl<T> SmeltJsKeyEq for SmeltFuture<T> { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.state))) } }
 impl<T: Default> Default for SmeltFuture<T> { fn default() -> Self { Self::resolved(T::default()) } }
 impl<T> ::std::fmt::Debug for SmeltFuture<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltFuture") } }
 //~ The body of a promise (an async function's, a reaction's, an adapter's),

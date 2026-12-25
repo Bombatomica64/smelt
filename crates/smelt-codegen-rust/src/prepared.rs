@@ -82,6 +82,7 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
+        let settled = Self::with_kept_reads(settled);
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });
@@ -93,6 +94,21 @@ impl<'mir> SettledProgram<'mir> {
         Ok(Self {
             mir: Cow::Owned(copy),
         })
+    }
+
+    /// `settled` with each property an object may hold undeclared read as it is
+    /// where the use takes any value ([`smelt_mir::read_kept_values`]).
+    fn with_kept_reads(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
+        let views = crate::structural_views::StructuralViews::plan(&settled);
+        let strays = crate::stray_storage::StrayPlan::of(&settled, &views);
+        if !strays.has_undeclared() {
+            return settled;
+        }
+        let mut copy = settled.into_owned();
+        smelt_mir::read_kept_values(&mut copy, &|record, field| {
+            strays.may_be_undeclared(record, field)
+        });
+        Cow::Owned(copy)
     }
 
     /// The settled program.

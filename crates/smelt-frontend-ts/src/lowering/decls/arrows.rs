@@ -118,39 +118,12 @@ impl ModuleBuilder<'_> {
                 let mut params = Vec::new();
                 let mut bound_params = Vec::new();
                 for (param_index, param) in arrow.params.items.iter().enumerate() {
-                    let param_annotation_ty = match param
-                        .type_annotation
-                        .as_ref()
-                        .map(|annotation| {
-                            let annotated = this.ts_type_to_hir(&annotation.type_annotation)?;
-                            Ok::<_, SmeltError>(this.presence_widened_param_type(param, annotated))
-                        })
-                        .transpose()
-                    {
-                        Ok(value) => value,
-                        Err(error) => {
-                            return Err(error);
-                        }
-                    };
-                    // An unannotated parameter takes the contextual signature's
-                    // parameter at its position; one at or past the signature's
-                    // rest takes the rest's element (TypeScript assigns rest
-                    // elements to the arrow's parameters positionally:
-                    // `(a) => a + 1` at `(...args: number[]) => number` has
-                    // `a: number`, not `number[]`).
-                    let mut ty = param_annotation_ty
-                        .or_else(|| {
-                            function_hint
-                                .as_ref()
-                                .and_then(|function| this.contextual_param_type_at(function, params.len()))
-                        })
-                        .unwrap_or_else(|| {
-                            let param_span = this.span(param.span.start, param.span.end);
-                            this.erase_at(ErasureReason::MissingAnnotation, param_span, "")
-                        });
-                    if param.optional {
-                        ty = smelt_hir::type_normalize::admit_undefined(&mut this.ctx.krate.types, ty);
-                    }
+                    let ty = this.arrow_parameter_type(
+                        arrow,
+                        param_index,
+                        param,
+                        function_hint.as_ref(),
+                    )?;
                     // A default initializer (`size: number = 2`) gets the same ABI a
                     // function declaration's does (see `function_parameter_abi`).
                     let (ty, default_initializer) = this.defaulted_parameter_abi(param, ty);

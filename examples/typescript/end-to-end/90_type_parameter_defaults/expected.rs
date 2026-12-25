@@ -734,6 +734,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -959,7 +960,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_14, smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: JsString = read_config(config);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
-    _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items }));
+    _smelt_tmp_19 = SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items });
     let _smelt_tmp_20: Pair<bool, SmeltList<bool>> = Pair::new(true, _smelt_tmp_19);
     pair = _smelt_tmp_20;
     _smelt_tmp_21 = pair.head;
@@ -988,8 +989,7 @@ impl<T: Clone + Default + 'static, U: Clone + Default + 'static, V: Clone + Defa
 
 impl Holder {
     fn new(slot: Slot<bool, JsString, f64>) -> Self {
-    let mut this: Self = Holder { slot: Default::default() };
-    this.slot = slot;
+    let this: Self = Holder { slot: slot };
     return this;
     }
     fn describe(&self) -> JsString {

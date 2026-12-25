@@ -651,9 +651,6 @@ impl SmeltHostText for JsString {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct JsNull;
-
 /// Text a host API reads as UTF-8: URLs, header names and values, request
 /// bodies, digests.
 pub trait SmeltHostText {
@@ -991,16 +988,13 @@ impl Ctx {
 use super::*;
 
 pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
-    let mut smelt_args_length: f64;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: Option<f64>;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: JsString;
-    let args: (JsString, Option<f64>) = (args__0, args__1.clone());
-    let _smelt_tmp_5: bool = !(args__1.is_none());
-    let smelt_args_length: f64 = if _smelt_tmp_5 { 2.0 } else { 1.0 };
+    let args: (JsString, Option<f64>) = (args__0, args__1);
     _smelt_tmp_7 = args.0.clone();
     _smelt_tmp_8 = JsString::new() + &_smelt_tmp_7;
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(":");

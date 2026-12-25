@@ -734,6 +734,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -823,14 +824,14 @@ thread_local! {
     static SMELT_GLOBAL_REM_0: ::std::cell::RefCell<SmeltList<JsString>> = ::std::cell::RefCell::new(smelt_global_init__rem__0());
 }
 fn smelt_global_init__rem__0() -> SmeltList<JsString> {
-    let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     return _smelt_tmp_0;
 }
 
 fn main() {
     SMELT_GLOBAL_REM_0.with(|_| ());
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
-    let mut _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone()));
+    let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: f64 = { let smelt_push_item = JsString::from("first"); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
     let _smelt_tmp_2 = __smelt_fn_typed_2_0();
     let _smelt_tmp_3: () = take(&*_smelt_tmp_2);
@@ -838,7 +839,7 @@ fn main() {
     });
     let outer = _smelt_tmp_2.clone();
     let _smelt_tmp_3: () = (outer)();
-    let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone()));
+    let _smelt_tmp_4: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     return;
@@ -866,7 +867,7 @@ pub(crate) fn take(f: &dyn Fn() -> ()) -> () {
 }
 
 pub(crate) fn second__module_main() -> () {
-    let mut _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone()));
+    let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: f64 = { let smelt_push_item = JsString::from("second"); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
     return;
 }

@@ -9,6 +9,7 @@ use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::speculation::SpeculationMark;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
+use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternShape};
 use crate::lowering::{
     Argument, ArrayExpressionElement, AssignmentTarget, BinaryOperator, BindingPattern, Body,
     CaptureMode, ChainElement, ClosureCapture, Expr, ExprKind, Expression, ForStatementInit,
@@ -35,6 +36,86 @@ enum ClosureBodyKind<'a, 'src> {
 }
 
 impl ModuleBuilder<'_> {
+    /// The type of `param`, the parameter `index` of `arrow`: the one rule for an
+    /// arrow in any place, a module's constant included. The annotation says it,
+    /// else the contextual signature, else the checker's type of the binding,
+    /// which it takes from the default (`(d = new Date(0)) => ..`), else the
+    /// default's own type (`(o = { a: 1 }) => ..`, a type without a name).
+    pub(in crate::lowering) fn arrow_parameter_type(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        index: usize,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        contextual_function: Option<&FunctionType>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let ty = param
+            .type_annotation
+            .as_ref()
+            .map(|annotation| {
+                let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
+                Ok::<_, SmeltError>(self.presence_widened_param_type(param, annotated))
+            })
+            .transpose()?
+            .or_else(|| {
+                contextual_function
+                    .and_then(|function| self.contextual_param_type_at(function, index))
+            });
+        // An unannotated identifier parameter whose context Smelt lost (or
+        // erased) takes the type TypeScript's contextual typing gave it.
+        let ty = match (&param.pattern, ty) {
+            (BindingPattern::BindingIdentifier(binding), contextual)
+                if param.type_annotation.is_none()
+                    && contextual.is_none_or(|contextual_ty| {
+                        matches!(self.ctx.krate.types.get(contextual_ty), Some(Type::Unknown))
+                            || self.names_type_param_out_of_scope(contextual_ty)
+                    }) =>
+            {
+                let checked = self.checker_binding_type(binding.span.start, binding.span.end);
+                // An instantiation at `never` (`flatMapDeep([], n => [[n]])`
+                // infers `T = never`) says the callback is never called; it
+                // gives `n` no type a value can have, so the parameter keeps
+                // the callee's signature as before rather than becoming an
+                // uninhabited local its body cannot build values from.
+                let checked = checked.filter(|checked_ty| {
+                    contextual.is_none_or(|contextual_ty| {
+                        !self.names_type_param_out_of_scope(contextual_ty)
+                    }) || !matches!(self.ctx.krate.types.get(*checked_ty), Some(Type::Never))
+                });
+                checked.unwrap_or_else(|| {
+                    contextual
+                        .unwrap_or_else(|| self.infer_unannotated_arrow_param_type(arrow, index))
+                })
+            }
+            (_, Some(ty)) => ty,
+            (BindingPattern::BindingIdentifier(_), None) => {
+                self.infer_unannotated_arrow_param_type(arrow, index)
+            }
+            (_, None) => self.default_value_type(param).unwrap_or_else(|| {
+                self.erase_with(
+                    ErasureReason::MissingAnnotation,
+                    "destructured closure parameter",
+                )
+            }),
+        };
+        // An optional parameter (`x?: T`) has type `T | undefined` inside the
+        // body, matching the function-type lowering in `function_type_to_hir`
+        // (`lowering/ty/annotations.rs`). Without
+        // this the param looks non-nullable, so an `x === undefined` guard
+        // constant-folds to `false`.
+        // A default the caller may omit has the same ABI, as for a function
+        // declaration; a contextual signature keeps its own parameter.
+        let omittable_default = contextual_function
+            .and_then(|function| function.params.get(index))
+            .is_none()
+            && self.parameter_default(param, ty).is_some()
+            && !self.holds_undefined(ty);
+        Ok(if param.optional || omittable_default {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
+        } else {
+            ty
+        })
+    }
+
     /// Read arrow parameter types, using contextual function types for omitted annotations.
     pub(in crate::lowering) fn arrow_callback_param_types_with_hint(
         &mut self,
@@ -43,72 +124,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<smelt_hir::TypeId>, SmeltError> {
         let mut params = Vec::new();
         for (index, param) in arrow.params.items.iter().enumerate() {
-            let ty = param
-                .type_annotation
-                .as_ref()
-                .map(|annotation| {
-                    let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
-                    Ok::<_, SmeltError>(self.presence_widened_param_type(param, annotated))
-                })
-                .transpose()?
-                .or_else(|| {
-                    contextual_function
-                        .and_then(|function| self.contextual_param_type_at(function, index))
-                });
-            // An unannotated identifier parameter whose context Smelt lost (or
-            // erased) takes the type TypeScript's contextual typing gave it.
-            let ty = match (&param.pattern, ty) {
-                (BindingPattern::BindingIdentifier(binding), contextual)
-                    if param.type_annotation.is_none()
-                        && contextual.is_none_or(|contextual_ty| {
-                            matches!(self.ctx.krate.types.get(contextual_ty), Some(Type::Unknown))
-                                || self.names_type_param_out_of_scope(contextual_ty)
-                        }) =>
-                {
-                    let checked = self.checker_binding_type(binding.span.start, binding.span.end);
-                    // An instantiation at `never` (`flatMapDeep([], n => [[n]])`
-                    // infers `T = never`) says the callback is never called; it
-                    // gives `n` no type a value can have, so the parameter keeps
-                    // the callee's signature as before rather than becoming an
-                    // uninhabited local its body cannot build values from.
-                    let checked = checked.filter(|checked_ty| {
-                        contextual.is_none_or(|contextual_ty| {
-                            !self.names_type_param_out_of_scope(contextual_ty)
-                        }) || !matches!(self.ctx.krate.types.get(*checked_ty), Some(Type::Never))
-                    });
-                    checked.unwrap_or_else(|| {
-                        contextual.unwrap_or_else(|| {
-                            self.infer_unannotated_arrow_param_type(arrow, index)
-                        })
-                    })
-                }
-                (_, Some(ty)) => ty,
-                (BindingPattern::BindingIdentifier(_), None) => {
-                    self.infer_unannotated_arrow_param_type(arrow, index)
-                }
-                (_, None) => self.erase_with(
-                    ErasureReason::MissingAnnotation,
-                    "destructured closure parameter",
-                ),
-            };
-            // An optional parameter (`x?: T`) has type `T | undefined` inside the
-            // body, matching the function-type lowering in `function_type_to_hir`
-            // (`lowering/ty/annotations.rs`). Without
-            // this the param looks non-nullable, so an `x === undefined` guard
-            // constant-folds to `false`.
-            // A default the caller may omit has the same ABI, as for a function
-            // declaration; a contextual signature keeps its own parameter.
-            let omittable_default = contextual_function
-                .and_then(|function| function.params.get(index))
-                .is_none()
-                && self.parameter_default(param, ty).is_some()
-                && !self.holds_undefined(ty);
-            let ty = if param.optional || omittable_default {
-                smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
-            } else {
-                ty
-            };
-            params.push(ty);
+            params.push(self.arrow_parameter_type(arrow, index, param, contextual_function)?);
         }
         if let Some(rest) = &arrow.params.rest {
             let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
@@ -386,11 +402,27 @@ impl ModuleBuilder<'_> {
         else {
             return self.erase_with(ErasureReason::MissingAnnotation, "closure parameter");
         };
+        let default = arrow.params.items.get(index);
+        if let Some(ty) = default.and_then(|param| self.default_value_type(param)) {
+            return ty;
+        }
         if self.arrow_param_used_as_number(arrow, param_name) {
             self.ctx.krate.types.intern(Type::Float)
         } else {
             self.erase_with(ErasureReason::MissingAnnotation, param_name)
         }
+    }
+
+    /// The type of `param`'s default, as a function declaration's parameter takes
+    /// it (`annotated_parameter_type`), unless it is erased.
+    fn default_value_type(
+        &mut self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let default = param.initializer.as_deref()?;
+        self.infer_module_global_initializer_type(default)
+            .ok()
+            .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
     }
 
     /// Return a simple identifier name from a binding or defaulted binding pattern.
@@ -581,17 +613,40 @@ impl ModuleBuilder<'_> {
         };
         let declares_erased_return =
             self.declares_erased_return(function.return_type.as_deref(), return_ty)?;
-        self.closure_body_expr_from_parts(
-            &function.params,
-            ClosureBodyKind::Statements(&function_body.statements),
-            BodyKind::Function,
-            function.r#async,
-            span,
-            param_tys,
-            return_ty,
-            declares_erased_return,
-            outer_body,
-        )
+        let lower = |this: &mut Self, body: &mut Body| {
+            this.closure_body_expr_from_parts(
+                &function.params,
+                ClosureBodyKind::Statements(&function_body.statements),
+                BodyKind::Function,
+                function.r#async,
+                span,
+                param_tys,
+                return_ty,
+                declares_erased_return,
+                body,
+            )
+        };
+        match &function.id {
+            Some(id) if self.function_expression_is_self_recursive(function, id.name.as_str()) => {
+                // An erased return is also the "no hint" answer, which the
+                // name's own type then takes from the checker.
+                let hint = (self.ctx.krate.types.get(return_ty) != Some(&Type::Unknown)
+                    || declares_erased_return)
+                    .then(|| {
+                        self.ctx.krate.types.intern(Type::Function(FunctionType {
+                            params: param_tys.to_vec(),
+                            rest: None,
+                            required_params: Some(Self::required_parameter_count(&function.params)),
+                            mutable_params: Vec::new(),
+                            return_ty,
+                            is_async: function.r#async,
+                            may_throw: false,
+                        }))
+                    });
+                self.self_named_closure(id.name.as_str(), function, hint, outer_body, lower)
+            }
+            Some(_) | None => lower(self, outer_body),
+        }
     }
 
     /// Whether the source itself declares `any`/`unknown` as this closure's return.
@@ -1278,7 +1333,7 @@ impl ModuleBuilder<'_> {
     /// position to a type of the enclosing scope (a concrete type, or an
     /// enclosing declaration's type parameter) is rebound to it in the
     /// closure's scope; one left open keeps its own `TypeParam`, as before.
-    fn instantiate_closure_type_params_at(
+    pub(in crate::lowering) fn instantiate_closure_type_params_at(
         &mut self,
         (declared, own): (
             &oxc::ast::ast::TSTypeParameterDeclaration<'_>,
@@ -1889,7 +1944,52 @@ impl ModuleBuilder<'_> {
             AssignmentTarget::PrivateFieldExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
             }
-            _ => {}
+            _ => {
+                if let Some(pattern) = DestructuringPattern::assigned(target) {
+                    self.collect_pattern_capture_names(pattern, param_names, captures);
+                }
+            }
+        }
+    }
+
+    /// Collect captured locals a destructuring assignment writes, and those its
+    /// keys and defaults read.
+    fn collect_pattern_capture_names(
+        &self,
+        pattern: DestructuringPattern<'_, '_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        match pattern.shape() {
+            PatternShape::Name(_) => {}
+            PatternShape::Place(place) => {
+                self.collect_assignment_target_capture_names(place, param_names, captures);
+            }
+            PatternShape::Object { properties, rest } => {
+                for property in &properties {
+                    if property.computed
+                        && let Some(key) = property.key.as_expression()
+                    {
+                        self.collect_expression_capture_names(key, param_names, captures);
+                    }
+                    self.collect_pattern_capture_names(property.value, param_names, captures);
+                }
+                if let Some(remaining) = &rest {
+                    self.collect_pattern_capture_names(remaining.argument, param_names, captures);
+                }
+            }
+            PatternShape::Array { elements, rest } => {
+                for element in elements.into_iter().flatten() {
+                    self.collect_pattern_capture_names(element, param_names, captures);
+                }
+                if let Some(remaining) = &rest {
+                    self.collect_pattern_capture_names(remaining.argument, param_names, captures);
+                }
+            }
+            PatternShape::Default { left, right } => {
+                self.collect_pattern_capture_names(left, param_names, captures);
+                self.collect_expression_capture_names(right, param_names, captures);
+            }
         }
     }
 
@@ -1936,12 +2036,18 @@ impl ModuleBuilder<'_> {
             }
             Statement::ForOfStatement(statement) => {
                 self.collect_expression_capture_names(&statement.right, param_names, captures);
+                if let Some(target) = statement.left.as_assignment_target() {
+                    self.collect_assignment_target_capture_names(target, param_names, captures);
+                }
                 let mut local_names = param_names.clone();
                 Self::collect_for_left_binding_names(&statement.left, &mut local_names);
                 self.collect_statement_capture_names(&statement.body, &local_names, captures);
             }
             Statement::ForInStatement(statement) => {
                 self.collect_expression_capture_names(&statement.right, param_names, captures);
+                if let Some(target) = statement.left.as_assignment_target() {
+                    self.collect_assignment_target_capture_names(target, param_names, captures);
+                }
                 let mut local_names = param_names.clone();
                 Self::collect_for_left_binding_names(&statement.left, &mut local_names);
                 self.collect_statement_capture_names(&statement.body, &local_names, captures);

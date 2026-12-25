@@ -594,7 +594,11 @@ impl FunctionEmitter<'_> {
             // its slot; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                if let Some(record) = self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                if let Some(record) = self.function_record_expr(
+                    function_name::FunctionValue::Operand(arg),
+                    source_ty,
+                    *target_ty,
+                )? {
                     record
                 } else if let Some(wrapped) = self.callable_interface_from_function_expr(
                     Some(arg),
@@ -637,10 +641,17 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type parameters a `&mut` parameter's type may spell at a call.
-    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+    pub(super) fn mutable_target_scope(
+        &self,
+        function: &MirFunction,
+        caller_side: bool,
+    ) -> HashSet<Symbol> {
         if caller_side {
             self.current_function_type_params()
-        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+        } else if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
             self.callee_class_type_params(function)
         } else {
             self.callee_free_function_type_params(function)

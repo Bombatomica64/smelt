@@ -1,13 +1,13 @@
 //! Array literals: element types, contextual hints and spreads.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
-use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{
     ArrayExpressionElement, Body, Expr, ExprKind, Literal, ModuleBuilder, SetProjectionOp,
     SmeltError, Type,
 };
-use oxc::ast::ast::{Expression, SpreadElement, TSAsExpression};
+use oxc::ast::ast::SpreadElement;
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 
@@ -82,16 +82,26 @@ impl ModuleBuilder<'_> {
                 self.conditional_expression(conditional, body, None)
             }
             ArrayExpressionElement::UnaryExpression(unary) => self.unary_expression(unary, body),
-            ArrayExpressionElement::TSAsExpression(as_expr)
-                if !self.assertion_types_a_literal(as_expr) =>
-            {
-                self.expression(&as_expr.expression, body)
+            ArrayExpressionElement::TSAsExpression(as_expr) => {
+                let asserted = self.type_assertion_expression(
+                    &as_expr.expression,
+                    &as_expr.type_annotation,
+                    as_expr.span,
+                    None,
+                    body,
+                )?;
+                // An `unknown` value is converted where the list takes it, and
+                // `null as any` is the `null` it is.
+                let erased =
+                    self.ctx.krate.types.get(Self::expr_ty(body, asserted)) == Some(&Type::Unknown);
+                Ok(match body.expr_at(asserted).map(|expr| &expr.kind) {
+                    Some(&ExprKind::UnknownCast { value, .. }) => value,
+                    Some(&ExprKind::TypeAssert { value }) if erased => value,
+                    _ => asserted,
+                })
             }
             ArrayExpressionElement::TSSatisfiesExpression(satisfies) => {
                 self.expression(&satisfies.expression, body)
-            }
-            ArrayExpressionElement::TSNonNullExpression(non_null) => {
-                self.expression(&non_null.expression, body)
             }
             ArrayExpressionElement::ArrayExpression(array) => {
                 if let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice() {
@@ -170,7 +180,7 @@ impl ModuleBuilder<'_> {
                 self.new_expression_with_hint(new_expr, body, None)
             }
             ArrayExpressionElement::ComputedMemberExpression(member) => {
-                self.computed_member(member, body)
+                self.computed_member_value(member, None, body)
             }
             ArrayExpressionElement::StaticMemberExpression(member) => {
                 self.static_member(member, body)
@@ -193,25 +203,6 @@ impl ModuleBuilder<'_> {
                 ))
             }
         }
-    }
-
-    /// Whether `assertion` says what its operand is built as: the operand is a
-    /// literal, and the type asserted has a representation of its own. Any
-    /// other operand has a type already, and a type no declaration gives a
-    /// representation (`any`, `Error`) takes the literal as it is.
-    fn assertion_types_a_literal(&mut self, assertion: &TSAsExpression<'_>) -> bool {
-        if !matches!(
-            peel(&assertion.expression, Wrappers::Casts),
-            Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
-        ) {
-            return false;
-        }
-        self.ts_type_to_hir(&assertion.type_annotation)
-            .is_ok_and(|asserted| match self.ctx.krate.types.get(asserted) {
-                Some(Type::Unknown) => false,
-                Some(Type::Class { .. }) => self.declared_class_type(asserted),
-                _ => true,
-            })
     }
 
     /// The type an array literal is lowered at in a slot of type `type_hint`.
@@ -414,7 +405,10 @@ impl ModuleBuilder<'_> {
                 })
             } else {
                 let item = self.array_element_with_hint(element, body, element_hint)?;
-                self.present_at_slot(item, element_hint, body)
+                // Without a declared element type the list holds what TypeScript
+                // infers, the type the element was asserted to have.
+                let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
+                self.present_at_slot(item, Some(slot), body)
             };
             items.push(item);
         }
@@ -577,6 +571,13 @@ impl ModuleBuilder<'_> {
             ArrayExpressionElement::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, type_hint)?
             }
+            // `[Object.freeze({ .. })]`: see `object_integrity_call_with_hint`.
+            ArrayExpressionElement::CallExpression(call) => {
+                match self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    Some(object) => object,
+                    None => self.array_element(element, body)?,
+                }
+            }
             _ => self.array_element(element, body)?,
         };
         let value = self.value_at_slot(value, type_hint, body);
@@ -694,6 +695,42 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
+    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
+    /// what the callee receives, and any other operand as it is.
+    pub(in crate::lowering) fn spread_argument_value(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(&spread.argument, body)?;
+        self.iterated_argument_value(value, spread.span, body)
+    }
+
+    /// [`Self::spread_argument_value`] for an already lowered `value`.
+    pub(in crate::lowering) fn iterated_argument_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(
+                Type::Set(_)
+                    | Type::Generator {
+                        is_async: false,
+                        ..
+                    }
+            )
+        ) {
+            return Ok(value);
+        }
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(value, list_ty, span, body)
+    }
+
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
     /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
     /// other iterable as the list of its elements.
@@ -740,12 +777,13 @@ impl ModuleBuilder<'_> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut packed = None;
         let mut current_items = Vec::new();
+        let joined_span = self.span(span.start, span.end);
         let mut append = |target: &mut Body, right: smelt_hir::ExprId| {
             packed = Some(packed.map_or(right, |left| {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(span.start, span.end),
+                    span: joined_span,
                 })
             }));
         };
@@ -902,6 +940,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op: smelt_hir::DictProjectionOp::Entries,
                 set: false,
+                checked: false,
                 collection: value,
             },
             ty,
@@ -911,7 +950,7 @@ impl ModuleBuilder<'_> {
 
     /// Convert an iterable spread operand into the list value required by list concatenation.
     pub(in crate::lowering) fn list_expr_from_spread_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: oxc::span::Span,
@@ -964,7 +1003,7 @@ impl ModuleBuilder<'_> {
             })),
             Some(Type::Generator {
                 is_async: false, ..
-            }) => Ok(Self::generator_items_expr(
+            }) => Ok(self.generator_items_expr(
                 value,
                 list_ty,
                 self.span(span.start, span.end),

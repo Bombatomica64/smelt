@@ -225,8 +225,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let instance_text = self.operand_borrow_expr(instance)?;
         Ok(RustExpr::atom(format!(
-            "SmeltPyException::from_instance(::std::rc::Rc::new({}.clone()))",
-            instance_text.tight()
+            "SmeltPyException::from_instance(::std::rc::Rc::new({}))",
+            instance_text.cloned_value().delimited()
         )))
     }
 

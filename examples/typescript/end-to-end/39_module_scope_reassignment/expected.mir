@@ -11,7 +11,6 @@ fn inside_a_function (FuncId(0)) -> String
     %8 temp: String
     %9 temp: String
   bb0:
-    %0 = undefined
     %0 = 7.0
     %1 = 2.0
     %1 = 8.0
@@ -82,11 +81,9 @@ fn main (FuncId(1)) -> None
     %47 temp: String
     %48 temp: None
   bb0:
-    %0 = undefined
     %0 = 5.0
     %1 = 1.0
     %1 = 6.0
-    %2 = undefined
     %8 = closure ClosureId(0) []
     %9 = closure_call move %8()
     %2 = move %9

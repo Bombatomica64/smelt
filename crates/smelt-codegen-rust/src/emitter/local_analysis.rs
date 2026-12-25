@@ -1,6 +1,6 @@
 //! Local dataflow and mutability analysis: whether a MIR local needs a mutable Rust binding, its assignment/use ordering, and rvalue-level in-place mutation and mutable-borrow queries.
 
-use smelt_mir::flow_graph::FlowGraph;
+use smelt_mir::flow_graph::{FlowGraph, LocalSet};
 
 use super::core::flow_successors;
 use super::*;
@@ -72,9 +72,9 @@ impl FunctionEmitter<'_> {
                     // It reaches the object through the handle, whose binding
                     // needs no `mut`.
                     Statement::AssignPlace {
-                        value: Rvalue::StoreBack(_),
+                        value: Rvalue::StoreBack(changed),
                         ..
-                    } => {}
+                    } if self.is_handle(&self.function.locals, changed) => {}
                     Statement::AssignPlace { place, .. } => {
                         if let Place::Local(local) = place {
                             bump_u32(&mut index.writes, *local);
@@ -778,6 +778,42 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| closure_definitions(self.function))
     }
 
+    /// Whether `operand`, read in a body with the locals `locals`, is a handle
+    /// that shares its storage (`shared_storage`). An [`Rvalue::StoreBack`] of any
+    /// other value writes the object it is stored into.
+    pub(super) fn is_handle(&self, locals: &[LocalDecl], operand: &Operand) -> bool {
+        operand
+            .local()
+            .and_then(|local| crate::classify::declared_local_type(locals, local))
+            .is_some_and(|ty| smelt_mir::shared_storage::is_shared_handle(&self.mir.types, ty))
+    }
+
+    /// Whether `operand` is the getter of an object literal's property
+    /// (`Rvalue::AccessorFunction`), not a function value the property holds.
+    pub(super) fn is_literal_getter(&self, operand: &Operand) -> bool {
+        let getters = self.caches.literal_getters.get_or_init(|| {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+                .filter_map(|statement| match statement {
+                    Statement::Assign {
+                        dest,
+                        value:
+                            Rvalue::AccessorFunction {
+                                half: smelt_hir::AccessorHalf::Get,
+                                ..
+                            },
+                    } => Some(*dest),
+                    _ => None,
+                })
+                .collect()
+        });
+        operand
+            .local()
+            .is_some_and(|local| getters.contains(&local))
+    }
+
     /// Returns whether `local` may be read before a real MIR assignment.
     pub(super) fn local_may_be_used_before_assignment(
         &self,
@@ -801,21 +837,9 @@ impl FunctionEmitter<'_> {
     /// `n` blocks and locals is not walked once per local. A parameter starts
     /// assigned; a call's result is assigned on every edge out of it.
     fn locals_used_before_assignment(&self) -> Result<HashSet<LocalId>, EmitError> {
-        let words = self.function.locals.len().div_ceil(64);
-        let bit = catch_region::LiveLocals::bit;
-        let unassigned_in = |set: &[u64], local: LocalId| {
-            bit(local).is_some_and(|(word, mask)| set.get(word).is_some_and(|w| w & mask != 0))
-        };
-        let assign = |set: &mut [u64], local: LocalId| {
-            if let Some((word, mask)) = bit(local)
-                && let Some(slot) = set.get_mut(word)
-            {
-                *slot &= !mask;
-            }
-        };
-        let mut entry_state = vec![!0_u64; words];
+        let mut entry_state = LocalSet::all(self.function.locals.len());
         for param in &self.function.params {
-            assign(&mut entry_state, *param);
+            entry_state.remove(*param);
         }
         // Blocks are revisited in reverse postorder, so each is stepped once
         // all its forward predecessors are, and only a loop's back edges
@@ -831,7 +855,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, block)| (*block, index))
             .collect();
-        let mut states: HashMap<smelt_mir::BlockId, Vec<u64>> = HashMap::new();
+        let mut states: HashMap<smelt_mir::BlockId, LocalSet> = HashMap::new();
         states.insert(self.function.entry, entry_state);
         let mut pending: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         pending.extend(position.get(&self.function.entry).copied());
@@ -844,8 +868,8 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             let block = self.block(block_id)?;
-            let mut read = |set: &[u64], local: LocalId| {
-                if unassigned_in(set, local) {
+            let mut read = |unassigned: &LocalSet, local: LocalId| {
+                if unassigned.contains(local) {
                     found.insert(local);
                 }
             };
@@ -853,7 +877,7 @@ impl FunctionEmitter<'_> {
                 match statement {
                     Statement::Assign { dest, value } => {
                         value.read_locals(|local| read(&state, local));
-                        assign(&mut state, *dest);
+                        state.remove(*dest);
                     }
                     Statement::AssignPlace { place, value } => {
                         if !matches!(place, Place::Local(_)) {
@@ -861,7 +885,7 @@ impl FunctionEmitter<'_> {
                         }
                         value.read_locals(|local| read(&state, local));
                         if let Place::Local(target) = place {
-                            assign(&mut state, *target);
+                            state.remove(*target);
                         }
                     }
                     Statement::DictEntryUpdate {
@@ -874,7 +898,7 @@ impl FunctionEmitter<'_> {
                         read(&state, *base);
                         index.read_locals(&mut |local| read(&state, local));
                         default.read_locals(&mut |local| read(&state, local));
-                        assign(&mut state, *current);
+                        state.remove(*current);
                         value.read_locals(&mut |local| read(&state, local));
                     }
                     Statement::StorageLive(_) => {}
@@ -884,18 +908,12 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             terminator.read_locals(|local| read(&state, local));
-            if let Terminator::Call { dest, .. } = terminator {
-                assign(&mut state, *dest);
+            if let Terminator::Call { dest, .. } | Terminator::Await { dest, .. } = terminator {
+                state.remove(*dest);
             }
             for successor in terminator.successors() {
                 let changed = if let Some(known) = states.get_mut(&successor) {
-                    let mut grew = false;
-                    for (word, incoming) in known.iter_mut().zip(&state) {
-                        let merged = *word | *incoming;
-                        grew |= merged != *word;
-                        *word = merged;
-                    }
-                    grew
+                    known.union(&state)
                 } else {
                     states.insert(successor, state.clone());
                     true

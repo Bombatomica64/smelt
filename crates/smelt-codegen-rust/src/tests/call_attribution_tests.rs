@@ -312,3 +312,53 @@ export function measure(): number {
         );
     }
 }
+
+/// A read or a call counts the same whether it lands in a local's declaration
+/// or in a later assignment to it. Which of the two MIR holds depends on where
+/// a pass places the declaration, which says nothing about types.
+#[test]
+fn a_declaration_and_an_assignment_count_alike() {
+    let (declared, _) = attributed(
+        r"
+interface Named { label(): string; size: number }
+export function calls(run: () => unknown, join: (...parts: string[]) => string, parts: string[]): string {
+  const first = run();
+  const second = join(...parts);
+  return typeof first + second;
+}
+export function reads(at: number, xs: string[], held: { name: string } | undefined, anything: unknown[]): string {
+  const x = xs[at];
+  const name = held?.name;
+  const other = anything[at];
+  return `${x} ${name} ${typeof other}`;
+}
+export function bound<T extends Named>(item: T): string {
+  const size = item.size;
+  const label = item.label();
+  return label + size;
+}
+",
+    );
+    let mut assigned = declared.clone();
+    let blocks = assigned
+        .functions
+        .iter_mut()
+        .flat_map(|function| &mut function.blocks);
+    for statement in blocks.flat_map(|block| &mut block.statements) {
+        if let smelt_mir::Statement::Assign { dest, value } = statement {
+            *statement = smelt_mir::Statement::AssignPlace {
+                place: smelt_mir::Place::Local(*dest),
+                value: value.clone(),
+            };
+        }
+    }
+    let total = |mir: &Mir| measure_typedness(mir).map(|counts| counts.total());
+    let (Ok(before), Ok(after)) = (total(&declared), total(&assigned)) else {
+        panic!("measuring failed");
+    };
+    assert!(
+        before.calls.total() >= 3 && before.reads.total() >= 4 && before.calls.erased > 0,
+        "{before:#?}"
+    );
+    assert_eq!(before, after);
+}

@@ -33,6 +33,7 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use oxc::ast::ast::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey, PropertyKind};
 use smelt_hir::{
@@ -421,6 +422,7 @@ impl ModuleBuilder<'_> {
                         generator,
                         value: args.first().copied(),
                         kind: call.resume_kind(),
+                        builtin: false,
                     },
                     ty: step_ty,
                     span,
@@ -829,11 +831,40 @@ impl ModuleBuilder<'_> {
         value: ExprId,
         body: &Body,
     ) -> Option<(smelt_hir::Symbol, TypeId)> {
+        let iterator = self.intern_symbol_key("__smelt_symbol_iterator");
+        self.iterator_method_named(value, iterator, body)
+    }
+
+    /// `value[Symbol.asyncIterator]()`, when `value`'s class declares the
+    /// method as one that answers an async generator: what `for await` drives
+    /// before it looks for `[Symbol.iterator]()`.
+    pub(in crate::lowering) fn async_iterator_call(
+        &mut self,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let iterator = self.intern_symbol_key("__smelt_symbol_async_iterator");
+        let (method, returned) = self.iterator_method_named(value, iterator, body)?;
+        matches!(
+            self.ctx.krate.types.get(returned),
+            Some(Type::Generator { is_async: true, .. })
+        )
+        .then(|| self.symbol_iterator_call(value, method, returned, span, body))
+    }
+
+    /// The zero-argument method `iterator` of `value`'s class and what it
+    /// returns.
+    fn iterator_method_named(
+        &mut self,
+        value: ExprId,
+        iterator: smelt_hir::Symbol,
+        body: &Body,
+    ) -> Option<(smelt_hir::Symbol, TypeId)> {
         let value_ty = Self::expr_ty(body, value);
         if !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Class { .. })) {
             return None;
         }
-        let iterator = self.intern_symbol_key("__smelt_symbol_iterator");
         if !self.declares_own_members(value_ty) {
             return None;
         }
@@ -1029,6 +1060,19 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
+        // The values of an array, taken from the first one on, are what the
+        // pattern reads of the array itself.
+        if let Some(&ExprKind::ListIterator {
+            op: smelt_hir::ListProjectionOp::Values,
+            list,
+        }) = body.expr_at(value).map(|expr| &expr.kind)
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, list)),
+                Some(Type::List(_))
+            )
+        {
+            return Ok(list);
+        }
         let generator = self.iterated_value(value, span, body)?;
         let Some(Type::Generator {
             is_async: false,
@@ -1044,13 +1088,18 @@ impl ModuleBuilder<'_> {
             return Ok(value);
         };
         let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
+        let builtin = Self::builtin_iterator(generator, body);
         Ok(match count {
             Some(count) => body.push_expr(Expr {
-                kind: ExprKind::GeneratorTake { generator, count },
+                kind: ExprKind::GeneratorTake {
+                    generator,
+                    count,
+                    builtin,
+                },
                 ty: items_ty,
                 span,
             }),
-            None => Self::generator_items_expr(generator, items_ty, span, body),
+            None => self.generator_items_expr(generator, items_ty, span, body),
         })
     }
 
@@ -1158,7 +1207,7 @@ impl ModuleBuilder<'_> {
                     return Ok(value);
                 }
                 let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                Ok(Self::generator_items_expr(generator, items_ty, span, body))
+                Ok(self.generator_items_expr(generator, items_ty, span, body))
             }
             _ => Ok(value),
         }

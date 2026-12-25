@@ -29,10 +29,13 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
     })
     .flatten()
 }
-/// Throw for the property `key` read at a type that has no `held`; `None` when
-/// the property is missing.
-fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
-    let held = match held {
+// @smelt:item-end
+
+// @smelt:item smelt_stray_refuse when refuses_held_values
+/// `held` as an error names it: a number by its value, anything else by its
+/// kind. `None` is a missing property.
+fn smelt_held_text(held: Option<&SmeltUnknown>) -> String {
+    match held {
         None | Some(SmeltUnknown::Undefined) => "undefined".to_owned(),
         Some(SmeltUnknown::Null) => "null".to_owned(),
         Some(SmeltUnknown::Bool(_)) => "a boolean".to_owned(),
@@ -41,9 +44,17 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
         Some(SmeltUnknown::Array(_)) => "an array".to_owned(),
         Some(SmeltUnknown::Function(_)) => "a function".to_owned(),
         Some(_) => "an object".to_owned(),
-    };
+    }
+}
+/// Throw for the property `key` read at a type that has no `held`; `None` when
+/// the property is missing.
+fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
+    let held = smelt_held_text(held);
     smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
 }
+// @smelt:item-end
+
+// @smelt:item smelt_stray_check when strays
 /// Throw when the property `key` of the object at `address` holds a value its
 /// field cannot; `required` when it cannot be missing either.
 fn smelt_stray_check(address: usize, key: &str, required: bool) {
@@ -57,9 +68,20 @@ fn smelt_stray_check(address: usize, key: &str, required: bool) {
 /// makes of it; `nulls` and `undefineds` say which absence that type has.
 #[allow(dead_code)]
 fn smelt_stray_seen<T: SmeltFromUnknown + IntoSmeltUnknown>(key: &str, value: SmeltUnknown, nulls: bool, undefineds: bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
-    let refused = match value { SmeltUnknown::Null => !nulls, SmeltUnknown::Undefined => !undefineds, _ => false };
-    if refused || !smelt_stray_fits::<T>(&value) { smelt_stray_refuse(key, Some(&value)) }
+    smelt_stray_seen_as(key, value, |value| smelt_stray_admits::<T>(value, nulls, undefineds), take)
+}
+/// [`smelt_stray_seen`] of a type that converts by no impl of its own, one with a
+/// function in it: `admits` says whether it has the value.
+#[allow(dead_code)]
+fn smelt_stray_seen_as<T>(key: &str, value: SmeltUnknown, admits: impl FnOnce(&SmeltUnknown) -> bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
+    if !admits(&value) { smelt_stray_refuse(key, Some(&value)) }
     take(value)
+}
+/// Whether a view's type `T`, with the absences `nulls` and `undefineds`, has the
+/// `value` kept for its property.
+#[allow(dead_code)]
+fn smelt_stray_admits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown, nulls: bool, undefineds: bool) -> bool {
+    (match value { SmeltUnknown::Null => nulls, SmeltUnknown::Undefined => undefineds, _ => true }) && smelt_stray_fits::<T>(value)
 }
 /// The cell of a record about to be read at the type of its field `key`.
 #[allow(dead_code)]
@@ -139,6 +161,9 @@ fn smelt_stray_order(object: &dyn SmeltLiveObject) -> Vec<JsString> { smelt_live
 /// which checks it.
 #[allow(dead_code)]
 fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown) -> bool {
+    // @smelt:if int32_values
+    if !T::smelt_admits(value) { return false; }
+    // @smelt:end
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
     T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
 }

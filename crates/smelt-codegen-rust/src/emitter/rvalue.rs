@@ -27,16 +27,46 @@ impl FunctionEmitter<'_> {
         }
         // List-producing operations (concat/slice/flat/map/copy/…) emit a bare
         // `Vec`, but `Type::List` lowers to the identity-bearing `SmeltList`.
-        // Coerce through `Into` at this single choke point: it is a no-op when the
-        // rvalue already produced a `SmeltList` (the blanket `From<T> for T`) and
-        // wraps a fresh-identity list otherwise (`From<Vec<T>>`).
+        // Coerce through `Into` at this single choke point: it wraps a bare `Vec`
+        // in a list of its own (`From<Vec<T>>`), and is a no-op on a rvalue that
+        // already produced a `SmeltList` (the blanket `From<T> for T`). A value
+        // known to be a `SmeltList` is written without it: the no-op hands on the
+        // same list, so the aliasing is the same either way.
         if matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+            if text.is_smelt_list() || self.reads_smelt_list(value, dest_ty)? {
+                return Ok(text);
+            }
             return Ok(RustExpr::atom(format!(
                 "Into::<SmeltList<_>>::into({text})",
                 text = text.delimited()
             )));
         }
         Ok(text)
+    }
+
+    /// Whether `value` reads a list held at the destination's own type
+    /// `dest_ty`: the read is then the held `SmeltList`, a handle on the same
+    /// list. Only a local kept in a plain `Vec` (`emitter::vec_list_locals`)
+    /// holds a list as anything else.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: only a plain read hands on a list held elsewhere"
+    )]
+    fn reads_smelt_list(&self, value: &Rvalue, dest_ty: TypeId) -> Result<bool, EmitError> {
+        let held = match value {
+            Rvalue::Use(operand @ (Operand::Copy(place) | Operand::Move(place))) => {
+                if matches!(place, Place::Local(local) if self.local_is_vec_list(*local)) {
+                    return Ok(false);
+                }
+                self.operand_ty(operand)?
+            }
+            Rvalue::GlobalGet { global } => match self.mir.global(*global) {
+                Some(slot) => slot.ty,
+                None => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        Ok(self.mir.types.stored(held) == dest_ty)
     }
 
     /// A fresh list (`smelt_mir::rvalue_mints_fresh_list`) bound to a local
@@ -73,9 +103,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
-        if let Some(record) =
-            self.function_record_expr(Some(operand), self.operand_ty(operand)?, dest_ty)?
-        {
+        if let Some(record) = self.function_record_expr(
+            function_name::FunctionValue::Operand(operand),
+            self.operand_ty(operand)?,
+            dest_ty,
+        )? {
             return Ok(record);
         }
         let dest_erased = matches!(self.mir.types.get(dest_ty), Some(Type::Unknown))
@@ -89,9 +121,9 @@ impl FunctionEmitter<'_> {
             && base == dest_ty
         {
             return Ok(RustExpr::atom(format!(
-                "{}({}.clone())",
+                "{}({})",
                 crate::NULLISH_UNKNOWN_OR_UNDEFINED_FN,
-                self.operand_expr(operand)?.tight()
+                self.operand_expr(operand)?.cloned_value().delimited()
             )));
         }
         if dest_erased
@@ -108,9 +140,9 @@ impl FunctionEmitter<'_> {
                 )));
             }
             return Ok(RustExpr::atom(format!(
-                "{}({}.clone())",
+                "{}({})",
                 crate::OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
-                self.operand_expr(operand)?.tight()
+                self.operand_expr(operand)?.cloned_value().delimited()
             )));
         }
         if matches!(
@@ -150,7 +182,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self
                 .operand_expr(operand)?
-                .postfix(super::absent_value::PRESENT_AFTER_NARROWING));
+                .postfix(absent_value::PRESENT_AFTER_NARROWING));
         }
         self.value_at_type(operand, dest_ty)
     }
@@ -176,6 +208,14 @@ impl FunctionEmitter<'_> {
             // Overwritten by the literal's method right after the record is
             // built; the field type's default is never observed.
             Rvalue::MethodPlaceholder => self.default_value(dest_ty),
+            // A slot of the accessor storage returns the plain value: a getter
+            // or a setter that can throw does it by the panic route.
+            Rvalue::AccessorFunction { slot, function, .. } => self.value_at_type(function, *slot),
+            Rvalue::AccessorSet {
+                receiver,
+                field,
+                value: written,
+            } => self.accessor_set_expr(receiver, *field, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()
@@ -303,11 +343,19 @@ impl FunctionEmitter<'_> {
             Rvalue::PyExceptionTypeName { exception } => Ok(self
                 .operand_expr(exception)?
                 .postfix(".type_name().to_owned()")),
-            Rvalue::PyWrite { text, stderr } => {
+            Rvalue::PyWrite {
+                text,
+                stderr,
+                flush,
+            } => {
                 let written = self.operand_expr(text)?;
-                let writer = if *stderr { "eprint" } else { "print" };
+                let writer = match (stderr, flush) {
+                    (true, _) => "smelt_print_error",
+                    (false, true) => "smelt_print_now",
+                    (false, false) => "smelt_print",
+                };
                 Ok(RustExpr::atom(format!(
-                    "{{ {writer}!(\"{{}}\", {}); }}",
+                    "{{ {writer}(format_args!(\"{{}}\", {})); }}",
                     written.delimited()
                 )))
             }
@@ -357,6 +405,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
             | Rvalue::PyJsonLoads { .. }
@@ -366,9 +415,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::ListIndex { .. }
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::GlobalPattern { .. }
-            | Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            | Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
             | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
@@ -842,6 +891,7 @@ impl FunctionEmitter<'_> {
                 capacity,
                 capacity_checked,
             } => self.list_with_capacity_expr(capacity, *capacity_checked, dest_ty),
+            Rvalue::ArrayLength { length } => self.checked_array_length_expr(length, dest_ty),
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }
@@ -948,7 +998,6 @@ impl FunctionEmitter<'_> {
             } => self.list_sort_expr(list, comparator.as_ref(), key.as_ref(), *reverse, dest_ty),
             Rvalue::ListPop { list, .. } => self.list_pop_expr(list, dest_ty),
             Rvalue::ListShift { list } => self.list_shift_expr(list, dest_ty),
-            Rvalue::ListNext { list } => self.list_next_expr(list, dest_ty),
             Rvalue::TupleContains { tuple, item } => self.tuple_contains_expr(tuple, item),
             Rvalue::TupleIndex { tuple, index } => self.tuple_index_expr(tuple, *index, dest_ty),
             Rvalue::TupleSlice { tuple, start, end } => {
@@ -1028,22 +1077,33 @@ impl FunctionEmitter<'_> {
             Rvalue::CollectionIterator {
                 op,
                 set,
+                checked,
                 collection,
-            } => self.collection_iterator_expr(*op, *set, collection),
-            Rvalue::ListIterator { list } => self.list_iterator_expr(list),
-            Rvalue::CollectionLen { collection, .. } => {
-                let collection_text = self.operand_expr(collection)?;
-                Ok(RustExpr::atom(format!(
-                    "({collection}.smelt_live_len() as f64)",
-                    collection = collection_text.delimited()
-                )))
+            } => self.collection_iterator_expr(*op, *set, *checked, collection),
+            Rvalue::ListIterator { op, list } => self.list_iterator_expr(*op, list, dest_ty),
+            // The steps of a built-in iterator, which cannot throw.
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. } => {
+                self.builtin_iterator_step_expr(value, dest_ty)
             }
+            Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
+                "{} != usize::MAX",
+                self.operand_expr(position)?.as_binary_operand()
+            ))),
+            Rvalue::CollectionNext {
+                collection,
+                after,
+                unwritten,
+                ..
+            } => self.collection_next_expr(collection, after.as_ref(), *unwritten),
             Rvalue::CollectionAt {
                 op,
                 set,
                 collection,
                 index,
-            } => self.collection_at_expr(*op, *set, collection, index),
+                unwritten,
+            } => self.collection_at_expr(*op, *set, collection, index, *unwritten),
             Rvalue::StringSplit {
                 haystack,
                 separator,

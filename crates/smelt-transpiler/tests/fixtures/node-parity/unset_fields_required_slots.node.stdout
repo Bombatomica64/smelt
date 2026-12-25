@@ -1,0 +1,10 @@
+ret undefined
+list 1
+map 1
+arg none
+par 2
+rec undefined
+arr undefined
+opt undefined
+any undefined
+json {"a":1,"q":true}

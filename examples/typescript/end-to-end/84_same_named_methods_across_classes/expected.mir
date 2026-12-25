@@ -28,7 +28,7 @@ fn bump (FuncId(2)) -> String
     %1 param key: String
     %2 temp: String
   bb0:
-    %2 = copy %0.field12 + move %1
+    %2 = copy %0.field10 + move %1
     return move %2
 
 fn describe (FuncId(3)) -> String
@@ -39,7 +39,7 @@ fn describe (FuncId(3)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = copy %0.field12 + "/"
+    %2 = copy %0.field10 + "/"
     %3 = primitive_cast_string move %1
     %4 = move %2 + move %3
     return move %4
@@ -49,7 +49,7 @@ fn new (FuncId(4)) -> Labeller
     %0 user this: Labeller
   bb0:
     %0 = struct3 {}
-    %0.field12 = "labelled"
+    %0.field10 = "labelled"
     return move %0
 
 fn describe (FuncId(5)) -> Float

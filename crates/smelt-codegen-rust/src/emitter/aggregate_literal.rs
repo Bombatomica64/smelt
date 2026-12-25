@@ -234,7 +234,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
                 items_text = items_text.delimited()
-            )));
+            ))
+            .smelt_list());
         }
         let items_text = RustExpr::from(
             items
@@ -561,12 +562,7 @@ impl FunctionEmitter<'_> {
     /// The storage of `field` of a new instance of `class` holding `value`: an
     /// instance owns every field it declares, one without a value too, so one
     /// stored with its presence starts present.
-    fn constructed_field(
-        &self,
-        class: Symbol,
-        field: &smelt_mir::MirField,
-        value: RustExpr,
-    ) -> RustExpr {
+    fn constructed_field(&self, class: Symbol, field: &MirField, value: RustExpr) -> RustExpr {
         if crate::presence_storage::is_presence_field(self.mir, class, field.name) {
             crate::presence_storage::present_expr(&value)
         } else {
@@ -612,7 +608,8 @@ impl FunctionEmitter<'_> {
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
                 let default = self
-                    .default_value_with_scoped_type_params(
+                    .absent_member_value(
+                        field.name,
                         field.ty,
                         &TypeSubstitution::lexical(&scoped_type_params),
                     )?
@@ -794,10 +791,9 @@ impl FunctionEmitter<'_> {
             }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
                 // The literal's getter becomes the field's accessor; a plain
-                // value at an accessor field answers itself on every read.
-                if accessor
-                    && matches!(self.mir.types.get(self.operand_ty(entry_value)?), Some(Type::Function(getter)) if getter.params.is_empty())
-                {
+                // value at an accessor field, also a function value, answers
+                // itself on every read.
+                if accessor && self.is_literal_getter(entry_value) {
                     crate::accessor_prelude::getter_expr(&self.operand_expr(entry_value)?)
                 } else if accessor {
                     crate::accessor_prelude::constant_expr(
@@ -817,7 +813,7 @@ impl FunctionEmitter<'_> {
             } else if matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))) {
                 let default = self.default_value(field.ty)?;
                 if accessor {
-                    crate::accessor_prelude::constant_expr(&default)
+                    crate::accessor_prelude::stored_expr(self.mir, field.ty, &default)
                 } else if self
                     .record_slot_abi_adapter(&default, dest_ty, &field)?
                     .is_some()

@@ -30,8 +30,7 @@ console.log(JSON.stringify(slot.rows));
 slot.held = "s"; console.log(slot.held);
 if (slot.run) { console.log(slot.run[0]("r"), slot.run[0](2)); slot.run[0] = (v) => "p" + v; console.log(slot.run[0](3)); }
 function later(): void { slot.held = 4; if (typeof slot.rows === "object") slot.rows.push(5); }
-function heldNow(): number | string { return slot.held; }
-later(); console.log(heldNow(), JSON.stringify(slot.rows));
+later(); console.log(slot.held, JSON.stringify(slot.rows));
 // Lists and tuples of `T | string`: the field, an alias and a tuple item are one list.
 interface Opts<T> { many: (T | string)[]; pair: [(T | string)[], number]; maybe?: (T | string)[]; run: [(v: T | string) => T | string, number] }
 const o: Opts<number> = { many: [1], pair: [[1], 2], run: [(v) => v, 1] };

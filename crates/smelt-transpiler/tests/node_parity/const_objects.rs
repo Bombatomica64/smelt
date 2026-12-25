@@ -230,3 +230,38 @@ fn a_write_into_a_tuple_python_reads_inside_a_constant_is_a_build_error() -> Tes
     }
     Ok(())
 }
+
+/// Behaviour, against Node: the object `Object.freeze`, `Object.seal` answers for
+/// a literal refuses its writes where an annotation, an assertion, a parameter or
+/// a return type names its type.
+///
+/// Type preservation, on the same source: the literal is built as that record,
+/// with no dictionary between them.
+#[test]
+fn frozen_literals_keep_their_level_at_a_named_type() -> TestResult {
+    let program = verified_program("frozen_literals", &[])?;
+    ensure(
+        !program.contains("__smelt_integrity_target: SmeltRecord<"),
+        format!("a frozen literal is built as a dictionary:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `===`, `==`, `Object.is` and their negations,
+/// `includes`, `indexOf` and `lastIndexOf` between an interface, a class
+/// instance and a function, of which either side may be `undefined`, `null` or
+/// both. Representation: no operand is rebuilt as the other side's type.
+#[test]
+fn identity_across_types() -> TestResult {
+    let program = verified_program("identity_across_types", &[])?;
+    let compared = program
+        .split("fn all(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .unwrap_or_default();
+    ensure(
+        !compared.is_empty()
+            && !compared.contains("KnotInner {")
+            && !compared.contains("LoopInner {"),
+        format!("a side is rebuilt to be compared:\n{compared}"),
+    )
+}

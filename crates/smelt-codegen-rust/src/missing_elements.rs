@@ -256,11 +256,13 @@ impl<'mir> Search<'mir> {
         ) else {
             return false;
         };
+        let declared = crate::classify::record_properties(self.mir, *name);
         entries.iter().any(|(key, operand)| {
             let Operand::Const(Constant::String(property)) = key else {
                 return false;
             };
-            crate::classify::record_property(self.mir, *name, property)
+            declared
+                .get(property.as_str())
                 .is_some_and(|field| self.field_loses_absence(body, dest, field.name, operand))
         })
     }

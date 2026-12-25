@@ -193,6 +193,8 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     marked
         .into_iter()
         .map(|(record, field)| (Symbol(record), Symbol(field)))
+        // An accessor field's own storage tells an absent key apart.
+        .filter(|field| !mir.accessor_fields.contains(field))
         .collect()
 }
 

@@ -21,12 +21,12 @@ pub use core::Expr;
 pub use kinds::{ExprKind, GeneratorResumeKind, ListSpliceItem, PropertyLookup, StaticMember};
 pub use literals::{Literal, UnknownKind};
 pub use ops::{
-    AbortSignalOp, Base64Op, BigIntOp, BlobOp, BoolFoldOp, ByteArrayOp, CryptoOp, DatePart,
-    DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, FormDataOp,
-    GlobalPatternMethod, HashOp, HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp,
-    IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp, ListWalk, NumericExtremaOp,
-    NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp, PathOp,
-    PrimitiveCastOp, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueOp,
+    AbortSignalOp, AccessorHalf, Base64Op, BigIntOp, BlobOp, BoolFoldOp, ByteArrayOp, CryptoOp,
+    DatePart, DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp,
+    FormDataOp, GlobalPatternMethod, HashOp, HeadersOp, HostModuleOp, HttpServerOp,
+    IncomingMessageOp, IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp, ListWalk,
+    NumericExtremaOp, NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp,
+    PathOp, PrimitiveCastOp, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueOp,
     PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp,
     ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
     SqliteOp, StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,

@@ -4,31 +4,35 @@ interface Row
 
 fn to_row (FuncId(0)) -> Row
   locals
-    %0 param id: Float
+    %0 param id: usize
     %1 param title: String
     %2 param owner: Nullable<String>
     %3 param due: Optional<Float>
     %4 temp: Bool
-    %5 temp: Float
+    %5 temp: usize
     %6 temp: Bool
     %7 temp: Row
-    %8 temp: Float
+    %8 temp: usize
     %9 temp: Bool
     %10 temp: Float
     %11 temp: Row
+    %12 temp: Float
+    %13 temp: Float
   bb0:
     %4 = copy %3 == undefined
     switch move %4 ? bb1 : bb2
   bb1:
-    %5 = copy %0 % 2.0
-    %6 = move %5 == 0.0
-    %7 = {"id": move %0, "title": move %1, "done": move %6, "createdAt": "2026-12-04 10:00:00", "owner": move %2}
+    %5 = copy %0 % 2
+    %6 = move %5 == 0
+    %12 = primitive_cast_float move %0
+    %7 = {"id": move %12, "title": move %1, "done": move %6, "createdAt": "2026-12-04 10:00:00", "owner": move %2}
     return move %7
   bb2:
-    %8 = copy %0 % 2.0
-    %9 = move %8 == 0.0
+    %8 = copy %0 % 2
+    %9 = move %8 == 0
     %10 = move %3
-    %11 = {"id": move %0, "title": move %1, "done": move %9, "createdAt": "2026-12-04 10:00:00", "owner": move %2, "due": move %10}
+    %13 = primitive_cast_float move %0
+    %11 = {"id": move %13, "title": move %1, "done": move %9, "createdAt": "2026-12-04 10:00:00", "owner": move %2, "due": move %10}
     return move %11
 
 fn encode (FuncId(1)) -> Optional<String>
@@ -298,12 +302,12 @@ fn main (FuncId(5)) -> None
     %87 = json_stringify move %16
     %88 = call @console_log(move %87) -> bb19
   bb19:
-    %89 = call fn0(1.0, "first", none, undefined) -> bb20
+    %89 = call fn0(1, "first", none, undefined) -> bb20
   bb20:
-    %90 = call fn0(2.0, "second 😀 \uD800", "me", 7.0) -> bb21
+    %90 = call fn0(2, "second 😀 \uD800", "me", 7.0) -> bb21
   bb21:
     %91 = -0.0
-    %92 = call fn0(3.0, "", "", move %91) -> bb22
+    %92 = call fn0(3, "", "", move %91) -> bb22
   bb22:
     %17 = [move %89, move %90, move %92]
     %94 = json_stringify copy %17[0.0]!inb

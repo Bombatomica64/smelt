@@ -513,6 +513,14 @@ impl FunctionEmitter<'_> {
                         ));
                         Ok(RustExpr::loose(format!("&mut {local_name}")))
                     }
+                } else if !dispatches_to_source_field
+                    && let Some(source_local) =
+                        source_function.params.get(index.saturating_add(1)).copied()
+                    && matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
+                    && !self.function_parameter_requires_owned_in(source_function, source_local)?
+                {
+                    // The method only borrows this callback.
+                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
                 } else {
                     Ok(arg_text)
                 }
