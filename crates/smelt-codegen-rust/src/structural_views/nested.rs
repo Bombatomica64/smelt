@@ -463,18 +463,18 @@ mod tests {
         asked: &[(usize, usize)],
         refused: &[(usize, usize)],
     ) -> Edges {
-        let place = |(from, to): &(usize, usize)| (order[*from], order[*to]);
-        let mut placed: Edges = edges.iter().map(place).collect();
-        let refused: Edges = refused.iter().map(place).collect();
+        let place = |(from, to): &(usize, usize)| Some((*order.get(*from)?, *order.get(*to)?));
+        let mut placed: Edges = edges.iter().filter_map(place).collect();
+        let fails: Edges = refused.iter().filter_map(place).collect();
         drop_steps(
             &mut placed,
-            &asked.iter().map(place).collect(),
-            |pair, _reach| !refused.contains(&pair),
+            &asked.iter().filter_map(place).collect(),
+            |pair, _reach| !fails.contains(&pair),
         );
         edges
             .iter()
             .copied()
-            .filter(|edge| placed.contains(&place(edge)))
+            .filter(|edge| place(edge).is_some_and(|at| placed.contains(&at)))
             .collect()
     }
 
