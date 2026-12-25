@@ -75,7 +75,7 @@ DEFECTS = {
  # nor behind `Object.assign`
  'no-assign-guard': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', 'self.accessors.may_answer(ReadKey::Computed)\n                    && target', 'false && self.accessors.may_answer(ReadKey::Computed)\n                    && target'),
  # the static accessors of a class are no accessors
- 'no-statics': ('crates/smelt-mir/src/getter_names.rs', 'found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);', ''),
+ 'no-statics': ('crates/smelt-mir/src/getter_names.rs', 'found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);', 'found.add_static(krate, class, [STATIC_GETTER, STATIC_SETTER].get(2..).unwrap_or_default());'),
  # a tag answered by a getter is not asked
  'stored-tag': ('crates/smelt-runtime/src/runtime/to_string_tag.rs', 'if let SmeltUnknown::String(tag) = smelt_get_object_field(map, "__smelt_symbol_to_string_tag")', 'if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_symbol_to_string_tag")'),
 }
@@ -83,4 +83,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# getters 1
+# getters 2
