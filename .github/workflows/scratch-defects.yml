@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ unanswered-pair, unanswered-nested, no-nested-edges, silent-refusal, rust-name, no-stand-in, stand-in-address, getter-copied, needless-runtime ]
+        name: [ methods-only, one-by-one, first-step ]
     steps:
       - uses: actions/checkout@v6
         with:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: scratch/instance-views
+          ref: fix/nested-view-through-another
           path: code
       - run: cp -a code/. . && python3 tools/scratch/defects/plant.py ${{ matrix.name }}
       - uses: ./.github/actions/setup-rust
@@ -33,5 +33,5 @@ jobs:
           export RUSTFLAGS="$RUSTFLAGS -A warnings"
           cargo build -p smelt-codegen-rust 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
           cargo test -p smelt-codegen-rust --lib 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
-          cargo test -p smelt-transpiler --test node_parity_tests -- instance_view nested_record undeclared_optional class_instance_views 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo test -p smelt-transpiler --test node_parity_tests -- nested_views 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           if grep -q FAILED out.txt; then echo "RESULT ${{ matrix.name }} FOUND"; else echo "RESULT ${{ matrix.name }} MISSED"; exit 1; fi

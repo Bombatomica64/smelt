@@ -3,6 +3,12 @@ import re, sys
 R = 'crates/smelt-codegen-rust/src/'
 V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
 DEFECTS = {
+ # a type the object shares only methods with is taken for a view below a property
+ 'methods-only': (N, '.filter(shares_state)?', '?'),
+ # the pairs that do not stand are judged one after another
+ 'one-by-one': (N, '            .filter(|pair| !stands(*pair, &reach))\n', '            .filter(|pair| !stands(*pair, &reach))\n            .take(1)\n'),
+ # the first of the steps goes instead of the last
+ 'first-step': (N, 'let further = reachable([step.1], &self.onward);', 'let further = reachable([step.0], &self.back);'),
  # the pair rule: a view no object can answer stays in the plan
  'unanswered-pair': (V, '        drop_unanswered(mir, &mut edges, &asked, &name_at, &answers);\n', '        drop_unanswered(mir, &mut edges, &BTreeSet::new(), &name_at, &answers);\n        drop(asked);\n'),
  # the pair rule for nested records
@@ -26,4 +32,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# queue 7, all nine on the final head
+# nested views 1
