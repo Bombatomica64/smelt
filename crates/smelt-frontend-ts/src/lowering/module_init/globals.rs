@@ -92,14 +92,14 @@ impl ModuleBuilder<'_> {
                 .init
                 .as_ref()
                 .is_some_and(|init| !self.holds_function_of_module(init));
-            let declared = declarator
-                .type_annotation
-                .as_ref()
-                .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok());
             if folds
                 && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && let Some(init) = &declarator.init
                 && let Some(object) = Self::object_const_initializer(init)
+                && let declared = declarator
+                    .type_annotation
+                    .as_ref()
+                    .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok())
                 && let Ok(mut value) = {
                     // The declared annotation types the folded metadata, so a
                     // body that recreates the const (`paths[p][1]`) reads the
