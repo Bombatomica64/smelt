@@ -79,27 +79,11 @@ impl FunctionEmitter<'_> {
             return Ok(format!("&{}", held.tight()));
         }
         let inspectable = self.type_is_console_inspectable(ty);
-        // A union behind an optional layer says its string through its erasure.
-        let layered = first && matches!(self.mir.types.get(ty), Some(Type::Optional(..)));
-        if inspectable && !layered && !self.needs_inspector(ty, &[]) {
-            let text = self
-                .concrete_union_members(ty)
-                .filter(|_| first)
-                .and_then(|members| {
-                    let is_text =
-                        |member: &TypeId| self.mir.types.get(*member) == Some(&Type::String);
-                    members.iter().position(is_text)
-                });
-            return Ok(text.map_or_else(
-                || format!("&SmeltFormatValue(&{})", held.tight()),
-                |arm| {
-                    format!(
-                        "&SmeltFormatUnion {{ value: &{}, text: |smelt_value| if let {}::M{arm}(smelt_text) = smelt_value {{ Some(smelt_text) }} else {{ None }} }}",
-                        held.tight(),
-                        self.context.union_name(self.mir, ty)
-                    )
-                },
-            ));
+        if let Some(shown) = self.typed_format_arg(ty, &held) {
+            return Ok(match self.format_text_of(ty, &held).filter(|_| first) {
+                Some(text) => format!("&SmeltFormatFirst({shown}, {text})"),
+                None => shown,
+            });
         }
         let erased = self
             .erase_rendered(&RustExpr::path("smelt_value"), ty)?
@@ -117,6 +101,45 @@ impl FunctionEmitter<'_> {
         let rust_type = self.rendered_type(ty)?;
         Ok(format!(
             "&SmeltFormatObject {{ value: &{}, plain: |smelt_value: &{rust_type}| {plain}, erased: |smelt_value: {rust_type}| {erased} }}",
+            held.tight()
+        ))
+    }
+
+    /// `held` of type `ty` as an argument drawn by the impls of its own type;
+    /// `None` where they do not say its text (`emitter::absent_value`).
+    fn typed_format_arg(&self, ty: TypeId, held: &RustExpr) -> Option<String> {
+        let own = |found: TypeId| {
+            self.type_is_console_inspectable(found) && !self.needs_inspector(found, &[])
+        };
+        if own(ty) {
+            return Some(format!("&SmeltFormatValue(&{})", held.tight()));
+        }
+        match self.mir.types.get(ty) {
+            Some(&Type::Optional(inner, Absence::Null)) if own(inner) => Some(format!(
+                "&SmeltFormatNullable(&{}.as_ref().map(SmeltFormatValue))",
+                held.tight()
+            )),
+            _ => None,
+        }
+    }
+
+    /// The string `held` holds where its type `ty` is a union with a string arm.
+    fn format_text_of(&self, ty: TypeId, held: &RustExpr) -> Option<String> {
+        let mut union = ty;
+        let mut layers = 0_usize;
+        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(union) {
+            union = inner;
+            layers = layers.saturating_add(1);
+        }
+        let arm = self
+            .concrete_union_members(union)?
+            .iter()
+            .position(|member| self.mir.types.get(*member) == Some(&Type::String))?;
+        Some(format!(
+            "if let {}{}::M{arm}(smelt_text){} = &{} {{ Some(smelt_text) }} else {{ None }}",
+            "Some(".repeat(layers),
+            self.context.union_name(self.mir, union),
+            ")".repeat(layers),
             held.tight()
         ))
     }

@@ -65,4 +65,5 @@ console.log(seen.join());
 let step = 0;
 const next = () => { step += 1; return step; };
 console.log("%s-%s", next(), next(), next());
-console.log("%s %s", step, step++, step);
+const counted = () => { let own = 3; console.log("%s %s", own, own++, own); };
+counted();

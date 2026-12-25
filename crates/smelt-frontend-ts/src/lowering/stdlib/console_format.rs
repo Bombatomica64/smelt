@@ -79,11 +79,11 @@ impl ModuleBuilder<'_> {
     pub(super) fn formatted_console_call(
         &mut self,
         stderr: bool,
-        args: Vec<ExprId>,
+        args: Vec<(ExprId, oxc::span::Span)>,
         span: Span,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
-        let written = match args.first().and_then(|first| body.expr_at(*first)) {
+        let written = match args.first().and_then(|(first, _)| body.expr_at(*first)) {
             Some(Expr {
                 kind: ExprKind::Literal(Literal::String(format)),
                 ..
@@ -91,13 +91,24 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let Some(parts) = written else {
-            let symbol = match (stderr, self.may_be_format(&args, body)) {
+            let format = self.may_be_format(&args, body);
+            let symbol = match (stderr, format) {
                 (false, false) => smelt_hir::CONSOLE_LOG_SYMBOL,
                 (true, false) => smelt_hir::CONSOLE_ERROR_SYMBOL,
                 (false, true) => smelt_hir::CONSOLE_FORMAT_SYMBOL,
                 (true, true) => smelt_hir::CONSOLE_ERROR_FORMAT_SYMBOL,
             };
-            return Ok(self.console_item_call(symbol, args, span, body));
+            let printed = args
+                .into_iter()
+                .map(|arg| {
+                    if format {
+                        arg.0
+                    } else {
+                        self.printed_argument(arg, body)
+                    }
+                })
+                .collect();
+            return Ok(self.console_item_call(symbol, printed, span, body));
         };
         let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut rest = args;
@@ -105,9 +116,9 @@ impl ModuleBuilder<'_> {
         // Every argument is evaluated before the first is converted, and a
         // conversion may run the program's own code.
         let block = body.push_block(span);
-        let bound = rest.iter().any(|arg| !Self::is_literal(*arg, body)) && rest.len() > 1;
+        let bound = rest.iter().any(|(arg, _)| !Self::is_literal(*arg, body)) && rest.len() > 1;
         if bound {
-            for arg in &mut rest {
+            for (arg, _) in &mut rest {
                 if Self::is_literal(*arg, body) {
                     continue;
                 }
@@ -126,12 +137,12 @@ impl ModuleBuilder<'_> {
             let piece = match part {
                 FormatPart::Text(text) => self.format_text(text, span, body),
                 FormatPart::Directive(directive) => match rest.next() {
-                    Some(arg) => self.directive_text(directive, arg, span, body),
+                    Some((arg, _)) => self.directive_text(directive, arg, span, body),
                     None => continue,
                 },
                 FormatPart::Style => {
                     // The argument still runs.
-                    if let Some(style) = rest.next()
+                    if let Some((style, _)) = rest.next()
                         && !bound
                     {
                         body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(style));
@@ -156,6 +167,7 @@ impl ModuleBuilder<'_> {
             });
         }
         let first = line.unwrap_or_else(|| self.format_text(String::new(), span, body));
+        let rest = rest.map(|arg| self.printed_argument(arg, body));
         let printed = std::iter::once(first).chain(rest).collect();
         let symbol = if stderr {
             smelt_hir::CONSOLE_ERROR_SYMBOL
@@ -164,6 +176,30 @@ impl ModuleBuilder<'_> {
         };
         let printing = self.console_item_call(symbol, printed, span, body);
         Ok(Self::finish_block(block, printing, ty, span, body))
+    }
+
+    /// An argument printed without a directive.
+    ///
+    /// An absent `null` prints as `null`. Only where printing the value's string
+    /// conversion is printing the value itself: a top-level string prints raw,
+    /// and a boolean prints its word (a number does not: `-0` prints as `-0`,
+    /// `String(-0)` is `0`).
+    fn printed_argument(
+        &mut self,
+        (value, at): (ExprId, oxc::span::Span),
+        body: &mut Body,
+    ) -> ExprId {
+        let types = &self.ctx.krate.types;
+        let prints_as_its_string = matches!(
+            types.get(Self::expr_ty(body, value)),
+            Some(Type::Optional(inner, _))
+                if matches!(types.get(*inner), Some(Type::String | Type::Bool))
+        );
+        if prints_as_its_string {
+            self.string_conversion_operand(value, at.start, at.end, body)
+        } else {
+            value
+        }
     }
 
     /// A call of the console item `symbol`.
@@ -300,8 +336,8 @@ impl ModuleBuilder<'_> {
 
     /// Whether the first of `args` may be a format only the running program
     /// knows: more arguments follow it, and it may be a string that holds a `%`.
-    fn may_be_format(&self, args: &[ExprId], body: &Body) -> bool {
-        matches!(args, [first, _, ..]
+    fn may_be_format(&self, args: &[(ExprId, oxc::span::Span)], body: &Body) -> bool {
+        matches!(args, [(first, _), _, ..]
             if self.may_be_string(Self::expr_ty(body, *first))
                 && self.may_hold_percent(*first, body))
     }

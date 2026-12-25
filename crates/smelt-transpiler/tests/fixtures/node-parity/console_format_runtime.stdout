@@ -175,6 +175,8 @@ x!
 n is 3 rest
 a
 b %s
+null|null
+Plain { x: 1, inner: [Object] }|Json {}
 Map(1) { 'a' => [Array] }
 Set(2) { 'a', 'b' }
 [ 1, 'x' ]

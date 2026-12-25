@@ -166,17 +166,27 @@ struct SmeltFormatValue<'a, T>(&'a T);
 
 impl<T: SmeltInspect + IntoSmeltUnknown + Clone> SmeltFormatArg for SmeltFormatValue<'_, T> {
     fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { out.write_str(&self.0.smelt_console_text()) }
-    fn smelt_directive(&self, directive: char) -> String { self.0.clone().into_smelt_unknown().smelt_directive(directive) }
+    fn smelt_directive(&self, directive: char) -> String {
+        match directive {
+            'O' => return smelt_inspect_styled(self.0, SmeltInspectStyle::Console),
+            'o' => return smelt_inspect_styled(self.0, SmeltInspectStyle::Hidden),
+            _ => {}
+        }
+        match self.0.clone().into_smelt_unknown() {
+            SmeltUnknown::Object(object) if directive == 's' && !smelt_converts_itself(&object) => smelt_inspect_styled(self.0, SmeltInspectStyle::Shallow),
+            erased => erased.smelt_directive(directive),
+        }
+    }
 }
 
-/// A first argument that is a string or something else: `text` is the string.
+/// A first argument that is a string or something else, with the string it holds.
 #[allow(dead_code)]
-struct SmeltFormatUnion<'a, T> { value: &'a T, text: fn(&T) -> Option<&JsString> }
+struct SmeltFormatFirst<'a>(&'a dyn SmeltFormatArg, Option<&'a JsString>);
 
-impl<T: SmeltInspect + IntoSmeltUnknown + Clone> SmeltFormatArg for SmeltFormatUnion<'_, T> {
-    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { SmeltFormatValue(self.value).smelt_plain(out) }
-    fn smelt_directive(&self, directive: char) -> String { SmeltFormatValue(self.value).smelt_directive(directive) }
-    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { (self.text)(self.value).map(::std::borrow::Cow::Borrowed) }
+impl SmeltFormatArg for SmeltFormatFirst<'_> {
+    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.0.smelt_plain(out) }
+    fn smelt_directive(&self, directive: char) -> String { self.0.smelt_directive(directive) }
+    fn smelt_format_text(&self) -> Option<::std::borrow::Cow<'_, JsString>> { self.1.map(::std::borrow::Cow::Borrowed) }
 }
 
 /// [`SmeltFormatValue`] of a type whose text or erasure its impls do not say.

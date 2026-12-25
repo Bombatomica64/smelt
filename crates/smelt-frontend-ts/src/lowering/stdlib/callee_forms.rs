@@ -151,24 +151,7 @@ impl ModuleBuilder<'_> {
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
             let value = self.inspected_value(body, value);
-            // An absent `null` prints as `null`. Only where printing the
-            // value's string conversion is printing the value itself: a
-            // top-level string prints raw, and a boolean prints its word
-            // (a number does not: `-0` prints as `-0`, `String(-0)` is `0`).
-            let prints_as_its_string = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-                Some(Type::Optional(inner, _)) => {
-                    matches!(
-                        self.ctx.krate.types.get(*inner),
-                        Some(Type::String | Type::Bool)
-                    )
-                }
-                _ => false,
-            };
-            args.push(if prints_as_its_string {
-                self.string_conversion_operand(value, arg.span().start, arg.span().end, body)
-            } else {
-                value
-            });
+            args.push((value, arg.span()));
         }
         let stderr = matches!(member.property.name.as_str(), "warn" | "error");
         let span = self.span(call.span.start, call.span.end);

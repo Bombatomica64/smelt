@@ -48,7 +48,8 @@ console.log(`${given("%s")}!`, "x");
 // `console` held as a value.
 const print = console.log;
 print("%s is %d", "n", 3, "rest");
-[["%s", "a"], ["b", "%s"]].forEach((pair) => console.log(...(pair as [string, string])));
+[["%s", "a"], ["b", "%s"]].forEach((pair) => print(pair[0], pair[1]));
+for (const index of [0, 1]) console.log(given("%s|%O"), index > 0 ? new Plain() : null, index > 0 ? new Json() : null);
 
 // Arguments no primitive holds: containers, options, a generic's value.
 const show = <T>(format: string, value: T, wrapped: T[]) => console.log(format, value, wrapped);
