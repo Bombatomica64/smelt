@@ -612,7 +612,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let memoized = self.memoized_module(parsed)?;
-        let written = memoized.as_ref().unwrap_or(parsed);
+        let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(parsed));
+        let written = moved.as_ref().or(memoized.as_ref()).unwrap_or(parsed);
         self.collect_generic_functions(written);
         let decorated = self.decorated_module(written);
         let module = decorated.as_ref().unwrap_or(written);
@@ -930,6 +931,8 @@ include!("lowering/call_instances.rs");
 include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
+// Generic functions declared inside functions, moved to the module.
+include!("lowering/nested_generics.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

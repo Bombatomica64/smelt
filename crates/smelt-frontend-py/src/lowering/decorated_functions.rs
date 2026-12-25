@@ -476,8 +476,8 @@ impl DecoratedSignature {
 const UNDECORATED_PREFIX: &str = "__smelt_undecorated_";
 /// What the name of a function's value after its decorators starts with.
 const DECORATED_PREFIX: &str = "__smelt_decorated_";
-/// What separates a method's name from its class in the name of the function
-/// it is before its decorators.
+/// What separates the name of a method, or of a function inside a function,
+/// from where it is declared, in the name of the module function it becomes.
 const METHOD_OF: &str = "__smelt_of_";
 /// `Callable`, whatever the module calls it, in an annotation Smelt writes.
 const SYNTHESIZED_CALLABLE: &str = "__smelt_callable";
