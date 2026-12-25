@@ -2717,11 +2717,9 @@ pub(crate) fn can_be_a_container(mir: &Mir, element: smelt_hir::TypeId) -> bool 
 /// Whether a value of type `ty` can hold a container: `ty` is a type parameter,
 /// or a container, a tuple or an optional of something that can be one.
 pub(crate) fn can_hold_a_container(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|value| match value {
-        Type::TypeParam { .. } => true,
-        Type::Tuple(_) | Type::Optional(..) => {
-            value.children().any(|held| can_be_a_container(mir, held))
-        }
-        _ => is_container(value) && value.children().any(|held| can_be_a_container(mir, held)),
+    mir.types.get(ty).is_some_and(|value| {
+        let holds = is_container(value) || matches!(value, Type::Tuple(_) | Type::Optional(..));
+        matches!(value, Type::TypeParam { .. })
+            || holds && value.children().any(|held| can_be_a_container(mir, held))
     })
 }
