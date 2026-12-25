@@ -57,9 +57,30 @@ DEFECTS = {
  'getter-copied': (C, 'matches!(self, Self::Getter | Self::Accessor)', 'matches!(self, Self::Accessor)'),
  # the erased runtime in a program that erases nothing
  'needless-runtime': (D, 'unnamed || (generics == GenericsCarrier::Always && views.has_converted_fields())', 'unnamed || views.has_converted_fields()'),
+ # --- class test, clones, accessor writes ---
+ # a class behind a view is an object to `typeof`
+ 'typeof-static': (R + 'emitter/coercion/tag.rs', 'smelt_hir::UnknownKind::Function => Some(is_class),', 'smelt_hir::UnknownKind::Function => Some(format!("({is_class}) && false")),'),
+ # the frontend settles `typeof` of every interface again
+ 'typeof-folded': ('crates/smelt-frontend-ts/src/lowering/narrowing/typeof_guards.rs', 'self.ctx.has_static_properties\n            &&', 'false && self.ctx.has_static_properties\n            &&'),
+ # `instanceof` misses the subclasses
+ 'exact-class': (R + 'emitter/instance_of.rs', 'let is_instance = |held| self.class_extends_or_equals(held, class);\n        let tested', 'let is_instance = |held| held == class;\n        let tested'),
+ # a class without the interface's optional property is not given back
+ 'no-downcast': (R + 'emitter/coercion/record_adapter.rs', 'if let Some(downcast) = self.structural_view_downcast_expr(source, target)? {\n                return', 'if let Some(downcast) = self.structural_view_downcast_expr(source, target)?.filter(|_| false) {\n                return'),
+ # an object seen twice is copied twice
+ 'clone-memo': ('crates/smelt-runtime/src/runtime/structured_clone.rs', 'if let Some(copy) = memo.get(object.id) { return Ok(copy); }', ''),
+ # the copy keeps the methods of the original
+ 'clone-slots': (R + 'emitter/structured_clone.rs', 'emitter.bind_own_virtual_slots_expr(class, ty, COPY)?', 'emitter.bind_own_virtual_slots_expr(class, ty, COPY)?.filter(|_| false)'),
+ # a setter behind a keyed write is not expected
+ 'no-guard': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '(self.accessors.may_answer(asked) && self.may_store_accessor(base)).then_some(key)', '(false && self.accessors.may_answer(asked) && self.may_store_accessor(base)).then_some(key)'),
+ # nor behind `Object.assign`
+ 'no-assign-guard': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', 'self.accessors.may_answer(ReadKey::Computed)\n                    && target', 'false && self.accessors.may_answer(ReadKey::Computed)\n                    && target'),
+ # the static accessors of a class are no accessors
+ 'no-statics': ('crates/smelt-mir/src/getter_names.rs', 'found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);', ''),
+ # a tag answered by a getter is not asked
+ 'stored-tag': ('crates/smelt-runtime/src/runtime/to_string_tag.rs', 'if let SmeltUnknown::String(tag) = smelt_get_object_field(map, "__smelt_symbol_to_string_tag")', 'if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_symbol_to_string_tag")'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# view enum 1
+# getters 1
