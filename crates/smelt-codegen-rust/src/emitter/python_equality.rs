@@ -21,7 +21,7 @@ enum Equality {
 }
 
 /// How a pair of numbers of two types compares.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Number {
     /// A `bool`, which is 0 or 1.
     Bool,
@@ -145,19 +145,19 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `kind` equals none of another kind: it is of a builtin
     /// type, or of a class that writes no `__eq__`.
     fn has_builtin_equality(&self, kind: &Type) -> bool {
-        match kind {
+        let is_builtin = matches!(
+            kind,
             Type::PyInt
-            | Type::Float
-            | Type::Bool
-            | Type::PyStr
-            | Type::None(_)
-            | Type::List(_)
-            | Type::Tuple(_)
-            | Type::Set(_)
-            | Type::Dict(..) => true,
-            Type::Class { name, .. } => self.is_int_enum(*name),
-            _ => false,
-        }
+                | Type::Float
+                | Type::Bool
+                | Type::PyStr
+                | Type::None(_)
+                | Type::List(_)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+        );
+        is_builtin || matches!(kind, Type::Class { name, .. } if self.is_int_enum(*name))
     }
 
     /// Whether `class` is an `IntEnum` that compares as its numbers do.
@@ -173,27 +173,32 @@ impl FunctionEmitter<'_> {
 
     /// The number a value of type `ty` is, with the reference to it.
     fn number_of(&self, side: &Side) -> Option<(Number, String)> {
-        match self.mir.types.get(side.ty)? {
-            Type::Bool => Some((Number::Bool, side.text.clone())),
-            Type::PyInt => Some((Number::Int, side.text.clone())),
-            Type::Float => Some((Number::Float, side.text.clone())),
-            Type::Class { name, .. } if self.is_int_enum(*name) => {
-                let class = self.mir.class_named(*name)?;
-                let number =
-                    crate::int_enums::number_text(self.mir, self.context, class, &side.text)?;
-                Some((Number::Int, format!("(&{number})")))
-            }
-            _ => None,
+        let kind = self.mir.types.get(side.ty)?;
+        if let Type::Class { name, .. } = kind {
+            let class = self
+                .mir
+                .class_named(*name)
+                .filter(|_| self.is_int_enum(*name))?;
+            let number = crate::int_enums::number_text(self.mir, self.context, class, &side.text)?;
+            return Some((Number::Int, format!("(&{number})")));
         }
+        let number = [
+            (Type::Bool, Number::Bool),
+            (Type::PyInt, Number::Int),
+            (Type::Float, Number::Float),
+        ]
+        .into_iter()
+        .find_map(|(ty, number)| (ty == *kind).then_some(number))?;
+        Some((number, side.text.clone()))
     }
 
     /// The equality of two numbers of different types, exact as Python's is.
     fn number_equality(&self, left: &Side, right: &Side) -> Option<Equality> {
-        let (left, right) = (self.number_of(left)?, self.number_of(right)?);
-        let ((low, low_text), (high, high_text)) = if (left.0 as u8) <= (right.0 as u8) {
-            (left, right)
+        let (one, other) = (self.number_of(left)?, self.number_of(right)?);
+        let ((low, low_text), (high, high_text)) = if one.0 <= other.0 {
+            (one, other)
         } else {
-            (right, left)
+            (other, one)
         };
         Some(Equality::Asks(match (low, high) {
             (Number::Bool, Number::Int) => {

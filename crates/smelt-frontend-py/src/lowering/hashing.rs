@@ -165,8 +165,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// `hash(value)`.
-    fn python_hash(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.member_number(value, body);
+    fn python_hash(&mut self, hashed: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.member_number(hashed, body);
         let ty = Self::expr_ty(body, value);
         let int = self.intern_type(Type::PyInt);
         match self.ctx.krate.types.get(ty).cloned() {

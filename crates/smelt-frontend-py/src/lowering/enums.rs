@@ -360,7 +360,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         shape: EnumShape<'_>,
         definition: &EnumMemberDef<'_>,
-        own_constructor: Option<&ruff_python_ast::StmtFunctionDef>,
+        own_constructor: Option<&StmtFunctionDef>,
     ) -> Result<ItemId, SmeltError> {
         let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, str_ty, value_ty, .. } = shape;
         let span = definition.span;

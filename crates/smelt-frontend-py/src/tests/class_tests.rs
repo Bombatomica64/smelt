@@ -552,7 +552,7 @@ also_ok: int = codes.ALSO_OK
         class
             .protocols
             .iter()
-            .any(|protocol| matches!(protocol, smelt_hir::ClassProtocol::PyEnum { is_int: true })),
+            .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
         "expected the members to be numbers",
     )
 }

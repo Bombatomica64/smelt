@@ -372,11 +372,11 @@ impl ModuleBuilder<'_> {
         self.float_at_slot(value, target, body)
     }
 
-    /// `value`, with each `int` and `bool` of it as the `float` a slot of type
+    /// `given`, with each `int` and `bool` of it as the `float` a slot of type
     /// `slot` declares, and an `IntEnum` member as the number it does; the code generator converts everything else.
-    pub(crate) fn float_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let is_member = self.is_member_at_number(Self::expr_ty(body, value), slot);
-        let value = if is_member { self.member_number(value, body) } else { value };
+    pub(crate) fn float_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let is_member = self.is_member_at_number(Self::expr_ty(body, given), slot);
+        let value = if is_member { self.member_number(given, body) } else { given };
         if self.has_int_at_float(Self::expr_ty(body, value), slot) {
             return self.numbers_at_slot(value, slot, body);
         }

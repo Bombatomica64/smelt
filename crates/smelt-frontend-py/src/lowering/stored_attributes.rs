@@ -121,13 +121,13 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let first = known.and_then(|index| fields.get(index)).map(|field| field.ty);
-            let ty = match (declared.get(name), first) {
+            let joined = match (declared.get(name), first) {
                 (Some(_), Some(_)) => continue,
                 (Some(ty), None) => Some(*ty),
-                (None, Some(first)) => Some(types.into_iter().flatten().fold(first, |held, ty| self.joined_store(held, ty, range))),
+                (None, Some(first)) => Some(types.into_iter().flatten().fold(first, |held, next| self.joined_store(held, next, range))),
                 (None, None) => types.into_iter().collect::<Option<Vec<_>>>().and_then(|all| all.into_iter().reduce(|held, ty| self.joined_store(held, ty, range))),
             };
-            let Some(ty) = ty else {
+            let Some(ty) = joined else {
                 continue;
             };
             let optional = matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..)));

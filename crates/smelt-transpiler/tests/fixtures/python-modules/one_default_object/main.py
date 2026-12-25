@@ -1,8 +1,8 @@
 from base import Base
 
 
-def add(*numbers: int) -> int:
-    return -1
+def add(numbers: list[int]) -> int:
+    return -len(numbers)
 
 
 class Sub(Base):
@@ -12,4 +12,4 @@ class Sub(Base):
 
 
 print(Sub.make().parts, Base.make().parts, Sub.chained().parts)
-print(Sub.total(1, 2), Base.total(1, 2), add(5))
+print(Sub.total(1, 2), Base.total(1, 2), add([5]))

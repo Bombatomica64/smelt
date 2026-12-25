@@ -16,3 +16,7 @@ new
 open
 shape
 circle
+'Sealed' object has no attribute 'mark'
+sealed sealed
+no mark None
+open

@@ -1058,13 +1058,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
-        let interpolated = if spec.is_none() { self.held(value, body) } else { value };
+        let held = if spec.is_none() { self.held(value, body) } else { value };
         // `!r` is `repr(x)`; a container or an exception
         // formats as its `str`, which is Python text the
         // string `+` fold below would spell the
         // JavaScript way.
         // A format spec asks an `IntEnum` member's number.
-        let interpolated = if spec.is_some() && conversion == ruff_python_ast::ConversionFlag::None { self.member_number(interpolated, body) } else { interpolated };
+        let interpolated = if spec.is_some() && conversion == ruff_python_ast::ConversionFlag::None { self.member_number(held, body) } else { held };
         let expr_ty = Self::expr_ty(body, interpolated);
         let formats_itself = spec.is_some() && self.dynamic_slot(expr_ty).is_some();
         let expr = if conversion == ruff_python_ast::ConversionFlag::Ascii {
@@ -1149,12 +1149,12 @@ impl ModuleBuilder<'_> {
     /// call its `__format__`, which is not supported.
     fn formatted_value(
         &mut self,
-        value: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
         spec: String,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.member_number(value, body);
+        let value = self.member_number(given, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1228,12 +1228,12 @@ impl ModuleBuilder<'_> {
     /// `bool` (as the `int` it is) or `str`, as [`Self::formatted_value`].
     fn dynamic_formatted_value(
         &mut self,
-        value: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
         spec: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.member_number(value, body);
+        let value = self.member_number(given, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1521,12 +1521,12 @@ impl ModuleBuilder<'_> {
     fn python_arithmetic(
         &mut self,
         op: PythonArithmetic,
-        lhs: smelt_hir::ExprId,
-        rhs: smelt_hir::ExprId,
+        left: smelt_hir::ExprId,
+        right: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (lhs, rhs) = (self.member_number(lhs, body), self.member_number(rhs, body));
+        let (lhs, rhs) = (self.member_number(left, body), self.member_number(right, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -2592,8 +2592,8 @@ impl ModuleBuilder<'_> {
         if !matches!(op, CmpOp::Is | CmpOp::IsNot)
             && (numeric_union(self, Self::expr_ty(body, lhs)) || numeric_union(self, Self::expr_ty(body, rhs)))
         {
-            return self.union_binary_dispatch(lhs, rhs, span, body, |this, left, right, inner| {
-                this.compare_pair(op, left, right, span, inner)
+            return self.union_binary_dispatch(lhs, rhs, span, body, |this, one, other, inner| {
+                this.compare_pair(op, one, other, span, inner)
             });
         }
         // Ordering two sets is Python's subset order: `a <= b` is
@@ -2663,12 +2663,12 @@ impl ModuleBuilder<'_> {
             }
             return Ok(contains);
         }
-        let haystack_ty = Self::expr_ty(body, haystack);
-        let needle = match self.ctx.krate.types.get(haystack_ty) {
+        let searched_ty = Self::expr_ty(body, haystack);
+        let sought = match self.ctx.krate.types.get(searched_ty) {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(needle, item, body),
             _ => needle,
         };
-        let (needle, haystack) = self.member_lookup(needle, haystack, span, body)?;
+        let (needle, haystack) = self.member_lookup(sought, haystack, span, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);

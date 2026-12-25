@@ -622,12 +622,12 @@ impl ModuleBuilder<'_> {
         self.items.insert(class_name_str.to_owned(), class_item_id);
         self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
         let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(class)? } else { None };
-        let class = built.as_ref().unwrap_or(class);
-        let copied = self.with_class_method_copies(class, class_name_str);
-        let compared = self.with_equality_methods(copied.as_ref().unwrap_or(class), class_name_str, class_ty)?;
+        let constructed = built.as_ref().unwrap_or(class);
+        let copied = self.with_class_method_copies(constructed, class_name_str);
+        let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
         let extended = compared.or(copied);
-        let hashed = self.with_hash_method(extended.as_ref().unwrap_or(class), class_name_str)?;
-        let class = hashed.as_ref().or(extended.as_ref()).unwrap_or(class);
+        let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
+        let class = hashed.as_ref().or(extended.as_ref()).unwrap_or(constructed);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).
@@ -682,8 +682,8 @@ impl ModuleBuilder<'_> {
         };
         // An `Enum`'s members, fields, constructor and text methods
         // (`lowering/enums.rs`).
-        if let Some(base) = enum_base {
-            let parts = self.lower_enum_parts(class, target, base)?;
+        if let Some(kind_of_enum) = enum_base {
+            let parts = self.lower_enum_parts(class, target, kind_of_enum)?;
             fields.extend(parts.fields);
             static_fields_out.extend(parts.static_fields);
             constructor_id = parts.constructor;
@@ -1076,8 +1076,8 @@ impl ModuleBuilder<'_> {
                 self.synthesize_exception_root_init(class_sym, class_ty, span)?
             } else if let Some(base_sym) = base.filter(|symbol| {
                 self.ctx.krate.items.iter().any(|item| {
-                    matches!(item, Item::Class(class) if class.name == *symbol
-                        && class.constructor.is_some_and(|ctor| !self.constructor_does_nothing(ctor)))
+                    matches!(item, Item::Class(found) if found.name == *symbol
+                        && found.constructor.is_some_and(|ctor| !self.constructor_does_nothing(ctor)))
                 })
             }) {
                 self.synthesize_inherited_init(class_sym, class_ty, base_sym, span)?
@@ -1112,7 +1112,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
-        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|class| ClassProtocol::PyEnum { is_int: class.numbers.is_some() }));
+        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|members| ClassProtocol::PyEnum { is_int: members.numbers.is_some() }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,

@@ -261,7 +261,7 @@ impl TypeCollector<'_, '_> {
                 self.collect_module_bindings(child_stmts(stmt));
                 continue;
             };
-            if !matches!(assign.targets.as_slice(), [ruff_python_ast::Expr::Name(_)]) {
+            if !matches!(assign.targets.as_slice(), [Expr::Name(_)]) {
                 continue;
             }
             if let Some(ty) = assign.value.inferred_type(self.model)

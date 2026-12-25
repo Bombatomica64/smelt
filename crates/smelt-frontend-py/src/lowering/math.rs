@@ -363,13 +363,13 @@ impl ModuleBuilder<'_> {
         // comparison (`drained_iterable`), unless a `key=` callback runs per
         // item: `CPython` interleaves those calls with the pulls.
         let keyed = call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == "key"));
-        let args = call
+        let given = call
             .arguments
             .args
             .iter()
             .map(|arg| if keyed || call.arguments.args.len() != 1 { self.expression(arg, body) } else { self.drained_iterable(arg, body) })
             .collect::<Result<Vec<_>, _>>()?;
-        let args = self.extrema_operands(args, span, body);
+        let args = self.extrema_operands(given, span, body);
         // `min(iterable)` / `max(iterable)`: one positional iterable argument
         // compares its items (raising `ValueError` when it is empty), or with
         // `key=` the keys the callback maps them to.

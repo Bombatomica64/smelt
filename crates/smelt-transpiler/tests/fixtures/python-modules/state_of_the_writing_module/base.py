@@ -12,6 +12,7 @@ count: int = 0
 
 @lru_cache
 def twice(n: int) -> int:
+    print("twice", n)
     return n * 2
 
 

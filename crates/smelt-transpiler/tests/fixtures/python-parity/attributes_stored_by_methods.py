@@ -130,3 +130,34 @@ page = Page()
 print(page.drawn.text())
 page.draw()
 print(page.drawn.text())
+
+
+# A subclass that stores one of the types of its base's attribute has that one.
+class Marked:
+    def open(self) -> None:
+        self.mark = "open"
+
+    def close(self) -> None:
+        self.mark = None
+
+
+class Sealed(Marked):
+    def seal(self) -> None:
+        self.mark = "sealed"
+
+
+def mark_of(marked: Marked) -> str:
+    return "no mark" if marked.mark is None else marked.mark
+
+
+sealed = Sealed()
+try:
+    print(mark_of(sealed))
+except AttributeError as error:
+    print(error)
+sealed.seal()
+print(mark_of(sealed), sealed.mark)
+sealed.close()
+print(mark_of(sealed), sealed.mark)
+sealed.open()
+print(mark_of(sealed))

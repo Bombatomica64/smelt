@@ -58,7 +58,7 @@ fn new_int_object(statement: &Stmt) -> Option<(&str, &Expr)> {
 }
 
 /// The method `name` of the class statement `class`.
-fn method_named<'a>(class: &'a StmtClassDef, name: &str) -> Option<&'a ruff_python_ast::StmtFunctionDef> {
+fn method_named<'a>(class: &'a StmtClassDef, name: &str) -> Option<&'a StmtFunctionDef> {
     class.body.iter().find_map(|statement| match statement {
         Stmt::FunctionDef(function) if function.name.as_str() == name => Some(function),
         _ => None,
@@ -122,7 +122,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether the number of a member that `init` builds is the first value its
     /// declaration gives.
-    fn keeps_given_number(init: &ruff_python_ast::StmtFunctionDef) -> bool {
+    fn keeps_given_number(init: &StmtFunctionDef) -> bool {
         let first = init.parameters.iter_non_variadic_params().nth(2).map(|param| param.parameter.name.as_str());
         init.body.iter().any(|statement| {
             matches!(statement, Stmt::Assign(assign)
@@ -243,7 +243,7 @@ impl ModuleBuilder<'_> {
     /// The arguments that build the member declared as `given` through the
     /// constructor `init`: its name, then the values, then the defaults of the
     /// parameters it gives none.
-    fn member_construction(&mut self, name: &str, given: &[Expr], init: &ruff_python_ast::StmtFunctionDef, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+    fn member_construction(&mut self, name: &str, given: &[Expr], init: &StmtFunctionDef, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let span = self.span(init.range);
         let mut args = vec![body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name.to_owned())), ty: str_ty, span })];
