@@ -169,3 +169,10 @@ fn the_union_of_a_generic_record_is_compared_by_its_arms() -> TestResult {
         format!("the unions are not compared arm by arm:\n{same}"),
     )
 }
+
+/// `=== null` on what an optional property or a dictionary entry of type `T`,
+/// `T | string` or `unknown` holds, after and without a test for `undefined`.
+#[test]
+fn a_null_behind_an_absence_is_null() -> TestResult {
+    verified_program("null_behind_type_parameter", &[]).map(drop)
+}

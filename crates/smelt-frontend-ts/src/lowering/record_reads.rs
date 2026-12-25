@@ -603,7 +603,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn present_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
-        slot: Option<smelt_hir::TypeId>,
+        slot: Option<TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value = slot
@@ -1038,6 +1038,10 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
         Some(TsTypeKind::Union { members, .. }) => {
             members.iter().all(|member| always_present(facts, *member))
         }
+        // `T & {}`: one member that is never absent settles it.
+        Some(TsTypeKind::Intersection(members)) => {
+            members.iter().any(|member| always_present(facts, *member))
+        }
         Some(
             TsTypeKind::Any
             | TsTypeKind::Unknown
@@ -1045,7 +1049,8 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
             | TsTypeKind::Void
             | TsTypeKind::Null
             | TsTypeKind::TypeParameter { .. }
-            | TsTypeKind::Deferred(_),
+            | TsTypeKind::Deferred(_)
+            | TsTypeKind::Truncated,
         )
         | None => false,
         Some(_) => true,

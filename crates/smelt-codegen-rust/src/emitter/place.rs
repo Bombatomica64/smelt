@@ -152,7 +152,7 @@ impl<'mir> FunctionEmitter<'mir> {
             self.mir, class, method,
         )?)?;
         let class_ty = crate::classes::class_self_type(self.mir, class)?;
-        Some(self.source_method_substituted_ty(class_ty, entered, entered.return_ty))
+        Some(self.source_method_return_ty(class_ty, entered))
     }
 
     /// [`Self::descriptor_getter_expr`] on the receiver `base_text` of class

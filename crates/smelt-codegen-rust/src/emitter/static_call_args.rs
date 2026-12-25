@@ -595,7 +595,7 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
                 if let Some(record) = self.function_record_expr(
-                    crate::emitter::function_name::FunctionValue::Operand(arg),
+                    function_name::FunctionValue::Operand(arg),
                     source_ty,
                     *target_ty,
                 )? {

@@ -119,7 +119,7 @@ impl FunctionEmitter<'_> {
         let (_, descriptor) = self.descriptor_for_field(receiver_ty, field)?;
         let function = self.function_by_id(descriptor.getter?);
         Some(function.map_or(descriptor.read_ty, |getter| {
-            self.source_method_substituted_ty(receiver_ty, getter, getter.return_ty)
+            self.source_method_return_ty(receiver_ty, getter)
         }))
     }
 
