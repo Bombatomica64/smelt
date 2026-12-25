@@ -149,12 +149,12 @@ module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/inp
     s8: let %5: Float = #75
     s9: #101
     s10: #102 = #104
-    s11: while #72 BlockId(2) update-block BlockId(3)
+    s11: while #72 BlockId(8) update-block BlockId(12)
     s12: let %6: Float = #105
     s13: let %8: Optional<Float> = #109
     s14: #113 = #115
-    s15: if #112 then BlockId(5)
-    s16: for %7 in #106 BlockId(4)
+    s15: if #112 then BlockId(14)
+    s16: for %7 in #106 BlockId(13)
     s17: #120
 
 interned types

@@ -119,7 +119,7 @@ module examples/typescript/end-to-end/31_headers_fetch_type/input.ts (ModuleId(0
     s16: let %3: String = #86
     s17: let %4: String = #87
     s18: #91
-    s19: for %2 in #83 BlockId(1)
+    s19: for %2 in #83 BlockId(22)
 
 interned types
   t0 = String

@@ -1352,6 +1352,10 @@ enum EmptyLiteralLowering {
     NoFieldRecord,
 }
 
+/// How text that spells a checker type names the list a shared tuple is stored
+/// as: `__SmeltSharedTuple<[A, B]>`.
+const SHARED_TUPLE: &str = "__SmeltSharedTuple";
+
 /// Where a type is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TypeOrigin {

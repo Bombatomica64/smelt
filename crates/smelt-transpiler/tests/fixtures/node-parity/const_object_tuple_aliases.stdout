@@ -1,0 +1,12 @@
+start 1 0 1 0 true
+assign 2 0 2 0 true
+increment 3 0 3 0 true
+add 4 0 4 0 true
+destructure 9 0 9 0 true
+reverse 0 9 0 9 true
+fill 7 7 7 7 true
+sort 3 7 3 7 true
+true 1,0,0,4
+true 4,0,0,4
+5,5 2
+3,3

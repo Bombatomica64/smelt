@@ -129,11 +129,11 @@ module examples/typescript/end-to-end/73_set_insertion_order/input.ts (ModuleId(
     s2: let %1: List<String> = #9
     s3: let %2: Set<String> = #10
     s4: #15
-    s5: for %3 in #12 BlockId(1)
+    s5: for %3 in #12 BlockId(2)
     s6: #20
     s7: let %4: List<String> = #21
     s8: #26
-    s9: for %5 in #23 BlockId(2)
+    s9: for %5 in #23 BlockId(5)
     s10: #31
     s11: #37
     s12: #44

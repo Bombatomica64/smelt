@@ -118,6 +118,12 @@ pub struct Mir {
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
     pub accessor_fields: Vec<(Symbol, Symbol)>,
+    /// The names of the getters a record of the program can store.
+    #[serde(default)]
+    pub stored_getters: crate::GetterNames,
+    /// These and the names of the getters the classes declare.
+    #[serde(default)]
+    pub declared_getters: crate::GetterNames,
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
@@ -217,6 +223,8 @@ impl Mir {
             symbols,
             names,
             accessor_fields: Vec::new(),
+            stored_getters: crate::GetterNames::default(),
+            declared_getters: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),

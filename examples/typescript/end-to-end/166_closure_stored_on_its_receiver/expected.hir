@@ -48,7 +48,7 @@ module examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.t
     s1: let %1: Float = #1
     s2: #5 = #10
     s3: #11 = #13
-    s4: while #4 BlockId(1) update-block BlockId(2)
+    s4: while #4 BlockId(1) update-block BlockId(3)
     s5: let %2: fn(String) -> String = #15
     s6: let %3: fn() -> String = #17
     s7: #25

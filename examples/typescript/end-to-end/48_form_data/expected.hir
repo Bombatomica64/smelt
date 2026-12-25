@@ -262,7 +262,7 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     s9: let %2: String = #49
     s10: let %3: String | File = #50
     s11: #54
-    s12: for %1 in #46 BlockId(1)
+    s12: for %1 in #46 BlockId(12)
     s13: #57
     s14: #64
     s15: #71
@@ -272,14 +272,14 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     s19: #95
     s20: #105
     s21: #121
-    s22: if #100 then BlockId(3) else BlockId(4)
-    s23: for %5 in #97 BlockId(2)
+    s22: if #100 then BlockId(24) else BlockId(26)
+    s23: for %5 in #97 BlockId(23)
     s24: let %6: Response = #126
     s25: let %7: FormData = #129
     s26: let %9: String = #134
     s27: let %10: String | File = #135
     s28: #139
-    s29: for %8 in #131 BlockId(5)
+    s29: for %8 in #131 BlockId(31)
     s30: #143
     s31: let %11: String = #144
     s32: let %12: String = #166
@@ -289,8 +289,8 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     s36: let %17: String | File = #184
     s37: #192
     s38: #209
-    s39: if #186 then BlockId(7) else BlockId(8)
-    s40: for %15 in #180 BlockId(6)
+    s39: if #186 then BlockId(38) else BlockId(40)
+    s40: for %15 in #180 BlockId(37)
     s41: #218
     s42: #223
     s43: #225

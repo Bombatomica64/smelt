@@ -18,6 +18,10 @@
 //! The key sits under the runtime's `__smelt_method:` prefix, which key
 //! enumeration, structural equality, hashing and JSON already skip.
 //!
+//! A class whose erased instances are live views (`super::live_view`) has no
+//! such method: the view writes the instance itself. The method serves the
+//! reference classes that keep a snapshot.
+//!
 //! The machinery is pay-for-use: [`program_writes_erased_fields`] gates all
 //! of it, so a program that never writes a property through an erased value
 //! is emitted exactly as before.

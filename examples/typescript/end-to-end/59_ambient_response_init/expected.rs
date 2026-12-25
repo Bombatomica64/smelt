@@ -3790,7 +3790,8 @@ fn smelt_resolve_accessor(value: SmeltUnknown, receiver: impl FnOnce() -> SmeltU
 /// `object[key] = value` as JavaScript's [[Set]] does it on an object
 /// literal's own properties: a stored accessor runs its setter with `object`
 /// as `this` (an accessor without one ignores the write, as sloppy-mode
-/// JavaScript does), and any other key stores the value.
+/// JavaScript does), and so does an accessor of the object's class; any other
+/// key stores the value.
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
@@ -3798,6 +3799,10 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
         if let Some(SmeltUnknown::Function(smelt_setter)) = accessor.get("__smelt_setter") {
             (smelt_setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
         }
+        return;
+    }
+    if object.store.borrow().has_internal_keys() && !object.contains_key(&key) && let Some(SmeltUnknown::Object(accessor)) = object.get(&format!("__smelt_method:{}", key.to_string_lossy())) && smelt_is_accessor(&accessor) {
+        if let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") { (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error)); }
         return;
     }
     object.insert(key, value);
@@ -5836,11 +5841,12 @@ struct globalThis_ResponseInit {
 }
 impl IntoSmeltUnknown for globalThis_ResponseInit {
     fn into_smelt_unknown(self) -> SmeltUnknown {
+        let smelt_absent_keys: [&str; 3] = ["status", "statusText", "headers"];
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("status".to_owned(), self.status.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
         ("statusText".to_owned(), self.status_text.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
         ("headers".to_owned(), self.headers.map_or(SmeltUnknown::Undefined, |smelt_value| (smelt_value).into_smelt_unknown())),
-        ])))
+        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()))
     }
 }
 impl SmeltFromUnknown for globalThis_ResponseInit {

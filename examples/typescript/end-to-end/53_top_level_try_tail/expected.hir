@@ -94,7 +94,7 @@ module examples/typescript/end-to-end/53_top_level_try_tail/input.ts (ModuleId(0
     s0: let %0: String = #0
     s1: #1 = #5
     s2: #6 = #7
-    s3: try BlockId(1) catch BlockId(2)
+    s3: try BlockId(1) catch BlockId(3)
     s4: #10
     s5: let %1: String = #14
     s6: #17
@@ -102,22 +102,22 @@ module examples/typescript/end-to-end/53_top_level_try_tail/input.ts (ModuleId(0
     s8: let %2: String = #25
     s9: #26 = #30
     s10: #31 = #32
-    s11: try BlockId(3) catch BlockId(4)
+    s11: try BlockId(8) catch BlockId(10)
     s12: #35
     s13: let %3: String = #39
     s14: #44
     s15: let %4: String = #45
     s16: #46 = #50
     s17: #51 = #52
-    s18: try BlockId(6) catch BlockId(7)
+    s18: try BlockId(15) catch BlockId(17)
     s19: #53 = #61
     s20: #62 = #63
-    s21: try BlockId(5) catch BlockId(8)
+    s21: try BlockId(14) catch BlockId(19)
     s22: #66
     s23: let %5: String = #67
     s24: #68 = #72
     s25: #73 = #74
-    s26: try BlockId(9) catch BlockId(10)
+    s26: try BlockId(21) catch BlockId(23)
     s27: #77
     s28: #79
   async state machine

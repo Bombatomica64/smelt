@@ -22,8 +22,9 @@
 //   `SmeltAccessor::constant`;
 // * every read of the field is `.get()`, which runs the getter now —
 //   a direct read, a destructuring, a spread (which copies the current value,
-//   as JavaScript's spread does) and the erasure into `SmeltUnknown` (the
-//   getter is evaluated at erase time);
+//   as JavaScript's spread does);
+// * an erasure into `SmeltUnknown` runs nothing: the erased object stores the
+//   getter and the setter (`into_property`);
 // * a write of the field is `.put(value)`: a plain value is replaced, and a
 //   class's `set` accessor is handed back for the caller to run
 //   (`SmeltPut::finish`), which it does after its borrow of the record ends. A
@@ -36,11 +37,34 @@
 // Emits the accessor storage type.
 //
 // With the erased runtime present (the `unknown` gate), an accessor also
-// crosses the `SmeltUnknown` boundary: erasing it reads the getter at that
-// point, and recovering one from an erased value answers that value on every
-// read (the erased object carries no live getter for a record field).
+// crosses the `SmeltUnknown` boundary, and stays an accessor: the erased object
+// stores its getter (and setter), which every read of the property runs, and a
+// record converted from an object that has a getter reads through that object.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltAccessor_T when accessors & unknown
-impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { match self { Self::Value(value) | Self::Absent(value) => value.into_smelt_unknown(), Self::Getter(getter, _) | Self::Property(getter, _) => getter().into_smelt_unknown() } } }
+#[allow(dead_code)]
+impl<T: 'static> SmeltAccessor<T> {
+    /// The property an erased object stores for this accessor: a getter stays one, `erase` converting each answer.
+    fn into_property(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown {
+        match self { Self::Value(value) | Self::Absent(value) => erase(value), Self::Getter(getter, _) | Self::Property(getter, _) => SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_get".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |_: Vec<SmeltUnknown>| Ok(erase(getter())))))]))) }
+    }
+    /// [`Self::into_property`] of an accessor that may have a setter, which gets the written value converted by `recover`.
+    fn into_property_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static, recover: impl Fn(SmeltUnknown) -> T + 'static) -> SmeltUnknown {
+        let setter = if let Self::Property(_, setter) = &self { Some(setter.clone()) } else { None };
+        let property = self.into_property(erase);
+        if let (Some(setter), SmeltUnknown::Object(accessor)) = (setter, &property) { accessor.insert("__smelt_setter", SmeltUnknown::Function(::std::rc::Rc::new(move |written: Vec<SmeltUnknown>| { setter(recover(written.into_iter().next().unwrap_or(SmeltUnknown::Undefined))); Ok(SmeltUnknown::Undefined) }))); }
+        property
+    }
+    /// The accessor of a record converted from `object`, whose property `key` is a getter; `None` when it holds a value or nothing.
+    fn of_object(object: &SmeltObject, key: &'static str, recover: impl Fn(SmeltUnknown) -> T + 'static, erase: impl Fn(T) -> SmeltUnknown + 'static) -> Option<Self> {
+        let Some(SmeltUnknown::Object(accessor)) = object.get(key).or_else(|| object.get(&format!("__smelt_method:{key}"))) else { return None };
+        if !smelt_is_accessor(&accessor) || !accessor.contains_key("__smelt_get") { return None; }
+        let (read, written) = (object.clone(), object.clone());
+        let getter = ::std::rc::Rc::new(move || recover(smelt_erased_member(&read, key).unwrap_or(SmeltUnknown::Undefined)));
+        if !accessor.contains_key("__smelt_setter") { return Some(Self::Getter(getter, "Object")); }
+        Some(Self::Property(getter, ::std::rc::Rc::new(move |value| smelt_index_assign(&mut SmeltUnknown::Object(written.clone()), key, erase(value)))))
+    }
+}
+impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_property(T::into_smelt_unknown) } }
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::constant(T::smelt_from_unknown(value)) } }
 // @smelt:item-end
 

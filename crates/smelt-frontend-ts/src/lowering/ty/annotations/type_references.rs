@@ -3,8 +3,8 @@
 //! checks for names a source module declares or shadows.
 
 use crate::SmeltError;
-use crate::lowering::ModuleBuilder;
 use crate::lowering::resolve::TypeBinding;
+use crate::lowering::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use oxc::ast::ast::TSTypeName;
 use smelt_hir::{ErasureReason, FunctionType, Item, Type};
 use std::collections::HashMap;
@@ -105,6 +105,15 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
+        if name_text == SHARED_TUPLE
+            && self.type_origin == TypeOrigin::Respelled
+            && let Some([oxc::ast::ast::TSType::TSTupleType(tuple)]) = reference
+                .type_arguments
+                .as_ref()
+                .map(|arguments| arguments.params.as_slice())
+        {
+            return self.tuple_as_list_type(tuple);
+        }
         // One resolver decides what the name is: a type parameter in scope
         // first, then a declaration or import of this module, then the lib.
         // Only an unqualified identifier can name a type parameter or shadow

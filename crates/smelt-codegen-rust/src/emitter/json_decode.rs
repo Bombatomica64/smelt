@@ -381,10 +381,26 @@ impl FunctionEmitter<'_> {
         let body = match self.mir.types.get(ty).cloned() {
             Some(Type::List(item)) => {
                 let item_call = self.json_decode_call(item, &RustExpr::loose("&item"), deps);
+                // A list that stores a tuple: where two types look alike, the
+                // place says which one the element is.
+                let mut placed = String::new();
+                for (index, arm) in self.placed_arms(ty, item) {
+                    let arm_call = self.json_decode_call(arm, &RustExpr::loose("&item"), deps);
+                    let stored = self.rendered_at_type(
+                        &RustExpr::path("held"),
+                        arm,
+                        item,
+                        &self.render_scope(),
+                    )?;
+                    placed.push_str(&format!(
+                        "if index == {index} {{ let held = {arm_call}; path.truncate(mark); if let Ok(held) = held {{ decoded.push({stored}); continue; }} let _ = smelt_decode_enter_index(path, index); }} ",
+                        stored = stored.delimited()
+                    ));
+                }
                 self.carrier_format(self.carrier()?, format_args!(
                     "let SmeltUnknown::Array(items) = value else {{ return smelt_decode_fail(path, {expected:?}, value); }};\n    \
                      let mut decoded = Vec::with_capacity(items.len());\n    \
-                     for (index, item) in items.iter().enumerate() {{ let mark = smelt_decode_enter_index(path, index); decoded.push({item_call}?); path.truncate(mark); }}\n    \
+                     for (index, item) in items.iter().enumerate() {{ let mark = smelt_decode_enter_index(path, index); {placed}decoded.push({item_call}?); path.truncate(mark); }}\n    \
                      Ok(SmeltList::new(decoded))"
                 ))
             }

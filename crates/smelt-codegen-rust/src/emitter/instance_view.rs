@@ -124,8 +124,11 @@ impl FunctionEmitter<'_> {
         field: Symbol,
     ) -> Result<String, EmitError> {
         Ok(format!(
-            "::std::cell::RefCell::borrow_mut(&::std::rc::Rc::clone(&{base}.0).smelt_any().downcast::<::std::cell::RefCell<{}Inner>>().expect(\"a literal is an object of its own record\")).{}",
-            self.context.names().type_name(owner)?.as_str(),
+            "::std::cell::RefCell::borrow_mut(&{}).{}",
+            crate::accessor_prelude::own_cell_expr(
+                base,
+                &format!("{}Inner", self.context.names().type_name(owner)?.as_str())
+            ),
             self.context.names().field_text(self.mir, field)
         ))
     }

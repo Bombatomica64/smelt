@@ -188,12 +188,12 @@ fn main (FuncId(7)) -> None
     %2 = ("a")
     %3 = ["b"]
     %4 = copy %0.field7
-    %5 = copy %2
-    %6 = move %2
     %30 = copy %4
+    %5 = copy %2
     %31 = closure_call move %30(copy %5[0])
     %32 = copy %0.field7
     %33 = move %32
+    %6 = move %2
     %34 = closure_call move %33(copy %6[0])
     %35 = move %4
     %36 = closure_call move %35(copy %3[0]!inb, copy %3[1])

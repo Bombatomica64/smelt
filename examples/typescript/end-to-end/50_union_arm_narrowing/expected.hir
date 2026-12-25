@@ -129,19 +129,19 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     s7: let %2: Nullable<String | File> = #47
     s8: #63
     s9: #66
-    s10: if #49 then BlockId(1) else BlockId(2)
+    s10: if #49 then BlockId(8) else BlockId(10)
     s11: let %3: Nullable<String | File> = #69
     s12: #74
     s13: #77
-    s14: if #71 then BlockId(3) else BlockId(4)
+    s14: if #71 then BlockId(13) else BlockId(15)
     s15: let %4: Nullable<String | File> = #80
     s16: #85
     s17: #88
-    s18: if #82 then BlockId(5) else BlockId(6)
+    s18: if #82 then BlockId(18) else BlockId(20)
     s19: #99
     s20: #104
-    s21: if #93 then BlockId(8) else BlockId(9)
-    s22: for %5 in #90 BlockId(7)
+    s21: if #93 then BlockId(24) else BlockId(26)
+    s22: for %5 in #90 BlockId(23)
 
 interned types
   t0 = String

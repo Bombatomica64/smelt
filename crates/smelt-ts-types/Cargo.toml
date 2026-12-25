@@ -35,3 +35,4 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # The frontend parses with oxc; the tests prove oxc spans address tsrs nodes.
 oxc = { version = "0.157.0", features = ["ast_visit"] }
+serde_json.workspace = true

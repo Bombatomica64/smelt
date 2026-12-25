@@ -108,6 +108,7 @@ pub use method_walk::{MethodWalk, method_walks_that_write};
 use record_stores::{RecordStores, StoredReads};
 use smelt_hir::{Symbol, Type, TypeId};
 
+use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters};
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
@@ -1411,9 +1412,12 @@ impl<'mir> Analysis<'mir> {
     /// getter behind an interface, or behind a class that has subclasses, is one
     /// ([`Getters`]) that is not known.
     fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Accessor> {
-        let (base, member) = match place {
-            Place::Field { base, field } => (*base, Some(*field)),
-            Place::Index { base, .. } => (*base, None),
+        let (base, key) = match place {
+            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
+            Place::Index { base, index, .. } => (
+                *base,
+                ReadKey::of_operand(&self.mir.types, index, |local| body.local_ty(local)),
+            ),
             Place::Local(_) | Place::Global { .. } => return None,
         };
         let ty = body.local_ty(base)?;
@@ -1421,7 +1425,7 @@ impl<'mir> Analysis<'mir> {
         if matches!(receiver, Some(Type::Dict(..))) && !self.erased_getters {
             return None;
         }
-        let declared = match (receiver, member) {
+        let declared = match (receiver, key.name()) {
             (Some(Type::Class { name, .. }), Some(field)) => {
                 self.accessors.get(&(*name, field)).copied()
             }
@@ -1429,7 +1433,7 @@ impl<'mir> Analysis<'mir> {
         };
         declared.or_else(|| {
             self.getters
-                .read_may_run(&self.mir.types, ty, member)
+                .read_may_run(&self.mir.types, ty, key)
                 .then_some(Accessor::Unknown)
         })
     }

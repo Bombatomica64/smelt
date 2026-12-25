@@ -98,7 +98,7 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     s13: let %2: String = #69
     s14: let %3: String = #70
     s15: #74
-    s16: for %1 in #66 BlockId(1)
+    s16: for %1 in #66 BlockId(18)
 
 interned types
   t0 = String

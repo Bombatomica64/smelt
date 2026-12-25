@@ -3,3 +3,4 @@ import "./foreign.ts";
 import "./stand_ins.ts";
 import "./subclasses.ts";
 import "./accessors.ts";
+import "./in_place.ts";

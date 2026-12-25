@@ -183,9 +183,9 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     s7: let %0: Float = #101
     s8: #121
     s9: #122 = #124
-    s10: while #104 BlockId(1) update-block BlockId(2)
+    s10: while #104 BlockId(8) update-block BlockId(10)
     s11: #131
-    s12: while #127 BlockId(3)
+    s12: while #127 BlockId(11)
     s13: #134
     s14: let %1: Float = #135
     s15: let %2: Float = #136
@@ -193,7 +193,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     s17: #143 = #146
     s18: #149
     s19: #150 = #152
-    s20: while #139 BlockId(4) update-block BlockId(5)
+    s20: while #139 BlockId(13) update-block BlockId(15)
 
 interned types
   t0 = Float

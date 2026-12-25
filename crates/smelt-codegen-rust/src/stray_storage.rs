@@ -770,7 +770,13 @@ impl Crossing<'_> {
                 .emitter()?
                 .erased_value_text(&RustExpr::path(value), ty)?
                 .into_string(),
-            _ => format!("SmeltFromUnknown::smelt_into_shared_unknown({value})"),
+            _ => {
+                if crate::runtime_demand::can_hold_a_container(self.mir, ty) {
+                    self.context
+                        .note_emitted_need(crate::runtime_demand::Need::SharedContainers);
+                }
+                format!("SmeltFromUnknown::smelt_into_shared_unknown({value})")
+            }
         })
     }
 
