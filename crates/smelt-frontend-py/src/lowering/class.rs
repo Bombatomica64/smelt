@@ -580,7 +580,7 @@ impl ModuleBuilder<'_> {
     )]
     fn lower_class_body(
         &mut self,
-        class: &StmtClassDef,
+        written: &StmtClassDef,
         materialized: Option<&smelt_specialize::ClassDefinition>,
         target: &MaterializedClassTarget<'_>,
         bases: ProgramBases,
@@ -621,13 +621,13 @@ impl ModuleBuilder<'_> {
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
-        let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(class)? } else { None };
-        let constructed = built.as_ref().unwrap_or(class);
+        let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(written)? } else { None };
+        let constructed = built.as_ref().unwrap_or(written);
         let copied = self.with_class_method_copies(constructed, class_name_str);
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
         let extended = compared.or(copied);
         let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
-        let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(class);
+        let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(written);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).

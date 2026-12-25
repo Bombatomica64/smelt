@@ -2540,7 +2540,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (lhs, rhs) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
+        let (held_left, held_right) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
             (self.compared(left, Self::expr_ty(body, right), body), self.compared(right, Self::expr_ty(body, left), body))
         } else {
             (left, right)
@@ -2552,12 +2552,12 @@ impl ModuleBuilder<'_> {
             CmpOp::LtE => BinOp::Lte,
             CmpOp::Gt => BinOp::Gt,
             CmpOp::GtE => BinOp::Gte,
-            CmpOp::In | CmpOp::NotIn => return self.contains_compare(lhs, rhs, span, body, op),
+            CmpOp::In | CmpOp::NotIn => return self.contains_compare(held_left, held_right, span, body, op),
             CmpOp::Is => BinOp::Eq,
             CmpOp::IsNot => BinOp::NotEq,
         };
         if matches!(op, CmpOp::Is | CmpOp::IsNot)
-            && let Some(same) = self.int_is_bool(lhs, rhs, span, body)?
+            && let Some(same) = self.int_is_bool(held_left, held_right, span, body)?
         {
             if op == CmpOp::Is {
                 return Ok(same);
@@ -2565,7 +2565,7 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Bool);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty, span }));
         }
-        let (lhs, rhs) = self.numbers_compared(op, (lhs, rhs), body);
+        let (lhs, rhs) = self.numbers_compared(op, (held_left, held_right), body);
         // Two operands of one type compare as that type does, whatever is in
         // them; only an order can raise. Any other pair compares as the Python
         // values the two are.
@@ -2670,24 +2670,24 @@ impl ModuleBuilder<'_> {
     fn contains_compare(
         &mut self,
         asked: smelt_hir::ExprId,
-        haystack: smelt_hir::ExprId,
+        searched: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
         op: CmpOp,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(contains) = self.py_collection_contains(asked, haystack, span, body)? {
+        if let Some(contains) = self.py_collection_contains(asked, searched, span, body)? {
             if op == CmpOp::NotIn {
                 let ty = self.intern_type(Type::Bool);
                 return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: contains }, ty, span }));
             }
             return Ok(contains);
         }
-        let searched_ty = Self::expr_ty(body, haystack);
+        let searched_ty = Self::expr_ty(body, searched);
         let sought = match self.ctx.krate.types.get(searched_ty) {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),
             _ => asked,
         };
-        let (needle, haystack) = self.member_lookup(sought, haystack, span, body)?;
+        let (needle, haystack) = self.member_lookup(sought, searched, span, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
