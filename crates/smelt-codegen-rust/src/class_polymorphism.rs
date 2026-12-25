@@ -65,6 +65,7 @@
     reason = "polymorphism helpers are shared by the storage emitters and the function emitter"
 )]
 
+use crate::structural_views::cases::{self, Method};
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Symbol;
@@ -277,16 +278,25 @@ pub(crate) struct CellImpl {
     pub(crate) trait_ref: String,
     /// The ancestor's inner record at those arguments (`BaseInner<JsString>`).
     pub(crate) inner_view: String,
-    /// For each polymorphic strict ancestor `P` of the trait's class: the
-    /// upcast method name and the trait object it answers, both in the
-    /// implementing class's scope.
-    pub(crate) upcasts: Vec<(String, String)>,
+    /// The upcasts to each polymorphic strict ancestor of the trait's class and
+    /// to each view of it, in the implementing class's scope.
+    pub(crate) upcasts: Vec<Upcast>,
     /// The method that says whether a closure stored on the instance is shared,
     /// for a class with such closures (`emitter::weak_receiver`).
-    pub(crate) closure_check: Option<String>,
+    pub(crate) closure_check: Option<Method>,
     /// In a multiple-inheritance hierarchy, the `impl <A>SmeltFields for
     /// <C>Inner` the trait's field view needs ([`fields_impl_text`]).
     pub(crate) fields_impl: Option<String>,
+}
+
+/// A method of a cell that answers the same object as another handle holds it.
+pub(crate) struct Upcast {
+    /// Its name.
+    method: String,
+    /// The type it answers.
+    answers: String,
+    /// The cell `self` as that type.
+    value: String,
 }
 
 /// The Rust name of the field-view trait of polymorphic class `type_name` in a
@@ -566,16 +576,17 @@ pub(crate) fn class_layout(
                 continue;
             };
             let upper_type = type_name(upper)?;
-            upcasts.push((
-                upcast_method_name(&upper_type),
-                format!(
-                    "dyn {}{}",
+            upcasts.push(Upcast {
+                method: upcast_method_name(&upper_type),
+                answers: format!(
+                    "::std::rc::Rc<dyn {}{}>",
                     cell_trait_name(&upper_type),
                     ancestor_args_text(mir, context, class.name, upper_mir, &scoped)?
                 ),
-            ));
+                value: "self".to_owned(),
+            });
         }
-        upcasts.extend(view_upcasts(mir, context, trait_class)?);
+        upcasts.extend(view_upcasts(mir, context, (trait_class, class.name))?);
         let field_view = lends_field_view(mir, polymorphic_set, trait_class);
         let fields_impl = if field_view {
             let own_inner = format!("{}Inner{own_args}", type_name(class.name)?);
@@ -602,6 +613,7 @@ pub(crate) fn class_layout(
                 mir,
                 context,
                 (trait_class, class.name),
+                "self",
             ),
             fields_impl,
         });
@@ -650,9 +662,11 @@ pub(crate) fn cell_trait_declaration(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
         "fn smelt_class_name(&self) -> &'static str;".to_owned(),
     ];
-    methods.extend(crate::emitter::weak_receiver::closure_check_declaration(
-        mir, context, class.name,
-    ));
+    methods.extend(
+        crate::emitter::weak_receiver::closure_check_declaration(mir, context, class.name)
+            .as_ref()
+            .map(Method::item),
+    );
     if needs_unknown {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -672,9 +686,12 @@ pub(crate) fn cell_trait_declaration(
             ancestor_args_text(mir, context, class.name, upper_mir, &scoped)?
         ));
     }
-    for (method, object) in view_upcasts(mir, context, class.name)? {
+    for Upcast {
+        method, answers, ..
+    } in view_upcasts(mir, context, (class.name, class.name))?
+    {
         methods.push(format!(
-            "fn {method}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<{object}>;"
+            "fn {method}(self: ::std::rc::Rc<Self>) -> {answers};"
         ));
     }
     // A widened class's handle may hold a converting view
@@ -689,8 +706,8 @@ pub(crate) fn cell_trait_declaration(
 /// The conversions the cell trait of polymorphic `class` carries toward the
 /// structural view targets its instances are viewed as
 /// (`crate::structural_views`): one `smelt_as_<Target>` per target, answering
-/// the same `Rc` unsized into the target's view trait object. Every concrete
-/// cell of the hierarchy implements that trait, so each impl is `self`.
+/// what a handle of the target holds for the same `Rc`, that of the class
+/// `concrete`. Every concrete cell of the hierarchy is behind that view.
 ///
 /// A generic target is spelled at the instance `class` is of it. A view source
 /// is never generic and its subclasses store the viewed properties at its own
@@ -698,19 +715,17 @@ pub(crate) fn cell_trait_declaration(
 fn view_upcasts(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
-    class: Symbol,
-) -> Result<Vec<(String, String)>, crate::EmitError> {
+    (class, concrete): (Symbol, Symbol),
+) -> Result<Vec<Upcast>, crate::EmitError> {
     let mut upcasts = Vec::new();
     for target in context.structural_views().targets(class) {
         let target_type = context.names().type_name(*target)?.as_str().to_owned();
-        upcasts.push((
-            crate::structural_views::upcast_method_name(&target_type),
-            format!(
-                "dyn {}{}",
-                crate::structural_views::view_trait_name(&target_type),
-                crate::structural_views::instance_args_text(mir, context, class, *target)?
-            ),
-        ));
+        let args = crate::structural_views::instance_args_text(mir, context, class, *target)?;
+        upcasts.push(Upcast {
+            method: crate::structural_views::upcast_method_name(&target_type),
+            answers: crate::structural_views::held_type_text(context, *target, &args)?,
+            value: cases::held_text(context, concrete, *target, "self")?,
+        });
     }
     Ok(upcasts)
 }
@@ -768,16 +783,21 @@ pub(crate) fn cell_impl_text(
                 .replace("RefCell::borrow(&self)", "RefCell::borrow(self)")
         ),
     ];
-    methods.extend(closure_check.clone());
+    methods.extend(closure_check.as_ref().map(Method::item));
     if let Some(erase_call) = erase {
         methods.push(format!(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {}{erase_call} }}",
             forward("smelt_erase()")
         ));
     }
-    for (method, object) in upcasts {
+    for Upcast {
+        method,
+        answers,
+        value,
+    } in upcasts
+    {
         methods.push(format!(
-            "fn {method}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<{object}> {{ {}self }}",
+            "fn {method}(self: ::std::rc::Rc<Self>) -> {answers} {{ {}{value} }}",
             forward(&format!("{method}()"))
         ));
     }

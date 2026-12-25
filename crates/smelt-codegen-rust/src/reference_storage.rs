@@ -199,7 +199,14 @@ pub(crate) fn emit_reference_record_storage(
     let collected =
         layout.is_none() && !view_target && context.cycle_plan().is_traced_record(*declared_name);
     let collected_root = collected && context.cycle_plan().is_root(*declared_name);
-    if !weak_fields.is_empty() {
+    let closed_view = view_target && context.structural_views().is_closed(*declared_name);
+    // What the handle holds of a cell of the record itself.
+    let own_cell = |cell: &str| {
+        crate::structural_views::cases::held_text(context, *declared_name, *declared_name, cell)
+    };
+    if !weak_fields.is_empty() && closed_view {
+        writer.line(emitter::weak_receiver::case_handle_impl_text(name));
+    } else if !weak_fields.is_empty() {
         let cell = if polymorphic {
             format!(
                 "dyn {}{type_args}",
@@ -265,8 +272,8 @@ pub(crate) fn emit_reference_record_storage(
         // Any object used as this shape: one shared cell whose concrete type
         // is the record it was built as (`crate::structural_views`).
         writer.line(format!(
-            "struct {name}{type_params}(::std::rc::Rc<dyn {}{type_args}>);",
-            crate::structural_views::view_trait_name(name)
+            "struct {name}{type_params}({});",
+            crate::structural_views::held_type_text(context, *declared_name, type_args)?
         ));
     } else {
         writer.line(format!(
@@ -454,9 +461,8 @@ pub(crate) fn emit_reference_record_storage(
         }
     }
 
-    // The structural view (`crate::structural_views`): the trait every
-    // record used as this shape implements, for this shape's own cell and
-    // for each of those records' cells.
+    // The structural view (`crate::structural_views`): how this shape's own
+    // cell and that of every record used as this shape answer it.
     if view_target {
         let field_types = fields
             .iter()
@@ -470,41 +476,13 @@ pub(crate) fn emit_reference_record_storage(
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        writer.line(crate::structural_views::view_trait_declaration(
+        writer.line(crate::structural_views::view_text(
             mir,
             context,
             *declared_name,
-            fields,
-            &field_types,
+            (fields, &field_types),
             needs_unknown,
         )?);
-        let implementors = context.structural_views().implementors(*declared_name);
-        for concrete in std::iter::once(declared_name).chain(implementors) {
-            writer.line(crate::structural_views::view_impl_text(
-                mir,
-                context,
-                *declared_name,
-                *concrete,
-                fields,
-                &field_types,
-                needs_unknown,
-            )?);
-        }
-        for side in context
-            .structural_views()
-            .static_sides_of(mir, *declared_name)
-        {
-            let (statics, erased) = FunctionEmitter::static_side(mir, context, side.0)?;
-            writer.line(crate::structural_views::static_side_text(
-                mir,
-                context,
-                side,
-                *declared_name,
-                (fields, &field_types),
-                &statics,
-                needs_unknown.then_some(erased.as_str()),
-            )?);
-        }
         if wrapped_view {
             writer.line(crate::view_retarget::items_text(
                 mir,
@@ -572,7 +550,11 @@ pub(crate) fn emit_reference_record_storage(
         format!("impl{impl_generics} Clone for {name}{type_args}"),
         |impl_writer| {
             impl_writer.block("fn clone(&self) -> Self", |fn_writer| {
-                fn_writer.line(format!("{name}(::std::rc::Rc::clone(&self.0))"));
+                fn_writer.line(if closed_view {
+                    format!("{name}(self.0.clone())")
+                } else {
+                    format!("{name}(::std::rc::Rc::clone(&self.0))")
+                });
             });
         },
     );
@@ -595,7 +577,16 @@ pub(crate) fn emit_reference_record_storage(
                 } else if context.strays().stands_in(*declared_name) {
                     // One of them may stand in for the other
                     // (`crate::stray_storage::records`).
-                    fn_writer.line("smelt_record_identity(&self.0) == smelt_record_identity(&other.0)");
+                    let cell = |handle: &str| {
+                        crate::structural_views::cases::shared_cell(context, *declared_name, handle)
+                    };
+                    fn_writer.line(format!(
+                        "smelt_record_identity(&{}) == smelt_record_identity(&{})",
+                        cell("self"),
+                        cell("other")
+                    ));
+                } else if closed_view {
+                    fn_writer.line("self.0.smelt_address() == other.0.smelt_address()");
                 } else if polymorphic || view_target {
                     // The address alone: a polymorphic handle's `Rc<dyn ..>`
                     // also carries a vtable, which is no part of identity.
@@ -629,6 +620,8 @@ pub(crate) fn emit_reference_record_storage(
             "None"
         } else if wrapped_view {
             "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
+        } else if closed_view {
+            "Some(smelt_js_hash_one(&self.0.smelt_address()))"
         } else if function_token {
             // Two records built from one object are equal, so they hash as it.
             "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
@@ -645,13 +638,14 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     // `Default` wraps a defaulted inner record in a fresh cell.
+    let default_cell = own_cell(&format!(
+        "::std::rc::Rc::new(::std::cell::RefCell::new({inner_name}::default()))"
+    ))?;
     writer.block(
         format!("impl{impl_generics} Default for {name}{type_args}"),
         |impl_writer| {
             impl_writer.block("fn default() -> Self", |fn_writer| {
-                fn_writer.line(format!(
-                    "{name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner_name}::default())))"
-                ));
+                fn_writer.line(format!("{name}({default_cell})"));
             });
         },
     );
@@ -750,7 +744,7 @@ pub(crate) fn emit_reference_record_storage(
             writer.block(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
-                    impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                    impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }");
                 },
             );
             writer.block(
@@ -1025,7 +1019,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
         writer.block(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
-                impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
+                impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }");
             },
         );
         (
@@ -1115,7 +1109,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 let own_fields = strays || keeps_getter;
                 if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
-                        "let __smelt_own = ::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
+                        "let __smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
                     ));
                 }
                 let cell_borrow = if own_fields && view_accessors.is_some() {
@@ -1262,9 +1256,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     }
                 }
                 if strays {
-                    fn_writer.line(
-                        "smelt_stray_overlay(::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize, &mut __smelt_entries);",
-                    );
+                    fn_writer.line(format!(
+                        "smelt_stray_overlay({}, &mut __smelt_entries);",
+                        crate::structural_views::cases::address_text(context, class, "self")
+                    ));
                 }
                 // The class the instance was constructed as, as the inline
                 // erasure (`emitter::coercion::erase`, `class_marker`) stamps

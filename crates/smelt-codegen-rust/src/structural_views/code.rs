@@ -44,6 +44,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::stray_properties::{PropertyKey, property_writes};
 use smelt_mir::{Mir, MirField};
 
+use super::cases::{Form, Method};
 use super::{AccessorNames, ViewInstance, answers_by_code, record_type_params, scoped_type_text};
 use crate::EmitError;
 use crate::accessor_prelude::is_accessor_field;
@@ -235,6 +236,8 @@ pub(super) struct Property<'text> {
     pub(super) accessors: &'text AccessorNames,
     /// The type they answer.
     pub(super) answered: &'text str,
+    /// Where the methods go.
+    pub(super) form: Form<'text>,
 }
 
 impl Property<'_> {
@@ -252,7 +255,7 @@ impl Property<'_> {
         )
     }
 
-    /// The accessors, in the `impl` for the class's cell.
+    /// The accessors, as the class's cell answers them.
     ///
     /// A value obtained through the mutable one and changed in place goes to the
     /// setter when there is one, and else stays what the getter answered.
@@ -261,17 +264,16 @@ impl Property<'_> {
         mir: &Mir,
         context: &EmitContext,
         leaves: bool,
-    ) -> Result<Vec<String>, EmitError> {
+    ) -> Result<Vec<Method>, EmitError> {
         let item = generated_item(mir, context)?;
         let class = context.names().type_name(self.class)?.as_str();
         // What the object holds is read of its cell, which the handle does not show.
         let holds = self.code == Code::Accessor;
-        let own = |value: &str| {
-            if holds {
-                format!("let smelt_struct_value = {value};")
-            } else {
-                format!("let smelt_struct_value = {class}({value});")
-            }
+        let handle = self.form.cell(true).handle;
+        let own = if holds {
+            format!("let smelt_struct_value = {handle};")
+        } else {
+            format!("let smelt_struct_value = {class}({handle});")
         };
         let read = if holds {
             item.held_accessor_expr(self.class, self.field)?
@@ -307,22 +309,28 @@ impl Property<'_> {
         let changed = assignment(true)?;
         let kept = changed.as_deref().unwrap_or("drop(smelt_value);");
         let mut methods = Vec::from([
-            format!(
-                "fn {get}(self: ::std::rc::Rc<Self>) -> SmeltFieldRead<'static, {answered}> {{ {} SmeltFieldRead::Owned({present}) }}",
-                own("self")
+            Method::new(
+                format!(
+                    "fn {get}(self: ::std::rc::Rc<Self>) -> SmeltFieldRead<'static, {answered}>"
+                ),
+                format!("{own} SmeltFieldRead::Owned({present})"),
             ),
-            format!(
-                "fn {get_mut}(self: ::std::rc::Rc<Self>{}) -> SmeltFieldWrite<'static, {answered}> {{ {} let smelt_current = {present}; SmeltFieldWrite::converted(smelt_current, move |smelt_value| {{ {given}{kept} }}) }}",
-                super::cell_param(leaves),
-                own("self")
+            Method::new(
+                format!(
+                    "fn {get_mut}(self: ::std::rc::Rc<Self>{}) -> SmeltFieldWrite<'static, {answered}>",
+                    super::cell_param(leaves)
+                ),
+                format!(
+                    "{own} let smelt_current = {present}; SmeltFieldWrite::converted(smelt_current, move |smelt_value| {{ {given}{kept} }})"
+                ),
             ),
         ]);
         if let Some(call) = &self.accessors.call {
             methods.extend(item.instance_call_text(
-                (self.class, class),
+                self.class,
                 self.target,
                 self.field,
-                call,
+                (call, &format!("{class}({handle})")),
             )?);
         }
         if self.accessors.assigned {
@@ -337,17 +345,17 @@ impl Property<'_> {
             };
             let body = assignment(false)?.unwrap_or_else(refused);
             let value = scoped_type_text(mir, context, self.field.ty, &HashSet::new())?;
-            methods.push(format!(
-                "fn {set}(self: ::std::rc::Rc<Self>, smelt_value: {value}) {{ {} {body} }}",
-                own("self")
+            methods.push(Method::new(
+                format!("fn {set}(self: ::std::rc::Rc<Self>, smelt_value: {value})"),
+                format!("{own} {body}"),
             ));
         }
         if leaves {
             // Only a `delete` comes here, and the instance has no such property of
             // its own: its class goes on answering.
-            methods.push(format!(
-                "{} {{ drop((smelt_cell, smelt_value)); }}",
-                crate::stray_storage::store_signature(get_mut)
+            methods.push(Method::new(
+                crate::stray_storage::store_signature(get_mut),
+                "drop((smelt_cell, smelt_value));".to_owned(),
             ));
         }
         Ok(methods)

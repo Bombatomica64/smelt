@@ -232,9 +232,7 @@ impl InspectedInstance {
         if self.subclasses.is_empty() {
             return String::new();
         }
-        let mut text =
-            "        let smelt_instance_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n"
-                .to_owned();
+        let mut text = "        let smelt_instance_any = self.0.clone().smelt_any();\n".to_owned();
         for InspectedSubclass { rust_name, params } in &self.subclasses {
             let names = params
                 .iter()
@@ -309,9 +307,7 @@ pub(crate) fn struct_impl_text(
     }
     if let Some(found) = view {
         if !found.records.is_empty() || found.other_cells.is_some() {
-            text.push_str(
-                "        let smelt_view_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n",
-            );
+            text.push_str("        let smelt_view_any = self.0.clone().smelt_any();\n");
         }
         for record in &found.records {
             text.push_str(&format!(

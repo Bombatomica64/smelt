@@ -207,16 +207,27 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The address of the object `held`, a record of type `ty`.
+    fn held_address(&self, held: &str, ty: TypeId) -> Result<String, EmitError> {
+        match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => Ok(crate::structural_views::cases::address_text(
+                self.context,
+                *name,
+                held,
+            )),
+            _ => Err(EmitError::new("a value with a cell is no record")),
+        }
+    }
+
     /// The identity key of the value `held`, the name of a reference to a
     /// present value of type `ty` (see the module docs).
     fn held_key(&self, held: &str, ty: TypeId) -> Result<String, EmitError> {
         let field = crate::function_identity::FUNCTION_IDENTITY_FIELD;
-        let address = format!("::std::rc::Rc::as_ptr(&{held}.0) as *const () as usize");
         let Some(record) = self.token_record(ty) else {
             return if self.instance_cell_class(ty) {
                 // The address of the instance's cell is the key a record built
                 // from it holds.
-                Ok(address)
+                self.held_address(held, ty)
             } else {
                 Ok(self.canonical_key(&self.function_reference_key(&RustExpr::path(held), ty)?))
             };
@@ -224,6 +235,7 @@ impl FunctionEmitter<'_> {
         let mapped = self.canonical_key("smelt_key");
         let is_plain_key = mapped == "smelt_key";
         Ok(if self.context.is_reference_class(record) {
+            let address = self.held_address(held, ty)?;
             let read = format!("let smelt_key = {held}.0.borrow().{field}.key();");
             if is_plain_key {
                 format!("{{ {read} smelt_key.unwrap_or({address}) }}")

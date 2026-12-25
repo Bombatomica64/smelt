@@ -435,8 +435,8 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let mut copied =
-                format!("{target_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))");
+            let cell = crate::structural_views::cases::new_cell(self.context, *name, &inner)?;
+            let mut copied = format!("{target_name}({cell})");
             if let Some(carried) = extras.as_ref().filter(|_| {
                 crate::json_extras::storage(self.mir, self.context, *name)
                     == Some(crate::json_extras::ExtrasStorage::OpenShape)
@@ -960,9 +960,8 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let rebuild = RustExpr::atom(target_name.clone()).postfix(format!(
-                "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            ));
+            let cell = crate::structural_views::cases::new_cell(self.context, *name, &inner)?;
+            let rebuild = RustExpr::atom(target_name.clone()).postfix(format!("({cell})"));
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
@@ -976,7 +975,7 @@ impl FunctionEmitter<'_> {
                         object: "smelt_record_map",
                         adopts: self.context.is_live_record(*name),
                     }
-                    .convert_expr(self.mir, &target_name, &inner)
+                    .convert_expr(self.mir, &target_name, &inner)?
                 } else {
                     crate::reference_origin::keeping_strays(
                         self.mir,

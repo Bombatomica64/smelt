@@ -188,7 +188,7 @@ fn record_impl_text(
         .collect();
     let view_target = context.structural_views().is_target(symbol);
     if view_target {
-        text.push_str("        let smelt_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n");
+        text.push_str("        let smelt_any = self.0.clone().smelt_any();\n");
         for concrete in &record.viewed {
             let cell = context.names().type_name(*concrete)?.as_str().to_owned();
             let seen = crate::structural_views::upcast_handle_expr(
@@ -212,13 +212,22 @@ fn record_impl_text(
         ("self.0", "smelt_copy.0")
     };
     if record.reference {
-        text.push_str(
-            "        let smelt_key = ::std::rc::Rc::as_ptr(&self.0) as *const () as usize;\n",
-        );
+        text.push_str(&format!(
+            "        let smelt_key = {};\n",
+            crate::structural_views::cases::address_text(context, symbol, "self")
+        ));
         text.push_str("        if let Some(smelt_done) = memo.get::<Self>(smelt_key) { return Ok(smelt_done); }\n");
         if view_target {
             text.push_str(&format!(
-                "        let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n        let smelt_copy = {name}(::std::rc::Rc::<::std::cell::RefCell<{name}Inner>>::clone(&smelt_cell));\n"
+                "        let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n        let smelt_copy = {name}({});\n",
+                crate::structural_views::cases::held_text(
+                    context,
+                    symbol,
+                    symbol,
+                    &format!(
+                        "::std::rc::Rc::<::std::cell::RefCell<{name}Inner>>::clone(&smelt_cell)"
+                    )
+                )?
             ));
         } else {
             text.push_str(&format!(

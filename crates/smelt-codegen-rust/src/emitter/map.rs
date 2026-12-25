@@ -744,7 +744,7 @@ impl FunctionEmitter<'_> {
         if self.context.strays().leaves(*name, field) {
             let accessors = self.view_accessors(*name, field)?;
             return Ok(format!(
-                "let smelt_deleted = &{record_text}; smelt_deleted.0.{}(::std::rc::Rc::clone(&smelt_deleted.0).smelt_any(), None)",
+                "let smelt_deleted = &{record_text}; smelt_deleted.0.{}(smelt_deleted.0.clone().smelt_any(), None)",
                 crate::stray_storage::store_method(&accessors.get_mut)
             ));
         }
