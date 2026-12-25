@@ -66,6 +66,25 @@ fn a_tested_place_reads_as_what_it_holds() -> TestResult {
     verify_node_parity("narrowed_read_equality")
 }
 
+/// `console.log(xs[i])`, with and without `!`, after a test found a number and a
+/// second name stored a text: it prints the text, for a list as for a record,
+/// whose key is written either way. `xs[0].toFixed(1)` needs the number and throws a
+/// `TypeError`.
+///
+/// Type preservation, on the same source: nothing is erased to be printed.
+#[test]
+fn a_tested_element_prints_as_what_it_holds() -> TestResult {
+    let program = verified_program("narrowed_read_printing", &[])?;
+    for name in ["list", "record", "dotted"] {
+        let function = generated_fn(&program, name)?;
+        ensure(
+            !function.contains("SmeltUnknown"),
+            format!("`{name}` erases nothing:\n{function}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `d[k] ?? 7`, `||` and `&&` after a test found the entry or the item, where a
 /// second name removed it since: they choose by `undefined`, as Node does.
 #[test]
