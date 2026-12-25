@@ -528,10 +528,6 @@ pub struct HirCtx {
     /// before it: a discarded speculative lowering removes the slots it
     /// created (`lowering::speculation`).
     pub identity_slot_log: Vec<(IdentitySlotKey, usize)>,
-    /// Exported consts, by declaring file and name, whose source annotation
-    /// is itself erased (`export const falsey: unknown[]`); see
-    /// `lowering::module_init::identity_slots`.
-    pub source_erased_consts: HashSet<(FileId, String)>,
     /// Module-level `let`/`var` bindings lifted to a mutable global: the
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
@@ -908,7 +904,6 @@ impl HirCtx {
             object_consts: Published::default(),
             identity_slots: HashMap::new(),
             identity_slot_log: Vec::new(),
-            source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
             assertion_view_slots: HashMap::new(),
             nested_written_globals: HashSet::new(),

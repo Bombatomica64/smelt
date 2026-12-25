@@ -463,17 +463,6 @@ impl ModuleBuilder<'_> {
             } else {
                 ty
             };
-            // A slot that still holds an erased part would hand out a copy of
-            // the object behind it each time a reader takes it at its own type,
-            // so a constant wanted only for an object inside it keeps the
-            // folded value its readers share.
-            if folded_aggregate
-                && !reserved
-                && !identity_observed.contains(name)
-                && self.type_holds_erasure(ty, 0)
-            {
-                continue;
-            }
             // Every binding that reaches here is read from an item context and
             // has neither a folded value nor a slot yet, so the read would have
             // FABRICATED the declared type's default: `{}` for a record whose
