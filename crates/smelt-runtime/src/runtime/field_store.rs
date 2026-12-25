@@ -604,11 +604,14 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
         let (object, name) = self.live_target(key)?;
 // @smelt:if accessor_dicts
-        if let Some(held) = object.smelt_accessors() { return Some(held.0.contains_key(&name)); }
+        if let Some(held) = object.smelt_accessors() { return Some(held.owns(name)); }
 // @smelt:end
         Some(smelt_live_get(&object, name).is_some())
     }
 // @smelt:if accessor_dicts
+    //~ The erased object behind this store, when it is a view of one whose
+    //~ reads can run code (`SmeltAccessorObject`).
+    fn viewed_object(&self) -> Option<SmeltUnknown> { self.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| SmeltUnknown::Object(held.0.clone()))) }
     //~ Whether a read of this store can run a getter (`SmeltAccessorObject`).
     fn runs_getters(&self) -> bool { self.live.borrow().as_ref().is_some_and(|link| link.object.smelt_accessors().is_some()) }
     //~ Refresh the one entry `key`, which is about to be updated in place.

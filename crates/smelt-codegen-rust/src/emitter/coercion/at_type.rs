@@ -939,7 +939,7 @@ impl FunctionEmitter<'_> {
 
     /// The dictionary `target` holding the entries of the dictionary `source`,
     /// each key and value converted; `None` when the two are stored alike.
-    fn dict_entries_rebuilt(
+    pub(super) fn dict_entries_rebuilt(
         &self,
         value_text: &RustExpr,
         source: TypeId,

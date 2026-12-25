@@ -145,17 +145,29 @@ impl FunctionEmitter<'_> {
     /// is opaque to it: `a.b = b; b.a = a` through two `any` literals would
     /// leak through the view's open shape).
     pub(in crate::emitter) fn dict_erases_live_at(&self, operand: &Operand, item: TypeId) -> bool {
-        let fresh = match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                self.function.is_single_use_temp(*local)
-                    && matches!(
-                        self.single_assigned_temp_value(*local),
-                        Some(Rvalue::Dict(_))
-                    )
-            }
-            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        self.fresh_dict_entries(operand).is_none() && self.dict_erases_live(item)
+    }
+
+    /// How many entries the dictionary literal `operand` is was written with,
+    /// when that literal is built for this one use; `None` for any other operand.
+    fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
+        else {
+            return None;
         };
-        !fresh && self.dict_erases_live(item)
+        match self.single_assigned_temp_value(*local) {
+            Some(Rvalue::Dict(entries)) if self.function.is_single_use_temp(*local) => {
+                Some(entries.len())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `operand` is an empty dictionary literal built for this one use
+    /// (`memoize({}, ..)`). It stores no getter and is no `Proxy`, so a typed
+    /// read of it has nothing to view.
+    pub(super) fn is_fresh_empty_dict(&self, operand: &Operand) -> bool {
+        self.fresh_dict_entries(operand) == Some(0)
     }
 
     /// The erase closure a live dictionary view takes (`Fn(&V) -> SmeltUnknown`),
