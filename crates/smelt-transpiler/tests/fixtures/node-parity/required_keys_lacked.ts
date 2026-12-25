@@ -31,3 +31,7 @@ const seen: W = e; console.log("a" in seen, Object.keys(seen), "a" in (full as W
 interface Clean { c: number | undefined }
 const clean: Clean = { c: undefined }; console.log(clean, Object.keys(clean), "c" in clean, { ...clean });
 const dict: Record<string, number | undefined> = { ...clean }; console.log(dict, Object.keys(dict));
+interface Left { cut: number | undefined; own: number | undefined }
+interface Right { cut: number | undefined }
+const left: Left = { cut: 1, own: undefined }; const right: Right = left; delete right.cut;
+console.log(left, "cut" in left, Object.keys(left), "cut" in right);

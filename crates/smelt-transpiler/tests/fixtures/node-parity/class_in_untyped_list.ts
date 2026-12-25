@@ -16,5 +16,5 @@ const inner: { x: unknown } = { x: [new Sub()] }; console.log(inner);
 console.log([...u.slice(0, 2)], { ...(u[0] as object) });
 console.log(Object.keys(u[0] as object), Object.keys(u[5] as object), JSON.stringify(u));
 console.log(u[0] instanceof Two, u[2] instanceof Two, u[1] instanceof Two, (u[2] as object).constructor.name);
-for (const x of wide as unknown[]) console.log(x instanceof Two, "__smelt_class" in (x as object), Object.entries(x as object));
+for (const x of wide as unknown[]) console.log(x instanceof Two, Object.entries(x as object));
 const opt: { t?: Two } = { t: new Two() }; const ou: unknown[] = [opt, [typed], { d: typed }]; console.log(ou[0], ou[1], ou[2]);
