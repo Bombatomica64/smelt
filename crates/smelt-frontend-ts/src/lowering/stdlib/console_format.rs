@@ -399,10 +399,18 @@ impl ModuleBuilder<'_> {
 
     /// Whether the first of `args` may be a format only the running program
     /// knows: more arguments follow it, and it may be a string that holds a `%`.
+    ///
+    /// What the values the text is made of say is for the optimizer
+    /// (`smelt_mir::opt::PlainText`). Only what it cannot see is asked here: a text
+    /// written in the call has no directive (it would have been applied), and a type
+    /// of literals (`"get" | "set"`) names every text.
     fn may_be_format(&self, args: &[(ExprId, oxc::span::Span)], body: &Body) -> bool {
-        matches!(args, [(first, _), _, ..]
-            if self.may_be_string(Self::expr_ty(body, *first))
-                && self.may_hold_percent(*first, body))
+        matches!(args, [(first, at), _, ..]
+            if !Self::is_literal(*first, body)
+                && self.may_be_string(Self::expr_ty(body, *first))
+                && self
+                    .literal_texts_at(at.start, at.end)
+                    .is_none_or(|texts| texts.iter().any(|text| text.contains('%'))))
     }
 
     /// Whether a value of `ty` may be a string: an object is none.
@@ -418,52 +426,6 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(inner, _)) => self.may_be_string(*inner),
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.may_be_string(*arm)),
             _ => false,
-        }
-    }
-
-    /// Whether the text of `value` may hold a `%`.
-    fn may_hold_percent(&self, value: ExprId, body: &Body) -> bool {
-        let Some(expr) = body.expr_at(value) else {
-            return true;
-        };
-        if !self.may_be_text(expr.ty) {
-            return false;
-        }
-        match &expr.kind {
-            ExprKind::Literal(Literal::String(text)) => text.contains('%'),
-            ExprKind::BinOp {
-                op: BinOp::Add,
-                lhs,
-                rhs,
-            } => self.may_hold_percent(*lhs, body) || self.may_hold_percent(*rhs, body),
-            ExprKind::Conditional {
-                then_expr,
-                else_expr,
-                ..
-            } => self.may_hold_percent(*then_expr, body) || self.may_hold_percent(*else_expr, body),
-            ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToString,
-                operand,
-            } => self.may_hold_percent(*operand, body),
-            _ => true,
-        }
-    }
-
-    /// Whether a value of `ty` may be a string, or converts to a text its type
-    /// does not spell.
-    fn may_be_text(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::None(_),
-            ) => false,
-            Some(Type::Optional(inner, _)) => self.may_be_text(*inner),
-            Some(Type::Union(arms)) => arms.iter().any(|arm| self.may_be_text(*arm)),
-            _ => true,
         }
     }
 }

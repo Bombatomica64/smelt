@@ -2425,8 +2425,9 @@ fn class_method_read_as_value(mir: &Mir, locals: &[LocalDecl], place: &Place) ->
 }
 
 /// Whether a format directive reads `argument` as a primitive: a literal, a character
-/// of a text, or a place of such a type, or a list of them with `spread`. A place
-/// whose type is not known is read off an untyped value, which can be an object.
+/// of a text, an element of a typed array, or a place of such a type, or a list of them
+/// with `spread`. A place whose type is not known is read off an untyped value, which
+/// can be an object.
 fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, spread: bool) -> bool {
     let Some(place) = argument.place() else {
         return true;
@@ -2434,17 +2435,42 @@ fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, sprea
     if let Place::Index { base, .. } = place
         && crate::place_types::local_ty(mir, locals, *base)
             .and_then(|ty| mir.types.get(ty))
-            .is_some_and(Type::is_text)
+            .is_some_and(|ty| ty.is_text() || is_typed_array(mir, ty))
     {
         return true;
     }
-    crate::place_types::place_ty(mir, locals, place).is_some_and(|ty| {
+    place_ty_at_arguments(mir, locals, place).is_some_and(|ty| {
         let read = match mir.types.get(ty) {
             Some(Type::List(item)) if spread => *item,
             _ => ty,
         };
         crate::emitter::is_format_scalar(&mir.types, read)
     })
+}
+
+/// Whether `ty` is a typed array, whose elements are numbers.
+fn is_typed_array(mir: &Mir, ty: &Type) -> bool {
+    matches!(ty, Type::Class { name, .. }
+        if mir.symbols.get(*name).is_some_and(smelt_stdlib::is_typed_array_class_name))
+}
+
+/// The type of the slot `place` names, at the type arguments of the record it is in:
+/// `first` of a `Slot<string, number>` is a `string`.
+fn place_ty_at_arguments(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    place: &Place,
+) -> Option<smelt_hir::TypeId> {
+    let declared = crate::place_types::place_ty(mir, locals, place)?;
+    let owner = crate::place_types::owner_ty(mir, locals, place).and_then(|ty| mir.types.get(ty));
+    let Some(Type::Class { name, args }) = owner else {
+        return Some(declared);
+    };
+    let params = crate::structural_views::record_type_params(mir, *name);
+    let bound = crate::generic_bindings::CalleeTypeParamBindings::stated(
+        params.into_iter().zip(args.iter().copied()),
+    );
+    crate::generic_bindings::substituted_type_id(mir, declared, &bound)
 }
 
 /// Whether `value`, assigned to `dest`, is a Python sort the emitter writes

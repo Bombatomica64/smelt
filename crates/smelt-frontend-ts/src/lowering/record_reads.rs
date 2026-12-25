@@ -223,6 +223,16 @@ impl ModuleBuilder<'_> {
         self.type_key_presence(receiver, keys.as_deref())
     }
 
+    /// The texts the expression at `start..end` can be, when the checker types it as
+    /// literals.
+    pub(in crate::lowering) fn literal_texts_at(
+        &self,
+        start: u32,
+        end: u32,
+    ) -> Option<Vec<String>> {
+        self.literal_keys(self.ts_facts?.type_id_at(&self.path, start, end)?)
+    }
+
     /// The keys a key expression of type `id` can be, when they are literals.
     fn literal_keys(&self, id: TsTypeId) -> Option<Vec<String>> {
         let types = &self.ts_facts?.types;
