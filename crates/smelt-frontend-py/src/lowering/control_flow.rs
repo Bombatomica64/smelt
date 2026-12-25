@@ -446,9 +446,9 @@ impl ModuleBuilder<'_> {
 
     /// Lower the branch `stmts` of an `if`, where `facts` hold. Gives its block
     /// and the facts at its end, or no facts for one that always leaves.
-    fn branch(&mut self, facts: &[(NarrowKey, TypeId)], stmts: &[Stmt], body: &mut Body) -> Result<(smelt_hir::BlockId, Option<HashMap<NarrowKey, TypeId>>), SmeltError> {
+    fn branch(&mut self, facts: &[(NarrowKey, Fact)], stmts: &[Stmt], body: &mut Body) -> Result<(smelt_hir::BlockId, Option<Facts>), SmeltError> {
         let enclosing = self.scope.narrowed.clone();
-        self.scope.narrowed.extend(facts.iter().copied());
+        self.scope.narrowed.prove(facts);
         let lowered = self.block_from_stmts(stmts, body);
         self.scope.narrowed = enclosing;
         let end = std::mem::take(&mut self.scope.block_end);
@@ -461,13 +461,13 @@ impl ModuleBuilder<'_> {
     /// [`Self::branch`] does.
     fn elif_else_chain(
         &mut self,
-        facts: &[(NarrowKey, TypeId)],
+        facts: &[(NarrowKey, Fact)],
         clauses: &[ElifElseClause],
         body: &mut Body,
-    ) -> Result<(Option<smelt_hir::BlockId>, Option<HashMap<NarrowKey, TypeId>>), SmeltError> {
+    ) -> Result<(Option<smelt_hir::BlockId>, Option<Facts>), SmeltError> {
         let Some(first) = clauses.first() else {
             let mut end = self.scope.narrowed.clone();
-            end.extend(facts.iter().copied());
+            end.prove(facts);
             return Ok((None, Some(end)));
         };
         let Some(test) = &first.test else {
@@ -477,7 +477,7 @@ impl ModuleBuilder<'_> {
         let block = body.push_block(self.span(first.range));
 
         let enclosing = self.scope.narrowed.clone();
-        self.scope.narrowed.extend(facts.iter().copied());
+        self.scope.narrowed.prove(facts);
         let lowered = (|| {
             let cond = self.python_condition(test, body)?;
             let proved = self.narrowing_facts(test, body);

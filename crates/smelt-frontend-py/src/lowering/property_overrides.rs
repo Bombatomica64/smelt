@@ -27,6 +27,14 @@ struct OverriddenAttribute {
 }
 
 impl ProgramClasses {
+    /// Whether a class of the program has the member `name`, in its body or
+    /// stored by a method.
+    fn has_member(&self, name: &str) -> bool {
+        self.sketches.values().any(|sketch| {
+            sketch.functions.iter().any(|function| function.name.as_str() == name) || [&sketch.declared, &sketch.valued, &sketch.stored].iter().any(|names| names.contains(name))
+        })
+    }
+
     /// Whether a protocol asks for the attribute `name` as a property, or asks
     /// for it and an instance of some class may answer with a property or be
     /// without it.

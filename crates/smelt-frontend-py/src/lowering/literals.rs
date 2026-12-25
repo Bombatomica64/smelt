@@ -289,6 +289,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr);
+        self.note_none_use(expr);
         match expr {
             // --- Literals ---
             Expr::NumberLiteral(n) => {
@@ -372,7 +373,13 @@ impl ModuleBuilder<'_> {
             // --- Conditional expression: `a if cond else b` ---
             Expr::If(if_expr) => self.if_expression(if_expr, body, type_hint),
 
-            Expr::Call(call) => self.call_expression_with_hint(call, body, type_hint),
+            Expr::Call(call) => {
+                let lowered = self.call_expression_with_hint(call, body, type_hint);
+                if self.may_run_program_code(call) {
+                    self.program_code_ran();
+                }
+                lowered
+            }
 
             Expr::Await(await_expr) => {
                 if self.scope.kind != FnKind::Async {
@@ -382,6 +389,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 let awaited = self.expression(&await_expr.value, body)?;
+                self.program_code_ran();
                 let awaited_ty = Self::expr_ty(body, awaited);
                 let ty = self.future_inner_type(awaited_ty).ok_or_else(|| {
                     SmeltError::unsupported(
@@ -600,8 +608,14 @@ impl ModuleBuilder<'_> {
             // without a hint is rejected.
             Expr::Lambda(lambda) => self.lambda_expression(lambda, body, type_hint),
 
-            Expr::Yield(yield_expr) => self.yield_expression(yield_expr, body),
-            Expr::YieldFrom(yield_from) => self.yield_from_expression(yield_from, body),
+            Expr::Yield(yield_expr) => {
+                self.program_code_ran();
+                self.yield_expression(yield_expr, body)
+            }
+            Expr::YieldFrom(yield_from) => {
+                self.program_code_ran();
+                self.yield_from_expression(yield_from, body)
+            }
 
             Expr::Named(_)
             | Expr::TString(_)
@@ -2281,10 +2295,15 @@ impl ModuleBuilder<'_> {
         // Each operand runs only when the ones before it did not decide the
         // result, so it reads what they proved: their true side for `and`
         // (`x is not None and len(x) > 0`), their false side for `or`.
-        let mut proven = Vec::new();
+        let mut proven: Vec<(NarrowKey, Fact)> = Vec::new();
         let mut previous = first;
         for value in rest {
             let facts = self.narrowing_facts(previous, body);
+            if self.runs_program_code(previous) {
+                for (_, fact) in &mut proven {
+                    fact.is_doubtful = true;
+                }
+            }
             proven.extend(if b.op == BoolOp::And { facts.then_facts } else { facts.else_facts });
             previous = value;
             let rhs = self.with_narrowings(&proven, |this| this.expression(value, body))?;
@@ -2522,7 +2541,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let (lhs, rhs) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
-            (self.held_for(left, Self::expr_ty(body, right), body), self.held_for(right, Self::expr_ty(body, left), body))
+            (self.compared(left, Self::expr_ty(body, right), body), self.compared(right, Self::expr_ty(body, left), body))
         } else {
             (left, right)
         };
