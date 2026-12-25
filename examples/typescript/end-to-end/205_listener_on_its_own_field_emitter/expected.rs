@@ -1508,15 +1508,21 @@ impl<K, V> SmeltStoreCell<K, V> {
     #[inline]
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow_mut() }
     #[inline]
-    fn is_live(&self) -> bool { self.live.borrow().is_some() }
+    fn is_live(&self) -> bool { if self.live.borrow().is_some() { return true; } false }
     fn is_adoptable(&self) -> bool { !self.is_live() && self.origin().is_none() && !self.borrow().has_internal_keys() }
     #[allow(dead_code)]
     fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
     #[inline]
     fn sync(&self) {
-        if self.live.borrow().is_some() { self.sync_live(); }
+        
+        if self.live.borrow().is_some() { self.sync_live(); } 
     }
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
+        
+        if let Some(keys) = self.record_keys() { return Some(keys); } 
+        None
+    }
+    fn record_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
         self.materialize();
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
@@ -1543,6 +1549,35 @@ impl<K, V> SmeltStoreCell<K, V> {
 
 #[allow(dead_code)]
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
+    fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
+        
+        if self.live.borrow().is_some() { return self.record_get(key); } 
+        SmeltLiveRead::Store
+    }
+    fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
+        
+        if let Some(found) = self.record_has(key) { return Some(found); } 
+        None
+    }
+    fn live_set(&self, key: &K, value: &V) -> Option<bool> {
+        
+        if let Some(kept) = self.record_set(key, value) { return Some(kept); } 
+        None
+    }
+    fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
+        
+        if self.record_remove(key) { return true; } 
+        false
+    }
+    fn sync_entry(&self, key: &K) where K: Clone {
+        
+        
+        self.sync();
+    }
+}
+
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     #[inline]
     fn live_target<'a, Q: SmeltPropertyKey + ?Sized>(&self, key: &'a Q) -> Option<(::std::rc::Rc<dyn SmeltLiveObject>, JsStr<'a>)> {
         let live = self.live.borrow();
@@ -1551,7 +1586,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         if name.units().smelt_is_internal_key() && !link.object.smelt_owns_internal_key(name) { return None; }
         Some((::std::rc::Rc::clone(&link.object), name))
     }
-    fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
+    fn record_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
         let Some((object, name)) = self.live_target(key) else { return SmeltLiveRead::Store };
         let Some(fresh) = smelt_live_get(&object, name) else { return SmeltLiveRead::Record(None) };
         let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
@@ -1560,17 +1595,17 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         if keeps(&fresh) && let Ok(mut store) = self.cell.try_borrow_mut() { drop(store.insert(own(name.to_js_string()), fresh.clone())); }
         SmeltLiveRead::Record(Some(fresh))
     }
-    fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
+    fn record_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
         let (object, name) = self.live_target(key)?;
         Some(smelt_live_get(&object, name).is_some())
     }
-    fn live_set(&self, key: &K, value: &V) -> Option<bool> {
+    fn record_set(&self, key: &K, value: &V) -> Option<bool> {
         let (object, name) = self.live_target(key)?;
         let (unwrap, keeps) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.unwrap), link.keeps))?;
         smelt_live_set(&object, name, unwrap(value));
         Some(keeps(value))
     }
-    fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
+    fn record_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
         let Some((object, name)) = self.live_target(key) else { return false };
         smelt_live_remove(&object, name);
         true
@@ -1981,9 +2016,9 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
     fn clear(&self) { if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } *self.store.borrow_mut() = SmeltFieldStore::default(); }
     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> SmeltEntryMut<'_, K, V> {
-        self.store.sync();
+        self.store.sync_entry(&key);
         let missing = !self.store.borrow().contains_key(&key);
-        if missing { self.insert(key.clone(), default()); }
+        if missing { self.insert(key.clone(), default()); if self.store.is_live() { self.store.sync_entry(&key); } }
         let slot = ::std::cell::RefMut::map(self.store.borrow_mut(), { let key = key.clone(); move |store| store.get_mut(&key).expect("record entry just inserted") });
         SmeltEntryMut { slot: Some(slot), store: &self.store, key }
     }
@@ -4057,10 +4092,12 @@ struct SmeltLiveDict<V> {
 
 impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: self.record.clone(), erase: ::std::rc::Rc::clone(&self.erase) } } }
 
+
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
     fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.record.get(key.units()).map(|value| (self.erase)(&value)) }
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+        
         let typed = V::smelt_from_unknown(value.clone());
         if ::std::mem::discriminant(&(self.erase)(&typed)) != ::std::mem::discriminant(&value) { return Err(value); }
         drop(self.record.insert(key.to_js_string(), typed));
@@ -5617,6 +5654,7 @@ impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoS
 impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, T: IntoSmeltUnknown + Clone {
     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
     fn into_smelt_unknown(self) -> SmeltUnknown {
+        
         
         SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))
     }
