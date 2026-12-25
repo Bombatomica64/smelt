@@ -1067,7 +1067,13 @@ fn erased_function_container_expr(
         .demand()
         .has(crate::runtime_demand::Need::ArgumentAliases)
     {
-        return Some(value_text.postfix(".smelt_shared_erasure()"));
+        // Only the container has an erased form of its own to share.
+        return Some(match super::super::absent_erasure(mir, ty) {
+            Some(absent) => value_text.postfix(format!(
+                ".map_or({absent}, |smelt_present| smelt_present.smelt_shared_erasure())"
+            )),
+            None => value_text.postfix(".smelt_shared_erasure()"),
+        });
     }
     let host = mir.functions.first()?;
     let emitter =
