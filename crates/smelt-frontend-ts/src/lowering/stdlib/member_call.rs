@@ -109,6 +109,13 @@ impl ModuleBuilder<'_> {
         // `unknown`, what its erased definition returns); class parameters
         // were already substituted from the receiver by `resolve_method`.
         let has_rest = rest_signature.is_some();
+        if !spread_positions.contains(&true) {
+            let (rest, params) = match &rest_signature {
+                Some((index, params)) => (Some(*index), params),
+                None => (None, &slots),
+            };
+            self.iterable_arguments_at_slots(&mut args, params, rest, body)?;
+        }
         if let Some((rest_index, params)) = rest_signature {
             let span = self.span(call.span.start, call.span.end);
             args =
@@ -957,6 +964,9 @@ impl ModuleBuilder<'_> {
         for (index, argument) in expanded.into_iter().enumerate() {
             let slot = Self::asserted_slot(&argument, fixed, index);
             args.push(self.lower_call_arg(argument, slot, body)?);
+        }
+        if !spread_positions.contains(&true) {
+            self.iterable_arguments_at_slots(&mut args, &params, rest, body)?;
         }
         if let Some(rest_index) = rest
             && rest_index < params.len()

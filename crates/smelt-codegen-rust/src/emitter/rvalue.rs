@@ -964,6 +964,7 @@ impl FunctionEmitter<'_> {
                     ),
                     *count,
                     (coercion::ContainerAdoption::None, None),
+                    self.context.untyped_reads().iterator_methods,
                 );
                 // Taken in place into an erased local, the items are an erased
                 // array (same identity as the list just built).

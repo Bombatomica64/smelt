@@ -613,15 +613,24 @@ pub(in crate::emitter) enum ContainerAdoption {
 /// `adoption` says what the array becomes while the untyped container it is, or
 /// is in, is converted as the argument of a method. `placed` converts, for a
 /// list that stores a tuple, the element at `smelt_index` of an array
-/// ([`FunctionEmitter::placed_items`]).
+/// ([`FunctionEmitter::placed_items`]). `methods` says whether a class of the
+/// program declares the `[Symbol.iterator]()` an instance is iterated by.
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
     adoption: ContainerAdoption,
     placed: Option<&str>,
+    methods: bool,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, (adoption, placed))
+    erased_to_bounded_list_expr(
+        text,
+        item_text,
+        char_text,
+        None,
+        (adoption, placed),
+        methods,
+    )
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -637,6 +646,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     char_text: &RustExpr,
     limit: Option<usize>,
     (adoption, placed): (ContainerAdoption, Option<&str>),
+    methods: bool,
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
     // it reads), so take an owned copy rather than deep-copying it a second time.
@@ -690,6 +700,14 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
             "smelt_unknown_iterator_take(iterator(vec![]).unwrap_or(SmeltUnknown::Null), {count})"
         )),
     };
+    let class_method = if methods {
+        format!(
+            ".or_else(|| smelt_value.get(\"{METHOD_KEY_PREFIX}{SMELT_SYMBOL_ITERATOR}\"))",
+            METHOD_KEY_PREFIX = crate::class_proto::METHOD_KEY_PREFIX
+        )
+    } else {
+        String::new()
+    };
     RustExpr::atom(format!(
         "{{ let smelt_src = {smelt_owned_text}.into_smelt_unknown(); \
          match smelt_src {{ \
@@ -701,7 +719,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
          else if let Some(smelt_args) = {arguments_elements}(&smelt_value) {{ {arguments_arm} }} \
          else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"{SMELT_MAP}\") {{ {map_arm} }} \
          else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"{SMELT_SET}\") {{ {set_arm} }} \
-         else {{ match smelt_value.get(\"{SMELT_SYMBOL_ITERATOR}\") {{ \
+         else {{ match smelt_value.get(\"{SMELT_SYMBOL_ITERATOR}\"){class_method} {{ \
          Some(SmeltUnknown::Function(iterator)) => {iterator_arm}, \
          _ => panic!(\"unknown is not iterable\") }} }}, \
          _ => panic!(\"unknown is not iterable\") }} }}",

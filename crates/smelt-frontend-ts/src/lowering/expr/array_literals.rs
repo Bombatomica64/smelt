@@ -696,6 +696,59 @@ impl ModuleBuilder<'_> {
         self.list_expr_from_spread_value(value, list_ty, span, body)
     }
 
+    /// Whether `value` reads a local that holds a list at a narrower type.
+    fn narrows_a_list(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+        match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value }) => {
+                self.narrows_a_list(*value, body)
+            }
+            Some(ExprKind::Local(local)) => {
+                let types = &self.ctx.krate.types;
+                let held =
+                    smelt_hir::type_normalize::peel_optional(types, Self::local_ty(body, *local));
+                matches!(types.get(held.0), Some(Type::List(_)))
+            }
+            _ => false,
+        }
+    }
+
+    /// `value` as the list `[...value]` builds, where a `Set`, a `Map` or a
+    /// string is handed to a slot declared `Iterable<T> | readonly T[]`, which
+    /// holds a list. `None` for any other value or slot.
+    ///
+    /// Only for a slot at its declared type: `path = "a"`, where `path` has been
+    /// narrowed to an array, stores the string. And only for a value that is no
+    /// list already: a list `isString(list)` has narrowed is still the list.
+    pub(in crate::lowering) fn iterated_list_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let slot = slot.map(|slot| smelt_hir::type_normalize::peel_optional(types, slot).0);
+        if !matches!(slot.and_then(|slot| types.get(slot)), Some(Type::List(_)))
+            || !matches!(
+                types.get(Self::expr_ty(body, value)),
+                Some(Type::Set(_) | Type::JsMap(..) | Type::String)
+            )
+            || self.narrows_a_list(value, body)
+        {
+            return Ok(None);
+        }
+        let span = Self::body_expr_span(body, value);
+        let value = self.map_spread_entries(value, span, body);
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(
+            value,
+            list_ty,
+            oxc::span::Span::new(span.start, span.end),
+            body,
+        )
+        .map(Some)
+    }
+
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
     /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
     /// other iterable as the list of its elements.
