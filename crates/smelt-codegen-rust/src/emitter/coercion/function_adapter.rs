@@ -897,9 +897,7 @@ impl FunctionEmitter<'_> {
         param_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let scope = self.render_scope();
-        if let Some(Type::TypeParam { name }) = self.mir.types.get(param_ty)
-            && !scope.spells(*name)
-        {
+        if self.is_unspelled(param_ty) {
             return Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -909,6 +907,16 @@ impl FunctionEmitter<'_> {
             )));
         }
         self.extract_rendered(item, param_ty, &scope)
+    }
+
+    /// Whether `ty` is a type parameter with no Rust name here, or an optional
+    /// or a list of one.
+    fn is_unspelled(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name }) => !self.render_scope().spells(*name),
+            Some(Type::Optional(inner, _) | Type::List(inner)) => self.is_unspelled(*inner),
+            _ => false,
+        }
     }
 
     /// The typed list a rest parameter at `index` takes from an erased argument
@@ -923,7 +931,7 @@ impl FunctionEmitter<'_> {
             return Ok(format!("{rest}.collect::<SmeltList<_>>()"));
         }
         let item = RustExpr::path("smelt_value");
-        let item_text = self.extract_rendered(&item, item_ty, &self.render_scope())?;
+        let item_text = self.erased_argument_at_param_expr(&item, item_ty)?;
         Ok(format!(
             "{rest}.map(|smelt_value| {item_text}).collect::<SmeltList<_>>()",
             item_text = item_text.delimited()
@@ -966,10 +974,19 @@ impl FunctionEmitter<'_> {
                     format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
                 ));
                 let value = self.erased_argument_at_param_expr(&item, *param_ty)?;
-                let arg = if function
+                let may_be_omitted = function
                     .required_params
-                    .is_some_and(|required_params| index >= required_params)
-                {
+                    .is_some_and(|required_params| index >= required_params);
+                let arg = if may_be_omitted && self.is_unspelled(*param_ty) {
+                    let absent = RustExpr::chain(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(
+                            "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
+                        ),
+                    ));
+                    self.erased_argument_at_param_expr(&absent, *param_ty)?
+                        .into_string()
+                } else if may_be_omitted {
                     let default = self.default_value(*param_ty)?;
                     format!(
                         "if smelt_args.get({index}).is_some() {{ {value} }} else {{ {default} }}",
