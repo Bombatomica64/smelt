@@ -32,7 +32,6 @@ jobs:
         what:
           - '-p smelt-runtime -p smelt-mir -p smelt-frontend-ts --lib --no-fail-fast'
           - '-p smelt-codegen-rust --lib --no-fail-fast'
-          - '-p smelt-transpiler --test node_parity_tests --no-fail-fast -- getter selected_operands accessor'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,4 +42,29 @@ jobs:
           save-if: false
       - uses: ./.github/actions/setup-test-tools
       - run: cargo test ${{ matrix.what }}
-# round 4
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 1, 2, 3, 4 ]
+    env:
+      SMELT_REQUIRE_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/erased-getters
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - uses: ./.github/actions/sccache
+        with:
+          lane: tests
+      - uses: ./.github/actions/setup-test-tools
+      - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/4 --no-fail-fast
+# round 5
