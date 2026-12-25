@@ -94,7 +94,7 @@ async fn main (FuncId(1)) -> None throws
   bb16:
     %3 = await move %19
     %21 = len move %2
-    %22 = call @console_log(move %3, move %21) -> bb17
+    %22 = call @console_log_format(move %3, move %21) -> bb17
   bb17:
     %4 = "not run"
     goto bb18

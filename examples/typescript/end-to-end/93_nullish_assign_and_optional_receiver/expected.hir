@@ -41,7 +41,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #21: Bag = %0
     #22: String = "x"
     #23: String = #21.read(#22)
-    #24: None = @8(console_log)
+    #24: None = @8(console_format)
     #25: None = call #24(#18, #23)
     #26: Bag = %0
     #27: fn(String, String) -> None = #26.append_to
@@ -80,7 +80,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #60: Nullable<String> = headers_get #58, #59
     #61: String = "absent"
     #62: String = #60 ?? #61
-    #63: None = @10(console_log)
+    #63: None = @10(console_format)
     #64: None = call #63(#56, #62)
     #65: Optional<Headers> = %1
     #66: Optional<Headers> = none
@@ -111,7 +111,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #91: String = %9
     #92: String = %11
     #93: String = %8
-    #94: None = @12(console_log)
+    #94: None = @12(console_format)
     #95: None = call #94(#92, #93)
     #96: String = "body"
     #97: String = "x-from"
@@ -140,7 +140,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     #120: Bag = %0
     #121: String = "x-added"
     #122: String = #120.peek(#121)
-    #123: None = @13(console_log)
+    #123: None = @13(console_format)
     #124: None = call #123(#117, #122)
   stmts
     s0: let %0: Bag = #0

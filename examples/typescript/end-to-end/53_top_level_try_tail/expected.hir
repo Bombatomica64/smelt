@@ -53,7 +53,7 @@ module examples/typescript/end-to-end/53_top_level_try_tail/input.ts (ModuleId(0
     #40: String = %3
     #41: String = %2
     #42: Float = len #41
-    #43: None = @5(console_log)
+    #43: None = @5(console_format)
     #44: None = call #43(#40, #42)
     #45: String = "not run"
     #46: String = %4

@@ -353,7 +353,7 @@ fn main (FuncId(14)) -> None
   bb17:
     %25 = call fn3<#9 = type 46>(1n) -> bb18
   bb18:
-    %26 = call @console_log(move %20, move %21, move %22, move %24, move %25) -> bb19
+    %26 = call @console_log_format(move %20, move %21, move %22, move %24, move %25) -> bb19
   bb19:
     %27 = global_get #0
     %28 = call fn4<#11 = type 1>(move %27) -> bb20
@@ -393,7 +393,7 @@ fn main (FuncId(14)) -> None
     %47 = call fn6<#15 = type 12>(move %46) -> bb35
   bb35:
     %48 = string_join move %47, ","
-    %49 = call @console_log(move %45, move %48) -> bb36
+    %49 = call @console_log_format(move %45, move %48) -> bb36
   bb36:
     %50 = ["a", "b"]
     %51 = call fn7<#17 = type 12>(move %50) -> bb37
@@ -426,7 +426,7 @@ fn main (FuncId(14)) -> None
     %68 = list_push copy %1, 4.0
     %69 = string_join copy %0, ","
     %70 = move %1 == copy %0
-    %71 = call @console_log(move %69, move %70) -> bb46
+    %71 = call @console_log_format(move %69, move %70) -> bb46
   bb46:
     %72 = call fn11<#25 = type 0>(copy %0, 5.0) -> bb47
   bb47:

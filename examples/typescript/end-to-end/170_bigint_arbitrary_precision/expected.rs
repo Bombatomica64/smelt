@@ -5676,14 +5676,14 @@ fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
 
 /// `formatPrimitive` for a string entry: a long multi-line string is split at
 /// its newlines into `'line\n' +` pieces, one per row.
-fn smelt_inspect_string(ctx: &SmeltInspectContext, value: impl SmeltJsText) -> String {
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
     let value = value.as_js_str();
     let length = value.len();
-    if length > 16 && length + ctx.indentation + 4 > 80 {
+    if length > 16 && length + indentation + 4 > 80 {
         let units = value.units();
         let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
         if lines.len() > 1 {
-            let separator = format!(" +\n{}", " ".repeat(ctx.indentation + 2));
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
             return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
         }
     }
@@ -5908,12 +5908,12 @@ impl SmeltInspect for bool {
 }
 
 impl SmeltInspect for String {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, JsString::from(self.as_str())) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) }
     fn smelt_console_text(&self) -> String { self.clone() }
 }
 
 impl SmeltInspect for JsString {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, self) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, self) }
     fn smelt_console_text(&self) -> String { self.to_string_lossy() }
 }
 
@@ -6032,7 +6032,7 @@ impl SmeltInspect for SmeltUnknown {
             Self::Bool(value) => value.to_string(),
             Self::Number(value) => smelt_console_number(*value),
             Self::BigInt(value) => format!("{value}n"),
-            Self::String(value) => smelt_inspect_string(ctx, value),
+            Self::String(value) => smelt_inspect_string(ctx.indentation, value),
             Self::Array(array) => {
                 let named = smelt_array_named_properties(array.id());
                 let values = array.clone().into_vec();

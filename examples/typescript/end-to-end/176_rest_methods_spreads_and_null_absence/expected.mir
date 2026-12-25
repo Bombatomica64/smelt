@@ -147,15 +147,13 @@ fn main (FuncId(7)) -> None
     %45 temp: None
     %46 temp: String
     %47 temp: String
-    %48 temp: String
-    %49 temp: Entry
-    %50 temp: String
-    %51 temp: None
-    %52 temp: String
-    %53 temp: Headers
-    %54 temp: Nullable<String>
-    %55 temp: String
-    %56 temp: None
+    %48 temp: Entry
+    %49 temp: String
+    %50 temp: None
+    %51 temp: String
+    %52 temp: Headers
+    %53 temp: Nullable<String>
+    %54 temp: None
   bb0:
     %8 = call fn6() -> bb1
   bb1:
@@ -185,7 +183,7 @@ fn main (FuncId(7)) -> None
   bb9:
     %24 = ["x", "y"]
     %25 = string_join move %24, "/"
-    %26 = call @console_log(move %21, move %23, move %25) -> bb10
+    %26 = call @console_log_format(move %21, move %23, move %25) -> bb10
   bb10:
     %2 = ("a")
     %3 = ["b"]
@@ -202,7 +200,7 @@ fn main (FuncId(7)) -> None
     %37 = copy %0.field7
     %38 = move %37
     %39 = closure_call move %38(copy %3[0]!inb, copy %3[1])
-    %40 = call @console_log(move %31, move %34, move %36, move %39) -> bb11
+    %40 = call @console_log_format(move %31, move %34, move %36, move %39) -> bb11
   bb11:
     %7 = none
     %41 = {"key": "a", "value": none}
@@ -211,23 +209,21 @@ fn main (FuncId(7)) -> None
     %43 = {"key": "b", "value": "x"}
     %44 = call fn0(move %43) -> bb13
   bb13:
-    %45 = call @console_log(move %42, move %44) -> bb14
+    %45 = call @console_log_format(move %42, move %44) -> bb14
   bb14:
     %46 = call fn1(none) -> bb15
   bb15:
     %47 = call fn1("y") -> bb16
   bb16:
-    %48 = move %7 ?? "null"
-    %49 = {"key": "c", "value": none}
-    %50 = json_stringify move %49
-    %51 = call @console_log(move %46, move %47, move %48, move %50) -> bb17
+    %48 = {"key": "c", "value": none}
+    %49 = json_stringify move %48
+    %50 = call @console_log_format(move %46, move %47, move %7, move %49) -> bb17
   bb17:
     %7 = "done"
-    %52 = move %7
-    %53 = headers_new
-    %54 = headers_get move %53, "missing"
-    %55 = move %54 ?? "null"
-    %56 = call @console_log(move %52, move %55) -> bb18
+    %51 = move %7
+    %52 = headers_new
+    %53 = headers_get move %52, "missing"
+    %54 = call @console_log_format(move %51, move %53) -> bb18
   bb18:
     return undefined
 

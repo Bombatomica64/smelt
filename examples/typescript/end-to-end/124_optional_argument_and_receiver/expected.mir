@@ -51,14 +51,14 @@ fn main (FuncId(0)) -> None
     %0 = move %4
     %5 = closure_call copy %0("p", undefined)
     %6 = closure_call move %0("p", "q")
-    %7 = call @console_log(move %5, move %6) -> bb1
+    %7 = call @console_log_format(move %5, move %6) -> bb1
   bb1:
     %8 = closure ClosureId(1) []
     %1 = move %8
     %9 = closure_call copy %1("/book/", "/hey")
     %10 = closure_call copy %1("/", "book")
     %11 = closure_call move %1("/", "/book")
-    %12 = call @console_log(move %9, move %10, move %11) -> bb2
+    %12 = call @console_log_format(move %9, move %10, move %11) -> bb2
   bb2:
     %2 = ["/xy", undefined]
     %14 = 0
@@ -134,7 +134,7 @@ fn main (FuncId(0)) -> None
     %40 = undefined
     goto bb21
   bb21:
-    %45 = call @console_log(move %19, move %25, move %30, move %35, move %40) -> bb22
+    %45 = call @console_log_format(move %19, move %25, move %30, move %35, move %40) -> bb22
   bb22:
     goto bb5
 

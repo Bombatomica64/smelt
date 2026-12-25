@@ -22,7 +22,7 @@ module examples/typescript/end-to-end/89_derived_default_constructor/input.ts (M
     #6: String = #5.label
     #7: Derived = %0
     #8: Float = #7.extra
-    #9: None = @16(console_log)
+    #9: None = @16(console_format)
     #10: None = call #9(#4, #6, #8)
     #11: Float = 1.0
     #12: Float = 2.0
@@ -46,7 +46,7 @@ module examples/typescript/end-to-end/89_derived_default_constructor/input.ts (M
     #30: String = #29.tag
     #31: Labelled = new Labelled()
     #32: Bool = #31.seen
-    #33: None = @18(console_log)
+    #33: None = @18(console_format)
     #34: None = call #33(#27, #30, #32)
     #35: Float = 5.0
     #36: Float = 6.0

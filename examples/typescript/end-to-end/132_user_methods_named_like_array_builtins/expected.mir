@@ -430,7 +430,7 @@ fn main (FuncId(28)) -> None
   bb8:
     %15 = call fn8(copy %0, true) -> bb9
   bb9:
-    %16 = call @console_log(move %11, move %13, move %14, move %15) -> bb10
+    %16 = call @console_log_format(move %11, move %13, move %14, move %15) -> bb10
   bb10:
     %17 = call fn9(copy %0) -> bb11
   bb11:
@@ -489,7 +489,7 @@ fn main (FuncId(28)) -> None
     %51 = global_get #0
     %52 = call fn24(move %51, 9.0) -> bb31
   bb31:
-    %53 = call @console_log(move %40, move %42, move %44, move %46, move %48, move %50, move %52) -> bb32
+    %53 = call @console_log_format(move %40, move %42, move %44, move %46, move %48, move %50, move %52) -> bb32
   bb32:
     %54 = call fn26() -> bb33
   bb33:
@@ -506,13 +506,13 @@ fn main (FuncId(28)) -> None
   bb38:
     %62 = call fn18(move %61, 23.0) -> bb39
   bb39:
-    %63 = call @console_log(move %56, move %58, move %60, move %62) -> bb40
+    %63 = call @console_log_format(move %56, move %58, move %60, move %62) -> bb40
   bb40:
     %64 = call fn1() -> bb41
   bb41:
     %65 = global_get #0
     %66 = string_join copy %65.field19, "|"
-    %67 = call @console_log(move %64, move %66) -> bb42
+    %67 = call @console_log_format(move %64, move %66) -> bb42
   bb42:
     %2 = [1.0, 2.0, 3.0]
     %69 = closure ClosureId(6) []

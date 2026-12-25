@@ -15,9 +15,9 @@ async fn read_or_report (FuncId(0)) -> None
   bb2:
     return undefined
   bb3:
-    %6 = call @console_log(move %1, "threw") -> bb6
+    %6 = call @console_log_format(move %1, "threw") -> bb6
   bb4:
-    %5 = call @console_log(copy %1, "read") -> bb5 unwind bb3
+    %5 = call @console_log_format(copy %1, "read") -> bb5 unwind bb3
   bb5:
     goto bb2
   bb6:
@@ -187,7 +187,7 @@ async fn main (FuncId(1)) -> None throws
     %1 = copy %36[copy %37]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
-    %42 = call @console_log(move %2, move %3) -> bb9
+    %42 = call @console_log_format(move %2, move %3) -> bb9
   bb7:
     %37 = copy %37 + 1
     goto bb5
@@ -263,7 +263,7 @@ async fn main (FuncId(1)) -> None throws
     %8 = copy %81[copy %82]!inb
     %9 = tuple_index copy %8, 0
     %10 = tuple_index move %8, 1
-    %87 = call @console_log(move %9, move %10) -> bb25
+    %87 = call @console_log_format(move %9, move %10) -> bb25
   bb23:
     %82 = copy %82 + 1
     goto bb21
@@ -308,7 +308,7 @@ async fn main (FuncId(1)) -> None throws
     %122 = call fn0(move %121, "wrong type") -> bb36
   bb31:
     %108 = unknown_cast move %17 as t1
-    %109 = call @console_log(move %16, "text", move %108) -> bb33
+    %109 = call @console_log_format(move %16, "text", move %108) -> bb33
   bb32:
     %110 = unknown_cast copy %17 as t11
     %111 = blob_name move %110
@@ -319,7 +319,7 @@ async fn main (FuncId(1)) -> None throws
     %116 = unknown_cast move %17 as t11
     %117 = blob_text move %116
     %118 = await move %117
-    %119 = call @console_log(move %16, "file", move %111, move %113, move %115, move %118) -> bb35
+    %119 = call @console_log_format(move %16, "file", move %111, move %113, move %115, move %118) -> bb35
   bb33:
     goto bb34
   bb34:

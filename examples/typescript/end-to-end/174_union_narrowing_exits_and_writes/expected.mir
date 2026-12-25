@@ -198,7 +198,7 @@ fn main (FuncId(6)) -> None throws
   bb4:
     %4 = call fn0("hex") -> bb5
   bb5:
-    %5 = call @console_log(move %1, move %3, move %4) -> bb6
+    %5 = call @console_log_format(move %1, move %3, move %4) -> bb6
   bb6:
     %6 = call fn4(1.0) -> bb7
   bb7:
@@ -220,13 +220,13 @@ fn main (FuncId(6)) -> None throws
   bb15:
     %15 = call fn2(move %14) -> bb16
   bb16:
-    %16 = call @console_log(move %12, move %13, move %15) -> bb17
+    %16 = call @console_log_format(move %12, move %13, move %15) -> bb17
   bb17:
     %17 = call fn3(true) -> bb18
   bb18:
     %18 = call fn3(false) -> bb19
   bb19:
-    %19 = call @console_log(move %17, move %18) -> bb20
+    %19 = call @console_log_format(move %17, move %18) -> bb20
   bb20:
     return undefined
 

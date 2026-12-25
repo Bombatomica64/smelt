@@ -38,7 +38,7 @@ module examples/typescript/end-to-end/33_console_optional_value/input.ts (Module
     #29: fn(Optional<String>) -> Optional<String> = @0(label_of)
     #30: Optional<String> = call #29()
     #31: Optional<String> = %1
-    #32: None = @6(console_log)
+    #32: None = @6(console_format)
     #33: None = call #32(#28, #30, #31)
   stmts
     s0: #4

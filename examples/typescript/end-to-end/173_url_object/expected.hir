@@ -24,7 +24,7 @@ module examples/typescript/end-to-end/173_url_object/input.ts (ModuleId(0))
     #11: String = url_Get(Username) #10
     #12: URL = %0
     #13: String = url_Get(Password) #12
-    #14: None = @4(console_log)
+    #14: None = @4(console_format)
     #15: None = call #14(#7, #9, #11, #13)
     #16: URL = %0
     #17: String = url_Get(Host) #16
@@ -38,7 +38,7 @@ module examples/typescript/end-to-end/173_url_object/input.ts (ModuleId(0))
     #25: String = url_Get(Search) #24
     #26: URL = %0
     #27: String = url_Get(Hash) #26
-    #28: None = @5(console_log)
+    #28: None = @5(console_format)
     #29: None = call #28(#17, #19, #21, #23, #25, #27)
     #30: URL = %0
     #31: fn(URL) -> None = @2(move_through_alias)
@@ -62,106 +62,102 @@ module examples/typescript/end-to-end/173_url_object/input.ts (ModuleId(0))
     #49: URLSearchParams = url_SearchParams #48
     #50: String = "y"
     #51: Nullable<String> = url_search_params_get #49, #50
-    #52: String = "null"
-    #53: String = #51 ?? #52
-    #54: None = @7(console_log)
-    #55: None = call #54(#47, #53)
-    #56: URL = %0
-    #57: String = url_Get(Search) #56
-    #58: String = "?q=hello+world"
-    #59: String = url_Set(Search) #56, #58
-    #60: URL = %0
-    #61: URLSearchParams = url_SearchParams #60
-    #62: String = "q"
-    #63: Nullable<String> = url_search_params_get #61, #62
-    #64: String = "null"
-    #65: String = #63 ?? #64
-    #66: URL = %0
-    #67: URLSearchParams = url_SearchParams #66
-    #68: String = "y"
-    #69: Bool = url_search_params_has #67, #68
-    #70: None = @8(console_log)
-    #71: None = call #70(#65, #69)
+    #52: None = @7(console_format)
+    #53: None = call #52(#47, #51)
+    #54: URL = %0
+    #55: String = url_Get(Search) #54
+    #56: String = "?q=hello+world"
+    #57: String = url_Set(Search) #54, #56
+    #58: URL = %0
+    #59: URLSearchParams = url_SearchParams #58
+    #60: String = "q"
+    #61: Nullable<String> = url_search_params_get #59, #60
+    #62: URL = %0
+    #63: URLSearchParams = url_SearchParams #62
+    #64: String = "y"
+    #65: Bool = url_search_params_has #63, #64
+    #66: None = @8(console_format)
+    #67: None = call #66(#61, #65)
+    #68: URL = %0
+    #69: String = url_Get(Port) #68
+    #70: String = "443"
+    #71: String = url_Set(Port) #68, #70
     #72: URL = %0
-    #73: String = url_Get(Port) #72
-    #74: String = "443"
-    #75: String = url_Set(Port) #72, #74
+    #73: String = url_Get(Protocol) #72
+    #74: String = "http:"
+    #75: String = url_Set(Protocol) #72, #74
     #76: URL = %0
-    #77: String = url_Get(Protocol) #76
-    #78: String = "http:"
-    #79: String = url_Set(Protocol) #76, #78
-    #80: URL = %0
-    #81: String = url_Get(Href) #80
-    #82: None = @9(console_log)
-    #83: None = call #82(#81)
-    #84: String = "location"
-    #85: URL = %0
-    #86: String = url_Get(Href) #85
-    #87: Dict<String, String> = {#84: #86}
-    #88: String = json_stringify #87
-    #89: None = @10(console_log)
-    #90: None = call #89(#88)
-    #91: String = "https://example.com/the/endpoint/?k=v"
-    #92: fn(String) -> String = @0(trim_trailing_slash)
-    #93: String = call #92(#91)
-    #94: None = @11(console_log)
-    #95: None = call #94(#93)
-    #96: String = "https://example.com/dir"
-    #97: URL = url_new #96
-    #98: fn(URL) -> URL = @1(append_slash)
-    #99: URL = call #98(#97)
-    #100: String = url_Get(Pathname) #99
-    #101: None = @12(console_log)
-    #102: None = call #101(#100)
-    #103: String = "../c?d=1"
-    #104: String = "https://example.com/a/b/"
-    #105: URL = url_new #103, #104
+    #77: String = url_Get(Href) #76
+    #78: None = @9(console_log)
+    #79: None = call #78(#77)
+    #80: String = "location"
+    #81: URL = %0
+    #82: String = url_Get(Href) #81
+    #83: Dict<String, String> = {#80: #82}
+    #84: String = json_stringify #83
+    #85: None = @10(console_log)
+    #86: None = call #85(#84)
+    #87: String = "https://example.com/the/endpoint/?k=v"
+    #88: fn(String) -> String = @0(trim_trailing_slash)
+    #89: String = call #88(#87)
+    #90: None = @11(console_log)
+    #91: None = call #90(#89)
+    #92: String = "https://example.com/dir"
+    #93: URL = url_new #92
+    #94: fn(URL) -> URL = @1(append_slash)
+    #95: URL = call #94(#93)
+    #96: String = url_Get(Pathname) #95
+    #97: None = @12(console_log)
+    #98: None = call #97(#96)
+    #99: String = "../c?d=1"
+    #100: String = "https://example.com/a/b/"
+    #101: URL = url_new #99, #100
+    #102: URL = %1
+    #103: String = url_Get(Href) #102
+    #104: None = @13(console_log)
+    #105: None = call #104(#103)
     #106: URL = %1
     #107: String = url_Get(Href) #106
-    #108: None = @13(console_log)
-    #109: None = call #108(#107)
-    #110: URL = %1
-    #111: String = url_Get(Href) #110
-    #112: URL = url_new #111
-    #113: String = url_Get(Pathname) #112
-    #114: None = @14(console_log)
-    #115: None = call #114(#113)
-    #116: URL = %1
-    #117: String = url_Get(Href) #116
-    #118: Request = request_new input=#117
-    #119: String = request_url #118
-    #120: None = @15(console_log)
-    #121: None = call #120(#119)
-    #122: String = ""
-    #123: URL = %1
-    #124: String = Add #122, #123
-    #125: None = @16(console_log)
-    #126: None = call #125(#124)
-    #127: String = "not a url"
-    #128: URL = url_new #127
-    #129: String = "parsed"
-    #130: None = @17(console_log)
-    #131: None = call #130(#129)
-    #132: Unknown = %2
-    #133: Bool = instanceof #132, class16
-    #134: String = "TypeError"
-    #135: Unknown = %2
-    #136: Unknown = #135.message
-    #137: None = @18(console_log)
-    #138: None = call #137(#134, #136)
-    #139: URL = %0
-    #140: String = url_Get(Href) #139
-    #141: String = "::"
-    #142: String = url_Set(Href) #139, #141
-    #143: String = "assigned"
-    #144: None = @19(console_log)
-    #145: None = call #144(#143)
-    #146: Unknown = %3
-    #147: Bool = instanceof #146, class16
-    #148: URL = %0
-    #149: String = url_Get(Pathname) #148
-    #150: None = @20(console_log)
-    #151: None = call #150(#147, #149)
+    #108: URL = url_new #107
+    #109: String = url_Get(Pathname) #108
+    #110: None = @14(console_log)
+    #111: None = call #110(#109)
+    #112: URL = %1
+    #113: String = url_Get(Href) #112
+    #114: Request = request_new input=#113
+    #115: String = request_url #114
+    #116: None = @15(console_log)
+    #117: None = call #116(#115)
+    #118: String = ""
+    #119: URL = %1
+    #120: String = Add #118, #119
+    #121: None = @16(console_log)
+    #122: None = call #121(#120)
+    #123: String = "not a url"
+    #124: URL = url_new #123
+    #125: String = "parsed"
+    #126: None = @17(console_log)
+    #127: None = call #126(#125)
+    #128: Unknown = %2
+    #129: Bool = instanceof #128, class17
+    #130: String = "TypeError"
+    #131: Unknown = %2
+    #132: Unknown = #131.message
+    #133: None = @18(console_log)
+    #134: None = call #133(#130, #132)
+    #135: URL = %0
+    #136: String = url_Get(Href) #135
+    #137: String = "::"
+    #138: String = url_Set(Href) #135, #137
+    #139: String = "assigned"
+    #140: None = @19(console_log)
+    #141: None = call #140(#139)
+    #142: Unknown = %3
+    #143: Bool = instanceof #142, class17
+    #144: URL = %0
+    #145: String = url_Get(Pathname) #144
+    #146: None = @20(console_log)
+    #147: None = call #146(#143, #145)
   stmts
     s0: let %0: URL = #1
     s1: #5
@@ -171,28 +167,28 @@ module examples/typescript/end-to-end/173_url_object/input.ts (ModuleId(0))
     s5: #36
     s6: #41
     s7: #45
-    s8: #55
-    s9: #59
-    s10: #71
-    s11: #75
-    s12: #79
-    s13: #83
-    s14: #90
-    s15: #95
-    s16: #102
-    s17: let %1: URL = #105
-    s18: #109
-    s19: #115
-    s20: #121
-    s21: #126
-    s22: #128
-    s23: #131
-    s24: #138
-    s25: if #133 then BlockId(3)
+    s8: #53
+    s9: #57
+    s10: #67
+    s11: #71
+    s12: #75
+    s13: #79
+    s14: #86
+    s15: #91
+    s16: #98
+    s17: let %1: URL = #101
+    s18: #105
+    s19: #111
+    s20: #117
+    s21: #122
+    s22: #124
+    s23: #127
+    s24: #134
+    s25: if #129 then BlockId(3)
     s26: try BlockId(1) catch %2 BlockId(2)
-    s27: #142
-    s28: #145
-    s29: #151
+    s27: #138
+    s28: #141
+    s29: #147
     s30: try BlockId(4) catch %3 BlockId(5)
 
 interned types

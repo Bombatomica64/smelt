@@ -282,7 +282,7 @@ fn main (FuncId(5)) -> None
   bb2:
     %2 = call fn0("/x") -> bb3
   bb3:
-    %3 = call @console_log(move %0, move %1, move %2) -> bb4
+    %3 = call @console_log_format(move %0, move %1, move %2) -> bb4
   bb4:
     %4 = call fn1("12-") -> bb5
   bb5:
@@ -294,7 +294,7 @@ fn main (FuncId(5)) -> None
   bb8:
     %8 = call fn2("ab") -> bb9
   bb9:
-    %9 = call @console_log(move %7, move %8) -> bb10
+    %9 = call @console_log_format(move %7, move %8) -> bb10
   bb10:
     %10 = external_new0("([a-z])(\d)?", "")
     %11 = call fn3("a1", move %10) -> bb11
@@ -305,7 +305,7 @@ fn main (FuncId(5)) -> None
     %14 = external_new0("z", "")
     %15 = call fn3("b", move %14) -> bb13
   bb13:
-    %16 = call @console_log(move %11, move %13, move %15) -> bb14
+    %16 = call @console_log_format(move %11, move %13, move %15) -> bb14
   bb14:
     return undefined
 

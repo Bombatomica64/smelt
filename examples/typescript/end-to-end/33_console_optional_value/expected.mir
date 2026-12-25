@@ -44,7 +44,7 @@ fn main (FuncId(1)) -> None
   bb8:
     %13 = call fn0() -> bb9
   bb9:
-    %14 = call @console_log(move %12, move %13, move %1) -> bb10
+    %14 = call @console_log_format(move %12, move %13, move %1) -> bb10
   bb10:
     return undefined
 

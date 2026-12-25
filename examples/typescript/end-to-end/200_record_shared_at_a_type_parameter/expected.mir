@@ -64,7 +64,7 @@ fn main_ (FuncId(3)) -> None
     %11 = copy %2?.[0.0]
     %12 = copy %2?.[1.0]
     %13 = move %11 == move %12
-    %14 = call @console_log(copy %10.field2, copy %0.field2, move %13) -> bb5
+    %14 = call @console_log_format(copy %10.field2, copy %0.field2, move %13) -> bb5
   bb5:
     %0.field1 = 4.0
     %15 = call fn2<#7 = type 12>(copy %2) -> bb6

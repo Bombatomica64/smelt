@@ -79,7 +79,7 @@ fn main (FuncId(1)) -> None
     %8 = request_cache copy %1
     %9 = request_credentials copy %1
     %10 = request_integrity copy %1
-    %11 = call @console_log(move %8, move %9, move %10) -> bb5
+    %11 = call @console_log_format(move %8, move %9, move %10) -> bb5
   bb5:
     %12 = request_keepalive copy %1
     %13 = request_mode copy %1
@@ -88,7 +88,7 @@ fn main (FuncId(1)) -> None
   bb6:
     %16 = request_referrer copy %1
     %17 = request_referrer_policy copy %1
-    %18 = call @console_log(move %16, move %17) -> bb7
+    %18 = call @console_log_format(move %16, move %17) -> bb7
   bb7:
     %19 = request_new input=copy %1
     %20 = call fn0(move %19) -> bb8

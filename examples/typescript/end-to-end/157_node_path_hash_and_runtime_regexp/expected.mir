@@ -239,7 +239,7 @@ fn main (FuncId(7)) -> None throws
     %6 = path.join move %0
     %7 = ["a/b", "..", "c"]
     %8 = path.join move %7
-    %9 = call @console_log(move %6, move %8) -> bb2
+    %9 = call @console_log_format(move %6, move %8) -> bb2
   bb2:
     %10 = []
     %11 = path.join move %10
@@ -249,42 +249,42 @@ fn main (FuncId(7)) -> None throws
     %15 = path.join move %14
     %16 = ["./x", "/abs"]
     %17 = path.join move %16
-    %18 = call @console_log(move %11, move %13, move %15, move %17) -> bb3
+    %18 = call @console_log_format(move %11, move %13, move %15, move %17) -> bb3
   bb3:
     %19 = ["/a/b", "./c", "../d"]
     %20 = path.resolve move %19
     %21 = ["/x", "/y", "z"]
     %22 = path.resolve move %21
-    %23 = call @console_log(move %20, move %22) -> bb4
+    %23 = call @console_log_format(move %20, move %22) -> bb4
   bb4:
     %24 = path.normalize "/a//b/../c/."
     %25 = path.normalize "a/.."
     %26 = path.normalize ""
     %27 = path.normalize "x/"
-    %28 = call @console_log(move %24, move %25, move %26, move %27) -> bb5
+    %28 = call @console_log_format(move %24, move %25, move %26, move %27) -> bb5
   bb5:
     %29 = path.dirname "/a/b/c.txt"
     %30 = path.dirname "a"
     %31 = path.dirname "/"
     %32 = path.dirname "//x"
-    %33 = call @console_log(move %29, move %30, move %31, move %32) -> bb6
+    %33 = call @console_log_format(move %29, move %30, move %31, move %32) -> bb6
   bb6:
     %34 = path.basename "/a/b/c.txt"
     %35 = path.basename "/a/b/c.txt" ".txt"
     %36 = path.basename "a/b/"
-    %37 = call @console_log(move %34, move %35, move %36) -> bb7
+    %37 = call @console_log_format(move %34, move %35, move %36) -> bb7
   bb7:
     %38 = path.extname "x.tar.gz"
     %39 = path.extname ".hidden"
     %40 = path.extname "a."
     %41 = path.extname "noext"
-    %42 = call @console_log(move %38, move %39, move %40, move %41) -> bb8
+    %42 = call @console_log_format(move %38, move %39, move %40, move %41) -> bb8
   bb8:
     %43 = path.relative "/a/b/c" "/a/d"
     %44 = path.relative "/a" "/a/b/c"
     %45 = path.relative "/same" "/same"
     %46 = move %45 == ""
-    %47 = call @console_log(move %43, move %44, move %46) -> bb9
+    %47 = call @console_log_format(move %43, move %44, move %46) -> bb9
   bb9:
     %48 = path.isAbsolute "/x"
     %49 = path.isAbsolute "x"
@@ -333,7 +333,7 @@ fn main (FuncId(7)) -> None throws
   bb30:
     %72 = call fn1("bogus", "x") -> bb31
   bb31:
-    %73 = call @console_log(move %71, move %72) -> bb32
+    %73 = call @console_log_format(move %71, move %72) -> bb32
   bb32:
     %74 = call fn2() -> bb33
   bb33:
@@ -357,10 +357,10 @@ fn main (FuncId(7)) -> None throws
   bb42:
     %84 = call fn5("q") -> bb43
   bb43:
-    %85 = call @console_log(move %82, move %83, move %84) -> bb44
+    %85 = call @console_log_format(move %82, move %83, move %84) -> bb44
   bb44:
     %1 = external_new16("x+", "g")
-    %87 = call @console_log(copy %1.field42, copy %1.field28) -> bb45
+    %87 = call @console_log_format(copy %1.field42, copy %1.field28) -> bb45
   bb45:
     return undefined
 

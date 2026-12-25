@@ -76,7 +76,7 @@ module examples/typescript/end-to-end/133_presence_rules/input.ts (ModuleId(0))
     #62: String = "id"
     #63: fn(Dict<String, String>, Optional<Dict<String, String>>, String) -> String = @1(pick)
     #64: String = call #63(#60, #61, #62)
-    #65: None = @12(console_log)
+    #65: None = @12(console_format)
     #66: None = call #65(#57, #64)
     #67: Dict<String, String> = {}
     #68: String = "x"
@@ -88,7 +88,7 @@ module examples/typescript/end-to-end/133_presence_rules/input.ts (ModuleId(0))
     #74: String = "x"
     #75: fn(Dict<String, String>, String) -> String = @2(pick_or)
     #76: String = call #75(#73, #74)
-    #77: None = @13(console_log)
+    #77: None = @13(console_format)
     #78: None = call #77(#70, #76)
     #79: fn() -> String = @3(buckets)
     #80: String = call #79()
@@ -120,7 +120,7 @@ module examples/typescript/end-to-end/133_presence_rules/input.ts (ModuleId(0))
     #106: String = ""
     #107: RegExp = new RegExp(#105, #106)
     #108: String = primitive_cast_string #107
-    #109: None = @16(console_log)
+    #109: None = @16(console_format)
     #110: None = call #109(#104, #108)
   stmts
     s0: let %0: fn(Request | Wrapper) -> Bool = #0

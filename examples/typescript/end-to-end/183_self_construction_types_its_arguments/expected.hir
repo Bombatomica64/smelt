@@ -44,7 +44,7 @@ module examples/typescript/end-to-end/183_self_construction_types_its_arguments/
     #31: List<String> = closure_call #26(#29, #30)
     #32: String = ","
     #33: String = string_join #31, #32
-    #34: None = @15(console_log)
+    #34: None = @15(console_format)
     #35: None = call #34(#23, #33)
   stmts
     s0: let %0: App<String> = #0

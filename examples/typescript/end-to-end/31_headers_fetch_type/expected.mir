@@ -93,7 +93,7 @@ fn main (FuncId(0)) -> None
     %2 = copy %36[copy %37]!inb
     %3 = tuple_index copy %2, 0
     %4 = tuple_index move %2, 1
-    %42 = call @console_log(move %3, move %4) -> bb12
+    %42 = call @console_log_format(move %3, move %4) -> bb12
   bb10:
     %37 = copy %37 + 1
     goto bb8

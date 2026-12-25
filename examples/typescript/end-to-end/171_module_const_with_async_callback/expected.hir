@@ -21,7 +21,7 @@ module examples/typescript/end-to-end/171_module_const_with_async_callback/input
     #12: String = "  hello  "
     #13: Future<String> = closure_call #10(#12)
     #14: String = await #13
-    #15: None = @2(console_log)
+    #15: None = @2(console_format)
     #16: None = call #15(#8, #14)
     #17: Future<None> = async_exit_drain()
     #18: None = await #17

@@ -79,7 +79,7 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     #70: String = tuple_index #68, 1
     #71: String = %2
     #72: String = %3
-    #73: None = @8(console_log)
+    #73: None = @8(console_format)
     #74: None = call #73(#71, #72)
   stmts
     s0: let %0: URLSearchParams = #1

@@ -34,7 +34,7 @@ module examples/typescript/end-to-end/92_request_init_members/input.ts (ModuleId
     #25: String = request_credentials #24
     #26: Request = %1
     #27: String = request_integrity #26
-    #28: None = @3(console_log)
+    #28: None = @3(console_format)
     #29: None = call #28(#23, #25, #27)
     #30: Request = %1
     #31: Bool = request_keepalive #30
@@ -48,7 +48,7 @@ module examples/typescript/end-to-end/92_request_init_members/input.ts (ModuleId
     #39: String = request_referrer #38
     #40: Request = %1
     #41: String = request_referrer_policy #40
-    #42: None = @5(console_log)
+    #42: None = @5(console_format)
     #43: None = call #42(#39, #41)
     #44: Request = %1
     #45: Request = request_new input=#44

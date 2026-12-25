@@ -289,14 +289,14 @@ fn main (FuncId(16)) -> None
     %3 = move %23
     %24 = call fn6(copy %3.field11) -> bb13
   bb13:
-    %25 = call @console_log(move %24, copy %3.field13) -> bb14
+    %25 = call @console_log_format(move %24, copy %3.field13) -> bb14
   bb14:
     %26 = call fn0<#3 = type 0>("green") -> bb15
   bb15:
     %4 = move %26
     %27 = call fn7(copy %4) -> bb16
   bb16:
-    %28 = call @console_log(move %27, move %4) -> bb17
+    %28 = call @console_log_format(move %27, move %4) -> bb17
   bb17:
     %29 = call fn1<#5 = type 0>("red", "green", true) -> bb18
   bb18:
@@ -310,7 +310,7 @@ fn main (FuncId(16)) -> None
     %33 = call fn8(copy %5) -> bb22
   bb22:
     %34 = move %5 + 1.0
-    %35 = call @console_log(move %33, move %34) -> bb23
+    %35 = call @console_log_format(move %33, move %34) -> bb23
   bb23:
     %36 = call fn5<#17 = type 4>(true) -> bb24
   bb24:
@@ -329,14 +329,14 @@ fn main (FuncId(16)) -> None
   bb29:
     %40 = call fn9<#22 = type 0>("y") -> bb30
   bb30:
-    %41 = call @console_log(move %39, move %40) -> bb31
+    %41 = call @console_log_format(move %39, move %40) -> bb31
   bb31:
     %42 = ["a", "b"]
     %43 = call fn10<#24 = type 0>(move %42) -> bb32
   bb32:
     %7 = move %43
     %44 = json_stringify copy %7
-    %45 = call @console_log(copy %7.field64, copy %7.field65, move %44) -> bb33
+    %45 = call @console_log(copy %7.field65, copy %7.field66, move %44) -> bb33
   bb33:
     %46 = call fn0<#3 = type 0>("lit") -> bb34
   bb34:
@@ -345,7 +345,7 @@ fn main (FuncId(16)) -> None
     %48 = call fn4<#15 = type 1>(3.0) -> bb35
   bb35:
     %49 = move %48 + 1.0
-    %50 = call @console_log(move %47, move %49) -> bb36
+    %50 = call @console_log_format(move %47, move %49) -> bb36
   bb36:
     %51 = call fn11<#26 = type 0>("hi") -> bb37
   bb37:
@@ -355,7 +355,7 @@ fn main (FuncId(16)) -> None
   bb39:
     %54 = call fn14<#32 = type 31>(41n) -> bb40
   bb40:
-    %55 = call @console_log(move %51, move %52, move %53, move %54) -> bb41
+    %55 = call @console_log_format(move %51, move %52, move %53, move %54) -> bb41
   bb41:
     %56 = [1.0, 2.0]
     %57 = call fn15<#34 = type 1, #35 = type 0>(move %56, "n") -> bb42
