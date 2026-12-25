@@ -219,7 +219,7 @@ impl FunctionEmitter<'_> {
     /// capture, a closure parameter spelled `name: &T`, or a function
     /// parameter passed `&mut` (`parameter_needs_mutable_reference`). MIR may
     /// move a parameter at its last use; such a binding still has to copy.
-    fn local_binding_is_borrowed(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn local_binding_is_borrowed(&self, place: &Place) -> Result<bool, EmitError> {
         let Place::Local(local) = place else {
             return Ok(false);
         };

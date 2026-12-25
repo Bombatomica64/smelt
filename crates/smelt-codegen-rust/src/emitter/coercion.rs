@@ -33,6 +33,7 @@ pub(in crate::emitter) use extract::{
     ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
 };
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
+pub(in crate::emitter) use function_adapter::AdapterBody;
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {

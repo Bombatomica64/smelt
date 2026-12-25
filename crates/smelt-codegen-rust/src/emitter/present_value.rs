@@ -59,7 +59,7 @@ impl FunctionEmitter<'_> {
                 message.of(smelt_hir::Absence::Undefined)
             )));
         }
-        let mut present = self.operand_expr(value)?;
+        let mut present = self.callable_at_substituted_abi(value)?;
         while let Some(Type::Optional(inner, absence)) = self.mir.types.get(present_ty)
             && present_ty != dest_ty
         {

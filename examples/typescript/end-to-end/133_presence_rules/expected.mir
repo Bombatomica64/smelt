@@ -270,7 +270,7 @@ fn main (FuncId(7)) -> None
     %27 = {"id": "1"}
     %28 = call fn1(move %27, undefined, "id") -> bb14
   bb14:
-    %29 = call @console_log(move %26, move %28) -> bb15
+    %29 = call @console_log_format(move %26, move %28) -> bb15
   bb15:
     %30 = {}
     %31 = call fn2(move %30, "x") -> bb16
@@ -278,7 +278,7 @@ fn main (FuncId(7)) -> None
     %32 = {"x": "y"}
     %33 = call fn2(move %32, "x") -> bb17
   bb17:
-    %34 = call @console_log(move %31, move %33) -> bb18
+    %34 = call @console_log_format(move %31, move %33) -> bb18
   bb18:
     %35 = call fn3() -> bb19
   bb19:
@@ -297,7 +297,7 @@ fn main (FuncId(7)) -> None
     %43 = external_new9("^a(?=/next)", "")
     %44 = external_new9("x/y", "")
     %45 = primitive_cast_string move %44
-    %46 = call @console_log(copy %43.field40, move %45) -> bb25
+    %46 = call @console_log_format(copy %43.field41, move %45) -> bb25
   bb25:
     return undefined
 

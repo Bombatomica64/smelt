@@ -230,6 +230,70 @@ fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
     smelt_string_to_number(&text.to_string_lossy())
 }
 
+/// Whether `ch` is an ECMA-262 `StrWhiteSpaceChar` (`WhiteSpace` or `LineTerminator`).
+#[allow(dead_code)]
+const fn smelt_is_js_whitespace(ch: char) -> bool {
+    matches!(ch, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+/// ECMA-262 `parseInt(text, radix)`, with `radix` as the number the caller
+/// passed (`0` when it was absent or `undefined`).
+#[allow(dead_code)]
+fn smelt_parse_int(text: &(impl SmeltHostText + ?Sized), radix: f64) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let (sign, text) = match text.as_bytes().first() { Some(b'-') => (-1.0, &text[1..]), Some(b'+') => (1.0, &text[1..]), _ => (1.0, text) };
+    let wrapped = if radix.is_finite() { radix.trunc().rem_euclid(4_294_967_296.0) } else { 0.0 };
+    let radix_int32 = if wrapped >= 2_147_483_648.0 { wrapped - 4_294_967_296.0 } else { wrapped };
+    let (mut radix, mut strip_prefix) = (10_u32, true);
+    if radix_int32 != 0.0 {
+        let Some(given) = (2..=36_u32).find(|candidate| f64::from(*candidate).total_cmp(&radix_int32).is_eq()) else { return f64::NAN; };
+        radix = given;
+        strip_prefix = radix == 16;
+    }
+    let mut digits = text;
+    if strip_prefix && matches!(digits.get(..2), Some("0x" | "0X")) {
+        digits = &digits[2..];
+        radix = 16;
+    }
+    let end = digits.find(|ch: char| !ch.is_digit(radix)).unwrap_or(digits.len());
+    let digits = &digits[..end];
+    if digits.is_empty() { return f64::NAN; }
+    let magnitude = if radix == 10 {
+        digits.parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        u128::from_str_radix(digits, radix).map_or_else(
+            |_| digits.chars().fold(0.0, |value, ch| { let scaled = value * f64::from(radix); scaled + f64::from(ch.to_digit(radix).unwrap_or(0)) }),
+            |value| value as f64,
+        )
+    };
+    sign * magnitude
+}
+
+/// ECMA-262 `parseFloat(text)`: the longest `StrDecimalLiteral` prefix.
+#[allow(dead_code)]
+fn smelt_parse_float(text: &(impl SmeltHostText + ?Sized)) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let bytes = text.as_bytes();
+    let signed = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    if text[signed..].starts_with("Infinity") {
+        return if bytes[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let digits_from = |mut at: usize| { while at < bytes.len() && bytes[at].is_ascii_digit() { at += 1; } at };
+    let int_end = digits_from(signed);
+    let mut end = int_end;
+    if bytes.get(int_end) == Some(&b'.') {
+        let frac_end = digits_from(int_end + 1);
+        if frac_end > int_end + 1 || int_end > signed { end = frac_end; }
+    }
+    if end == signed { return f64::NAN; }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let exp_start = if matches!(bytes.get(end + 1), Some(b'+' | b'-')) { end + 2 } else { end + 1 };
+        let exp_end = digits_from(exp_start);
+        if exp_end > exp_start { end = exp_end; }
+    }
+    text[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
 /// Expand one JavaScript replacement pattern against a match (ECMA-262 `GetSubstitution`).
 fn smelt_js_substitution(replacement: &[u16], haystack: &[u16], found: ::std::ops::Range<usize>, groups: &[Option<::std::ops::Range<usize>>], named: Option<&dyn Fn(&str) -> Option<::std::ops::Range<usize>>>, out: &mut Vec<u16>) {
     let dollar = u16::from(b'$');
@@ -3629,6 +3693,8 @@ fn smelt_promise_race<T: Clone + 'static>(racers: Vec<SmeltFuture<T>>) -> SmeltF
 
 /// Collect an erased `[Symbol.iterator]()` result into its item values.
 fn smelt_unknown_iterator_items(source: SmeltUnknown) -> Vec<SmeltUnknown> { match source { SmeltUnknown::Null | SmeltUnknown::Undefined => Vec::new(), SmeltUnknown::Array(values) => values.into_vec(), SmeltUnknown::String(value) => value.code_point_strings().into_iter().map(SmeltUnknown::String).collect::<Vec<_>>(), SmeltUnknown::Object(object) => { let Some(SmeltUnknown::Function(next)) = object.get("next").or_else(|| object.get("__smelt_method:next")) else { panic!("unknown iterator did not return an iterable") }; let mut items = Vec::new(); loop { let step = next(vec![]).unwrap_or(SmeltUnknown::Undefined); let SmeltUnknown::Object(step) = step else { break }; if matches!(step.get("done"), Some(SmeltUnknown::Bool(true))) { break; } items.push(step.get("value").unwrap_or(SmeltUnknown::Undefined)); } items } _ => panic!("unknown iterator did not return an iterable") } }
+/// The elements of an erased value read as a list, none when it holds none.
+fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> { if let Some(elements) = smelt_host_buffer_elements(&value) { return elements; } match value { SmeltUnknown::Array(_) | SmeltUnknown::String(_) => smelt_unknown_iterator_items(value), SmeltUnknown::Object(object) => { if let Some(elements) = smelt_arguments_elements(&object) { return elements; } for container in ["__smelt_map", "__smelt_set"] { if let Some(SmeltUnknown::Array(members)) = object.get(container) { return members.into_vec(); } } match object.get("__smelt_symbol_iterator") { Some(SmeltUnknown::Function(iterator)) => smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)), _ => Vec::new() } } _ => Vec::new() } }
 /// The first `limit` items of an erased `[Symbol.iterator]()` result, stepping
 /// an iterator no further than that (array destructuring's reads).
 fn smelt_unknown_iterator_take(source: SmeltUnknown, limit: usize) -> Vec<SmeltUnknown> { match source { SmeltUnknown::Object(object) if object.get("next").or_else(|| object.get("__smelt_method:next")).is_some() => { let Some(SmeltUnknown::Function(next)) = object.get("next").or_else(|| object.get("__smelt_method:next")) else { panic!("unknown iterator did not return an iterable") }; let mut items = Vec::new(); while items.len() < limit { let step = next(vec![]).unwrap_or(SmeltUnknown::Undefined); let SmeltUnknown::Object(step) = step else { break }; if matches!(step.get("done"), Some(SmeltUnknown::Bool(true))) { break; } items.push(step.get("value").unwrap_or(SmeltUnknown::Undefined)); } items } other => smelt_unknown_iterator_items(other).into_iter().take(limit).collect() } }
@@ -3915,12 +3981,13 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
     let key = key.as_js_str();
     if smelt_live_get(object, key).is_none() { return; }
-    if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
-    let declared = object.smelt_field_names().iter().any(|name| key == **name);
+    let dictionary = object.smelt_dynamic_entries().is_some();
+    if dictionary && object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
+    let hidden = !dictionary && !object.smelt_field_remove(key) && object.smelt_field_names().iter().any(|name| key == **name);
     let removed = smelt_open_shape_write(&**object, |shape| {
         let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
         shape.order.retain(|name| name.as_js_str() != key);
-        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
+        if hidden && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
@@ -4391,19 +4458,18 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
 }
 
-/// The value a copy of an object's properties (`{ ...object }`,
-/// `Object.assign`, an object rest) takes for `key`: the copy reads the
-/// property, so an own accessor runs. An entry of the prototype is no own
-/// property and stays as it is stored.
+/// The properties of `object` as a copy of it (`{ ...object }`,
+/// `Object.assign`, an object rest) takes them: its own enumerable ones, each
+/// read, so an accessor runs. What its prototype holds stays behind, and so
+/// does the class of an instance: the copy is a plain object.
 #[allow(dead_code)]
-fn smelt_copied_value(key: &JsString, value: SmeltUnknown, receiver: impl FnOnce() -> SmeltUnknown) -> SmeltUnknown {
-    if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { value } else { smelt_resolve_accessor(value, receiver) }
-}
-
-/// The entries of the erased record `record` as a copy of it takes them.
-#[allow(dead_code)]
-fn smelt_copied_entries(record: &SmeltRecord<JsString, SmeltUnknown>) -> impl Iterator<Item = (JsString, SmeltUnknown)> + '_ {
-    record.iter().map(|(key, value)| { let value = smelt_copied_value(&key, value, || SmeltUnknown::Object(record.shared_object())); (key, value) })
+fn smelt_copied_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    let shape = smelt_for_in_object_shape(object);
+    let entries = object.iter();
+    entries
+        .filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || !shape.host && key.eq_str_prefix("__smelt_symbol"))
+        .map(|(key, value)| (key, smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone()))))
+        .collect()
 }
 
 /// A dotted property read on a string-keyed record of erased values: the own
@@ -5545,7 +5611,7 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltList<T> {
         Self::smelt_element_erasure(&mut erasure);
         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
     }
-    const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { if let Some(list) = array.live_typed::<T>() { return list; } let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
+    const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { if let Some(list) = array.live_typed::<T>() { return list; } let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, other => SmeltList::new(smelt_unknown_elements(other).into_iter().map(T::smelt_from_unknown).collect()) } } }
 
 impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, V: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static> SmeltFromUnknown for SmeltRecord<K, V> {
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
@@ -5658,6 +5724,36 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
+    use ::std::fmt::Write as _;
+    let text = text.as_js_str();
+    let units = text.units();
+    out.reserve(units.len() + 2);
+    out.push('"');
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        index += 1;
+        match unit {
+            0x22 => out.push_str("\\\""),
+            0x5c => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0c => out.push_str("\\f"),
+            0x0a => out.push_str("\\n"),
+            0x0d => out.push_str("\\r"),
+            0x09 => out.push_str("\\t"),
+            0xd800..=0xdbff if index < units.len() && (0xdc00..=0xdfff).contains(&units[index]) => {
+                let low = units[index];
+                index += 1;
+                let code = 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+            }
+            0x00..=0x1f | 0xd800..=0xdfff => { let _ = write!(out, "\\u{unit:04x}"); }
+            _ => out.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        }
+    }
+    out.push('"');
+}
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6038,6 +6134,167 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
     done
 }
 
+/// One argument of a `console` call whose format is only known at run time.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltFormatArg<'a> {
+    Undefined,
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(&'a JsString),
+}
+
+/// The argument without a directive, as `console.log(value)` prints it.
+impl ::std::fmt::Display for SmeltFormatArg<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match self {
+            Self::Undefined => out.write_str("undefined"),
+            Self::Null => out.write_str("null"),
+            Self::Bool(value) => ::std::fmt::Display::fmt(value, out),
+            Self::Number(value) => out.write_str(&smelt_console_number(value)),
+            Self::Text(value) => ::std::fmt::Display::fmt(value, out),
+        }
+    }
+}
+
+#[allow(dead_code)]
+impl SmeltFormatArg<'_> {
+    /// The argument as `directive` (`s`, `d`, `i`, `f`, `j`, `O` or `o`) writes it.
+    fn directive(self, directive: char) -> String {
+        match (directive, self) {
+            ('d', Self::Undefined) => "NaN".to_owned(),
+            ('d', Self::Null) => "0".to_owned(),
+            ('d', Self::Bool(value)) => u8::from(value).to_string(),
+            ('d', Self::Text(value)) => smelt_console_number(smelt_js_string_to_number(value)),
+            ('i', _) => smelt_console_number(smelt_parse_int(self.converted().as_str(), 0.0)),
+            ('f', _) => smelt_console_number(smelt_parse_float(self.converted().as_str())),
+            ('j', Self::Number(value)) if !value.is_finite() => "null".to_owned(),
+            ('j', Self::Number(_)) => self.converted(),
+            ('j', Self::Text(value)) => { let mut out = String::new(); smelt_json_quote(value, &mut out); out }
+            ('O' | 'o', Self::Text(value)) => smelt_inspect_string(0, value),
+            _ => self.to_string(),
+        }
+    }
+    /// `String(value)`.
+    fn converted(self) -> String {
+        match self {
+            Self::Number(value) => smelt_number_to_string(value),
+            _ => self.to_string(),
+        }
+    }
+}
+
+/// `console.log(first, ...rest)`, or `console.error` with `stderr`.
+#[allow(dead_code)]
+fn smelt_console_format(stderr: bool, args: &[SmeltFormatArg<'_>]) {
+    let formatted = smelt_format(args);
+    let line = SmeltFormatLine(formatted.as_ref().map(|(text, _)| text), formatted.as_ref().map_or(args, |(_, rest)| rest));
+    if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
+}
+
+/// The formatted text, if there is one, and the arguments after it.
+struct SmeltFormatLine<'a>(Option<&'a String>, &'a [SmeltFormatArg<'a>]);
+
+impl ::std::fmt::Display for SmeltFormatLine<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        if let Some(text) = self.0 { out.write_str(text)?; }
+        for (index, arg) in self.1.iter().enumerate() {
+            if index > 0 || self.0.is_some() { out.write_str(" ")?; }
+            ::std::fmt::Display::fmt(arg, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// The formatted text and the arguments no directive took; `None` when the
+/// first argument is no format.
+fn smelt_format<'a>(args: &'a [SmeltFormatArg<'a>]) -> Option<(String, &'a [SmeltFormatArg<'a>])> {
+    let [SmeltFormatArg::Text(format), rest @ ..] = args else { return None };
+    let (units, mut rest) = (format.units(), rest);
+    if rest.is_empty() || !units.contains(&u16::from(b'%')) { return None; }
+    let (mut text, mut written, mut index) = (String::new(), 0, 0);
+    while index + 1 < units.len() {
+        if units[index] != u16::from(b'%') { index += 1; continue; }
+        let directive = char::from_u32(u32::from(units[index + 1])).unwrap_or('\0');
+        let value = match (directive, rest) {
+            ('%', _) => "%".to_owned(),
+            ('c', [_, after @ ..]) => { rest = after; String::new() }
+            ('s' | 'd' | 'i' | 'f' | 'j' | 'O' | 'o', [arg, after @ ..]) => { rest = after; arg.directive(directive) }
+            _ => { index += 2; continue; }
+        };
+        text.push_str(&String::from_utf16_lossy(&units[written..index]));
+        text.push_str(&value);
+        index += 2;
+        written = index;
+    }
+    if written == 0 { return None; }
+    text.push_str(&String::from_utf16_lossy(&units[written..]));
+    Some((text, rest))
+}
+
+/// The quote `strEscape` picks for `value`.
+fn smelt_inspect_quote_char(value: &str) -> char {
+    if !value.contains('\'') {
+        '\''
+    } else if !value.contains('"') {
+        '"'
+    } else if !value.contains('`') && !value.contains("${") {
+        '`'
+    } else {
+        '\''
+    }
+}
+
+/// Appends `ch` to a string quoted with `quote`, escaped as `strEscape` does.
+fn smelt_inspect_escape(out: &mut String, ch: char, quote: char) {
+    let code = ch as u32;
+    match ch {
+        '\u{8}' => out.push_str("\\b"),
+        '\t' => out.push_str("\\t"),
+        '\n' => out.push_str("\\n"),
+        '\u{c}' => out.push_str("\\f"),
+        '\r' => out.push_str("\\r"),
+        '\\' => out.push_str("\\\\"),
+        '\'' if quote == '\'' => out.push_str("\\'"),
+        _ if code < 0x20 || (0x7f..0xa0).contains(&code) => out.push_str(&format!("\\x{code:02X}")),
+        _ => out.push(ch),
+    }
+}
+
+/// `strEscape` over a JavaScript string: a lone surrogate shows as its
+/// `\uXXXX` escape in lowercase hex, as Node prints it.
+fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let quote = smelt_inspect_quote_char(&value.to_string_lossy());
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push(quote);
+    for decoded in value.chars_lossless() {
+        match decoded {
+            Ok(ch) => smelt_inspect_escape(&mut out, ch, quote),
+            Err(lone) => { let _ = ::std::fmt::Write::write_fmt(&mut out, format_args!("\\u{lone:04x}")); }
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `formatPrimitive` for a string entry: a long multi-line string is split at
+/// its newlines into `'line\n' +` pieces, one per row.
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let length = value.len();
+    if length > 16 && length + indentation + 4 > 80 {
+        let units = value.units();
+        let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
+        if lines.len() > 1 {
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
+            return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
+        }
+    }
+    smelt_inspect_quote_js(value)
+}
+
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
@@ -6203,7 +6460,7 @@ pub(crate) fn run() -> () {
     labelled = SmeltRecord386ec0d793bf9f3f(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord386ec0d793bf9f3fInner { label: _smelt_tmp_12, loud: _smelt_tmp_13, size: 2.0 })));
     _smelt_tmp_15 = labelled.0.borrow().size.clone() + 1.0;
     labelled.0.borrow_mut().size = _smelt_tmp_15;
-    let _ = { smelt_console_log(format_args!("{} {} {}", labelled.0.borrow().label.clone(), labelled.0.borrow().loud.clone(), smelt_console_number(labelled.0.borrow().size.clone()))); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&labelled.0.borrow().label.clone()), SmeltFormatArg::Text(&labelled.0.borrow().loud.clone()), SmeltFormatArg::Number(labelled.0.borrow().size.clone())]); };
     _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("x")]; smelt_list_items });
     let _smelt_tmp_18: SmeltRecord<JsString, f64> = tally(_smelt_tmp_17);
     counts = _smelt_tmp_18;

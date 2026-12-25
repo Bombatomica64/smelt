@@ -27,6 +27,7 @@ mod list_copy_elision;
 mod method_walk_bound;
 mod move_on_last_use;
 mod overwritten_undefined;
+mod plain_text;
 mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
@@ -54,6 +55,7 @@ pub(crate) use list_copy_elision::element_only_consumer;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use overwritten_undefined::OverwrittenUndefined;
+pub use plain_text::PlainText;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
@@ -309,6 +311,8 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &PresentOnce)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
     budget.run_pass(mir, &OverwrittenUndefined)?;
+    // Reads the definitions of texts before the next pass appends to them in place.
+    budget.run_pass(mir, &PlainText)?;
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;

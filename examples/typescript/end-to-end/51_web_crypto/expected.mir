@@ -2,7 +2,7 @@ fn smelt_global_init__regexp__9 (FuncId(0)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
-    %0 = external_new10("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "")
+    %0 = external_new11("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "")
     return move %0
 
 async fn main (FuncId(1)) -> None throws

@@ -171,11 +171,10 @@ fn smelt_console() -> SmeltUnknown {
     SMELT_CONSOLE.with(Clone::clone)
 }
 
-/// A `console` method: its arguments on one line, a space between them.
+/// A `console` method.
 fn smelt_console_method(stderr: bool) -> SmeltUnknown {
     SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
-        let line = args.iter().map(SmeltInspect::smelt_console_text).collect::<Vec<_>>().join(" ");
-        if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
+        smelt_console_format(stderr, &args.iter().map(SmeltFormatArg::of).collect::<Vec<_>>());
         Ok(SmeltUnknown::Undefined)
     }))
 }

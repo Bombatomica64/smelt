@@ -15,7 +15,7 @@ module examples/typescript/end-to-end/162_alias_names_generic_class/input.ts (Mo
     #5: GCtx<String> = new GCtx<#12 = type 1>(#4)
     #6: fn(GCtx<String>) -> String = @9(via_id_alias)
     #7: String = call #6(#5)
-    #8: None = @15(console_log)
+    #8: None = @15(console_format)
     #9: None = call #8(#3, #7)
   stmts
     s0: #9

@@ -54,7 +54,7 @@ module examples/typescript/end-to-end/132_user_methods_named_like_array_builtins
     #39: Bag = %0
     #40: Bool = true
     #41: String = #39.some(#40)
-    #42: None = @33(console_log)
+    #42: None = @33(console_format)
     #43: None = call #42(#25, #31, #36, #41)
     #44: Bag = %0
     #45: fn() -> Float = #44.every
@@ -150,7 +150,7 @@ module examples/typescript/end-to-end/132_user_methods_named_like_array_builtins
     #135: Stack = global_get @0(s)
     #136: Float = 9.0
     #137: String = #135.entries(#136)
-    #138: None = @38(console_log)
+    #138: None = @38(console_format)
     #139: None = call #138(#107, #112, #117, #122, #127, #132, #137)
     #140: Holder = new Holder()
     #141: Holder = %1
@@ -181,7 +181,7 @@ module examples/typescript/end-to-end/132_user_methods_named_like_array_builtins
     #166: Stack = call #165()
     #167: Float = 23.0
     #168: String = #166.at(#167)
-    #169: None = @39(console_log)
+    #169: None = @39(console_format)
     #170: None = call #169(#147, #154, #161, #168)
     #171: fn() -> String = @2(via_global)
     #172: String = call #171()
@@ -189,7 +189,7 @@ module examples/typescript/end-to-end/132_user_methods_named_like_array_builtins
     #174: List<String> = #173.items
     #175: String = "|"
     #176: String = string_join #174, #175
-    #177: None = @40(console_log)
+    #177: None = @40(console_format)
     #178: None = call #177(#172, #176)
     #179: Float = 1.0
     #180: Float = 2.0

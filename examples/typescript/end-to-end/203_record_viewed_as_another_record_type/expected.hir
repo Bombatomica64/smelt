@@ -63,7 +63,7 @@ module examples/typescript/end-to-end/203_record_viewed_as_another_record_type/i
     #31: Bool = JsStrictEq #29, #30
     #32: Draft = %0
     #33: String = json_stringify #32
-    #34: None = @48(console_log)
+    #34: None = @48(console_format)
     #35: None = call #34(#28, #31, #33)
   stmts
     s0: #0

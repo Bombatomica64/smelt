@@ -1,0 +1,22 @@
+a and b c
+x %s and %s a b c
+%s and %s-a b c
+a and b c 1 true
+1 2 3
+
+only
+5% rest
+5% rest %s and %s a b c
+<7>
+pair <%s> 7 <%s> 7
+<7> %s and %s a b c
+set
+% s !
+[ '%s', 1 ]
+{ x: 1 } { x: 2 }
+{"x":1} { x: 2 } { y: 'z' }
+undefined after
+{ a: 1 }|4
+0 1 2 1 0 1 2
+through rest
+[k:[ 1, [length]: 1 ]]

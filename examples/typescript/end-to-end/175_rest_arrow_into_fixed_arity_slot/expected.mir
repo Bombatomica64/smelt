@@ -94,7 +94,7 @@ fn main (FuncId(4)) -> None
     %7 = closure_call move %6("a", 301.0)
     %8 = move %1
     %9 = closure_call move %8("b", "gone")
-    %10 = call @console_log(move %7, move %9) -> bb2
+    %10 = call @console_log_format(move %7, move %9) -> bb2
   bb2:
     %2 = ["c"]
     %3 = ["d", "e"]
@@ -102,7 +102,7 @@ fn main (FuncId(4)) -> None
   bb3:
     %14 = call fn1(move %0, copy %3[0]!inb, copy %3[1]!inb) -> bb4
   bb4:
-    %15 = call @console_log(move %13, move %14) -> bb5
+    %15 = call @console_log_format(move %13, move %14) -> bb5
   bb5:
     return undefined
 

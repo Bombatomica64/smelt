@@ -2314,6 +2314,9 @@ fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
         Rvalue::JsonStringify {
             value: converted, ..
         }
+        | Rvalue::ConsoleText {
+            value: converted, ..
+        }
         | Rvalue::PyStr { value: converted }
         | Rvalue::PyRepr { value: converted }
         | Rvalue::PyFormat {

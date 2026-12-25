@@ -23,7 +23,7 @@ module examples/typescript/end-to-end/51_web_crypto/input.ts (ModuleId(0))
     #14: String = %0
     #15: Float = 23.0
     #16: String = #14[#15]
-    #17: None = @1(console_log)
+    #17: None = @1(console_format)
     #18: None = call #17(#7, #10, #13, #16)
     #19: String = %0
     #20: Float = 14.0

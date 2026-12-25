@@ -292,6 +292,10 @@ flag: Option<bool>,
     assert!(!source.contains("serde::Serialize"), "{source}");
 }
 
+/// Corrected expectation (`console` formats). Old: the arguments were joined in
+/// one `format_args!`. New: the first may be a string holding `%s`, which Node
+/// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
+/// `console_format_runtime`.
 #[test]
 fn preserves_runtime_value_through_never_assertion() {
     let source = source_for(
@@ -308,7 +312,7 @@ console.log(tuple, record);
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r#"fn main() {
+        r"fn main() {
 let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
@@ -317,9 +321,9 @@ let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
-let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&tuple), SmeltInspect::smelt_console_text(&record))); };
+let _ = { let smelt_arg_1 = SmeltInspectErased { value: &record, erase: |smelt_value| SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_value.clone())) }; smelt_console_format(false, &[SmeltFormatArg::of(&tuple), SmeltFormatArg::Value(&smelt_arg_1)]); };
 return;
-}"#
+}"
     );
 }
 

@@ -1834,7 +1834,7 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// owned temporary (and a clone taken only to test an `Option`) computes
 /// nothing, so it now pins `..unwrap_or_else(..).clone()`.
 /// Expectation corrected: a spread copied a getter itself; it now copies what the getter answers
-/// (`smelt_copied_value`).
+/// (`smelt_copied_entries`).
 #[test]
 fn a_throwing_getter_read_panics_where_no_error_returns() {
     let source = source_for(
@@ -1868,7 +1868,7 @@ return Ok(self.inner.clone());
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
 let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()).into());
-let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match _smelt_tmp_2 { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
+let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match _smelt_tmp_2 { SmeltUnknown::Object(smelt_map) => smelt_copied_entries(&smelt_map).into_iter().collect::<SmeltRecord<_, _>>(), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
 return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_3));
 }"#
     );

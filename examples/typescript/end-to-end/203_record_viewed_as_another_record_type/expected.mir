@@ -241,7 +241,7 @@ fn main_ (FuncId(10)) -> None
   bb2:
     %0.field2 = "later"
     %15 = global_get #0
-    %16 = call @console_log(copy %15.field2, copy %1.field2) -> bb3
+    %16 = call @console_log_format(copy %15.field2, copy %1.field2) -> bb3
   bb3:
     %17 = global_get #0
     %17.field2 = "through"
@@ -256,7 +256,7 @@ fn main_ (FuncId(10)) -> None
     %24 = call fn9(copy %0) -> bb6
   bb6:
     %25 = json_stringify copy %1
-    %26 = call @console_log(move %24, move %25) -> bb7
+    %26 = call @console_log_format(move %24, move %25) -> bb7
   bb7:
     %27 = call fn1(copy %0, 4.0) -> bb8
   bb8:
@@ -301,7 +301,7 @@ fn main_ (FuncId(10)) -> None
   bb18:
     %4 = move %52
     %53 = move %4 == move %1
-    %54 = call @console_log(copy %0.field2, move %53) -> bb19
+    %54 = call @console_log_format(copy %0.field2, move %53) -> bb19
   bb19:
     %55 = []
     %56 = {"x": 1.0, "label": "p", "tags": move %55}
@@ -312,7 +312,7 @@ fn main_ (FuncId(10)) -> None
   bb20:
     %61 = copy %5[0.0]!req
     %62 = copy %5[1.0]!req
-    %63 = call @console_log(copy %61.field2, copy %62.field2) -> bb21
+    %63 = call @console_log_format(copy %61.field2, copy %62.field2) -> bb21
   bb21:
     %64 = call fn6(copy %0) -> bb22
   bb22:
@@ -328,7 +328,7 @@ fn main_ (FuncId(10)) -> None
     %72 = move %5?.[0.0]
     %73 = move %72
     %74 = move %71 == move %73
-    %75 = call @console_log(copy %0.field2, move %74) -> bb25
+    %75 = call @console_log_format(copy %0.field2, move %74) -> bb25
   bb25:
     %7 = {"value": 20.0, "unit": "C"}
     %77 = call fn7(copy %7) -> bb26
@@ -349,7 +349,7 @@ fn main_ (FuncId(10)) -> None
     %10 = move %85
     %86 = move %10 == copy %9
     %87 = json_stringify copy %9
-    %88 = call @console_log(copy %9.field2, move %86, move %87, copy %0.field2) -> bb31
+    %88 = call @console_log_format(copy %9.field2, move %86, move %87, copy %0.field2) -> bb31
   bb31:
     return undefined
 
@@ -415,7 +415,7 @@ fn main (FuncId(15)) -> None
     %1.field11 = "again"
     %11 = move %1 == copy %0
     %12 = json_stringify copy %0
-    %13 = call @console_log(copy %0.field11, move %11, move %12) -> bb4
+    %13 = call @console_log_format(copy %0.field11, move %11, move %12) -> bb4
   bb4:
     return undefined
 
