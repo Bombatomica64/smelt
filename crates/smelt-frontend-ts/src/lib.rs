@@ -66,8 +66,8 @@ pub mod test_support;
 mod type_declarations;
 mod untyped_imports;
 pub use program_facts::{
-    AbstractMembers, ClassStatics, OwnMethodFields, TypeOnlyBrands, analyze_abstract_members,
-    analyze_class_statics, analyze_own_method_fields, analyze_type_only_brands,
+    AbstractMembers, OwnMethodFields, TypeOnlyBrands, analyze_abstract_members,
+    analyze_own_method_fields, analyze_type_only_brands, has_static_properties,
 };
 pub use untyped_imports::untyped_callback_parameter_spans;
 

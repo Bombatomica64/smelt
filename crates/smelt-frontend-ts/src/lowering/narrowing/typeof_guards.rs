@@ -106,23 +106,12 @@ impl ModuleBuilder<'_> {
         self.type_matches_typeof(ty, kind) && !self.may_be_a_class(ty)
     }
 
-    /// Whether a value of `ty` can be a class: `ty` is an interface, and some class of
-    /// the program has all its properties as statics
-    /// ([`crate::program_facts::ClassStatics`]).
+    /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
+    /// program has static properties ([`crate::has_static_properties`]).
     pub(in crate::lowering) fn may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
-        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        let Some(properties) = self.interface_properties(name) else {
-            return false;
-        };
-        let names: Vec<&str> = properties
-            .iter()
-            .filter_map(|property| self.ctx.krate.symbols.get(property.name))
-            .collect();
-        !names.is_empty()
-            && names.len() == properties.len()
-            && self.ctx.class_statics.have_all(&names)
+        self.ctx.has_static_properties
+            && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })
+                if self.find_class(name).is_none() && self.find_interface(name).is_some())
     }
 
     /// The type of the local `name` where `typeof` of it is `kind`, when one of its

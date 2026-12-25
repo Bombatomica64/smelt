@@ -56,7 +56,7 @@ console.log(typeof found, typeof missing, typeof found === "function", typeof mi
 const none: Labeled | null = all.length > 9 ? all[0]! : null;
 console.log(typeof none, typeof none === "object", typeof none === "function");
 
-// No class has `size` among its statics, so the interface says it.
+// No class is ever seen through this interface.
 interface Sized {
   size: number;
 }

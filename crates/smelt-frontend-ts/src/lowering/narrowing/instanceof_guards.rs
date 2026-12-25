@@ -153,38 +153,25 @@ impl ModuleBuilder<'_> {
         let Some(&Type::Class { name: class, .. }) = self.ctx.krate.types.get(instance) else {
             return false;
         };
-        let Some(properties) = self.interface_properties(interface) else {
-            return false;
-        };
-        let mut required = properties.into_iter().filter(|property| !property.optional);
-        let records = self.ctx.krate.erasures.len();
-        let has_all = required.all(|member| {
-            matches!(
-                self.declared_class_member_type(instance, class, &[], member.name),
-                Ok(Some(_))
-            )
-        });
-        self.ctx.krate.erasures.truncate(records);
-        has_all
-    }
-
-    /// Every property the interface `interface`, or one it extends, declares; `None`
-    /// for a name that is no interface, and for one with an index signature, whose
-    /// properties have no list.
-    pub(in crate::lowering) fn interface_properties(
-        &self,
-        interface: smelt_hir::Symbol,
-    ) -> Option<Vec<smelt_hir::Field>> {
         let mut seen = std::collections::HashSet::new();
         let mut pending = vec![interface];
-        let mut found = Vec::new();
+        let mut required = Vec::new();
         while let Some(name) = pending.pop() {
             if !seen.insert(name) {
                 continue;
             }
-            found.extend(self.find_interface(name)?.fields.iter().cloned());
+            let Some(declared) = self.find_interface(name) else {
+                return false;
+            };
+            required.extend(
+                declared
+                    .fields
+                    .iter()
+                    .filter(|field| !field.optional)
+                    .map(|field| field.name),
+            );
             if self.interfaces.index_value(name).is_some() {
-                return None;
+                return false;
             }
             pending.extend(
                 self.interfaces
@@ -194,7 +181,15 @@ impl ModuleBuilder<'_> {
                     .map(|parent| parent.parent),
             );
         }
-        Some(found)
+        let records = self.ctx.krate.erasures.len();
+        let has_all = required.into_iter().all(|member| {
+            matches!(
+                self.declared_class_member_type(instance, class, &[], member),
+                Ok(Some(_))
+            )
+        });
+        self.ctx.krate.erasures.truncate(records);
+        has_all
     }
 
     /// Whether every value of the union arm `member` is an instance of `class_name`:
